@@ -114,3 +114,67 @@ def test_invalid_json_reports_line(tmp_path):
     with pytest.raises(DatasetError) as err:
         load_dataset(write(tmp_path, [record(), "{not json"]))
     assert "sample.jsonl:2" in str(err.value)
+
+
+def without(rec: dict, field: str) -> dict:
+    return {k: v for k, v in rec.items() if k != field}
+
+
+@pytest.mark.parametrize(
+    ("bad", "missing"),
+    [
+        (without(record(split="train"), "id"), "id"),
+        (without(record(category="code_request", expectedStatus="answered"), "id"), "id"),
+        (without(record(sourceSections=[]), "question"), "question"),
+        (without(record(split="train"), "referenceAnswer"), "referenceAnswer"),
+        (record(id="  ", sourceSections=[]), "id"),
+    ],
+)
+def test_field_errors_come_before_cross_record_rules(tmp_path, bad, missing):
+    with pytest.raises(DatasetError) as err:
+        load_dataset(write(tmp_path, [bad]))
+    assert f"field {missing}" in str(err.value)
+
+
+def test_unknown_status_message_lists_allowed_values_in_fixed_order(tmp_path):
+    with pytest.raises(DatasetError) as err:
+        load_dataset(write(tmp_path, [record(expectedStatus="nope")]))
+    assert "('not_in_spec', 'declined_code', 'out_of_scope', 'answered')" in str(err.value)
+
+
+def test_source_sections_entries_must_not_be_blank(tmp_path):
+    with pytest.raises(DatasetError) as err:
+        load_dataset(write(tmp_path, [record(sourceSections=["  "])]))
+    assert "sourceSections" in str(err.value)
+
+
+def test_error_line_number_counts_blank_lines(tmp_path):
+    path = write(tmp_path, ["", "   ", without(record(), "id")])
+    with pytest.raises(DatasetError) as err:
+        load_dataset(path)
+    assert "sample.jsonl:3" in str(err.value)
+    assert "id" in str(err.value)
+
+
+def test_accepts_bom_on_the_first_record_line(tmp_path):
+    path = write(tmp_path, [record(), record(id="q2")], bom=True)
+    assert [q.id for q in load_dataset(path)] == ["q1", "q2"]
+
+
+def test_utf16_file_reports_file_and_line(tmp_path):
+    path = tmp_path / "sample.jsonl"
+    path.write_text(json.dumps(record()) + "\n", encoding="utf-16")
+    with pytest.raises(DatasetError) as err:
+        load_dataset(path)
+    assert "sample.jsonl:1" in str(err.value)
+    assert "UTF-8" in str(err.value)
+
+
+def test_invalid_byte_reports_the_line_it_is_on(tmp_path):
+    path = tmp_path / "sample.jsonl"
+    good = json.dumps(record(), ensure_ascii=False).encode("utf-8")
+    path.write_bytes(good + b"\n" + good.replace(b"q1", b"q\xff2") + b"\n")
+    with pytest.raises(DatasetError) as err:
+        load_dataset(path)
+    assert "sample.jsonl:2" in str(err.value)
+    assert "UTF-8" in str(err.value)

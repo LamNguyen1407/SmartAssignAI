@@ -87,11 +87,21 @@ def test_spec_has_required_parts():
     assert any("g++" in b for b in blocks)
 
 
-def test_at_least_three_tasks_have_signature_and_rounding_rule():
-    complete = []
-    for section in TASK_SECTION.findall(SPEC.read_text(encoding="utf-8")):
+def test_every_task_has_signature_and_rounding_rule():
+    sections = TASK_SECTION.findall(SPEC.read_text(encoding="utf-8"))
+    assert len(sections) >= 3
+    incomplete = []
+    for section in sections:
         has_signature = "cpp" in FENCED_BLOCK.findall(section)
         prose = FENCED_BLOCK.sub("", section)
-        if has_signature and "làm tròn" in prose.lower():
-            complete.append(section.splitlines()[0])
-    assert len(complete) >= 3, complete
+        if not (has_signature and "làm tròn" in prose.lower() and "giá trị biên" in prose.lower()):
+            incomplete.append(section.splitlines()[0])
+    assert incomplete == []
+
+
+def test_lookup_cites_one_section_and_multi_section_at_least_two():
+    for q in load_dataset(DATASET):
+        if q.category == "lookup":
+            assert len(q.source_sections) == 1, q.id
+        if q.category == "multi_section":
+            assert len(q.source_sections) >= 2, q.id

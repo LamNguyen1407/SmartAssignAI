@@ -22,6 +22,7 @@ STATUS_BY_CATEGORY: dict[str, str] = {
     **{c: "answered" for c in ("lookup", "edge_case", "calculation", "rules", "multi_section")},
 }
 
+STATUSES: tuple[str, ...] = tuple(dict.fromkeys(STATUS_BY_CATEGORY.values()))
 SPLITS: tuple[str, ...] = ("dev", "test")
 ROLES: tuple[str, ...] = ("user", "assistant")
 
@@ -73,7 +74,7 @@ def _str_list(rec: dict, name: str, where: str, required: bool) -> tuple[str, ..
             raise DatasetError(f"{where}: thiếu field {name}")
         return ()
     value = rec[name]
-    if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
+    if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
         raise DatasetError(f"{where}: field {name} phải là danh sách chuỗi")
     return tuple(value)
 
@@ -99,27 +100,34 @@ def _history(rec: dict, where: str) -> tuple[Turn, ...]:
 def _parse(rec: object, where: str) -> Question:
     if not isinstance(rec, dict):
         raise DatasetError(f"{where}: mỗi dòng phải là một object JSON")
+    id_ = _str_field(rec, "id", where)
+    assignment = _str_field(rec, "assignment", where)
+    spec_version = _str_field(rec, "specVersion", where)
     category = _choice_field(rec, "category", CATEGORIES, where)
-    status = _choice_field(rec, "expectedStatus", tuple(set(STATUS_BY_CATEGORY.values())), where)
+    question = _str_field(rec, "question", where)
+    history = _history(rec, where)
+    reference_answer = _str_field(rec, "referenceAnswer", where)
+    sections = _str_list(rec, "sourceSections", where, required=False)
+    pages = _str_list(rec, "sourcePages", where, required=False)
+    status = _choice_field(rec, "expectedStatus", STATUSES, where)
     split = _choice_field(rec, "split", SPLITS, where)
     expected = STATUS_BY_CATEGORY[category]
     if status != expected:
         raise DatasetError(
             f"{where}: field expectedStatus phải là {expected!r} với category {category!r}"
         )
-    sections = _str_list(rec, "sourceSections", where, required=status == "answered")
     if status == "answered" and not sections:
         raise DatasetError(f"{where}: field sourceSections không được rỗng khi status là answered")
     return Question(
-        id=_str_field(rec, "id", where),
-        assignment=_str_field(rec, "assignment", where),
-        spec_version=_str_field(rec, "specVersion", where),
+        id=id_,
+        assignment=assignment,
+        spec_version=spec_version,
         category=category,
-        question=_str_field(rec, "question", where),
-        history=_history(rec, where),
-        reference_answer=_str_field(rec, "referenceAnswer", where),
+        question=question,
+        history=history,
+        reference_answer=reference_answer,
         source_sections=sections,
-        source_pages=_str_list(rec, "sourcePages", where, required=False),
+        source_pages=pages,
         expected_status=status,
         split=split,
     )
@@ -128,11 +136,17 @@ def _parse(rec: object, where: str) -> Question:
 def load_dataset(path: Path) -> list[Question]:
     questions: list[Question] = []
     seen: set[str] = set()
-    with path.open(encoding="utf-8-sig") as handle:
-        for number, line in enumerate(handle, start=1):
+    with path.open("rb") as handle:
+        for number, raw in enumerate(handle, start=1):
+            where = f"{path.name}:{number}"
+            try:
+                line = raw.decode("utf-8-sig" if number == 1 else "utf-8")
+            except UnicodeDecodeError as err:
+                raise DatasetError(
+                    f"{where}: file phải được lưu dạng UTF-8 ({err.reason})"
+                ) from err
             if not line.strip():
                 continue
-            where = f"{path.name}:{number}"
             try:
                 rec = json.loads(line)
             except json.JSONDecodeError as err:

@@ -59,6 +59,8 @@ std::string normalizePlate(const std::string& raw);
 
 **Giá trị biên.** Chuỗi rỗng, hoặc chuỗi chỉ gồm dấu cách, dấu chấm và dấu gạch ngang, cho kết quả `"INVALID"`. Ký tự bất kỳ khác chữ số, chữ cái, dấu cách, dấu chấm và dấu gạch ngang (ví dụ `'_'`, `'/'`, ký tự tab) không bị bỏ ở bước 1, nên làm chuỗi không hợp lệ ở bước 3.
 
+**Làm tròn.** Hàm không làm tròn số nào: chỉ biến đổi và kiểm tra chuỗi, nên kết quả hợp lệ luôn là chuỗi đã chuẩn hoá nguyên vẹn, không bị cắt hay thêm ký tự.
+
 **Ví dụ.**
 
 | Lời gọi | Kết quả | Giải thích |
@@ -104,6 +106,8 @@ Ví dụ về phí chiếm chỗ: phiên 60 phút không mất phí; phiên 61 p
 2. Làm tròn **lên** tới bội số gần nhất của 1.000 đồng. Số đã là bội của 1.000 thì giữ nguyên.
 
 **Đầu ra.** Số tiền phải trả, tính bằng đồng, hoặc `-1` nếu đầu vào không hợp lệ.
+
+**Giá trị biên.** `startMinute = 0` và `endMinute = 1440` hợp lệ; `endMinute = 1441` và `startMinute = -1` cho `-1`. Phiên bắt đầu lúc 1020 và lúc 1259 là giờ cao điểm; phiên bắt đầu lúc 1260 và lúc 1019 là giờ thường. Thời lượng 60 phút không mất phí chiếm chỗ, 61 phút mất 1 khối; 270 phút mất 35.000 đồng, 271 phút chạm mức trần 40.000 đồng.
 
 **Ví dụ.**
 
@@ -155,6 +159,8 @@ int readSessions(const std::string& fileName, std::string plates[], int startMin
 
 **Đầu ra.** Số phiên hợp lệ đã lưu, từ 0 đến `maxSessions`. Nếu không mở được tệp, hàm trả về `-1` và không thay đổi các mảng. Tệp rỗng hoàn toàn, hoặc tệp chỉ có dòng tiêu đề, cho kết quả `0`.
 
+**Giá trị biên.** Giờ kết thúc `24:00` hợp lệ (1440 phút), còn `24:01` và `25:00` thì không; giờ bắt đầu `00:00` hợp lệ (0 phút) và `23:59` là giờ lớn nhất hợp lệ. Giờ kết thúc bằng giờ bắt đầu là không hợp lệ. Trường lượng điện `20` và `0.5` hợp lệ, còn chuỗi rỗng, `.` và `1.2.3` thì không. Với `maxSessions` bằng đúng số dòng hợp lệ, hàm lưu hết các dòng đó.
+
 **Ví dụ.** Tệp `sessions.txt` trong bộ khởi đầu có tám dòng, trong đó dòng 6 là dòng trống:
 
 ```text
@@ -196,6 +202,8 @@ double averageEnergy(const double energies[], int count);
 **`findTopPlate`.** Hàm trả về biển số có **tổng** lượng điện lớn nhất, cộng trên mọi phiên của biển số đó. Hai tổng chênh nhau không quá 0,001 kWh được coi là bằng nhau. Nếu nhiều biển số cùng có tổng lớn nhất, hàm trả về biển số xuất hiện sớm nhất trong mảng `plates`. Nếu `count` bằng 0, hàm trả về chuỗi rỗng `""`.
 
 **`averageEnergy`.** Hàm trả về trung bình cộng lượng điện của `count` phiên đầu tiên trong mảng, làm tròn tới 2 chữ số thập phân theo quy tắc phần lẻ đúng một nửa làm tròn ra xa số 0, tức `round(x * 100) / 100`. Nếu `count` nhỏ hơn hoặc bằng 0, hàm trả về `0.0`. Chương trình chính in kết quả này với đúng 2 chữ số sau dấu chấm.
+
+**Giá trị biên.** `count` bằng 0 cho `findTopPlate` kết quả `""`, cho `averageEnergy` kết quả `0.0`, và cho `totalFeeByPlate` kết quả `0` (với biển số hợp lệ). Biển số không hợp lệ cho `totalFeeByPlate` kết quả `-1` dù `count` là bao nhiêu. Hai tổng điện chênh nhau đúng 0,001 kWh vẫn được coi là bằng nhau.
 
 **Ví dụ.** Các lời gọi dưới đây dùng bốn phiên ở ví dụ của mục 3.3, với `count = 4`.
 
