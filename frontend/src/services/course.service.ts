@@ -1,5 +1,4 @@
 import axiosClient from "@/config/axios.config";
-import axios from "axios";
 
 export const fetchCourses = async () => {
   return await axiosClient.get("/course").then((res) => res.data);
@@ -15,7 +14,10 @@ export const uploadFile = async (data: { userID: any; courseId: any, file: File 
   formData.append('file', data.file);
   formData.append('userID', data.userID);
   formData.append('courseId', data.courseId);
-  const res = await axios.post('http://localhost:3001/chat/semantic-chunk', formData);
+  // axiosClient gửi kèm cookie đăng nhập; ghi đè Content-Type JSON mặc định để axios giữ nguyên FormData.
+  const res = await axiosClient.post('/chat/semantic-chunk', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
   return res.data
 }
 
