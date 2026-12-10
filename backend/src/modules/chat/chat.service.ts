@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
 import { firstValueFrom, last } from 'rxjs';
 import { InjectModel } from '@nestjs/mongoose';
@@ -17,6 +21,9 @@ import { SchemaType } from '@google/generative-ai';
 import Groq from 'groq-sdk';
 import { FunctionCallingMode } from '@google/generative-ai';
 import { CacheAnswerDocument, CacheAnswer } from 'src/model/schemas/cacheAnswer.schema';
+
+const LLM_UNAVAILABLE_MESSAGE =
+  'Hệ thống đang gặp sự cố, vui lòng thử lại sau ít phút hoặc liên hệ với giảng viên phụ trách để được hỗ trợ.';
 
 @Injectable()
 export class ChatService {
@@ -190,6 +197,15 @@ export class ChatService {
       longTermMess = await this.summaryContext(longTermMess);
     }
     return longTermMess;
+  }
+
+  async checkChatSessionOwner(chatSessionID: string, userId: string) {
+    const owned = await this.chatSessionModel
+      .exists({ _id: chatSessionID, userId })
+      .exec();
+    if (!owned) {
+      throw new NotFoundException('Chat session not found');
+    }
   }
 
   async deleteChatSession(chatSessionID: string) {
@@ -554,10 +570,11 @@ export class ChatService {
           await new Promise(res => setTimeout(res, delay));
           return this.rewriteQuestion(question, context, retries - 1, 1000);
         } else {
-          return {
-            answer: "Hệ thống đang gặp sự cố, vui lòng thử lại sau ít phút hoặc liên hệ với giảng viên phụ trách để được hỗ trợ.",
-            summary: "Hệ thống đang gặp sự cố, vui lòng thử lại sau ít phút hoặc liên hệ với giảng viên phụ trách để được hỗ trợ.",
-          }
+          console.warn(
+            'rewriteQuestion failed, using original question',
+            error,
+          );
+          return question;
         }
       }
     }
@@ -666,6 +683,10 @@ export class ChatService {
           await new Promise(res => setTimeout(res, delay));
           return this.classifyQuestion(question, courseId, retries - 1, delay * 2);
         }
+        console.error('classifyQuestion failed', error);
+        throw new ServiceUnavailableException(LLM_UNAVAILABLE_MESSAGE, {
+          cause: error,
+        });
       }
     }
   }
@@ -1024,7 +1045,10 @@ export class ChatService {
           return await this.reasoning(object.question, context, courseId);
         }
       default:
-        return;
+        console.error(
+          `switchIntent: unsupported intent "${object.intent}" level "${object.level}"`,
+        );
+        throw new ServiceUnavailableException(LLM_UNAVAILABLE_MESSAGE);
     }
   }
 }

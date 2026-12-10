@@ -12,7 +12,8 @@
     "types": [
       "node",
       "express",
-      "multer"
+      "multer",
+      "jest"
     ],
     // "ignoreDeprecations": "6.0",
     // "baseUrl": "./",

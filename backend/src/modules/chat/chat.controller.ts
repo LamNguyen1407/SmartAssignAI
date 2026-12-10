@@ -13,6 +13,8 @@ import {
   UseInterceptors,
   Req,
   UseGuards,
+  HttpException,
+  InternalServerErrorException,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { CreateQuestionDto } from 'src/model/dtos/chat/createQuestion.dto';
@@ -22,16 +24,22 @@ import { MessageType } from 'src/interface/type';
 import { CreateChatSessionDto } from 'src/model/dtos/chat/createChatSession.dto';
 import { AuthGuard } from '@nestjs/passport';
 import { AuthJwtGuard } from '../guards/jwt.guard';
+import { RolesGuard } from 'src/common/guards/roles.guard';
+import { Roles } from 'src/common/decorators/roles.decorator';
+import { Role } from 'src/model/schemas/user.schema';
 
 @Controller('chat')
 export class ChatController {
   constructor(private readonly chatService: ChatService) { }
 
+  @UseGuards(AuthJwtGuard, RolesGuard)
   @Post('semantic-chunk')
+  @Roles(Role.ADMIN, Role.LECTURE)
   @UseInterceptors(FileInterceptor('file'))
   async semanticChunk(
-    @Body() body: { userID: any; courseId: any },
+    @Body() body: { courseId: any },
     @UploadedFile() file: Express.Multer.File,
+    @Req() req,
   ) {
     if (file) {
       const documentFile = await this.chatService.create_documentFile({
@@ -40,7 +48,7 @@ export class ChatController {
         url: '',
         mimetype: file.mimetype,
         size: file.size,
-        userId: body.userID,
+        userId: req.user.userId,
       });
       const form = new FormData();
       form.append('file', file.buffer, {
@@ -91,7 +99,14 @@ export class ChatController {
 
   @UseGuards(AuthJwtGuard)
   @Get('get-session-by-id/:chatSessionID')
-  async getChatSessionByID(@Param('chatSessionID') chatSessionID: string) {
+  async getChatSessionByID(
+    @Param('chatSessionID') chatSessionID: string,
+    @Req() req,
+  ) {
+    await this.chatService.checkChatSessionOwner(
+      chatSessionID,
+      req.user.userId,
+    );
     const chatSession = await this.chatService.getChatSessionByID(chatSessionID);
     return {
       message: 'Chat session get successfully',
@@ -101,7 +116,11 @@ export class ChatController {
 
   @UseGuards(AuthJwtGuard)
   @Get('get-messages/:chatSessionID')
-  async getMessages(@Param('chatSessionID') chatSessionID: string) {
+  async getMessages(@Param('chatSessionID') chatSessionID: string, @Req() req) {
+    await this.chatService.checkChatSessionOwner(
+      chatSessionID,
+      req.user.userId,
+    );
     const messages = await this.chatService.getMessagesBySession(chatSessionID);
     return {
       message: 'Messages get successfully',
@@ -113,6 +132,12 @@ export class ChatController {
   @Post('/question')
   async getAnswer(@Body() createQuestion: CreateQuestionDto, @Req() req) {
     try {
+      if (createQuestion.chatSessionID) {
+        await this.chatService.checkChatSessionOwner(
+          createQuestion.chatSessionID,
+          req.user.userId,
+        );
+      }
       let chatSessionID = createQuestion.chatSessionID
         ? createQuestion.chatSessionID
         : (await this.chatService.createChatSession(createQuestion.question, createQuestion.courseId, req.user.userId,))._id.toString();
@@ -166,11 +191,12 @@ export class ChatController {
         chatSessionID,
       };
     } catch (error) {
+      if (error instanceof HttpException) throw error;
       console.error(error);
-      return {
-        message: 'An error occurred while processing your question.',
-        error: error,
-      };
+      throw new InternalServerErrorException(
+        'An error occurred while processing your question.',
+        { cause: error },
+      );
     }
     // const prompt = `
     //   Bạn là một trợ lý AI chuyên giúp sinh viên lập trình và giải thích bài tập lớn (BTL).
@@ -198,14 +224,21 @@ export class ChatController {
     //   10. Tách câu trả lời theo bố cục: Câu trả lời - Giải thích - Kết luận
   }
 
+  @UseGuards(AuthJwtGuard, RolesGuard)
   @Post('/test-chunk')
+  @Roles(Role.ADMIN)
   async testChunk(@Body() body: { courseId: string, question: string, k: number }) {
     const res = await this.chatService.getVector(body.question, body.courseId, body.k);
     return res
   }
 
+  @UseGuards(AuthJwtGuard)
   @Delete('/deleteChatSession')
-  async deleteChatSession(@Body() body: { chatSessionID: string }) {
+  async deleteChatSession(@Body() body: { chatSessionID: string }, @Req() req) {
+    await this.chatService.checkChatSessionOwner(
+      body.chatSessionID,
+      req.user.userId,
+    );
     const deletedSession = await this.chatService.deleteChatSession(body.chatSessionID);
     if (!deletedSession) {
       return {

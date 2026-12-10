@@ -8,6 +8,7 @@ import {
   Delete,
   UseGuards,
   Query,
+  Req,
 } from '@nestjs/common';
 import { CourseService } from './course.service';
 import { CreateCourseDto } from 'src/model/dtos/course/createCourse.dto';
@@ -28,6 +29,7 @@ export class CourseController {
     return await this.courseService.create(createCourseDto);
   }
 
+  @UseGuards(AuthJwtGuard)
   @Get()
   async findAll() {
     return await this.courseService.findAll();
@@ -58,17 +60,21 @@ export class CourseController {
     };
   }
 
+  @UseGuards(AuthJwtGuard)
   @Get(':id')
   async findOne(@Param('id') id: string) {
     return await this.courseService.findOne(+id);
   }
 
+  @UseGuards(AuthJwtGuard)
   @Get('/sessions/:sessionId')
-  async findBySessionId(@Param('sessionId') sessionId: string) {
-    return await this.courseService.findBySessionId(sessionId);
+  async findBySessionId(@Param('sessionId') sessionId: string, @Req() req) {
+    return await this.courseService.findBySessionId(sessionId, req.user.userId);
   }
 
+  @UseGuards(AuthJwtGuard, RolesGuard)
   @Patch('/:id')
+  @Roles(Role.ADMIN)
   async update(
     @Param('id') id: string,
     @Body() updateCourseDto: UpdateCourseDto,
@@ -76,7 +82,9 @@ export class CourseController {
     return await this.courseService.update(id, updateCourseDto);
   }
 
+  @UseGuards(AuthJwtGuard, RolesGuard)
   @Delete('/:id')
+  @Roles(Role.ADMIN)
   async remove(@Param('id') id: string) {
     return await this.courseService.remove(id);
   }

@@ -1,20 +1,146 @@
-import { Test, TestingModule } from '@nestjs/testing';
+import { Test } from '@nestjs/testing';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { getModelToken } from '@nestjs/mongoose';
+import * as request from 'supertest';
+import * as cookieParser from 'cookie-parser';
 import { CourseController } from './course.controller';
 import { CourseService } from './course.service';
+import { JwtStrategy } from '../strategies/jwt.strategy';
+import { Course } from 'src/model/schemas/course.schema';
+import { DocumentFile } from 'src/model/schemas/document.schema';
+import { Metadata } from 'src/model/schemas/metadata.schema';
+import { ChatSession } from 'src/model/schemas/chatSession.schema';
+import { Message } from 'src/model/schemas/message.schema';
+import { Role } from 'src/model/schemas/user.schema';
+import { fakeModel, newId } from '../../../test/helpers/fake-model';
+import { authCookie, TEST_JWT_SECRET } from '../../../test/helpers/auth';
 
-describe('CourseController', () => {
-  let controller: CourseController;
+describe('CourseController (HTTP)', () => {
+  let app: INestApplication;
+  let courseModel: any;
+
+  const courseId = newId();
+  const user = { userId: newId(), role: Role.USER };
+  const stranger = { userId: newId(), role: Role.USER };
+  const lecturer = { userId: newId(), role: Role.LECTURE };
+  const admin = { userId: newId(), role: Role.ADMIN };
+  const sessionId = newId();
 
   beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
+    process.env.JWT_SECRET = TEST_JWT_SECRET;
+    courseModel = fakeModel([{ _id: courseId, id: 'CO1', name: 'KTLT' }]);
+
+    const moduleRef = await Test.createTestingModule({
+      imports: [ConfigModule.forRoot({ ignoreEnvFile: true })],
       controllers: [CourseController],
-      providers: [CourseService],
+      providers: [
+        CourseService,
+        JwtStrategy,
+        { provide: getModelToken(Course.name), useValue: courseModel },
+        { provide: getModelToken(DocumentFile.name), useValue: fakeModel() },
+        { provide: getModelToken(Metadata.name), useValue: fakeModel() },
+        {
+          provide: getModelToken(ChatSession.name),
+          useValue: fakeModel([
+            { _id: sessionId, userId: user.userId, courseId, title: 'Phiên' },
+          ]),
+        },
+        { provide: getModelToken(Message.name), useValue: fakeModel() },
+      ],
     }).compile();
 
-    controller = module.get<CourseController>(CourseController);
+    app = moduleRef.createNestApplication();
+    app.use(cookieParser());
+    app.useGlobalPipes(new ValidationPipe());
+    await app.init();
   });
 
-  it('should be defined', () => {
-    expect(controller).toBeDefined();
+  afterEach(async () => {
+    await app.close();
+  });
+
+  const http = () => request(app.getHttpServer());
+
+  describe('GET /course', () => {
+    it('trả 401 khi chưa đăng nhập', async () => {
+      await http().get('/course').expect(401);
+    });
+
+    it('trả danh sách môn cho người đã đăng nhập', async () => {
+      const res = await http()
+        .get('/course')
+        .set('Cookie', authCookie(user))
+        .expect(200);
+      expect(res.body).toHaveLength(1);
+    });
+  });
+
+  describe('GET /course/:id', () => {
+    it('trả 401 khi chưa đăng nhập', async () => {
+      await http().get(`/course/${courseId}`).expect(401);
+    });
+
+    it('không chặn người đã đăng nhập', async () => {
+      await http()
+        .get(`/course/${courseId}`)
+        .set('Cookie', authCookie(user))
+        .expect(200);
+    });
+  });
+
+  describe('PATCH /course/:id', () => {
+    const update = () =>
+      http().patch(`/course/${courseId}`).send({ name: 'Tên mới', id: 'CO1' });
+
+    it('trả 401 khi chưa đăng nhập', async () => {
+      await update().expect(401);
+      expect(courseModel.docs[0].name).toBe('KTLT');
+    });
+
+    it.each([[lecturer], [user]])('trả 403 với vai trò %j', async (who) => {
+      await update().set('Cookie', authCookie(who)).expect(403);
+      expect(courseModel.docs[0].name).toBe('KTLT');
+    });
+
+    it('cho admin sửa', async () => {
+      await update().set('Cookie', authCookie(admin)).expect(200);
+      expect(courseModel.docs[0].name).toBe('Tên mới');
+    });
+  });
+
+  describe('DELETE /course/:id', () => {
+    const remove = () => http().delete(`/course/${courseId}`);
+
+    it('trả 401 khi chưa đăng nhập', async () => {
+      await remove().expect(401);
+      expect(courseModel.docs).toHaveLength(1);
+    });
+
+    it.each([[lecturer], [user]])('trả 403 với vai trò %j', async (who) => {
+      await remove().set('Cookie', authCookie(who)).expect(403);
+      expect(courseModel.docs).toHaveLength(1);
+    });
+
+    it('cho admin xoá', async () => {
+      await remove().set('Cookie', authCookie(admin)).expect(200);
+      expect(courseModel.docs).toHaveLength(0);
+    });
+  });
+
+  describe('GET /course/sessions/:sessionId', () => {
+    const get = () => http().get(`/course/sessions/${sessionId}`);
+
+    it('trả 401 khi chưa đăng nhập', async () => {
+      await get().expect(401);
+    });
+
+    it('trả 404 khi không phải chủ phiên chat', async () => {
+      await get().set('Cookie', authCookie(stranger)).expect(404);
+    });
+
+    it('trả kết quả cho chủ phiên chat', async () => {
+      await get().set('Cookie', authCookie(user)).expect(200);
+    });
   });
 });

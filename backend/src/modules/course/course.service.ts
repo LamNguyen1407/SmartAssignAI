@@ -1,4 +1,8 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { CreateCourseDto } from 'src/model/dtos/course/createCourse.dto';
@@ -36,7 +40,13 @@ export class CourseService {
     return await this.courseModel.findById(id).exec();
   }
 
-  async findBySessionId(sessionId: string) {
+  async findBySessionId(sessionId: string, userId: string) {
+    const owned = await this.chatSessionModel
+      .exists({ _id: sessionId, userId })
+      .exec();
+    if (!owned) {
+      throw new NotFoundException('Chat session not found');
+    }
     return await this.courseModel.find({ sessionId }).exec();
   }
 

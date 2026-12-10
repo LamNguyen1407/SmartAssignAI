@@ -2,10 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { Strategy } from 'passport-jwt';
 import { Request } from 'express';
+import { ConfigService } from '@nestjs/config';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor() {
+  constructor(configService: ConfigService) {
     super({
       // Lấy token từ cookie thay vì từ header
       jwtFromRequest: (req: Request) => {
@@ -15,7 +16,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         return null;
       },
       ignoreExpiration: false,
-      secretOrKey: process.env.JWT_SECRET || 'default_secret',
+      // Thiếu JWT_SECRET thì ném lỗi ngay khi khởi tạo, app dừng lúc khởi động.
+      secretOrKey: configService.getOrThrow<string>('JWT_SECRET'),
     });
   }
 
