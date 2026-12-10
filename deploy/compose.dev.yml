@@ -1,0 +1,36 @@
+# Hạ tầng dev: MongoDB Atlas local (có $vectorSearch/$search) và service embed cũ (test.py).
+# Backend và frontend chạy trên máy như bình thường.
+name: smartassign-dev
+
+services:
+  mongo:
+    image: mongodb/mongodb-atlas-local:8.0.4
+    # Hostname cố định: replica set lưu hostname trong volume, container tạo lại đổi id thì replica set hỏng (RSGhost).
+    hostname: mongo
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+      - mongo-config:/data/configdb
+      - ./mongo:/docker-entrypoint-initdb.d/scripts:ro
+    healthcheck:
+      # Lệnh của chính image: chỉ healthy khi cả mongod lẫn mongot (search) sẵn sàng.
+      test: ["CMD", "/usr/local/bin/runner", "healthcheck"]
+      interval: 10s
+      timeout: 30s
+      retries: 12
+      start_period: 60s
+
+  embed:
+    build:
+      context: ..
+      dockerfile: deploy/embed/Dockerfile
+    ports:
+      - "8000:8000"
+    volumes:
+      - hf-cache:/root/.cache/huggingface
+
+volumes:
+  mongo-data:
+  mongo-config:
+  hf-cache:
