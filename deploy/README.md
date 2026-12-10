@@ -7,7 +7,19 @@
 | `mongo` | `localhost:27017` | MongoDB Atlas local (`mongodb/mongodb-atlas-local:8.0.4`), hỗ trợ `$vectorSearch` và `$search` |
 | `embed` | `localhost:8000` | Service cũ `test.py` (FastAPI): `/embed`, `/handle_file` (MiniLM, 384 chiều) |
 
-Cần Docker và Docker Compose. Lần đầu build `embed` mất vài phút (torch bản CPU) và lần chạy đầu tải model Hugging Face về volume `hf-cache`.
+## Yêu cầu: Colima
+
+Chạy container bằng [Colima](https://github.com/abiosoft/colima) (theo hướng dẫn cài trong tài liệu chính thức của Colima), cùng `docker` CLI và Compose plugin:
+
+```bash
+brew install colima docker docker-compose
+colima start --cpu 4 --memory 8
+docker context show   # phải in ra: colima
+```
+
+`mongodb-atlas-local` chạy cả `mongod` và `mongot`, còn image `embed` có torch, nên VM cần ít nhất 4 CPU và 8 GiB RAM (số đề xuất, chưa đo chính xác; VM mặc định 2 CPU/2 GiB dễ bị OOM). Đã có VM đang chạy với cấu hình nhỏ hơn thì tăng bằng `colima stop` rồi `colima start --cpu 4 --memory 8` (dữ liệu volume vẫn giữ); các project container khác trong VM sẽ bị dừng trong lúc đó, nên làm lúc không cần chúng.
+
+Lần đầu build `embed` mất vài phút (torch bản CPU) và lần chạy đầu tải model Hugging Face về volume `hf-cache`.
 
 ## Khởi động
 
@@ -52,3 +64,7 @@ docker compose -f deploy/compose.dev.yml down -v   # dừng và xoá volume: mon
 ```
 
 Search index nằm trong container (không trong volume), nên sau mỗi lần `down` (kể cả không `-v`) phải chạy lại script tạo index; dữ liệu collection vẫn còn.
+
+## Kiểm tra khi có dữ liệu thật
+
+Backend truyền `courseId` dạng chuỗi vào `$vectorSearch` và `$search` (`backend/src/modules/chat/chat.service.ts`), trong khi schema lưu `ObjectId`. Trên stack local, filter bằng chuỗi trả về rỗng, chỉ `ObjectId` khớp. Khi chạy A0 thật, nếu truy vấn trả rỗng dù đã có dữ liệu thì đây là nguyên nhân cần kiểm tra trước (sửa ở backend, không sửa định nghĩa index).
