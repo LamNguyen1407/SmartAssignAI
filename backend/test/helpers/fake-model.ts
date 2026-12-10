@@ -17,8 +17,23 @@ export function query<T>(result: T) {
 
 const sameId = (a: any, b: any) => String(a) === String(b);
 
+const isOperator = (value: any) =>
+  value?.constructor === Object &&
+  Object.keys(value).some((key) => key.startsWith('$'));
+
+const matchValue = (actual: any, expected: any) => {
+  if (!isOperator(expected)) return sameId(actual, expected);
+  return Object.entries(expected).every(([op, arg]: [string, any]) => {
+    if (op === '$gt') return actual > arg;
+    if (op === '$gte') return actual >= arg;
+    if (op === '$ne') return !sameId(actual, arg);
+    if (op === '$in') return arg.some((item: any) => sameId(actual, item));
+    throw new Error(`fakeModel: unsupported operator ${op}`);
+  });
+};
+
 const matches = (doc: Doc, filter: Doc = {}) =>
-  Object.entries(filter).every(([key, value]) => sameId(doc[key], value));
+  Object.entries(filter).every(([key, value]) => matchValue(doc[key], value));
 
 // Mongoose Model giả lưu trong bộ nhớ, chỉ đủ cho các truy vấn backend đang dùng.
 export function fakeModel(docs: Doc[] = []) {
@@ -56,6 +71,13 @@ export function fakeModel(docs: Doc[] = []) {
     const doc = docs.find((d) => sameId(d._id, id));
     if (doc) Object.assign(doc, update);
     return query(doc ?? null);
+  });
+  Model.updateOne = jest.fn((filter, update, options) => {
+    const set = update.$set ?? update;
+    const doc = docs.find((d) => matches(d, filter));
+    if (doc) Object.assign(doc, set);
+    else if (options?.upsert) docs.push({ ...filter, ...set });
+    return query({ acknowledged: true });
   });
   Model.findByIdAndDelete = jest.fn((id) =>
     query(remove((doc) => sameId(doc._id, id))[0] ?? null),

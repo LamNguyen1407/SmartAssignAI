@@ -12,8 +12,8 @@ export class EmailService {
             port: process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT) : 587,
             secure: false, // true for 465, false for other ports
             auth: {
-                user: process.env.MAIL_USER || 'chasity55@ethereal.email',
-                pass: process.env.MAIL_PASS || 'xA1v1fvEhAuQSN4w95',
+                user: process.env.MAIL_USER,
+                pass: process.env.MAIL_PASS,
             },
             tls: isProd ? undefined : {
                 rejectUnauthorized: false

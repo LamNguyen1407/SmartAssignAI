@@ -12,12 +12,13 @@ import { JwtStrategy } from '../strategies/jwt.strategy';
 import { User } from 'src/model/schemas/user.schema';
 import { RefreshToken } from 'src/model/schemas/refreshToken.schema';
 import { ResetToken } from 'src/model/schemas/resetToken.schema';
-import { fakeModel } from '../../../test/helpers/fake-model';
+import { fakeModel, newId } from '../../../test/helpers/fake-model';
 import { TEST_JWT_SECRET } from '../../../test/helpers/auth';
 
 describe('AuthController (HTTP)', () => {
   let app: INestApplication;
   let userModel: any;
+  let refreshTokenModel: any;
 
   // Payload giống RegisterForm của frontend: ô số điện thoại để trống gửi ''.
   const registerPayload = {
@@ -33,6 +34,7 @@ describe('AuthController (HTTP)', () => {
   beforeEach(async () => {
     process.env.JWT_SECRET = TEST_JWT_SECRET;
     userModel = fakeModel();
+    refreshTokenModel = fakeModel();
 
     const moduleRef = await Test.createTestingModule({
       imports: [
@@ -46,7 +48,10 @@ describe('AuthController (HTTP)', () => {
         // Boundary SMTP: không gửi mail thật.
         { provide: EmailService, useValue: { sendMail: jest.fn() } },
         { provide: getModelToken(User.name), useValue: userModel },
-        { provide: getModelToken(RefreshToken.name), useValue: fakeModel() },
+        {
+          provide: getModelToken(RefreshToken.name),
+          useValue: refreshTokenModel,
+        },
         { provide: getModelToken(ResetToken.name), useValue: fakeModel() },
       ],
     }).compile();
@@ -104,6 +109,52 @@ describe('AuthController (HTTP)', () => {
 
       expect(res.body.username).toBe(registerPayload.username);
       expect(res.body).not.toHaveProperty('password');
+    });
+  });
+
+  describe('POST /auth/refresh', () => {
+    const userId = newId();
+    const seedRefreshToken = () =>
+      refreshTokenModel.docs.push({
+        _id: newId(),
+        userId,
+        token: 'refresh-token-1',
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+    const refresh = () =>
+      http()
+        .post('/auth/refresh')
+        .set('Cookie', 'refreshToken=refresh-token-1');
+
+    beforeEach(() => {
+      jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+      jest.mocked(console.log).mockRestore();
+    });
+
+    it('cấp token mới mà không ghi token hay payload ra log', async () => {
+      userModel.docs.push({
+        _id: userId,
+        role: 'user',
+        name: 'A',
+        email: 'a@example.com',
+      });
+      seedRefreshToken();
+
+      const res = await refresh().expect(201);
+
+      expect(String(res.headers['set-cookie'])).toContain('accessToken=');
+      expect(console.log).not.toHaveBeenCalled();
+    });
+
+    it('trả 400 thay vì crash khi user của refresh token đã bị xoá', async () => {
+      seedRefreshToken();
+
+      const res = await refresh().expect(400);
+
+      expect(res.body.message).toBe('Invalid refresh token');
     });
   });
 });

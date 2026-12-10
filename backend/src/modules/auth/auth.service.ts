@@ -82,12 +82,14 @@ export class AuthService {
 
     async refreshTokens(refreshTokenDto: RefreshTokenDto) {
         const { token } = refreshTokenDto;
-        console.log('Refreshing token:', token);
         const storedToken = await this.refreshTokenModel.findOne({ token, expiresAt: { $gt: new Date() } });
         if (!storedToken) {
             throw new BadRequestException('Invalid refresh token');
         }
         const user = await this.userModel.findById(storedToken.userId);
+        if (!user) {
+            throw new BadRequestException('Invalid refresh token');
+        }
         return this.generateJwtToken({ sub: user._id, role: user.role, name: user.name, email: user.email });
     }
 
@@ -95,8 +97,6 @@ export class AuthService {
         // Implementation for JWT token generation goes here
         const accessToken = await this.jwtService.signAsync(payload);
         const refreshToken = uuidv4(); // Generate a unique refresh token
-        console.log("payload");
-        console.log(payload);
         await this.storeRefreshToken(payload.sub, refreshToken);
         return { accessToken, refreshToken }
     }
