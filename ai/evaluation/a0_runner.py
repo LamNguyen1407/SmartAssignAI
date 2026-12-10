@@ -61,12 +61,27 @@ def load_results(path: Path) -> dict[str, A0Result]:
     if not path.exists():
         return {}
     results: dict[str, A0Result] = {}
-    with path.open(encoding="utf-8") as handle:
-        for line in handle:
-            if line.strip():
-                record = json.loads(line)
-                results[record["id"]] = A0Result(**record)
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for number, line in enumerate(lines, start=1):
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError as err:
+            if number == len(lines):
+                break  # dòng cuối bị cắt dở do tiến trình chết giữa lúc ghi; câu đó sẽ chạy lại
+            raise ValueError(f"{path}:{number}: dòng JSON hỏng, xoá dòng này rồi chạy lại") from err
+        results[record["id"]] = A0Result(**record)
     return results
+
+
+def _drop_partial_tail(path: Path) -> None:
+    """Cắt phần đuôi chưa kết thúc bằng xuống dòng để dòng ghi tiếp theo không dính vào nó."""
+    if not path.exists():
+        return
+    data = path.read_bytes()
+    if data and not data.endswith(b"\n"):
+        path.write_bytes(data[: data.rfind(b"\n") + 1])
 
 
 def _failure(q: Question, status: int | None, message: str, requests: int) -> A0Result:
@@ -127,6 +142,7 @@ def run_a0(
     clock: Callable[[], float] = time.perf_counter,
 ) -> list[A0Result]:
     done = load_results(out_path)
+    _drop_partial_tail(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with out_path.open("a", encoding="utf-8") as out:
         for q in questions:

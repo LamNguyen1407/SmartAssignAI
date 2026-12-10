@@ -1,4 +1,5 @@
 import json
+from dataclasses import asdict
 from pathlib import Path
 
 import httpx
@@ -163,6 +164,37 @@ def test_resume_skips_done_and_retries_errors(tmp_path: Path):
 
 def test_load_results_missing_file_is_empty(tmp_path: Path):
     assert load_results(tmp_path / "none.jsonl") == {}
+
+
+def _line(qid: str) -> str:
+    return json.dumps(asdict(A0Result(qid, "x", "answered", 200, 1.0, None, 1))) + "\n"
+
+
+def test_load_results_ignores_truncated_last_line(tmp_path: Path):
+    out = tmp_path / "results.jsonl"
+    out.write_text(_line("a") + '{"id": "b", "ans', encoding="utf-8")
+    assert list(load_results(out)) == ["a"]
+
+
+def test_load_results_bad_middle_line_names_file_and_line(tmp_path: Path):
+    out = tmp_path / "results.jsonl"
+    out.write_text(_line("a") + "{broken\n" + _line("c"), encoding="utf-8")
+    with pytest.raises(ValueError, match=r"results\.jsonl:2"):
+        load_results(out)
+
+
+def test_resume_after_truncated_line_retries_that_question(tmp_path: Path):
+    out = tmp_path / "results.jsonl"
+    out.write_text(_line("a") + '{"id": "b", "ans', encoding="utf-8")
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(asked_text(request))
+        return ok()
+
+    run_a0([question("a"), question("b")], make_client(handler), "c1", out)
+    assert asked == ["Câu b?"]
+    assert set(load_results(out)) == {"a", "b"}
 
 
 def test_each_result_is_flushed_before_next_question(tmp_path: Path):
