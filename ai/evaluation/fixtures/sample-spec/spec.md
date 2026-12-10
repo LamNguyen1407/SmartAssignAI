@@ -151,6 +151,8 @@ int readSessions(const std::string& fileName, std::string plates[], int startMin
 - Với dòng hợp lệ, hàm lưu biển số **đã chuẩn hoá**, giờ bắt đầu và giờ kết thúc đã đổi ra phút (mục 2.2), lượng điện, và `true` hoặc `false` ứng với `Y` hoặc `N`.
 - Khi đã lưu đủ `maxSessions` phiên, hàm dừng đọc và bỏ qua mọi dòng còn lại.
 
+**Làm tròn.** Hàm không làm tròn số nào. Lượng điện được lưu đúng giá trị số của trường 4: `8.15` được lưu là 8,15, không phải 8,2 hay 8. Giờ `HH:MM` được đổi ra phút chính xác bằng `HH * 60 + MM`, ví dụ `21:15` là 1275 và `07:10` là 430; không làm tròn theo giờ hay theo khối 30 phút. Các quy tắc làm tròn của mục 3.2 và mục 3.4 áp dụng khi tính tiền và tính trung bình, không áp dụng khi đọc tệp.
+
 **Đầu ra.** Số phiên hợp lệ đã lưu, từ 0 đến `maxSessions`. Nếu không mở được tệp, hàm trả về `-1` và không thay đổi các mảng. Tệp rỗng hoàn toàn, hoặc tệp chỉ có dòng tiêu đề, cho kết quả `0`.
 
 **Ví dụ.** Tệp `sessions.txt` trong bộ khởi đầu có tám dòng, trong đó dòng 6 là dòng trống:

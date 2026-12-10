@@ -10,6 +10,8 @@ DATASET = AI_DIR / "evaluation" / "datasets" / "sample-v0.jsonl"
 
 HEADING = re.compile(r"^#{1,6}\s")
 SECTION_NUMBER = re.compile(r"^#{1,6}\s+(\d+(?:\.\d+)*)\.?\s")
+TASK_SECTION = re.compile(r"^### 3\.\d+\..*?(?=^##)", re.MULTILINE | re.DOTALL)
+FENCED_BLOCK = re.compile(r"^```(\w*)\n.*?^```", re.MULTILINE | re.DOTALL)
 
 
 def read_spec() -> tuple[list[str], list[str]]:
@@ -83,3 +85,13 @@ def test_spec_has_required_parts():
     assert any("Lịch sử thay đổi" in h for h in headings)
     assert any("Chuẩn đầu ra" in h for h in headings)
     assert any("g++" in b for b in blocks)
+
+
+def test_at_least_three_tasks_have_signature_and_rounding_rule():
+    complete = []
+    for section in TASK_SECTION.findall(SPEC.read_text(encoding="utf-8")):
+        has_signature = "cpp" in FENCED_BLOCK.findall(section)
+        prose = FENCED_BLOCK.sub("", section)
+        if has_signature and "làm tròn" in prose.lower():
+            complete.append(section.splitlines()[0])
+    assert len(complete) >= 3, complete
