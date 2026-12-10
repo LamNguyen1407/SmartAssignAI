@@ -56,13 +56,18 @@ export async function probeModels(
   return rows;
 }
 
+// Giữ lỗi nằm trong một ô của bảng Markdown: bỏ xuống dòng, escape `|`.
+function tableCell(text: string): string {
+  return text.replace(/\r?\n/g, ' ').replace(/\|/g, '\\|');
+}
+
 export function formatProbeTable(rows: ProbeRow[]): string {
   const lines = [
     '| role | requested | served | latencyMs | result |',
     '| --- | --- | --- | --- | --- |',
     ...rows.map(
       (r) =>
-        `| ${r.role} | ${r.requested} | ${r.served ?? ''} | ${r.latencyMs} | ${r.ok ? 'ok' : `error: ${r.error}`} |`,
+        `| ${r.role} | ${r.requested} | ${r.served ?? ''} | ${r.latencyMs} | ${r.ok ? 'ok' : `error: ${tableCell(r.error ?? '')}`} |`,
     ),
   ];
   return lines.join('\n');

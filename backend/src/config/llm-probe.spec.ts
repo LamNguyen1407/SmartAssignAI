@@ -104,4 +104,22 @@ describe('formatProbeTable', () => {
     expect(lines[2]).toContain('geminiAnswer');
     expect(lines[3]).toContain('boom');
   });
+
+  it('keeps an error with a pipe and a newline inside one table cell', () => {
+    const table = formatProbeTable([
+      {
+        role: 'geminiLight',
+        requested: 'a',
+        latencyMs: 6,
+        ok: false,
+        error: 'bad | thing\r\nsecond line',
+      },
+    ]);
+    const lines = table.split('\n');
+
+    expect(lines).toHaveLength(3);
+    expect(lines[2]).toBe(
+      '| geminiLight | a |  | 6 | error: bad \\| thing second line |',
+    );
+  });
 });
