@@ -3,37 +3,37 @@ import * as nodemailer from 'nodemailer';
 
 @Injectable()
 export class EmailService {
-    private transporter;
+  private transporter;
 
-    constructor() {
-        const isProd = process.env.NODE_ENV === 'production';
-        this.transporter = nodemailer.createTransport({
-            host: process.env.SMTP_HOST || 'smtp.ethereal.email',
-            port: process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT) : 587,
-            secure: false, // true for 465, false for other ports
-            auth: {
-                user: process.env.MAIL_USER,
-                pass: process.env.MAIL_PASS,
-            },
-            tls: isProd ? undefined : {
-                rejectUnauthorized: false
-            }
-        });
+  constructor() {
+    const isProd = process.env.NODE_ENV === 'production';
+    this.transporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST || 'smtp.ethereal.email',
+      port: process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT) : 587,
+      secure: false, // true for 465, false for other ports
+      auth: {
+        user: process.env.MAIL_USER,
+        pass: process.env.MAIL_PASS,
+      },
+      tls: isProd
+        ? undefined
+        : {
+            rejectUnauthorized: false,
+          },
+    });
+  }
+
+  async sendMail(to: string, subject: string, html: string) {
+    try {
+      await this.transporter.sendMail({
+        from: `SmartAssignAI System`,
+        to,
+        subject,
+        html,
+      });
+    } catch (error) {
+      console.error('Error sending email:', error);
+      throw new Error('Failed to send email');
     }
-
-    async sendMail(to: string, subject: string, html: string) {
-        try{
-            await this.transporter.sendMail({
-                from: `SmartAssignAI System`,
-                to,
-                subject,
-                html,
-            });
-        } catch (error) {
-            console.error('Error sending email:', error)
-            throw new Error('Failed to send email');
-        }
-    }
-
+  }
 }
-

@@ -1,4 +1,13 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  UseGuards,
+} from '@nestjs/common';
 import { FileService } from './file.service';
 import { CreateFileDto } from 'src/model/dtos/file/create-file.dto';
 import { UpdateFileDto } from 'src/model/dtos/file/update-file.dto';
@@ -6,7 +15,6 @@ import { AuthJwtGuard } from '../guards/jwt.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
 import { Role } from 'src/model/schemas/user.schema';
-
 
 @Controller('file')
 export class FileController {

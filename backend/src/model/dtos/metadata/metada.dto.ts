@@ -1,9 +1,9 @@
 export class CreateMetadataDto {
-    courseId: string;
+  courseId: string;
 
-    chunks: number;
+  chunks: number;
 
-    embedding: number[];
+  embedding: number[];
 
-    text: string;
+  text: string;
 }

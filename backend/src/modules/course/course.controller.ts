@@ -20,7 +20,7 @@ import { Role } from 'src/model/schemas/user.schema';
 
 @Controller('course')
 export class CourseController {
-  constructor(private readonly courseService: CourseService) { }
+  constructor(private readonly courseService: CourseService) {}
 
   @UseGuards(AuthJwtGuard, RolesGuard)
   @Post()
@@ -47,7 +47,7 @@ export class CourseController {
   @Delete('/file')
   @Roles(Role.ADMIN, Role.LECTURE)
   async deleteFile(@Query('id') id: string) {
-    console.log("here");
+    console.log('here');
     console.log(id);
     const deletedFile = await this.courseService.deleteFile(id);
     if (!deletedFile) {

@@ -11,7 +11,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       // Lấy token từ cookie thay vì từ header
       jwtFromRequest: (req: Request) => {
         if (req && req.cookies) {
-          return req.cookies['accessToken']; 
+          return req.cookies['accessToken'];
         }
         return null;
       },
@@ -28,6 +28,6 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       role: payload.role,
       name: payload.name,
       email: payload.email,
-    }
+    };
   }
 }

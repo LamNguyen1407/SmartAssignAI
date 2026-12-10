@@ -6,7 +6,11 @@ export type MessageDocument = Message & Document;
 
 @Schema({ timestamps: true })
 export class Message {
-  @Prop({ type: mongoose.Schema.Types.ObjectId, ref: 'ChatSession', required: true })
+  @Prop({
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'ChatSession',
+    required: true,
+  })
   sessionId: string;
 
   @Prop({ required: true, enum: ['user', 'assistant', 'system'] })

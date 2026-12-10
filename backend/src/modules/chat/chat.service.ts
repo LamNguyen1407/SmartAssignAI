@@ -4,7 +4,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
-import { firstValueFrom, last } from 'rxjs';
+import { firstValueFrom } from 'rxjs';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, isObjectIdOrHexString } from 'mongoose';
 import { Metadata, MetadataDocument } from 'src/model/schemas/metadata.schema';
@@ -20,7 +20,10 @@ import { MessageType } from 'src/interface/type';
 import { SchemaType } from '@google/generative-ai';
 import Groq from 'groq-sdk';
 import { FunctionCallingMode } from '@google/generative-ai';
-import { CacheAnswerDocument, CacheAnswer } from 'src/model/schemas/cacheAnswer.schema';
+import {
+  CacheAnswerDocument,
+  CacheAnswer,
+} from 'src/model/schemas/cacheAnswer.schema';
 
 const LLM_UNAVAILABLE_MESSAGE =
   'Hệ thống đang gặp sự cố, vui lòng thử lại sau ít phút hoặc liên hệ với giảng viên phụ trách để được hỗ trợ.';
@@ -30,22 +33,33 @@ export class ChatService {
   constructor(
     private readonly httpService: HttpService,
     @InjectModel(Metadata.name) private metadataModel: Model<MetadataDocument>,
-    @InjectModel(ChatSession.name) private chatSessionModel: Model<ChatSessionDocument>,
-    @InjectModel(DocumentFile.name) private documentFileModel: Model<DocumentFile>,
+    @InjectModel(ChatSession.name)
+    private chatSessionModel: Model<ChatSessionDocument>,
+    @InjectModel(DocumentFile.name)
+    private documentFileModel: Model<DocumentFile>,
     @InjectModel(Message.name) private messageModel: Model<MessageDocument>,
-    @InjectModel(CacheAnswer.name) private cacheAnswerModel: Model<CacheAnswerDocument>,
-  ) { }
+    @InjectModel(CacheAnswer.name)
+    private cacheAnswerModel: Model<CacheAnswerDocument>,
+  ) {}
 
   private genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
   private groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
 
   async findVictim(courseId: string) {
-    const sorts = await this.cacheAnswerModel.find({ courseId }).sort({ hit: 1, lastHitAt: 1 }).exec();
+    const sorts = await this.cacheAnswerModel
+      .find({ courseId })
+      .sort({ hit: 1, lastHitAt: 1 })
+      .exec();
     const victim = sorts[0];
     return victim;
   }
 
-  async addCacheAnswer(courseId: string, question: string, answer: string, summary: string) {
+  async addCacheAnswer(
+    courseId: string,
+    question: string,
+    answer: string,
+    summary: string,
+  ) {
     const check = await this.cacheAnswerModel.find({ courseId }).exec();
     if (check.length >= 30) {
       const victim = await this.findVictim(courseId);
@@ -98,21 +112,24 @@ export class ChatService {
       },
       {
         $match: {
-          score: { $gte: 0.80 },
-        }
-      }
+          score: { $gte: 0.8 },
+        },
+      },
     ]);
     console.log('cache check result', result[0]?.score);
     if (result.length > 0) {
       const isStale = await this.documentFileModel.exists({
         courseId: courseId,
-        updatedAt: { $gt: result[0].lastHitAt }
+        updatedAt: { $gt: result[0].lastHitAt },
       });
       if (isStale) {
         await this.cacheAnswerModel.findByIdAndDelete(result[0]._id);
         return null;
       }
-      const check = await this.checkSimilarQuestion(question, result[0].question);
+      const check = await this.checkSimilarQuestion(
+        question,
+        result[0].question,
+      );
       console.log('similarity check result', check);
       if (!check) return null;
       return result[0];
@@ -120,7 +137,12 @@ export class ChatService {
     return null;
   }
 
-  async checkSimilarQuestion(question: string, questionCache: string, retries: number = 5, delay: number = 1000) {
+  async checkSimilarQuestion(
+    question: string,
+    questionCache: string,
+    retries: number = 5,
+    delay: number = 1000,
+  ) {
     try {
       const model = this.genAI.getGenerativeModel({
         model: 'gemini-2.5-flash-lite',
@@ -159,12 +181,16 @@ export class ChatService {
         contents: [
           {
             role: 'user',
-            parts: [{ text: `Câu hỏi mới: ${question}\nCâu hỏi đã lưu trong cache: ${questionCache}` }]
-          }
+            parts: [
+              {
+                text: `Câu hỏi mới: ${question}\nCâu hỏi đã lưu trong cache: ${questionCache}`,
+              },
+            ],
+          },
         ],
         generationConfig: {
           temperature: 0.1,
-        }
+        },
       });
       const result = checkResponse.response.text();
       const resultJson = JSON.parse(result);
@@ -172,27 +198,44 @@ export class ChatService {
     } catch (error: any) {
       if (error.status === 503 && retries > 0) {
         console.warn(`Server lag, đang thử lại sau ${delay}ms...`);
-        await new Promise(res => setTimeout(res, delay));
-        return this.checkSimilarQuestion(question, questionCache, retries - 1, 1000);
+        await new Promise((res) => setTimeout(res, delay));
+        return this.checkSimilarQuestion(
+          question,
+          questionCache,
+          retries - 1,
+          1000,
+        );
       } else return false;
     }
   }
 
   async getShortTermMess(chatSessionID: string) {
-    let shortTermMessages = await this.getMessagesBySession(chatSessionID, 0, 10);
-    let shortTermMess = shortTermMessages.map((m) => {
-      if (m.type === MessageType.USER) return 'user: ' + m.contextContent;
-      else return 'bot: ' + m.summary;
-    }).join('\n');
+    const shortTermMessages = await this.getMessagesBySession(
+      chatSessionID,
+      0,
+      10,
+    );
+    const shortTermMess = shortTermMessages
+      .map((m) => {
+        if (m.type === MessageType.USER) return 'user: ' + m.contextContent;
+        else return 'bot: ' + m.summary;
+      })
+      .join('\n');
     return shortTermMess;
   }
 
   async summaryLongTermMess(chatSessionID: string) {
-    let longTermMessages = await this.getMessagesBySession(chatSessionID, 11, 20);
-    let longTermMess = longTermMessages.map((m) => {
-      if (m.type === MessageType.USER) return 'user: ' + m.contextContent;
-      else return 'bot: ' + m.summary;
-    }).join('\n');
+    const longTermMessages = await this.getMessagesBySession(
+      chatSessionID,
+      11,
+      20,
+    );
+    let longTermMess = longTermMessages
+      .map((m) => {
+        if (m.type === MessageType.USER) return 'user: ' + m.contextContent;
+        else return 'bot: ' + m.summary;
+      })
+      .join('\n');
     if (longTermMess.length > 1000) {
       longTermMess = await this.summaryContext(longTermMess);
     }
@@ -213,7 +256,9 @@ export class ChatService {
 
   async deleteChatSession(chatSessionID: string) {
     const session = await this.chatSessionModel.findById(chatSessionID).exec();
-    if (!session) { return false }
+    if (!session) {
+      return false;
+    }
     await Promise.all([
       this.chatSessionModel.findByIdAndDelete(chatSessionID).exec(),
       this.messageModel.deleteMany({ sessionId: chatSessionID }).exec(),
@@ -246,7 +291,7 @@ export class ChatService {
     if (!session) {
       throw new NotFoundException('Chat session not found');
     }
-    let msgs = await this.messageModel
+    const msgs = await this.messageModel
       .find({ sessionId })
       .sort({ createdAt: -1 })
       .skip(start)
@@ -452,7 +497,7 @@ export class ChatService {
       });
       const result = summaryResponse.choices[0].message.content;
       return result;
-    } catch (error) {
+    } catch {
       const model = this.genAI.getGenerativeModel({
         model: 'gemini-2.5-flash-lite',
         systemInstruction: `
@@ -473,12 +518,16 @@ export class ChatService {
           contents: [
             {
               role: 'user',
-              parts: [{ text: `--- HỘI THOẠI ---\n${mess}\n--- TÓM TẮT NGỮ CẢNH ---` }]
-            }
+              parts: [
+                {
+                  text: `--- HỘI THOẠI ---\n${mess}\n--- TÓM TẮT NGỮ CẢNH ---`,
+                },
+              ],
+            },
           ],
           generationConfig: {
             temperature: 0.1,
-          }
+          },
         });
       } catch (fallbackError) {
         console.error('summaryContext failed', fallbackError);
@@ -491,7 +540,12 @@ export class ChatService {
     }
   }
 
-  async rewriteQuestion(question: string, context: string, retries: number = 6, delay: number = 1000) {
+  async rewriteQuestion(
+    question: string,
+    context: string,
+    retries: number = 6,
+    delay: number = 1000,
+  ) {
     try {
       const model = await this.groq.chat.completions.create({
         messages: [
@@ -540,7 +594,7 @@ export class ChatService {
       });
       const result = model.choices[0].message.content;
       return result;
-    } catch (error) {
+    } catch {
       try {
         const model = this.genAI.getGenerativeModel({
           model: 'gemini-2.5-flash-lite',
@@ -569,7 +623,7 @@ export class ChatService {
             YÊU CẦU ĐẦU RA: Chỉ trả về đúng duy nhất chuỗi kết quả truy vấn cuối cùng. Không giải thích, không thêm ký tự đặc biệt, không bọc dấu ngoặc kép.
           `,
         });
-        let newPrompt = `
+        const newPrompt = `
         Tóm tắt hội thoại lịch sử: ${context}
         Câu hỏi hiện tại của người dùng: "${question}"
         `;
@@ -578,7 +632,7 @@ export class ChatService {
       } catch (error: any) {
         if (error.status === 503 && retries > 0) {
           console.warn(`Server lag, đang thử lại sau ${delay}ms...`);
-          await new Promise(res => setTimeout(res, delay));
+          await new Promise((res) => setTimeout(res, delay));
           return this.rewriteQuestion(question, context, retries - 1, 1000);
         } else {
           console.warn(
@@ -591,7 +645,12 @@ export class ChatService {
     }
   }
 
-  async classifyQuestion(question: string, courseId: string, retries: number = 5, delay: number = 1000) {
+  async classifyQuestion(
+    question: string,
+    courseId: string,
+    retries: number = 5,
+    delay: number = 1000,
+  ) {
     try {
       const context = await this.getContext(question, courseId);
       const model = await this.groq.chat.completions.create({
@@ -640,7 +699,7 @@ export class ChatService {
       });
       const result = model.choices[0].message.content;
       return JSON.parse(result);
-    } catch (error: any) {
+    } catch {
       try {
         const context = await this.getContext(question, courseId);
         const model = this.genAI.getGenerativeModel({
@@ -685,14 +744,19 @@ export class ChatService {
           Câu hỏi người dùng: ${question}
         `;
         const result = await model.generateContent({
-          contents: [{ role: 'user', parts: [{ text: prompt }] }]
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
         });
         return JSON.parse(result.response.text());
       } catch (error: any) {
         if (error.status == 503 && retries > 0) {
           console.warn(`Server lag, đang thử lại sau ${delay}ms...`);
-          await new Promise(res => setTimeout(res, delay));
-          return this.classifyQuestion(question, courseId, retries - 1, delay * 2);
+          await new Promise((res) => setTimeout(res, delay));
+          return this.classifyQuestion(
+            question,
+            courseId,
+            retries - 1,
+            delay * 2,
+          );
         }
         console.error('classifyQuestion failed', error);
         throw new ServiceUnavailableException(LLM_UNAVAILABLE_MESSAGE, {
@@ -713,7 +777,7 @@ export class ChatService {
 
   async getVector(question, courseId, k: number = 8) {
     const keywordResults = await this.queryKeyword(question, courseId, k);
-    return keywordResults
+    return keywordResults;
   }
 
   async general(question: string, context: string) {
@@ -775,7 +839,13 @@ export class ChatService {
     return this.callLLM(prompt);
   }
 
-  async reasoning(question: string, context: string, courseId: string, retries: number = 5, delay: number = 1000) {
+  async reasoning(
+    question: string,
+    context: string,
+    courseId: string,
+    retries: number = 5,
+    delay: number = 1000,
+  ) {
     try {
       const chunks = await this.getContext(question, courseId);
       const model = this.genAI.getGenerativeModel({
@@ -824,12 +894,19 @@ export class ChatService {
               },
               {
                 name: 'finalAnswer',
-                description: 'Gọi hàm này khi muốn đưa về câu trả lời cuối cùng',
+                description:
+                  'Gọi hàm này khi muốn đưa về câu trả lời cuối cùng',
                 parameters: {
                   type: SchemaType.OBJECT,
                   properties: {
-                    answer: { type: SchemaType.STRING, description: 'Câu trả lời <= 500 ký tự', },
-                    summary: { type: SchemaType.STRING, description: 'Câu trả lời tóm tắt <= 200 ký tự' },
+                    answer: {
+                      type: SchemaType.STRING,
+                      description: 'Câu trả lời <= 500 ký tự',
+                    },
+                    summary: {
+                      type: SchemaType.STRING,
+                      description: 'Câu trả lời tóm tắt <= 200 ký tự',
+                    },
                   },
                   required: ['answer', 'summary'],
                 },
@@ -843,14 +920,13 @@ export class ChatService {
           },
         },
       });
-      const max_step = 2;
       let memory = '';
       const chat = model.startChat();
       const conversationHistory =
         context && context.trim() !== ''
           ? context
           : 'Không có lịch sử hội thoại trước đó.';
-      let prompt = `INPUT: CÂU HỎI: ${question}\nNGỮ CẢNH HIỆN TẠI: ${chunks}\nLỊCH SỬ: ${conversationHistory}\ncourseId: ${courseId}`;
+      const prompt = `INPUT: CÂU HỎI: ${question}\nNGỮ CẢNH HIỆN TẠI: ${chunks}\nLỊCH SỬ: ${conversationHistory}\ncourseId: ${courseId}`;
       let result = await chat.sendMessage(prompt);
       const maxStep = 2;
       for (let i = 0; i < maxStep; i++) {
@@ -885,7 +961,8 @@ export class ChatService {
       }
 
       const calls = result.response.functionCalls();
-      const txtXacNhan = "\n\nKết quả có thể sai sót, vui lòng xác thực lại với giảng viên hoặc người phụ trách.";
+      const txtXacNhan =
+        '\n\nKết quả có thể sai sót, vui lòng xác thực lại với giảng viên hoặc người phụ trách.';
       if (calls && calls.length > 0) {
         const finalCall = calls.find((call) => call.name === 'finalAnswer');
         if (finalCall) {
@@ -897,7 +974,8 @@ export class ChatService {
       }
 
       if (!memory) {
-        memory = result.response.text() || "Không thể tìm thấy câu trả lời phù hợp.";
+        memory =
+          result.response.text() || 'Không thể tìm thấy câu trả lời phù hợp.';
       }
 
       return {
@@ -908,7 +986,7 @@ export class ChatService {
     } catch (error: any) {
       if (error.status === 503 && retries > 0) {
         console.warn(`Server lag, đang thử lại sau ${delay}ms...`);
-        await new Promise(res => setTimeout(res, delay));
+        await new Promise((res) => setTimeout(res, delay));
         return this.reasoning(question, context, courseId, retries - 1, 1000);
       } else {
         console.error('reasoning failed', error);
@@ -1012,7 +1090,7 @@ export class ChatService {
     } catch (error: any) {
       if (error.status === 503 && retries > 0) {
         console.warn(`Server lag, đang thử lại sau ${delay}ms...`);
-        await new Promise(res => setTimeout(res, delay));
+        await new Promise((res) => setTimeout(res, delay));
         return this.callLLM(prompt, retries - 1, 1000);
       } else {
         console.error('callLLM failed', error);

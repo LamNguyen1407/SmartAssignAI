@@ -1,4 +1,3 @@
-import { ChatSessionSchema } from 'src/model/schemas/chatSession.schema';
 // import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
 import { ChatService } from './chat.service';
 import {
@@ -6,7 +5,6 @@ import {
   Get,
   Post,
   Body,
-  Patch,
   Param,
   Delete,
   UploadedFile,
@@ -18,11 +16,10 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { CreateQuestionDto } from 'src/model/dtos/chat/createQuestion.dto';
-import FormData = require('form-data');
+import * as FormData from 'form-data';
 import axios from 'axios';
 import { MessageType } from 'src/interface/type';
 import { CreateChatSessionDto } from 'src/model/dtos/chat/createChatSession.dto';
-import { AuthGuard } from '@nestjs/passport';
 import { AuthJwtGuard } from '../guards/jwt.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
@@ -30,7 +27,7 @@ import { Role } from 'src/model/schemas/user.schema';
 
 @Controller('chat')
 export class ChatController {
-  constructor(private readonly chatService: ChatService) { }
+  constructor(private readonly chatService: ChatService) {}
 
   @UseGuards(AuthJwtGuard, RolesGuard)
   @Post('semantic-chunk')
@@ -107,7 +104,8 @@ export class ChatController {
       chatSessionID,
       req.user.userId,
     );
-    const chatSession = await this.chatService.getChatSessionByID(chatSessionID);
+    const chatSession =
+      await this.chatService.getChatSessionByID(chatSessionID);
     return {
       message: 'Chat session get successfully',
       data: chatSession,
@@ -138,17 +136,35 @@ export class ChatController {
           req.user.userId,
         );
       }
-      let chatSessionID = createQuestion.chatSessionID
+      const chatSessionID = createQuestion.chatSessionID
         ? createQuestion.chatSessionID
-        : (await this.chatService.createChatSession(createQuestion.question, createQuestion.courseId, req.user.userId,))._id.toString();
-      let shortTermMess = await this.chatService.getShortTermMess(chatSessionID);
-      let question = createQuestion.question
-      if (shortTermMess) question = await this.chatService.rewriteQuestion(createQuestion.question, shortTermMess);
-      let intent = await this.chatService.classifyQuestion(question, createQuestion.courseId);
+        : (
+            await this.chatService.createChatSession(
+              createQuestion.question,
+              createQuestion.courseId,
+              req.user.userId,
+            )
+          )._id.toString();
+      const shortTermMess =
+        await this.chatService.getShortTermMess(chatSessionID);
+      let question = createQuestion.question;
+      if (shortTermMess)
+        question = await this.chatService.rewriteQuestion(
+          createQuestion.question,
+          shortTermMess,
+        );
+      const intent = await this.chatService.classifyQuestion(
+        question,
+        createQuestion.courseId,
+      );
       console.log(question);
       console.log(intent);
       let hit = null;
-      if (intent['intent'] !== 'PROBLEM_SOLVING') hit = await this.chatService.checkCache(question, createQuestion.courseId);
+      if (intent['intent'] !== 'PROBLEM_SOLVING')
+        hit = await this.chatService.checkCache(
+          question,
+          createQuestion.courseId,
+        );
       let answer = {
         answer: '',
         summary: '',
@@ -157,17 +173,27 @@ export class ChatController {
         answer = {
           answer: hit.answer,
           summary: hit.summary,
-        }
+        };
         await this.chatService.updateCacheHit(hit._id);
       } else {
-        let longTermMess = await this.chatService.summaryLongTermMess(chatSessionID);
-        let history = `10 tin nhắn gần nhất: ${shortTermMess}\nNgữ cảnh 10 tin nhắn tiếp theo đã tóm tắt: ${longTermMess}`;
-        answer = await this.chatService.switchIntent({ intent: intent['intent'], question, level: intent['level'] }, history, createQuestion.courseId);
+        const longTermMess =
+          await this.chatService.summaryLongTermMess(chatSessionID);
+        const history = `10 tin nhắn gần nhất: ${shortTermMess}\nNgữ cảnh 10 tin nhắn tiếp theo đã tóm tắt: ${longTermMess}`;
+        answer = await this.chatService.switchIntent(
+          { intent: intent['intent'], question, level: intent['level'] },
+          history,
+          createQuestion.courseId,
+        );
         console.log('answer');
         console.log(typeof answer);
         // Lỗi LLM giờ là ServiceUnavailableException, nên answer ở đây luôn là câu trả lời thật.
         if (intent['intent'] !== 'PROBLEM_SOLVING' && answer.answer) {
-          await this.chatService.addCacheAnswer(createQuestion.courseId, question, answer.answer, answer.summary);
+          await this.chatService.addCacheAnswer(
+            createQuestion.courseId,
+            question,
+            answer.answer,
+            answer.summary,
+          );
         }
       }
       await this.chatService.createMessage({
@@ -225,9 +251,15 @@ export class ChatController {
   @UseGuards(AuthJwtGuard, RolesGuard)
   @Post('/test-chunk')
   @Roles(Role.ADMIN)
-  async testChunk(@Body() body: { courseId: string, question: string, k: number }) {
-    const res = await this.chatService.getVector(body.question, body.courseId, body.k);
-    return res
+  async testChunk(
+    @Body() body: { courseId: string; question: string; k: number },
+  ) {
+    const res = await this.chatService.getVector(
+      body.question,
+      body.courseId,
+      body.k,
+    );
+    return res;
   }
 
   @UseGuards(AuthJwtGuard)
@@ -237,7 +269,9 @@ export class ChatController {
       body.chatSessionID,
       req.user.userId,
     );
-    const deletedSession = await this.chatService.deleteChatSession(body.chatSessionID);
+    const deletedSession = await this.chatService.deleteChatSession(
+      body.chatSessionID,
+    );
     if (!deletedSession) {
       return {
         message: 'ChatSession not found',

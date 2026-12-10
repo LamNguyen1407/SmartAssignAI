@@ -6,11 +6,13 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, isObjectIdOrHexString } from 'mongoose';
 import { CreateCourseDto } from 'src/model/dtos/course/createCourse.dto';
-import { UpdateCourseDto } from 'src/model/dtos/course/updateCourse.dto';
 import { Course, CourseDocument } from 'src/model/schemas/course.schema';
 import { DocumentFile } from 'src/model/schemas/document.schema';
 import { Metadata, MetadataDocument } from 'src/model/schemas/metadata.schema';
-import { ChatSession, ChatSessionDocument } from "src/model/schemas/chatSession.schema";
+import {
+  ChatSession,
+  ChatSessionDocument,
+} from 'src/model/schemas/chatSession.schema';
 import { Message } from 'src/model/schemas/message.schema';
 
 @Injectable()
@@ -26,7 +28,7 @@ export class CourseService {
     private readonly chatSessionModel: Model<ChatSessionDocument>,
     @InjectModel(Message.name)
     private readonly messageModel: Model<Message>,
-  ) { }
+  ) {}
   async create(createCourseDto: CreateCourseDto) {
     const createdCourse = new this.courseModel(createCourseDto);
     return await createdCourse.save();
@@ -69,8 +71,11 @@ export class CourseService {
       throw new BadRequestException('Môn học này đang có tài liệu');
     }
     try {
-      const sessions = await this.chatSessionModel.find({ courseId: id }).select('_id').exec();
-      const sessionIds = sessions.map(s => s._id);
+      const sessions = await this.chatSessionModel
+        .find({ courseId: id })
+        .select('_id')
+        .exec();
+      const sessionIds = sessions.map((s) => s._id);
       return await Promise.all([
         this.courseModel.findByIdAndDelete(id).exec(),
         this.chatSessionModel.deleteMany({ courseId: id }).exec(),
@@ -82,34 +87,38 @@ export class CourseService {
   }
 
   async getCourseWithFiles() {
-    return await this.courseModel.aggregate([
-      {
-        $lookup: {
-          from: 'documentfiles',
-          let: { course_id_str: { $toString: '$_id' } },
-          pipeline: [
-            {
-              $match: {
-                $expr: {
-                  $eq: ['$courseId', '$$course_id_str']
-                }
-              }
-            }
-          ],
-          as: 'fileList'
-        }
-      },
-      {
-        $addFields: {
-          totalFiles: { $size: "$fileList" }
-        }
-      }
-    ]).exec();
+    return await this.courseModel
+      .aggregate([
+        {
+          $lookup: {
+            from: 'documentfiles',
+            let: { course_id_str: { $toString: '$_id' } },
+            pipeline: [
+              {
+                $match: {
+                  $expr: {
+                    $eq: ['$courseId', '$$course_id_str'],
+                  },
+                },
+              },
+            ],
+            as: 'fileList',
+          },
+        },
+        {
+          $addFields: {
+            totalFiles: { $size: '$fileList' },
+          },
+        },
+      ])
+      .exec();
   }
 
   async deleteFile(id: string) {
     const file = await this.fileModel.findById(id).exec();
-    if (!file) { return false }
+    if (!file) {
+      return false;
+    }
     await Promise.all([
       this.fileModel.findByIdAndDelete(id).exec(),
       this.metaModel.deleteMany({ fileId: id }).exec(),

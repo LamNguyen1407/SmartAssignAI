@@ -5,7 +5,7 @@ export type ChatSessionDocument = ChatSession & Document;
 
 @Schema({ timestamps: true })
 export class ChatSession {
-  @Prop({ required: true, type: mongoose.Types.ObjectId, ref: "Course" })
+  @Prop({ required: true, type: mongoose.Types.ObjectId, ref: 'Course' })
   courseId: string;
 
   @Prop({ type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true })

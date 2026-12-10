@@ -8,14 +8,12 @@ import { RolesGuard } from 'src/common/guards/roles.guard';
 
 @Controller('user')
 export class UserController {
-  constructor(private readonly userService: UserService) { }
+  constructor(private readonly userService: UserService) {}
 
   @UseGuards(AuthJwtGuard, RolesGuard)
   @Get('/allUser')
   @Roles(Role.ADMIN)
-  async getAllUser(
-    @Req() req: any
-  ) {
+  async getAllUser(@Req() req: any) {
     const res = await this.userService.getAllUser(req.user.userId);
     return res;
   }
@@ -23,27 +21,21 @@ export class UserController {
   @UseGuards(AuthJwtGuard, RolesGuard)
   @Post('/')
   @Roles(Role.ADMIN)
-  async updateUser(
-    @Body() userSignUpDto: any
-  ) {
+  async updateUser(@Body() userSignUpDto: any) {
     return await this.userService.createUser(userSignUpDto);
   }
 
   @UseGuards(AuthJwtGuard, RolesGuard)
   @Patch('/')
   @Roles(Role.ADMIN)
-  async editUser(
-    @Body() userEditDto: any
-  ) {
+  async editUser(@Body() userEditDto: any) {
     return await this.userService.editUser(userEditDto);
   }
 
   @UseGuards(AuthJwtGuard, RolesGuard)
   @Delete('/')
   @Roles(Role.ADMIN)
-  async deleteUser(
-    @Body() userData: any
-  ) {
+  async deleteUser(@Body() userData: any) {
     return await this.userService.deleteUser(userData);
   }
 }

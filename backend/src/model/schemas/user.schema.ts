@@ -1,17 +1,16 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
 
-
 export enum Gender {
   MALE = 'male',
   FEMALE = 'female',
-  OTHER = 'other'
+  OTHER = 'other',
 }
 
 export enum Role {
   USER = 'user',
   ADMIN = 'admin',
-  LECTURE = 'lecture'
+  LECTURE = 'lecture',
 }
 
 @Schema({ timestamps: true })
@@ -48,7 +47,6 @@ export class User extends Document {
 
   @Prop({ default: false })
   isEmailVerified: boolean;
-
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);

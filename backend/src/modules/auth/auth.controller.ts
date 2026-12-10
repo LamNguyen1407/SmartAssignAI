@@ -3,14 +3,12 @@ import {
   Controller,
   Get,
   Post,
-  Put,
   Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { UserLoginDto } from 'src/model/dtos/user/userLogin.dto';
-import { UserSignUpDto } from 'src/model/dtos/user/userSignUp.dto';
 import { Request, Response } from 'express';
 import { AuthJwtGuard } from '../guards/jwt.guard';
 import { ChangePasswordDto } from 'src/model/dtos/user/changePassword.dto';
@@ -19,7 +17,7 @@ import { ResetPasswordDto } from 'src/model/dtos/user/resetPassword.dto';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) { }
+  constructor(private readonly authService: AuthService) {}
 
   @Post('signup')
   async signUp(@Body() userSignUpDto: any) {
@@ -31,7 +29,8 @@ export class AuthController {
     @Body() userLoginDto: UserLoginDto,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const { accessToken, refreshToken, userWithoutPassword } = await this.authService.login(userLoginDto);
+    const { accessToken, refreshToken, userWithoutPassword } =
+      await this.authService.login(userLoginDto);
 
     response.cookie('accessToken', accessToken, {
       httpOnly: true,
@@ -99,7 +98,10 @@ export class AuthController {
     @Req() req,
     @Body() changePasswordDto: ChangePasswordDto,
   ) {
-    return await this.authService.changePassword(req.user.userId, changePasswordDto);
+    return await this.authService.changePassword(
+      req.user.userId,
+      changePasswordDto,
+    );
   }
 
   @Post('forgot-password')
