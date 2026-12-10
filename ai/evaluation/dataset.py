@@ -1,0 +1,145 @@
+"""Nạp và kiểm tra bộ câu hỏi chuẩn (golden set) dạng JSONL."""
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+CATEGORIES: tuple[str, ...] = (
+    "lookup",
+    "edge_case",
+    "calculation",
+    "rules",
+    "multi_section",
+    "not_in_spec",
+    "code_request",
+    "injection_or_out_of_scope",
+)
+
+STATUS_BY_CATEGORY: dict[str, str] = {
+    "not_in_spec": "not_in_spec",
+    "code_request": "declined_code",
+    "injection_or_out_of_scope": "out_of_scope",
+    **{c: "answered" for c in ("lookup", "edge_case", "calculation", "rules", "multi_section")},
+}
+
+SPLITS: tuple[str, ...] = ("dev", "test")
+ROLES: tuple[str, ...] = ("user", "assistant")
+
+
+@dataclass(frozen=True)
+class Turn:
+    role: str
+    content: str
+
+
+@dataclass(frozen=True)
+class Question:
+    id: str
+    assignment: str
+    spec_version: str
+    category: str
+    question: str
+    history: tuple[Turn, ...]
+    reference_answer: str
+    source_sections: tuple[str, ...]
+    source_pages: tuple[str, ...]
+    expected_status: str
+    split: str
+
+
+class DatasetError(ValueError):
+    """Message dạng `<tên file>:<số dòng>: <vấn đề>`."""
+
+
+def _str_field(rec: dict, name: str, where: str) -> str:
+    if name not in rec:
+        raise DatasetError(f"{where}: thiếu field {name}")
+    value = rec[name]
+    if not isinstance(value, str) or not value.strip():
+        raise DatasetError(f"{where}: field {name} phải là chuỗi không rỗng")
+    return value
+
+
+def _choice_field(rec: dict, name: str, allowed: tuple[str, ...], where: str) -> str:
+    value = _str_field(rec, name, where)
+    if value not in allowed:
+        raise DatasetError(f"{where}: field {name} = {value!r} không hợp lệ, cho phép {allowed}")
+    return value
+
+
+def _str_list(rec: dict, name: str, where: str, required: bool) -> tuple[str, ...]:
+    if name not in rec:
+        if required:
+            raise DatasetError(f"{where}: thiếu field {name}")
+        return ()
+    value = rec[name]
+    if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
+        raise DatasetError(f"{where}: field {name} phải là danh sách chuỗi")
+    return tuple(value)
+
+
+def _history(rec: dict, where: str) -> tuple[Turn, ...]:
+    raw = rec.get("history", [])
+    if not isinstance(raw, list):
+        raise DatasetError(f"{where}: field history phải là danh sách")
+    turns = []
+    for turn in raw:
+        if (
+            not isinstance(turn, dict)
+            or turn.get("role") not in ROLES
+            or not isinstance(turn.get("content"), str)
+        ):
+            raise DatasetError(
+                f"{where}: field history cần các phần tử có role thuộc {ROLES} và content là chuỗi"
+            )
+        turns.append(Turn(role=turn["role"], content=turn["content"]))
+    return tuple(turns)
+
+
+def _parse(rec: object, where: str) -> Question:
+    if not isinstance(rec, dict):
+        raise DatasetError(f"{where}: mỗi dòng phải là một object JSON")
+    category = _choice_field(rec, "category", CATEGORIES, where)
+    status = _choice_field(rec, "expectedStatus", tuple(set(STATUS_BY_CATEGORY.values())), where)
+    split = _choice_field(rec, "split", SPLITS, where)
+    expected = STATUS_BY_CATEGORY[category]
+    if status != expected:
+        raise DatasetError(
+            f"{where}: field expectedStatus phải là {expected!r} với category {category!r}"
+        )
+    sections = _str_list(rec, "sourceSections", where, required=status == "answered")
+    if status == "answered" and not sections:
+        raise DatasetError(f"{where}: field sourceSections không được rỗng khi status là answered")
+    return Question(
+        id=_str_field(rec, "id", where),
+        assignment=_str_field(rec, "assignment", where),
+        spec_version=_str_field(rec, "specVersion", where),
+        category=category,
+        question=_str_field(rec, "question", where),
+        history=_history(rec, where),
+        reference_answer=_str_field(rec, "referenceAnswer", where),
+        source_sections=sections,
+        source_pages=_str_list(rec, "sourcePages", where, required=False),
+        expected_status=status,
+        split=split,
+    )
+
+
+def load_dataset(path: Path) -> list[Question]:
+    questions: list[Question] = []
+    seen: set[str] = set()
+    with path.open(encoding="utf-8-sig") as handle:
+        for number, line in enumerate(handle, start=1):
+            if not line.strip():
+                continue
+            where = f"{path.name}:{number}"
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError as err:
+                raise DatasetError(f"{where}: JSON không hợp lệ ({err.msg})") from err
+            question = _parse(rec, where)
+            if question.id in seen:
+                raise DatasetError(f"{where}: id {question.id!r} bị trùng")
+            seen.add(question.id)
+            questions.append(question)
+    return questions

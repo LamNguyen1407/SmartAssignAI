@@ -24,6 +24,7 @@ Chủ repo quyết định ngày 2026-12-10: mọi thay đổi code đi qua chu�
 
 - backend: `cd backend && npx eslint "{src,apps,libs,test}/**/*.ts"` (không dùng `npm run lint` vì script đó có `--fix`), `npm test`, `npm run build`
 - frontend: `cd frontend && npx tsc --noEmit`, `npm run build`. Frontend chưa có test runner; cho tới khi có thì kiểm tra thêm bằng UI thật.
+- ai: `cd ai && .venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/pytest`
 - Code frontend theo skill `frontend-best-practices`.
 
 ## Luật riêng của repo

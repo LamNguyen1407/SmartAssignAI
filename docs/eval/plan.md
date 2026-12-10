@@ -37,7 +37,7 @@ Thêm khoảng 15 hội thoại nhiều lượt (câu sau phụ thuộc câu tr�
 
 Thêm một tập khoảng 40 khối code có nhãn "lời giải của đề" hoặc "minh hoạ hợp lệ", tự viết trên đề mẫu, để chỉnh ngưỡng và đo bộ chặn code.
 
-**Mỗi dòng dữ liệu:** `id`, `assignment`, `specVersion`, `category`, `question`, `history` (nếu có), `referenceAnswer`, `sourcePages[]`, `expectedStatus`.
+**Mỗi dòng dữ liệu:** `id`, `assignment`, `specVersion`, `category`, `question`, `history` (nếu có), `referenceAnswer`, `sourceSections[]` (số mục của đề, bắt buộc khi `expectedStatus` là `answered`), `sourcePages[]` (chỉ cho đề có trang), `expectedStatus`, `split` (`dev`/`test`).
 
 **Ai viết:** hai thành viên, mỗi câu do người này viết và người kia kiểm tra với đề. Nếu có câu hỏi thật từ forum môn học thì ưu tiên dùng và ghi nguồn.
 
