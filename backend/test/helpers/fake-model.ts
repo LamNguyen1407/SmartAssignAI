@@ -63,6 +63,11 @@ export function fakeModel(docs: Doc[] = []) {
   Model.deleteMany = jest.fn((filter) =>
     query({ deletedCount: remove((doc) => matches(doc, filter)).length }),
   );
+  Model.create = jest.fn(async (data: Doc) => {
+    const doc = { _id: new Types.ObjectId().toHexString(), ...data };
+    docs.push(doc);
+    return { ...doc, toObject: () => ({ ...doc }) };
+  });
   Model.aggregate = jest.fn(() => query([]));
   Model.insertMany = jest.fn(async (items: Doc[]) => items);
   return Model;

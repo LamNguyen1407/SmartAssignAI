@@ -43,7 +43,20 @@ export class AuthService {
         }
         //hash password before saving (omitted for brevity)
         const hashPassword = await bcrypt.hash(password, 10);
-        return this.userModel.create({ ...userSignUpDto, password: hashPassword });
+        // Chỉ nhận field người dùng tự khai; role, isActive, isEmailVerified để schema đặt mặc định.
+        const { name, gender, phoneNumber, avatarUrl, dateOfBirth } = userSignUpDto;
+        const user = await this.userModel.create({
+            name,
+            username,
+            email,
+            password: hashPassword,
+            gender,
+            phoneNumber,
+            avatarUrl,
+            dateOfBirth,
+        });
+        const { password: _, ...userWithoutPassword } = user.toObject();
+        return userWithoutPassword;
     }
 
     async login(userLoginDto: UserLoginDto) {
