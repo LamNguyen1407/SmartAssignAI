@@ -19,6 +19,7 @@ describe('ChatService', () => {
     process.env.GROQ_MODEL_LARGE = 'groq-large-test';
     process.env.GROQ_MODEL_SMALL = 'groq-small-test';
     process.env.GEMINI_MODEL_LIGHT = 'gemini-light-test';
+    process.env.GEMINI_MODEL_ANSWER = 'gemini-answer-test';
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ChatService,
@@ -39,6 +40,7 @@ describe('ChatService', () => {
     delete process.env.GROQ_MODEL_LARGE;
     delete process.env.GROQ_MODEL_SMALL;
     delete process.env.GEMINI_MODEL_LIGHT;
+    delete process.env.GEMINI_MODEL_ANSWER;
     jest.restoreAllMocks();
   });
 
@@ -109,13 +111,161 @@ describe('ChatService', () => {
 
       await service.rewriteQuestion('q', 'ctx');
 
-      const calls = log.mock.calls.filter(([m]) =>
-        String(m).startsWith('llm_call'),
+      expect(llmLines(log)).toEqual([
+        'llm_call role=rewrite requested=groq-large-test served=groq-large-test',
+      ]);
+    });
+
+    const gemini = (text: string) => ({
+      response: { modelVersion: 'served-gemini', text: () => text },
+    });
+    const geminiModel = (text: string) =>
+      getGenerativeModel.mockReturnValue({
+        generateContent: jest.fn().mockResolvedValue(gemini(text)),
+      });
+    const llmLines = (log: jest.SpyInstance) =>
+      log.mock.calls
+        .map(([m]) => String(m))
+        .filter((m) => m.startsWith('llm_call'));
+
+    it('checkSimilarQuestion asks the light Gemini model and logs cache_check', async () => {
+      const log = jest.spyOn(Logger.prototype, 'log').mockImplementation();
+      geminiModel('{"check": true}');
+
+      await expect(service.checkSimilarQuestion('a', 'b')).resolves.toBe(true);
+
+      expect(getGenerativeModel).toHaveBeenCalledWith(
+        expect.objectContaining({ model: 'gemini-light-test' }),
       );
-      expect(calls).toHaveLength(1);
-      expect(String(calls[0][0])).toMatch(
-        /^llm_call role=rewrite requested=groq-large-test/,
+      expect(llmLines(log)).toEqual([
+        'llm_call role=cache_check requested=gemini-light-test served=served-gemini',
+      ]);
+    });
+
+    it('summaryContext logs the summary role for the Groq call', async () => {
+      const log = jest.spyOn(Logger.prototype, 'log').mockImplementation();
+      groqCreate.mockResolvedValue({
+        model: 'served-groq',
+        choices: [{ message: { content: 'summary' } }],
+      });
+
+      await service.summaryContext('conversation');
+
+      expect(llmLines(log)).toEqual([
+        'llm_call role=summary requested=groq-small-test served=served-groq',
+      ]);
+    });
+
+    it('summaryContext logs the summary role for the Gemini fallback', async () => {
+      const log = jest.spyOn(Logger.prototype, 'log').mockImplementation();
+      groqCreate.mockRejectedValue(new Error('groq down'));
+      geminiModel('summary');
+
+      await service.summaryContext('conversation');
+
+      expect(llmLines(log)).toEqual([
+        'llm_call role=summary requested=gemini-light-test served=served-gemini',
+      ]);
+    });
+
+    it('rewriteQuestion logs the rewrite role for the Gemini fallback', async () => {
+      const log = jest.spyOn(Logger.prototype, 'log').mockImplementation();
+      groqCreate.mockRejectedValue(new Error('groq down'));
+      geminiModel('from gemini');
+
+      await service.rewriteQuestion('q', 'ctx');
+
+      expect(llmLines(log)).toEqual([
+        'llm_call role=rewrite requested=gemini-light-test served=served-gemini',
+      ]);
+    });
+
+    describe('classifyQuestion', () => {
+      beforeEach(() => {
+        jest.spyOn(service, 'getContext').mockResolvedValue('ctx' as never);
+      });
+
+      it('asks the large Groq model and logs classify', async () => {
+        const log = jest.spyOn(Logger.prototype, 'log').mockImplementation();
+        groqCreate.mockResolvedValue({
+          model: 'served-groq',
+          choices: [
+            { message: { content: '{"intent":"GENERAL","level":"NULL"}' } },
+          ],
+        });
+
+        await expect(service.classifyQuestion('q', 'c')).resolves.toEqual({
+          intent: 'GENERAL',
+          level: 'NULL',
+        });
+
+        expect(groqCreate).toHaveBeenCalledWith(
+          expect.objectContaining({ model: 'groq-large-test' }),
+        );
+        expect(llmLines(log)).toEqual([
+          'llm_call role=classify requested=groq-large-test served=served-groq',
+        ]);
+      });
+
+      it('falls back to the light Gemini model and logs classify', async () => {
+        const log = jest.spyOn(Logger.prototype, 'log').mockImplementation();
+        groqCreate.mockRejectedValue(new Error('groq down'));
+        geminiModel('{"intent":"GENERAL","level":"NULL"}');
+
+        await service.classifyQuestion('q', 'c');
+
+        expect(getGenerativeModel).toHaveBeenCalledWith(
+          expect.objectContaining({ model: 'gemini-light-test' }),
+        );
+        expect(llmLines(log)).toEqual([
+          'llm_call role=classify requested=gemini-light-test served=served-gemini',
+        ]);
+      });
+    });
+
+    it('reasoning asks the answer Gemini model and logs reasoning', async () => {
+      const log = jest.spyOn(Logger.prototype, 'log').mockImplementation();
+      jest.spyOn(service, 'getContext').mockResolvedValue('ctx' as never);
+      const sendMessage = jest.fn().mockResolvedValue({
+        response: {
+          modelVersion: 'served-gemini',
+          functionCalls: () => [
+            { name: 'finalAnswer', args: { answer: 'a', summary: 's' } },
+          ],
+        },
+      });
+      getGenerativeModel.mockReturnValue({
+        startChat: () => ({ sendMessage }),
+      });
+
+      await expect(service.reasoning('q', '', 'c')).resolves.toEqual({
+        answer: 'a',
+        summary: 's',
+      });
+
+      expect(getGenerativeModel).toHaveBeenCalledWith(
+        expect.objectContaining({ model: 'gemini-answer-test' }),
       );
+      expect(llmLines(log)).toEqual([
+        'llm_call role=reasoning requested=gemini-answer-test served=served-gemini',
+      ]);
+    });
+
+    it('callLLM asks the answer Gemini model and logs answer', async () => {
+      const log = jest.spyOn(Logger.prototype, 'log').mockImplementation();
+      geminiModel('{"answer":"a","summary":"s"}');
+
+      await expect(service.callLLM('prompt')).resolves.toEqual({
+        answer: 'a',
+        summary: 's',
+      });
+
+      expect(getGenerativeModel).toHaveBeenCalledWith(
+        expect.objectContaining({ model: 'gemini-answer-test' }),
+      );
+      expect(llmLines(log)).toEqual([
+        'llm_call role=answer requested=gemini-answer-test served=served-gemini',
+      ]);
     });
   });
 });
