@@ -41,6 +41,10 @@ jest.mock('axios', () => ({
   default: { post: (...args) => mockAxiosPost(...args) },
 }));
 
+// Hai model Gemini phải khác tên để test phân biệt được lời gọi nhẹ và lời gọi trả lời.
+const LIGHT_MODEL = 'gemini-light-test';
+const ANSWER_MODEL = 'gemini-answer-test';
+
 const LLM_UNAVAILABLE =
   'Hệ thống đang gặp sự cố, vui lòng thử lại sau ít phút hoặc liên hệ với giảng viên phụ trách để được hỗ trợ.';
 
@@ -78,6 +82,8 @@ describe('ChatController (HTTP)', () => {
 
   beforeEach(async () => {
     process.env.JWT_SECRET = TEST_JWT_SECRET;
+    process.env.GEMINI_MODEL_LIGHT = LIGHT_MODEL;
+    process.env.GEMINI_MODEL_ANSWER = ANSWER_MODEL;
     jest.spyOn(console, 'log').mockImplementation(() => undefined);
     jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -130,6 +136,8 @@ describe('ChatController (HTTP)', () => {
 
   afterEach(async () => {
     await app.close();
+    delete process.env.GEMINI_MODEL_LIGHT;
+    delete process.env.GEMINI_MODEL_ANSWER;
     jest.mocked(console.log).mockRestore();
     jest.mocked(console.warn).mockRestore();
     jest.mocked(console.error).mockRestore();
@@ -279,7 +287,7 @@ describe('ChatController (HTTP)', () => {
         throw providerError();
       });
       mockGetGenerativeModel.mockImplementation(({ model }) =>
-        model === 'gemini-2.5-flash-lite'
+        model === LIGHT_MODEL
           ? { generateContent: jest.fn().mockRejectedValue(providerError()) }
           : geminiJson({ answer: 'Đáp án', summary: 'Tóm tắt' }),
       );
@@ -376,7 +384,7 @@ describe('ChatController (HTTP)', () => {
         throw providerError();
       });
       mockGetGenerativeModel.mockImplementation(({ model }) =>
-        model === 'gemini-2.5-flash-lite'
+        model === LIGHT_MODEL
           ? { generateContent: jest.fn().mockRejectedValue(providerError()) }
           : geminiJson({ answer: 'Đáp án', summary: 'Tóm tắt' }),
       );

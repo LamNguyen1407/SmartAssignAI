@@ -1,4 +1,8 @@
 import { GoogleGenAI } from '@google/genai';
+import { Logger } from '@nestjs/common';
+import { logLlmCall, resolveLlmModels } from 'src/config/llm-models';
+
+const llmLogger = new Logger('LLM');
 
 export async function generateTitleFromAI(message: string): Promise<string> {
   const client = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
@@ -8,10 +12,12 @@ export async function generateTitleFromAI(message: string): Promise<string> {
             Không sử dụng dấu ngoặc kép. Chỉ ghi trực tiếp tiêu đề.
             Câu hỏi: "${message}"
         `;
+    const model = resolveLlmModels().geminiLight;
     const response = await client.models.generateContent({
-      model: 'gemini-2.5-flash-lite',
+      model,
       contents: prompt,
     });
+    logLlmCall(llmLogger, 'title', model, response);
     const title = response.text?.trim();
     return title || 'New Chat';
   } catch (err) {

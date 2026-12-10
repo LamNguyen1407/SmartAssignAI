@@ -1,10 +1,12 @@
 import {
   Injectable,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
 import { firstValueFrom } from 'rxjs';
+import { logLlmCall, resolveLlmModels } from 'src/config/llm-models';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, isObjectIdOrHexString } from 'mongoose';
 import { Metadata, MetadataDocument } from 'src/model/schemas/metadata.schema';
@@ -42,6 +44,8 @@ export class ChatService {
     private cacheAnswerModel: Model<CacheAnswerDocument>,
   ) {}
 
+  private readonly models = resolveLlmModels();
+  private readonly llmLogger = new Logger('LLM');
   private genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
   private groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
 
@@ -145,7 +149,7 @@ export class ChatService {
   ) {
     try {
       const model = this.genAI.getGenerativeModel({
-        model: 'gemini-2.5-flash-lite',
+        model: this.models.geminiLight,
         systemInstruction: `
           Bạn là AI chuyên đánh giá độ tương đồng ngữ nghĩa giữa hai câu tiếng Việt.
           
@@ -192,6 +196,12 @@ export class ChatService {
           temperature: 0.1,
         },
       });
+      logLlmCall(
+        this.llmLogger,
+        'cache_check',
+        this.models.geminiLight,
+        checkResponse,
+      );
       const result = checkResponse.response.text();
       const resultJson = JSON.parse(result);
       return resultJson.check;
@@ -492,14 +502,20 @@ export class ChatService {
             content: `--- HỘI THOẠI ---\n${mess}\n--- TÓM TẮT NGỮ CẢNH ---`,
           },
         ],
-        model: 'llama-3.1-8b-instant',
+        model: this.models.groqSmall,
         temperature: 0.1,
       });
+      logLlmCall(
+        this.llmLogger,
+        'summary',
+        this.models.groqSmall,
+        summaryResponse,
+      );
       const result = summaryResponse.choices[0].message.content;
       return result;
     } catch {
       const model = this.genAI.getGenerativeModel({
-        model: 'gemini-2.5-flash-lite',
+        model: this.models.geminiLight,
         systemInstruction: `
           Bạn là một trợ lý AI đang tham gia vào một cuộc hội thoại nhiều bước.
           Nhiệm vụ của bạn: TÓM TẮT lại ngữ cảnh hội thoại theo cách giúp trợ lý hiểu được:
@@ -535,6 +551,12 @@ export class ChatService {
           cause: fallbackError,
         });
       }
+      logLlmCall(
+        this.llmLogger,
+        'summary',
+        this.models.geminiLight,
+        summaryResponse,
+      );
       const result = summaryResponse.response.text();
       return result;
     }
@@ -589,15 +611,16 @@ export class ChatService {
           `,
           },
         ],
-        model: 'llama-3.3-70b-versatile',
+        model: this.models.groqLarge,
         temperature: 0.1,
       });
+      logLlmCall(this.llmLogger, 'rewrite', this.models.groqLarge, model);
       const result = model.choices[0].message.content;
       return result;
     } catch {
       try {
         const model = this.genAI.getGenerativeModel({
-          model: 'gemini-2.5-flash-lite',
+          model: this.models.geminiLight,
           systemInstruction: `
             Bạn là một chuyên gia tối ưu hóa truy vấn RAG (Query Rewriter).
             NHIỆM VỤ: Dựa vào Tóm tắt hội thoại lịch sử, hãy viết lại câu hỏi hiện tại thành một câu truy vấn độc lập, chứa các từ khóa quan trọng để tìm kiếm ngữ cảnh.
@@ -628,6 +651,7 @@ export class ChatService {
         Câu hỏi hiện tại của người dùng: "${question}"
         `;
         const result = await model.generateContent(newPrompt);
+        logLlmCall(this.llmLogger, 'rewrite', this.models.geminiLight, result);
         return result.response.text();
       } catch (error: any) {
         if (error.status === 503 && retries > 0) {
@@ -693,17 +717,18 @@ export class ChatService {
             `,
           },
         ],
-        model: 'llama-3.3-70b-versatile',
+        model: this.models.groqLarge,
         response_format: { type: 'json_object' },
         temperature: 0.1,
       });
+      logLlmCall(this.llmLogger, 'classify', this.models.groqLarge, model);
       const result = model.choices[0].message.content;
       return JSON.parse(result);
     } catch {
       try {
         const context = await this.getContext(question, courseId);
         const model = this.genAI.getGenerativeModel({
-          model: 'gemini-2.5-flash-lite',
+          model: this.models.geminiLight,
           systemInstruction: `
           Bạn là bộ phân loại intent cho hệ thống AI hỗ trợ sinh viên làm bài tập lớn lập trình.
           - Nhiệm vụ của bạn là phân loại câu hỏi dựa trên:
@@ -746,6 +771,7 @@ export class ChatService {
         const result = await model.generateContent({
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
         });
+        logLlmCall(this.llmLogger, 'classify', this.models.geminiLight, result);
         return JSON.parse(result.response.text());
       } catch (error: any) {
         if (error.status == 503 && retries > 0) {
@@ -849,7 +875,7 @@ export class ChatService {
     try {
       const chunks = await this.getContext(question, courseId);
       const model = this.genAI.getGenerativeModel({
-        model: 'gemini-2.5-flash',
+        model: this.models.geminiAnswer,
         systemInstruction: `
         Bạn là một hệ thống AI chuyên dụng, chỉ được phép giao tiếp thông qua việc gọi hàm.
         BẮT BUỘC TUÂN THỦ:
@@ -928,6 +954,7 @@ export class ChatService {
           : 'Không có lịch sử hội thoại trước đó.';
       const prompt = `INPUT: CÂU HỎI: ${question}\nNGỮ CẢNH HIỆN TẠI: ${chunks}\nLỊCH SỬ: ${conversationHistory}\ncourseId: ${courseId}`;
       let result = await chat.sendMessage(prompt);
+      logLlmCall(this.llmLogger, 'reasoning', this.models.geminiAnswer, result);
       const maxStep = 2;
       for (let i = 0; i < maxStep; i++) {
         const calls = result.response.functionCalls();
@@ -958,6 +985,12 @@ export class ChatService {
           }
         }
         result = await chat.sendMessage(toolResponses);
+        logLlmCall(
+          this.llmLogger,
+          'reasoning',
+          this.models.geminiAnswer,
+          result,
+        );
       }
 
       const calls = result.response.functionCalls();
@@ -1060,7 +1093,7 @@ export class ChatService {
     try {
       console.log('call LLM');
       const model = this.genAI.getGenerativeModel({
-        model: 'gemini-2.5-flash',
+        model: this.models.geminiAnswer,
         systemInstruction: `
         BẠN LÀ: Một người bạn cộng sự thông minh, hỗ trợ giải quyết Bài Tập Lớn của trường Đại học Bách Khoa TP. HCM.
         PHONG CÁCH: 
@@ -1086,6 +1119,7 @@ export class ChatService {
         },
       });
       const result = await model.generateContent(prompt);
+      logLlmCall(this.llmLogger, 'answer', this.models.geminiAnswer, result);
       return JSON.parse(result.response.text());
     } catch (error: any) {
       if (error.status === 503 && retries > 0) {
