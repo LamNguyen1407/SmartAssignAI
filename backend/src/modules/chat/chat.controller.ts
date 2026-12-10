@@ -165,11 +165,9 @@ export class ChatController {
         answer = await this.chatService.switchIntent({ intent: intent['intent'], question, level: intent['level'] }, history, createQuestion.courseId);
         console.log('answer');
         console.log(typeof answer);
-        if (intent['intent'] !== 'PROBLEM_SOLVING') {
-          const errorMessage = "Hệ thống đang gặp sự cố, vui lòng thử lại sau ít phút hoặc liên hệ với giảng viên phụ trách để được hỗ trợ.";
-          if (answer && answer.answer && !answer.answer.includes(errorMessage)) {
-            await this.chatService.addCacheAnswer(createQuestion.courseId, question, answer.answer, answer.summary);
-          }
+        // Lỗi LLM giờ là ServiceUnavailableException, nên answer ở đây luôn là câu trả lời thật.
+        if (intent['intent'] !== 'PROBLEM_SOLVING' && answer.answer) {
+          await this.chatService.addCacheAnswer(createQuestion.courseId, question, answer.answer, answer.summary);
         }
       }
       await this.chatService.createMessage({

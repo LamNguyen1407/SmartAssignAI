@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, isObjectIdOrHexString } from 'mongoose';
 import { CreateCourseDto } from 'src/model/dtos/course/createCourse.dto';
 import { UpdateCourseDto } from 'src/model/dtos/course/updateCourse.dto';
 import { Course, CourseDocument } from 'src/model/schemas/course.schema';
@@ -36,18 +36,25 @@ export class CourseService {
     return await this.courseModel.find().exec();
   }
 
-  async findOne(id: number) {
-    return await this.courseModel.findById(id).exec();
+  async findOne(id: string) {
+    const course = isObjectIdOrHexString(id)
+      ? await this.courseModel.findById(id).exec()
+      : null;
+    if (!course) {
+      throw new NotFoundException('Course not found');
+    }
+    return course;
   }
 
+  // Trả môn học của phiên chat (dạng mảng như trước) nếu phiên thuộc userId.
   async findBySessionId(sessionId: string, userId: string) {
-    const owned = await this.chatSessionModel
-      .exists({ _id: sessionId, userId })
-      .exec();
-    if (!owned) {
+    const session = isObjectIdOrHexString(sessionId)
+      ? await this.chatSessionModel.findOne({ _id: sessionId, userId }).exec()
+      : null;
+    if (!session) {
       throw new NotFoundException('Chat session not found');
     }
-    return await this.courseModel.find({ sessionId }).exec();
+    return await this.courseModel.find({ _id: session.courseId }).exec();
   }
 
   async update(id: string, updateCourseDto: any) {

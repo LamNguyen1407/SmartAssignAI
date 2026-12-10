@@ -19,21 +19,29 @@ export class FileController {
     return this.fileService.create(createFileDto);
   }
 
+  @UseGuards(AuthJwtGuard, RolesGuard)
+  @Roles(Role.ADMIN)
   @Get()
   findAll() {
     return this.fileService.findAll();
   }
 
+  @UseGuards(AuthJwtGuard, RolesGuard)
+  @Roles(Role.ADMIN)
   @Get(':id')
   findOne(@Param('id') id: string) {
     return this.fileService.findOne(+id);
   }
 
+  @UseGuards(AuthJwtGuard, RolesGuard)
+  @Roles(Role.ADMIN)
   @Patch(':id')
   update(@Param('id') id: string, @Body() updateFileDto: UpdateFileDto) {
     return this.fileService.update(+id, updateFileDto);
   }
 
+  @UseGuards(AuthJwtGuard, RolesGuard)
+  @Roles(Role.ADMIN)
   @Delete(':id')
   remove(@Param('id') id: string) {
     return this.fileService.remove(+id);

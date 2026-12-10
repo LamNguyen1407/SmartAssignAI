@@ -6,7 +6,7 @@ import {
 import { HttpService } from '@nestjs/axios';
 import { firstValueFrom, last } from 'rxjs';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, isObjectIdOrHexString } from 'mongoose';
 import { Metadata, MetadataDocument } from 'src/model/schemas/metadata.schema';
 import {
   ChatSession,
@@ -200,6 +200,9 @@ export class ChatService {
   }
 
   async checkChatSessionOwner(chatSessionID: string, userId: string) {
+    if (!isObjectIdOrHexString(chatSessionID)) {
+      throw new NotFoundException('Chat session not found');
+    }
     const owned = await this.chatSessionModel
       .exists({ _id: chatSessionID, userId })
       .exec();
@@ -464,17 +467,25 @@ export class ChatService {
           Yêu cầu: Ngắn gọn, tập trung vào MỤC ĐÍCH và TIẾN TRÌNH. Không mô tả chi tiết.
         `,
       });
-      const summaryResponse = await model.generateContent({
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: `--- HỘI THOẠI ---\n${mess}\n--- TÓM TẮT NGỮ CẢNH ---` }]
+      let summaryResponse;
+      try {
+        summaryResponse = await model.generateContent({
+          contents: [
+            {
+              role: 'user',
+              parts: [{ text: `--- HỘI THOẠI ---\n${mess}\n--- TÓM TẮT NGỮ CẢNH ---` }]
+            }
+          ],
+          generationConfig: {
+            temperature: 0.1,
           }
-        ],
-        generationConfig: {
-          temperature: 0.1,
-        }
-      });
+        });
+      } catch (fallbackError) {
+        console.error('summaryContext failed', fallbackError);
+        throw new ServiceUnavailableException(LLM_UNAVAILABLE_MESSAGE, {
+          cause: fallbackError,
+        });
+      }
       const result = summaryResponse.response.text();
       return result;
     }
@@ -900,10 +911,10 @@ export class ChatService {
         await new Promise(res => setTimeout(res, delay));
         return this.reasoning(question, context, courseId, retries - 1, 1000);
       } else {
-        return {
-          answer: "Hệ thống đang gặp sự cố, vui lòng thử lại sau ít phút hoặc liên hệ với giảng viên phụ trách để được hỗ trợ.",
-          summary: "Hệ thống đang gặp sự cố, vui lòng thử lại sau ít phút hoặc liên hệ với giảng viên phụ trách để được hỗ trợ.",
-        }
+        console.error('reasoning failed', error);
+        throw new ServiceUnavailableException(LLM_UNAVAILABLE_MESSAGE, {
+          cause: error,
+        });
       }
     }
   }
@@ -1004,10 +1015,10 @@ export class ChatService {
         await new Promise(res => setTimeout(res, delay));
         return this.callLLM(prompt, retries - 1, 1000);
       } else {
-        return {
-          answer: "Hệ thống đang gặp sự cố, vui lòng thử lại sau ít phút hoặc liên hệ với giảng viên phụ trách để được hỗ trợ.",
-          summary: "Hệ thống đang gặp sự cố, vui lòng thử lại sau ít phút hoặc liên hệ với giảng viên phụ trách để được hỗ trợ.",
-        }
+        console.error('callLLM failed', error);
+        throw new ServiceUnavailableException(LLM_UNAVAILABLE_MESSAGE, {
+          cause: error,
+        });
       }
     }
   }

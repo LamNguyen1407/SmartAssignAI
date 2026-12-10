@@ -228,6 +228,13 @@ describe('ChatController (HTTP)', () => {
         const res = await get().set('Cookie', authCookie(owner)).expect(200);
         expect(res.body.data).toBeTruthy();
       });
+
+      it('trả 404 khi id không đúng định dạng ObjectId', async () => {
+        await http()
+          .get(`/chat/${path}/not-an-id`)
+          .set('Cookie', authCookie(owner))
+          .expect(404);
+      });
     },
   );
 
@@ -310,6 +317,75 @@ describe('ChatController (HTTP)', () => {
       expect(res.body.message).toBe(LLM_UNAVAILABLE);
       expect(console.error).toHaveBeenCalledTimes(1);
       expect(messageModel.docs).toHaveLength(0);
+    });
+
+    it('trả 404 khi chatSessionID không đúng định dạng ObjectId', async () => {
+      await http()
+        .post('/chat/question')
+        .set('Cookie', authCookie(owner))
+        .send({ question, courseId, chatSessionID: 'not-an-id' })
+        .expect(404);
+      expect(messageModel.docs).toHaveLength(0);
+    });
+
+    it('trả 503 và không lưu câu báo lỗi khi LLM trả lời thất bại', async () => {
+      mockGetGenerativeModel.mockImplementation(() => ({
+        generateContent: jest.fn().mockRejectedValue(providerError()),
+      }));
+
+      const res = await ask(owner).expect(503);
+
+      expect(res.body.message).toBe(LLM_UNAVAILABLE);
+      expect(console.error).toHaveBeenCalledTimes(1);
+      expect(messageModel.docs).toHaveLength(0);
+    });
+
+    it('trả 503 khi suy luận câu khó (HARD) thất bại', async () => {
+      classifyAs({ intent: 'PROBLEM_SOLVING', level: 'HARD' });
+      mockGetGenerativeModel.mockImplementation(() => ({
+        startChat: () => ({
+          sendMessage: jest.fn().mockRejectedValue(providerError()),
+        }),
+      }));
+
+      const res = await ask(owner).expect(503);
+
+      expect(res.body.message).toBe(LLM_UNAVAILABLE);
+      expect(console.error).toHaveBeenCalledTimes(1);
+      expect(messageModel.docs).toHaveLength(0);
+    });
+
+    it('trả 503 khi tóm tắt lịch sử dài thất bại', async () => {
+      const longText = 'nội dung dài '.repeat(100);
+      for (const type of ['user', 'assistant']) {
+        messageModel.docs.push({
+          _id: newId(),
+          sessionId: ownSessionId,
+          type,
+          content: longText,
+          contextContent: longText,
+          summary: longText,
+        });
+      }
+      mockGroqCreate.mockImplementation(async (params) => {
+        if (params.response_format) {
+          return groqReply(
+            JSON.stringify({ intent: 'PROBLEM_SOLVING', level: 'EASY' }),
+          );
+        }
+        throw providerError();
+      });
+      mockGetGenerativeModel.mockImplementation(({ model }) =>
+        model === 'gemini-2.5-flash-lite'
+          ? { generateContent: jest.fn().mockRejectedValue(providerError()) }
+          : geminiJson({ answer: 'Đáp án', summary: 'Tóm tắt' }),
+      );
+
+      const res = await ask(owner).expect(503);
+
+      expect(res.body.message).toBe(LLM_UNAVAILABLE);
+      expect(console.error).toHaveBeenCalledTimes(1);
+      expect(messageModel.docs).toHaveLength(2);
     });
 
     it('trả 500 thay vì mã thành công khi gặp lỗi không lường trước', async () => {

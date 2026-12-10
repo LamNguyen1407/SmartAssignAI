@@ -63,7 +63,7 @@ export class CourseController {
   @UseGuards(AuthJwtGuard)
   @Get(':id')
   async findOne(@Param('id') id: string) {
-    return await this.courseService.findOne(+id);
+    return await this.courseService.findOne(id);
   }
 
   @UseGuards(AuthJwtGuard)

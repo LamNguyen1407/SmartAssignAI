@@ -15,6 +15,23 @@ export function query<T>(result: T) {
   return q;
 }
 
+// Mongoose thật ném CastError khi _id không phải ObjectId hợp lệ.
+const invalidId = (id: any) =>
+  typeof id === 'string' && !/^[0-9a-f]{24}$/i.test(id);
+
+const rejected = (id: any) => {
+  const error = Object.assign(
+    new Error(`Cast to ObjectId failed for value "${id}"`),
+    { name: 'CastError' },
+  );
+  return {
+    ...query(undefined),
+    exec: () => Promise.reject(error),
+    then: (resolve: any, reject: any) =>
+      Promise.reject(error).then(resolve, reject),
+  };
+};
+
 const sameId = (a: any, b: any) => String(a) === String(b);
 
 const isOperator = (value: any) =>
@@ -55,19 +72,27 @@ export function fakeModel(docs: Doc[] = []) {
 
   Model.docs = docs;
   Model.find = jest.fn((filter) =>
-    query(docs.filter((doc) => matches(doc, filter))),
+    invalidId(filter?._id)
+      ? rejected(filter._id)
+      : query(docs.filter((doc) => matches(doc, filter))),
   );
   Model.findOne = jest.fn((filter) =>
-    query(docs.find((doc) => matches(doc, filter)) ?? null),
+    invalidId(filter?._id)
+      ? rejected(filter._id)
+      : query(docs.find((doc) => matches(doc, filter)) ?? null),
   );
   Model.findById = jest.fn((id) =>
-    query(docs.find((doc) => sameId(doc._id, id)) ?? null),
+    invalidId(id)
+      ? rejected(id)
+      : query(docs.find((doc) => sameId(doc._id, id)) ?? null),
   );
   Model.exists = jest.fn((filter) => {
+    if (invalidId(filter?._id)) return rejected(filter._id);
     const doc = docs.find((d) => matches(d, filter));
     return query(doc ? { _id: doc._id } : null);
   });
   Model.findByIdAndUpdate = jest.fn((id, update) => {
+    if (invalidId(id)) return rejected(id);
     const doc = docs.find((d) => sameId(d._id, id));
     if (doc) Object.assign(doc, update);
     return query(doc ?? null);
@@ -80,7 +105,9 @@ export function fakeModel(docs: Doc[] = []) {
     return query({ acknowledged: true });
   });
   Model.findByIdAndDelete = jest.fn((id) =>
-    query(remove((doc) => sameId(doc._id, id))[0] ?? null),
+    invalidId(id)
+      ? rejected(id)
+      : query(remove((doc) => sameId(doc._id, id))[0] ?? null),
   );
   Model.deleteMany = jest.fn((filter) =>
     query({ deletedCount: remove((doc) => matches(doc, filter)).length }),

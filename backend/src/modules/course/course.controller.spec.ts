@@ -81,12 +81,23 @@ describe('CourseController (HTTP)', () => {
       await http().get(`/course/${courseId}`).expect(401);
     });
 
-    it('không chặn người đã đăng nhập', async () => {
-      await http()
+    it('trả môn học cho người đã đăng nhập', async () => {
+      const res = await http()
         .get(`/course/${courseId}`)
         .set('Cookie', authCookie(user))
         .expect(200);
+      expect(res.body.name).toBe('KTLT');
     });
+
+    it.each([['not-an-id'], [newId()]])(
+      'trả 404 với id %s không có môn tương ứng',
+      async (id) => {
+        await http()
+          .get(`/course/${id}`)
+          .set('Cookie', authCookie(user))
+          .expect(404);
+      },
+    );
   });
 
   describe('PATCH /course/:id', () => {
@@ -139,8 +150,18 @@ describe('CourseController (HTTP)', () => {
       await get().set('Cookie', authCookie(stranger)).expect(404);
     });
 
-    it('trả kết quả cho chủ phiên chat', async () => {
-      await get().set('Cookie', authCookie(user)).expect(200);
+    it('trả môn học của phiên chat cho chủ phiên', async () => {
+      const res = await get().set('Cookie', authCookie(user)).expect(200);
+      expect(res.body).toEqual([
+        expect.objectContaining({ _id: courseId, name: 'KTLT' }),
+      ]);
+    });
+
+    it('trả 404 khi sessionId không đúng định dạng ObjectId', async () => {
+      await http()
+        .get('/course/sessions/not-an-id')
+        .set('Cookie', authCookie(user))
+        .expect(404);
     });
   });
 });
