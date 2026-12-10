@@ -16,7 +16,11 @@ import { Message } from 'src/model/schemas/message.schema';
 import { CacheAnswer } from 'src/model/schemas/cacheAnswer.schema';
 import { Role } from 'src/model/schemas/user.schema';
 import { fakeModel, newId } from '../../../test/helpers/fake-model';
-import { authCookie, TEST_JWT_SECRET } from '../../../test/helpers/auth';
+import {
+  authCookie,
+  listenLocal,
+  TEST_JWT_SECRET,
+} from '../../../test/helpers/auth';
 
 // Boundary bên ngoài: client LLM (Groq, Gemini) và service xử lý file (axios).
 const mockGroqCreate = jest.fn();
@@ -131,7 +135,7 @@ describe('ChatController (HTTP)', () => {
     app = moduleRef.createNestApplication();
     app.use(cookieParser());
     app.useGlobalPipes(new ValidationPipe());
-    await app.init();
+    await listenLocal(app);
   });
 
   afterEach(async () => {

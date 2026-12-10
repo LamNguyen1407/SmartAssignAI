@@ -1,3 +1,4 @@
+import { INestApplication } from '@nestjs/common';
 import * as jwt from 'jsonwebtoken';
 import { Role } from 'src/model/schemas/user.schema';
 
@@ -15,4 +16,14 @@ export function authCookie(user: { userId: string; role: Role }) {
     TEST_JWT_SECRET,
   );
   return `accessToken=${token}`;
+}
+
+// supertest gọi listen(0) trên `::` rồi kết nối tới 127.0.0.1:port; trên macOS
+// một tiến trình khác có thể giữ 127.0.0.1:port và trả lời thay app. Bind sẵn
+// 127.0.0.1 (Nest tự init app trong listen) để supertest dùng đúng địa chỉ này.
+export async function listenLocal<T extends INestApplication>(
+  app: T,
+): Promise<T> {
+  await app.listen(0, '127.0.0.1');
+  return app;
 }

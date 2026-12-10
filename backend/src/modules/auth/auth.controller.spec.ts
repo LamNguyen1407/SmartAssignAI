@@ -13,7 +13,7 @@ import { User } from 'src/model/schemas/user.schema';
 import { RefreshToken } from 'src/model/schemas/refreshToken.schema';
 import { ResetToken } from 'src/model/schemas/resetToken.schema';
 import { fakeModel, newId } from '../../../test/helpers/fake-model';
-import { TEST_JWT_SECRET } from '../../../test/helpers/auth';
+import { listenLocal, TEST_JWT_SECRET } from '../../../test/helpers/auth';
 
 describe('AuthController (HTTP)', () => {
   let app: INestApplication;
@@ -59,7 +59,7 @@ describe('AuthController (HTTP)', () => {
     app = moduleRef.createNestApplication();
     app.use(cookieParser());
     app.useGlobalPipes(new ValidationPipe());
-    await app.init();
+    await listenLocal(app);
   });
 
   afterEach(async () => {

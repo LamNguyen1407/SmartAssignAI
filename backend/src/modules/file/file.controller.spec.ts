@@ -8,7 +8,11 @@ import { FileService } from './file.service';
 import { JwtStrategy } from '../strategies/jwt.strategy';
 import { Role } from 'src/model/schemas/user.schema';
 import { newId } from '../../../test/helpers/fake-model';
-import { authCookie, TEST_JWT_SECRET } from '../../../test/helpers/auth';
+import {
+  authCookie,
+  listenLocal,
+  TEST_JWT_SECRET,
+} from '../../../test/helpers/auth';
 
 describe('FileController (HTTP)', () => {
   let app: INestApplication;
@@ -26,7 +30,7 @@ describe('FileController (HTTP)', () => {
 
     app = moduleRef.createNestApplication();
     app.use(cookieParser());
-    await app.init();
+    await listenLocal(app);
   });
 
   afterEach(async () => {

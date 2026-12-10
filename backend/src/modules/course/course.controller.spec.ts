@@ -14,7 +14,11 @@ import { ChatSession } from 'src/model/schemas/chatSession.schema';
 import { Message } from 'src/model/schemas/message.schema';
 import { Role } from 'src/model/schemas/user.schema';
 import { fakeModel, newId } from '../../../test/helpers/fake-model';
-import { authCookie, TEST_JWT_SECRET } from '../../../test/helpers/auth';
+import {
+  authCookie,
+  listenLocal,
+  TEST_JWT_SECRET,
+} from '../../../test/helpers/auth';
 
 describe('CourseController (HTTP)', () => {
   let app: INestApplication;
@@ -53,7 +57,7 @@ describe('CourseController (HTTP)', () => {
     app = moduleRef.createNestApplication();
     app.use(cookieParser());
     app.useGlobalPipes(new ValidationPipe());
-    await app.init();
+    await listenLocal(app);
   });
 
   afterEach(async () => {

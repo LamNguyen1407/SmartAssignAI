@@ -13,7 +13,11 @@ import { ResetToken } from 'src/model/schemas/resetToken.schema';
 import { RefreshToken } from 'src/model/schemas/refreshToken.schema';
 import { ChatSession } from 'src/model/schemas/chatSession.schema';
 import { fakeModel, newId } from '../../../test/helpers/fake-model';
-import { authCookie, TEST_JWT_SECRET } from '../../../test/helpers/auth';
+import {
+  authCookie,
+  listenLocal,
+  TEST_JWT_SECRET,
+} from '../../../test/helpers/auth';
 
 describe('UserController (HTTP)', () => {
   let app: INestApplication;
@@ -51,7 +55,7 @@ describe('UserController (HTTP)', () => {
     app = moduleRef.createNestApplication();
     app.use(cookieParser());
     app.useGlobalPipes(new ValidationPipe());
-    await app.init();
+    await listenLocal(app);
   });
 
   afterEach(async () => {
