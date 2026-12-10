@@ -2,3 +2,5 @@ env.txt
 .env*
 !.env.example
 __pycache__/
+.claude/worktrees/
+.claude/settings.local.json

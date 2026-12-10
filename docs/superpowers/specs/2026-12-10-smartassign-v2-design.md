@@ -1,0 +1,630 @@
+# SmartAssignAI v2 — bản thiết kế
+
+- Trạng thái: **đã duyệt** ngày 2026-12-11 bởi chủ đồ án (đã qua một lượt reviewer độc lập ngày 2026-12-11; sửa cùng ngày sau khi soát báo cáo `reports/Kiến trúc chatbot mới cho SmartAssignAI.md`, các chỗ đổi nằm ở mục 19, số 17–21; bổ sung hỗ trợ nhiều định dạng tài liệu cùng ngày, ở mục 8.1 và mục 19 số 22–25, phần này chưa qua reviewer)
+- Ngày: 2026-12-10 · Code gốc: `ac003ca` (main)
+- Đầu vào: [audit code](../../discovery/01-codebase-audit.md), [research](../../discovery/02-research.md), báo cáo Đồ án chuyên ngành, và bốn ghi chú trong `research_notes/` (agentic RAG, function calling, độ trễ, bộ nhớ) do một session khác tạo; tôi dùng phần kết luận của chúng và đã kiểm tra lại riêng việc Groq tắt model
+- Quyết định chi tiết: [docs/adr/](../../adr/) · Kế hoạch đánh giá: [docs/eval/plan.md](../../eval/plan.md)
+
+Quy ước: **(bạn chọn)** là điều chủ đồ án đã quyết; **(tôi chọn)** là quyết định của người viết, cần bạn soát; "(chưa kiểm chứng)" là thông tin chưa được xác nhận từ nguồn gốc.
+
+---
+
+## 1. Ý định
+
+Đề bài yêu cầu hai thứ: chatbot hỏi đáp về yêu cầu, nội dung, quy định của bài tập lớn (giai đoạn 1) và công cụ phân tích bài làm, đối chiếu với chuẩn đầu ra, cho báo cáo và gợi ý cải tiến (giai đoạn 2), "từ đó hỗ trợ giảng viên trong quản lý và cải tiến chương trình".
+
+Bản hiện tại mới có giai đoạn 1 ở mức chạy được: không trích dẫn nguồn, không có số liệu đánh giá chạy lại được, có lỗ hổng bảo mật, và chưa có gì của giai đoạn 2. Bản v2 nhằm ba điều:
+
+1. Sinh viên nhận câu trả lời **kiểm chứng được** (chỉ tới trang và mục của đề) trong vài giây, thay vì chờ forum trung bình 4,76 ngày.
+2. Giảng viên có **bằng chứng theo từng chuẩn đầu ra** cho từng bài làm và cho cả lớp, do máy thu thập và do giảng viên duyệt.
+3. Hội đồng thấy **số liệu chạy lại được**: bản mới so với bản cũ, và công cụ so với giảng viên.
+
+Điểm khác với NotebookLM hay ChatGPT: hệ thống biết đề nào, phiên bản nào, quy định nào; không viết hộ lời giải; có giảng viên trong vòng lặp; và nối được "sinh viên hỏi gì" với "sinh viên đạt gì" trên cùng một bài tập lớn.
+
+## 2. Mục tiêu, ngoài phạm vi, và điều làm hỏng đồ án
+
+**Mục tiêu**
+
+| # | Mục tiêu | Đo bằng |
+|---|---|---|
+| G1 | Trả lời đúng câu hỏi về đề, có trích dẫn kiểm chứng được | Bộ câu hỏi chuẩn: độ đúng, tỉ lệ trích dẫn hợp lệ |
+| G2 | Nói rõ khi đề không quy định, và chuyển được cho giảng viên | Tỉ lệ nhận diện đúng loại câu "đề không quy định" |
+| G3 | Không đưa code lời giải | Tỉ lệ lọt code trên bộ câu hỏi xin code |
+| G4 | Sinh viên tự kiểm tra bài trước khi nộp (quy định, biên dịch, test mẫu, rò rỉ bộ nhớ) | Chạy đúng trên bộ bài mẫu có lỗi biết trước |
+| G5 | Báo cáo mức đạt từng chuẩn đầu ra cho mỗi bài làm, có bằng chứng và gợi ý | Đồng thuận với giảng viên chấm tay |
+| G6 | Báo cáo lớp theo chuẩn đầu ra, đặt cạnh phần đề bị hỏi nhiều nhất | Giảng viên dùng được trong demo |
+| G7 | Một lệnh dựng được cả hệ thống; một lệnh chạy lại bộ đánh giá | CI + script |
+
+**Ngoài phạm vi**
+
+- Thay thế hệ thống chấm điểm chính thức (BKeL/LMS). Công cụ đo chuẩn đầu ra, không ra điểm tổng kết.
+- Phát hiện bài do AI viết; tự động kết luận đạo văn.
+- Ngôn ngữ ngoài C++; môn không có bài tập lớn lập trình.
+- Đăng nhập bằng tài khoản trường, đồng bộ danh sách lớp, tích hợp LMS.
+- Microservices, Kubernetes, GraphRAG, fine-tune model, hệ đa agent.
+- Index song song bản tiếng Việt và tiếng Anh của cùng một đề: mỗi phiên bản đề có một file chính được index.
+- Gộp mức đạt chuẩn đầu ra của nhiều bài tập lớn thành một con số cho cả môn: báo cáo đặt các bài cạnh nhau, không cộng.
+- Chuyển dữ liệu chat và tài liệu của bản cũ sang bản mới.
+- Bộ nhớ dài hạn theo từng sinh viên ("em này yếu gì"): là dữ liệu cá nhân gắn với kết quả học tập, bằng chứng lợi ích còn yếu.
+- MCP server cho tài liệu môn học: model phía client nằm ngoài kiểm soát sẽ đọc đề và viết code, vô hiệu hoá luật không viết code lời giải.
+- Đọc PDF scan hoặc ảnh (OCR); định dạng PPTX, XLSX, HTML, `.doc` đời cũ; index file khung và tài liệu phụ ngoài file đề chính (mục 8.1).
+- Ứng dụng di động.
+
+**Dù chạy được vẫn là thất bại nếu**
+
+- Bot đưa code lời giải cho sinh viên (đề quy định dùng code không hiểu là gian lận, 0 điểm cả môn).
+- Bot trả lời tự tin một điều đề không nói, hoặc trích dẫn một trang không chứa điều đó.
+- Mức đạt hoặc nhận xét **đánh giá** do LLM sinh ra tới tay sinh viên mà giảng viên chưa duyệt. (Câu trả lời của chatbot là tư vấn, luôn gắn nhãn AI, không thuộc trường hợp này.)
+- Testcase ẩn tới tay sinh viên hoặc vào prompt; tên hoặc mã số sinh viên rời khỏi hệ thống (vào prompt, log, trace, file xuất).
+- Số liệu trong luận văn không chạy lại được từ repo.
+
+## 3. Ràng buộc
+
+- Nhóm 2 người. Ngân sách gần 0: ưu tiên free tier và mã nguồn mở (giả định của tôi, xem câu hỏi mở).
+- Giữ `frontend/` (Next.js) và `backend/` (NestJS) đang chạy; thay đổi API và schema theo kiểu thêm vào, không phá client cũ trong lúc chuyển.
+- MongoDB Atlas free: 0,5 GB, tối đa 3 search/vector index mỗi cluster. Bản cũ đang dùng đủ 3 (`vector_index`, `full_text_search`, `vector_cache`).
+- Free tier của LLM có hạn mức ngày thấp và dùng dữ liệu gửi lên để cải thiện sản phẩm (Gemini): phải ẩn danh trước khi gửi, và phải tính quota cho việc chạy bộ đánh giá.
+- Chạy code C++ của sinh viên cần máy có Docker; không chạy được trên host miễn phí kiểu Render.
+- Quy trình phát triển: superpowers cho toàn bộ vòng đời **(bạn chọn)**, xem mục 16.
+
+## 4. Các hướng đã cân nhắc
+
+| | Hướng 1: nâng cấp tại chỗ | **Hướng 2: tách AI service Python (bạn chọn)** |
+|---|---|---|
+| Hình dạng | Một backend NestJS chia module + worker; Python chỉ chạy việc nền | NestJS giữ auth và CRUD; toàn bộ hỏi đáp, nạp tài liệu, đánh giá bài làm nằm trong service Python |
+| Được | Giữ gần hết code; một thứ trên đường request | Dùng trọn hệ sinh thái AI và đánh giá của Python; ranh giới chia việc rõ cho 2 người |
+| Mất | Thư viện Python phải gọi vòng qua worker | Viết lại pipeline hỏi đáp; stream qua 2 chặng; 2 bộ CI |
+
+Đã loại: microservices đầy đủ (4–5 service và broker cho đội 2 người, không đổi được gì ở buổi bảo vệ); một agent tool-calling thuần (nhiều lời gọi LLM mỗi câu, đụng hạn mức free tier, khó làm ablation); GraphRAG (GraphRAG-Bench cho thấy không hơn RAG thường ở quy mô này).
+
+**Thiết kế này trả giá của Hướng 2 bằng bốn luật** (mục 5.2): một cửa công khai duy nhất, AI service không giữ trạng thái hội thoại, mỗi collection một service ghi, và cả hệ thống chạy sau một reverse proxy trên một máy để không có hai lần cold start.
+
+## 5. Kiến trúc
+
+### 5.1 Sơ đồ
+
+Mức ngữ cảnh:
+
+```
+Sinh viên ───┐                          ┌── LLM + embedding API (Gemini chính, Groq dự phòng)
+Giảng viên ──┼──> SmartAssignAI ────────┼── Langfuse Cloud (trace)
+Quản trị ────┘                          └── SMTP (đã có)
+```
+
+Mức container:
+
+```
+Trình duyệt
+   │ HTTPS, một origin
+   ▼
+reverse proxy (Caddy)
+   ├── /        ──> web      Next.js 15: chat có streaming, bảng trích dẫn, dashboard giảng viên
+   └── /api/*   ──> api      NestJS: cửa công khai duy nhất. Auth cookie JWT, phân quyền,
+                     │       CRUD, quota, lưu hội thoại, proxy stream
+                     │ HTTP nội bộ + SSE, Bearer token dịch vụ, X-Request-Id
+                     ▼
+                  ai-api     FastAPI: trả lời câu hỏi (stream), nhận job nạp tài liệu và đánh giá
+                     │
+      ┌──────────────┼───────────────────────┐
+      ▼              ▼                       ▼
+   MongoDB        ai-worker               runner  (máy có Docker)
+   + GridFS       nạp tài liệu,           biên dịch và chạy C++ của sinh viên
+                  LLM đọc code            trong container dùng một lần, phân tích tĩnh
+```
+
+`ai-api`, `ai-worker`, `runner` là ba tiến trình từ cùng một codebase `ai/`.
+
+### 5.2 Bốn luật ranh giới
+
+1. **Một cửa công khai.** Trình duyệt chỉ nói chuyện với `api`. `ai-api` không có route công khai, chỉ nhận request có token dịch vụ. Mọi kiểm tra "ai được làm gì" nằm ở NestJS; AI service tin danh tính NestJS chuyển sang.
+2. **AI service không giữ trạng thái hội thoại.** Mỗi request trả lời mang đủ câu hỏi, lịch sử gần nhất, tóm tắt cũ và phạm vi (bài tập lớn nào). Nhờ vậy bộ đánh giá gọi đúng endpoint mà người dùng thật gọi.
+3. **Mỗi collection một service ghi.** Service kia muốn dữ liệu thì nhận qua request hoặc gọi API, không ghi thẳng. Ngoại lệ duy nhất: `runner` và `ai-worker` đọc file từ GridFS do NestJS ghi.
+4. **Code của sinh viên chỉ chạy trong `runner`**, không bao giờ trong `api`, `ai-api` hay `ai-worker`.
+
+### 5.3 Trách nhiệm từng phần
+
+| Phần | Giữ | Bỏ |
+|---|---|---|
+| `backend/` (NestJS) | Auth, người dùng, môn học, phiên chat, tin nhắn; thêm bài tập lớn, phiên bản đề, FAQ, câu chuyển giảng viên, tiêu chí, bài nộp, bản đánh giá, báo cáo | Toàn bộ lời gọi LLM và embedding trong `ChatService`; `utils/generateTitle.ts`; các dependency `@google/generative-ai`, `@google/genai`, `groq-sdk`, `cohere-ai`, `langchain`, `pdf-parse` |
+| `ai/` (Python, mới) | Nạp tài liệu, trả lời, kiểm soát đầu ra, đọc code theo rubric, hàng đợi job, chạy sandbox, bộ đánh giá | — |
+| `frontend/` | Các trang hiện có | Gọi thẳng `localhost:3001`; trang `app/chatbot` cũ |
+| `test.py` | — | Thay bằng `ai/` |
+
+### 5.4 Bố cục repo
+
+```
+backend/    NestJS (giữ)
+frontend/   Next.js (giữ)
+ai/         Python: app (FastAPI), pipelines, jobs, runner, eval, tests
+deploy/     compose cho dev và prod, cấu hình reverse proxy
+docs/       discovery, adr, eval, superpowers/{specs,plans}
+```
+
+### 5.5 Lựa chọn công nghệ
+
+| Tầng | Chọn (tôi chọn, trừ khi ghi khác) | Phương án thay | Lý do |
+|---|---|---|---|
+| AI service | FastAPI (đã dùng trong `test.py`) | — | Đội đã biết |
+| Điều phối pipeline hỏi đáp | LangGraph 1.x, mỗi bước là một node | Pydantic AI; hàm Python thuần | Đồ thị vẽ được thẳng vào luận văn, trace theo từng node, đã ổn định 1.0. Node là hàm thường nên đổi được |
+| Gọi LLM | Một lớp client duy nhất, model chính + dự phòng dùng chung một prompt, output có cấu trúc kiểm bằng Pydantic. Mỗi lời gọi có timeout; gặp 429, 5xx hoặc timeout thì thử lại tối đa một lần rồi chuyển sang model dự phòng; cả request có ngân sách thời gian | — | Thay cho việc mỗi prompt viết hai bản, và cho vòng thử lại chỉ bắt lỗi 503 của bản cũ (`backend/src/modules/chat/chat.service.ts:166`, `:552`, `:664`, `:877`, `:981`) |
+| Model sinh | Gemini Flash (chính), model mở trên Groq (dự phòng); **ID model là cấu hình**, và mỗi lượt ghi lại model thật mà nhà cung cấp trả về | OpenRouter | Free tier; code hiện tại đã theo cặp này. Hai ID Groq trong code đã bị tắt từ 16/08/2026 nên phải chọn ID còn sống lúc lập kế hoạch |
+| Embedding | Embedding API của Gemini, 768 chiều | `bge-m3` hoặc bản tinh chỉnh tiếng Việt chạy cục bộ, làm nhánh so sánh trong đánh giá | Không cần RAM cho model; nhận chunk dài. Model cũ cắt input ở 128 token |
+| Vector + full-text | MongoDB Atlas (`$vectorSearch`, `$search`), gộp RRF trong code như hiện tại | `$rankFusion` nếu cluster hỗ trợ (chưa kiểm chứng trên free tier) | Không thêm database thứ hai |
+| Dev và CI | Image `mongodb/mongodb-atlas-local` | — | Chạy được search cục bộ, không đụng index trên Atlas |
+| Hàng đợi job | Collection `Job` trong MongoDB, worker nhận job bằng cập nhật nguyên tử có thời hạn giữ | Redis + ARQ/Celery | Không thêm thành phần; `runner` chỉ cần kết nối đi ra tới MongoDB nên đặt được trên laptop hoặc VM khác |
+| Lưu file | GridFS | Object storage tương thích S3 | Đề vài MB, bài nộp vài KB; không thêm thành phần |
+| Đọc tài liệu (PDF, DOCX, MD, TXT) | Mỗi định dạng một bộ đọc, cùng một dạng đầu ra (mục 8.1); thư viện chọn bằng spike (mục 21) | Một thư viện đọc mọi định dạng (Docling) | Benchmark của các nhà cung cấp mâu thuẫn nhau; phần sau bộ đọc không phụ thuộc thư viện nên đổi được |
+| Sandbox | Container Docker dùng một lần, khoá mạng và tài nguyên (mục 12.3) | Piston; gVisor để gia cố | Judge0 từng có lỗ hổng thoát sandbox |
+| Trace | Langfuse Cloud (gói miễn phí) | Phoenix tự host | Tự host Langfuse quá nặng |
+| Đánh giá | Ragas + các kiểm tra tất định tự viết | DeepEval | Đã ở Python |
+| Test | pytest + ruff (`ai/`); jest (`backend/`); Vitest (`frontend/`, thêm mới); Playwright cho 3 luồng chính | — | Frontend hiện không có test runner |
+
+Phiên bản cụ thể của từng thư viện chốt ở bước lập kế hoạch, sau khi đọc tài liệu của đúng phiên bản đó.
+
+## 6. Mô hình dữ liệu
+
+Tên dưới đây là tên model; tên collection thật của các model cũ do Mongoose đặt, người lập kế hoạch đọc từ database. Mọi thay đổi trên model cũ là **thêm field tuỳ chọn**.
+
+### 6.1 NestJS ghi
+
+| Model | Trạng thái | Field chính |
+|---|---|---|
+| `User`, `RefreshToken`, `ResetToken` | giữ nguyên | — |
+| `Course` | thêm | `outcomes: [{code, description}]` — chuẩn đầu ra môn học |
+| `Assignment` | mới | `courseId`, `semester` (vd "HK251"), `index`, `title`, `lecturerIds[]`, `compileCommand`, `submitFiles[]`, `rules {allowedIncludes[], bannedPatterns[]}`, `protectedIdentifiers[]`, `outcomes: [{code, description, courseOutcomeCodes[]}]`, `outcomeThreshold`, `currentSpecId`, `status` |
+| `DocumentFile` | thêm | `assignmentId`, `kind` (`spec`/`starter`/`other`), `format` (`pdf`/`docx`/`md`/`txt`, NestJS nhận diện lúc tải lên), `version`, `language`, `storageId`, `ingestStatus`, `ingestError`, `ingestWarnings[]`, `changeSummary`. Chỉ file `spec` được index; bản ngôn ngữ thứ hai của đề lưu dưới dạng `other` |
+| `ChatSession` | thêm | `assignmentId` (phiên cũ chỉ có `courseId`); `summarizedUntil` (tin nhắn cuối cùng đã nằm trong `summaryContext`) |
+| `Message` | thêm | `status`, `citations[]`, `mode`, `traceId`, `usage`, `feedback {rating, reason}` |
+| `Escalation` | mới | `assignmentId`, `messageId`, `question`, `reason`, `status`, `answeredBy`, `faqEntryId` |
+| `FaqEntry` | mới | `assignmentId`, `question`, `answer`, `appliesFromVersion`, `authorId`, `status` |
+| `Criterion` | mới | `assignmentId`, `code`, `title`, `description`, `levels[]`, `outcomeCodes[]`, `evidence` (`tests`/`static`/`review`), `config`, `specSections[]`, `weight`, `threshold` |
+| `TestGroup` | mới | `assignmentId`, `name`, `visibility` (`public`/`hidden`), `kind` (`io`/`driver`), `compileCommand` (mặc định lấy của bài tập lớn), `compare` (`exact`/`trim`), `storageId` (zip, định dạng ở mục 11.1) |
+| `Submission` | mới | `assignmentId`, `studentRef` (mã ngẫu nhiên), `studentLabel` (chỉ giảng viên thấy), `source` (`student`/`bulk`), `llmReviewAllowed`, `uploadedBy`, `files[{name, storageId, sha256}]`, `mode` (`self_check`/`assessment`), `jobId`, `status` |
+| `Assessment` | mới | `submissionId`, `criteria[{code, score, aiComment, evidenceRefs[], lecturerScore, lecturerComment}]`, `outcomes[{code, attainment}]`, `suggestions[]`, `status` (`draft`/`reviewed`/`released`), `reviewedBy` |
+
+`citations[]` mỗi phần tử: `{documentId, version, ref, page, section, quote, kind}` với `kind` là `spec` hoặc `faq`. `ref` là nhãn đơn vị định vị (mục 8.1); `page` để trống khi tài liệu không có trang.
+
+Chuẩn đầu ra có ba tầng: tiêu chí (`Criterion`) → chuẩn đầu ra của đề (`Assignment.outcomes`) → chuẩn đầu ra môn học (`Course.outcomes`). Giảng viên khai báo cả ba; hệ thống gợi ý tầng giữa từ mục "Chuẩn đầu ra" của đề.
+
+### 6.2 AI service ghi
+
+| Model | Field chính |
+|---|---|
+| `KbPage` | `documentId`, `ref`, `page`, `sectionPath`, `text`. Mỗi bản ghi là một đơn vị định vị: một trang (PDF) hoặc một mục (DOCX, MD, TXT); `page` chỉ có với PDF (mục 8.1) |
+| `KbChunk` | `documentId`, `assignmentId`, `courseId`, `kind` (`spec`/`faq`), `version`, `ref`, `page`, `sectionPath`, `text`, `contextNote`, `embedding`, `embeddingModel`, `ingestRunId` |
+| `Job` | `type` (`ingestion`/`assessment`), `stage`, `status`, `payload`, `result`, `attempts`, `lockedUntil`, `idempotencyKey`, `error` |
+
+### 6.3 Dữ liệu cũ
+
+Model `Metadata` (chunk cũ) và `CacheAnswer` không còn ai đọc sau mốc M1. Semantic cache bị bỏ: nó dùng chung câu trả lời giữa các sinh viên kể cả khi câu hỏi phụ thuộc hội thoại riêng (A8 trong audit); FAQ do giảng viên duyệt thay vai trò của nó.
+
+Báo cáo trong `reports/` khuyên giữ cache nếu thêm sáu điều kiện (lọc cứng theo bài và phiên bản đề, chỉ câu đầu phiên, giữ bước LLM xác nhận, nâng ngưỡng, và hai điều kiện nữa). Tôi vẫn bỏ. Một lần trúng cache vẫn cần một lời gọi LLM xác nhận, bằng đúng số lời gọi của một câu trả lời `full_context` (mục 9), nên cache chỉ còn tiết kiệm token. Đổi lại là rủi ro trả câu của phiên bản đề khác mà không có dấu hiệu gì, và index thứ ba trong 3 index của Atlas free.
+
+Vì giới hạn 3 index: đo baseline của bản cũ **trước**, sau đó mới xoá 3 index cũ và tạo index cho `KbChunk` trên cluster Atlas. Trong lúc phát triển dùng MongoDB cục bộ.
+
+## 7. Hợp đồng
+
+### 7.1 API nội bộ của AI service
+
+Mọi request: `Authorization: Bearer <token dịch vụ>`, `X-Request-Id`. Tiền tố `/v1`.
+
+| Route | Việc | Idempotent theo |
+|---|---|---|
+| `POST /v1/answers/stream` | Trả lời một câu hỏi, stream SSE | — (không ghi gì ngoài trace) |
+| `POST /v1/ingestions` | Nhận job nạp một tài liệu hoặc một mục FAQ, trả `202 {jobId}` | `documentId` |
+| `DELETE /v1/documents/{documentId}` | Xoá trang và chunk của tài liệu | `documentId` |
+| `POST /v1/assessments` | Nhận job đánh giá một bài nộp, trả `202 {jobId}` | `submissionId` |
+| `GET /v1/jobs/{jobId}`, `POST /v1/jobs/query` | Trạng thái và kết quả job | — |
+| `GET /health` | Sống hay chết | — |
+
+Request của `answers/stream`:
+
+```json
+{
+  "requestId": "…", "assignmentId": "…", "specDocumentId": "…",
+  "question": "…",
+  "history": [{"id": "…", "role": "user", "content": "…"}],
+  "historySummary": "…",
+  "userRef": "mã giả danh, không phải tên hay MSSV",
+  "policy": {"protectedIdentifiers": ["…"], "maxCodeLines": 10},
+  "modeOverride": null
+}
+```
+
+`policy` do NestJS lấy từ `Assignment` và gửi kèm mỗi request, đúng luật AI service không đọc collection của NestJS. Trang đề và FAQ thì AI service đọc từ kho tri thức của chính nó theo `specDocumentId` và `assignmentId`.
+
+Sự kiện SSE: `step {name}` · `delta {text}` · `final {status, answer, citations[], mode, usage, traceId, suggestedTitle}` · `memory {historySummary, summarizedUntil}` (chỉ khi có tóm tắt mới, gửi sau `final`) · `error {code, message, retryable}`.
+
+`usage` gồm token vào và ra, token đã cache, số lời gọi LLM, và ID model thật mà nhà cung cấp trả về.
+
+`status` nhận một trong: `answered`, `general`, `not_in_spec`, `declined_code`, `out_of_scope`, `low_confidence`. `general` là câu trả lời không dựa vào đề (chào hỏi, kiến thức chung); giao diện ghi rõ điều đó.
+
+Payload của `assessments` mang theo **bản chụp** cấu hình bài tập lớn (lệnh biên dịch, file phải nộp, quy định, tiêu chí, danh sách nhóm test) để AI service không phải đọc collection của NestJS.
+
+NestJS lấy kết quả job theo kiểu kéo: khi client hỏi trạng thái một tài liệu hoặc bài nộp chưa xong, NestJS hỏi AI service rồi lưu kết quả. Không có cron.
+
+### 7.2 API công khai (NestJS)
+
+Frontend là client duy nhất của API và được deploy cùng lúc với backend, nên không có giai đoạn hai phiên bản chạy song song: route cũ `POST /chat/question` bị thay bằng route stream **trong cùng mốc M1**, cùng lúc frontend chuyển sang. Phiên chat cũ (chỉ có `courseId`) vẫn xem lại được nhưng không hỏi tiếp được; câu hỏi mới phải thuộc một bài tập lớn.
+
+| Nhóm route mới | Ai gọi được |
+|---|---|
+| `POST /chat/sessions/:id/messages/stream` (SSE), `POST /messages/:id/feedback`, `POST /messages/:id/escalate` | Chủ phiên chat |
+| `/assignments` (đọc) | Người đã đăng nhập |
+| `/assignments` (ghi), `/assignments/:id/spec-versions`, `/faq`, `/criteria`, `/test-groups` | Giảng viên của bài tập lớn đó, admin |
+| `/escalations` | Giảng viên của bài tập lớn đó |
+| `POST /assignments/:id/submissions` (tự kiểm tra hoặc nộp để đánh giá), `GET /submissions/:id` | Sinh viên với bài của chính mình; giảng viên |
+| `/assessments/:id` (sửa, duyệt, công bố) | Giảng viên |
+| `/assignments/:id/reports/outcomes`, `/reports/questions` | Giảng viên |
+| `DELETE /me/data` | Chính người dùng |
+
+DTO chi tiết để người lập kế hoạch viết.
+
+## 8. Luồng nạp tài liệu
+
+1. Giảng viên tạo bài tập lớn, tải lên file đề ở một trong các định dạng được nhận: PDF, DOCX, MD, TXT (mục 8.1), và `initial.zip` nếu có. NestJS kiểm tra định dạng, lưu file vào GridFS, tạo `DocumentFile` với `ingestStatus = queued`, gọi `POST /v1/ingestions`.
+2. `ai-worker` nhận job:
+   - Bộ đọc của đúng định dạng tách tài liệu thành các đơn vị định vị (trang với PDF, mục với các định dạng khác), giữ đường dẫn mục (chồng tiêu đề). Lưu `KbPage`.
+   - Đếm token cả đề; ghi vào kết quả job để quyết định chế độ trả lời.
+   - Cắt chunk theo mục, mỗi chunk kèm một dòng ngữ cảnh (môn, bài, phiên bản, mục). Embed. Lưu `KbChunk` với `ingestRunId` mới, sau đó mới xoá chunk của lần chạy trước: nạp lại không bao giờ để tài liệu ở trạng thái nửa chừng.
+   - Trích **gợi ý** cho giảng viên: chuẩn đầu ra của đề (từ mục "Chuẩn đầu ra"), lệnh biên dịch, file phải nộp, quy định include, và danh sách định danh trong file khung (`protectedIdentifiers`).
+3. Giảng viên xem trước kết quả nạp (dàn ý các đơn vị, số token, cảnh báo của bộ đọc) cùng các gợi ý, sửa, xác nhận. Chỉ dữ liệu đã xác nhận mới vào `Assignment`. Từ đó NestJS gửi `protectedIdentifiers` kèm mỗi request trả lời.
+   - Mỗi phiên bản đề có **một file chính** được index (mặc định bản tiếng Việt). Trích dẫn và số trang trong bộ câu hỏi chuẩn đều theo file chính. Bot trả lời theo ngôn ngữ của câu hỏi.
+4. **Phiên bản mới của đề:** tải lên bản mới → nạp → so khác biệt theo mục với bản trước (nên vẫn so được khi hai bản khác định dạng) → LLM tóm tắt khác biệt → giảng viên xác nhận → bản mới thành `currentSpecId`. Sinh viên thấy thông báo đề đã cập nhật. Mỗi trích dẫn mang số phiên bản.
+5. Tài liệu không có trang (DOCX, MD, TXT) được trích dẫn tới mục thay vì tới trang.
+
+Job nạp idempotent theo `documentId`, có giới hạn số lần thử, và ghi lỗi vào `ingestError` để dashboard hiển thị.
+
+### 8.1 Định dạng tài liệu
+
+Hỗ trợ nhiều định dạng là yêu cầu của chủ đồ án ngày 2026-12-11, và bốn định dạng dưới đây được chủ đồ án xác nhận là đủ cùng ngày **(bạn chọn)**; cách làm là **(tôi chọn)**. Bản cũ chỉ nhận `.md` do giảng viên tự chuyển tay (`frontend/src/components/dashboard/course/FormAddFile.tsx:226-234`), và service Python giải mã mọi file thành UTF-8 (`test.py:20`) nên file nhị phân nào cũng lỗi. Bản nháp trước của thiết kế này thêm PDF.
+
+| Định dạng | Đơn vị định vị | Trích dẫn hiển thị | Ghi chú |
+|---|---|---|---|
+| `.pdf` có lớp chữ | Trang | "trang 12" kèm tên mục | Dạng đề chính thức; nên dùng khi có |
+| `.docx` | Mục: phần văn bản dưới một tiêu đề | Tên mục | Không dùng số trang, vì bộ đọc không lấy lại được ranh giới trang của Word một cách tin cậy (tài liệu của [PyMuPDF](https://pymupdf.readthedocs.io/en/latest/about.html) ghi về các định dạng Office: "the original page separation has gone") |
+| `.md` | Mục | Tên mục | Tài liệu cũ và đề mẫu |
+| `.txt` | Mục | Tên mục | Đọc như Markdown |
+
+Tài liệu không có tiêu đề nào (thường gặp ở `.txt`, hoặc `.docx` chỉ in đậm thay vì dùng style tiêu đề) được cắt thành các khối đoạn văn liên tiếp. Trích dẫn khi đó ghi "đoạn n", và kết quả nạp mang cảnh báo `no_headings`.
+
+**Một pipeline sau bộ đọc.** Mỗi định dạng có một bộ đọc. Mọi bộ đọc trả về cùng một thứ: danh sách đơn vị định vị theo thứ tự đọc, mỗi đơn vị gồm `ref`, `page` (chỉ PDF), `sectionPath` và `text` ở dạng Markdown (bảng thành bảng Markdown, khối code nằm trong dấu khối). `ref` là nhãn duy nhất trong một tài liệu: `p12` cho trang 12, `s7` cho mục thứ 7. Từ đó trở đi (đếm token, cắt chunk, embed, dựng prompt, kiểm chứng trích dẫn, so phiên bản) không bước nào biết định dạng gốc. Thêm một định dạng là thêm một bộ đọc và bộ test của nó.
+
+**Trích dẫn.** Trong prompt, mỗi đơn vị mang `ref` của nó. Model trích dẫn bằng `ref`; server tra đúng `KbPage` đó để đối chiếu câu trích (mục 9). Giao diện đổi `ref` thành "trang 12" hoặc tên mục.
+
+**Kiểm tra ở cửa vào.** NestJS chỉ nhận file có đuôi trong danh sách **và** nội dung khớp đuôi: chữ ký đầu file với PDF và DOCX; giải mã được UTF-8 với MD và TXT. Kích thước file có giới hạn cấu hình được (bản cũ: 10 MB, `FormAddFile.tsx:236`). Sai định dạng trả 415, quá cỡ trả 413, và không tạo `DocumentFile`. Bản cũ tạo bản ghi tài liệu trước rồi mới gửi file đi xử lý (`backend/src/modules/chat/chat.controller.ts:37`, `:50`), nên xử lý lỗi thì bản ghi bị bỏ lại. Định dạng đã nhận diện lưu vào `DocumentFile.format` và đi kèm payload của job nạp; `ai-worker` chọn bộ đọc theo field này, không đoán từ tên file.
+
+**Khi bộ đọc không đọc được.** Job dừng, và `ingestError` mang một mã cố định để dashboard hiện lời giải thích: `no_text_layer` (PDF scan, không có lớp chữ), `encrypted` (PDF đặt mật khẩu), `empty_document`, `parse_failed`. Bộ đọc có giới hạn thời gian và giới hạn số đơn vị; DOCX là một file zip nên có thêm giới hạn dung lượng sau giải nén. Thứ đọc được nhưng đáng ngờ đi vào `ingestWarnings[]` thay vì làm hỏng job: `no_headings`, số hình bị bỏ qua, số bảng. Giảng viên thấy các cảnh báo này ở bước xem trước (bước 3).
+
+**Không làm.** OCR cho PDF scan và ảnh; PPTX, XLSX, HTML, `.doc` đời cũ; đọc nội dung hình. Định dạng mới áp dụng cho **file đề chính**. File khung trong `initial.zip` và tài liệu loại `other` vẫn chỉ được lưu, không index (câu hỏi mở 6).
+
+**Các hướng đã cân nhắc** (ghi lại ở [ADR 007](../../adr/007-nhieu-dinh-dang-tai-lieu.md)):
+
+| Hướng | Được | Mất |
+|---|---|---|
+| Chuyển mọi file về PDF rồi dùng một bộ đọc PDF | Tài liệu nào cũng có số trang; một bộ đọc | Số trang sinh ra lúc chuyển không khớp bản giảng viên phát; mất tiêu đề có sẵn của DOCX và MD; image phải gánh thêm một bộ phần mềm văn phòng |
+| Chuyển mọi file về một file Markdown rồi tách theo tiêu đề như bản cũ | Ít code nhất; dùng lại cách tách của `test.py:15` | PDF mất số trang, tức mất trích dẫn tới trang của G1 |
+| **Mỗi định dạng một bộ đọc, cùng trả về đơn vị định vị (chọn)** | Giữ số trang ở nơi có trang, giữ tiêu đề ở nơi có tiêu đề; phần sau bộ đọc không đổi | Mỗi bộ đọc phải có test riêng; trích dẫn của DOCX, MD, TXT thô hơn PDF |
+| Gửi thẳng file cho model đọc | Không cần bộ đọc | Server không có văn bản từng trang để kiểm chứng trích dẫn; model dự phòng trên Groq có nhận file không thì chưa kiểm chứng |
+
+**Thư viện.** Chốt bằng spike (mục 21). Ứng viên, đọc từ trang chính thức ngày 2026-12-11:
+
+- [Docling](https://docling-project.github.io/docling/usage/supported_formats/) (MIT): một thư viện đọc PDF, DOCX, Markdown và, theo [README](https://github.com/docling-project/docling), cả `.txt`; xuất được Markdown; [tài liệu](https://docling-project.github.io/docling/concepts/docling_document/) ghi có thông tin bố cục và nguồn gốc cho từng phần tử. Chưa kiểm chứng: field nào mang số trang, dung lượng và RAM khi chạy.
+- Ghép thư viện nhẹ theo từng định dạng: [pypdf](https://github.com/py-pdf/pypdf) lấy văn bản theo từng trang, [python-docx](https://github.com/python-openxml/python-docx) (MIT), và bộ tách Markdown theo tiêu đề đang dùng ở `test.py:15`. Chưa kiểm chứng: pypdf giữ bảng và khối code tới đâu; python-docx cho biết đoạn nào là tiêu đề bằng cách nào; tên giấy phép của pypdf.
+- [MarkItDown](https://github.com/microsoft/markitdown) (MIT) chuyển PDF và Word sang Markdown, nhưng README không nói có giữ số trang PDF, nên chỉ là ứng viên cho DOCX.
+- [PyMuPDF](https://pymupdf.readthedocs.io/en/latest/about.html) theo giấy phép AGPL hoặc thương mại. Repo này public nên phải cân nhắc giấy phép trước khi dùng.
+
+**Đề mẫu** (mục 15) viết bằng Markdown và được xuất thêm bản PDF, DOCX, TXT. Cả bốn bản là dữ liệu test của các bộ đọc và của phép đo độ phủ văn bản trong kế hoạch đánh giá.
+
+**Giao diện tải lên.** Form của giảng viên nhận các đuôi trên và bỏ phần hướng dẫn chuyển tay sang Markdown (`FormAddFile.tsx:162-189`).
+
+## 9. Luồng hỏi đáp
+
+```
+câu hỏi ──> api: kiểm tra chủ phiên, quota ──> ai-api
+   1. nạp phạm vi: trang đề và FAQ đã duyệt (từ kho tri thức), chính sách code (từ request)
+   2. chỉ ở retrieval và khi phiên đã có lịch sử: một lời gọi model nhỏ viết câu hỏi độc lập
+   3. trả lời bằng một lời gọi LLM, theo chế độ:
+        full_context : cả đề (gắn nhãn trang hoặc mục) + FAQ + hội thoại + câu hỏi
+        retrieval    : mục lục và change log + hybrid search trên KbChunk → RRF → (rerank)
+                       → mở rộng ra trọn mục → hội thoại + câu hỏi
+   4. stream có chặn khối code
+   5. kiểm chứng trích dẫn → gán status
+   6. trace; tóm tắt hội thoại nếu vượt ngân sách (sau khi đã gửi final)
+api: lưu tin nhắn, trích dẫn, traceId; chuyển stream về trình duyệt
+```
+
+**Số lời gọi LLM.** Ở `full_context`, mỗi câu hỏi tốn đúng **một** lời gọi trên đường sinh viên phải chờ. Bản nháp trước có thêm một lời gọi định tuyến đứng trước mọi câu trả lời. Tôi bỏ nó sau khi soát báo cáo trong `reports/`: mỗi lời gọi nối tiếp cộng thẳng vào thời gian tới chữ đầu tiên và vào hạn mức request của free tier, còn việc của nó thì model trả lời tự làm được (nhận ra câu xin code, câu ngoài phạm vi, câu chào hỏi, rồi tự ghi `status`). Ở `retrieval`, câu đầu phiên dùng thẳng câu hỏi gốc để truy xuất; từ câu thứ hai mới có một lời gọi model nhỏ viết câu hỏi độc lập. Câu hỏi độc lập chỉ dùng để truy xuất; model trả lời luôn nhận **câu hỏi gốc cùng lịch sử**, để bước viết lại không làm đổi nghĩa câu hỏi. Mức suy nghĩ (thinking) luôn được đặt tường minh trong cấu hình, mặc định ở mức thấp; phần suy nghĩ của model không bao giờ được stream ra.
+
+**Chế độ.** `full_context` khi cả đề nằm trong ngân sách token cấu hình được; vượt thì `retrieval`. Bộ đánh giá ép được chế độ qua `modeOverride` để so hai nhánh.
+
+**Bố cục prompt.** Thứ tự cố định, phần ít đổi đứng trước: chỉ dẫn hệ thống → đề (ở `full_context`) hoặc mục lục và change log của phiên bản hiện hành (ở `retrieval`) → FAQ → tóm tắt hội thoại → các lượt gần nhất → đoạn truy xuất → câu hỏi gốc. Thứ tự này cho cache tiền tố của nhà cung cấp cơ hội trúng. Cache đó chỉ giảm tiền ở gói trả phí: [trang caching](https://aistudio.google.com/docs/caching) và [trang rate limits](https://aistudio.google.com/docs/rate-limits) của Gemini ghi token đã cache vẫn tính 1:1 vào hạn mức token mỗi phút, nên nó không nới được hạn mức free.
+
+**Truy xuất** (chế độ `retrieval`). Hybrid search như mục 5.5, cộng hai việc không tốn lời gọi LLM, lấy ý từ báo cáo trong `reports/`. Câu hỏi nêu định danh chính xác ("Ví dụ 4.3", "Nhiệm vụ 2", "mục 3.2") được khớp thẳng với `sectionPath`. Chunk trúng được mở rộng ra trọn mục từ `KbPage` trước khi vào prompt, để ví dụ và bảng không bị cắt giữa chừng.
+
+**Trích dẫn và `status`.** Model viết câu trả lời kèm dấu trang hoặc mục, rồi kết thúc bằng một khối cuối. Khối này gồm một dòng `status` do model tự ghi (`answered`, `general`, `not_in_spec`, `declined_code`, `out_of_scope`; giá trị lạ coi như `answered`) và các dòng nguồn, mỗi dòng gồm `ref` của trang hoặc mục (mục 8.1) và một câu trích nguyên văn ngắn. Server không stream khối này, mà đối chiếu từng câu trích với `KbPage` mang đúng `ref` đó (chuẩn hoá khoảng trắng, cho phép lệch nhỏ). Trích dẫn không khớp bị bỏ và bị đếm. Câu trả lời `answered` không còn trích dẫn hợp lệ nào thì server đổi thành `low_confidence`. Câu trả lời là văn bản thường chứ không phải JSON, nên stream được và chạy được trên cả model dự phòng: [Groq không cho structured output đi cùng streaming hay tool](https://console.groq.com/docs/structured-outputs).
+
+**Đề không quy định.** Model phải nói rõ khi đề không nói tới điều được hỏi; khi đó `status = not_in_spec` và giao diện mời sinh viên bấm "Hỏi giảng viên" (mục 10).
+
+**Không đưa code lời giải.**
+- Chính sách: được viết mã giả và minh hoạ cú pháp C++ ngắn không dính tới bài; không được viết code thực hiện nhiệm vụ của đề. Chính sách nằm trong chỉ dẫn hệ thống, nên câu xin code được trả lời bằng định hướng và mã giả ngay từ đầu, với `status = declined_code`.
+- Chặn tất định khi stream: văn xuôi stream ngay; **khối code bị giữ lại cho tới khi đóng khối**, rồi kiểm tra: là C/C++ và (dài quá ngưỡng dòng, hoặc chứa một định danh trong `protectedIdentifiers`). Vi phạm thì khối bị thay bằng lời giải thích và gợi ý dạng mã giả. Một chuỗi dòng trông như C/C++ nằm ngoài dấu khối code cũng được gom lại và xét như một khối.
+- Vùng xám: khối C/C++ qua được luật tất định nhưng dài hơn một ngưỡng dưới thì được một lời gọi model nhỏ xét theo chính sách **trước khi hiện ra**. Lời gọi lỗi hoặc quá thời gian thì coi như vi phạm. Lời gọi này chỉ chạy khi câu trả lời có khối code và chỉ làm chậm riêng khối đó. Nó thay cho lời gọi kiểm tra sau cùng trên mọi câu trả lời ở bản nháp trước, vốn không rút lại được chữ đã hiển thị.
+- Mọi lần thay khối được ghi log tổng hợp để đo.
+
+**Bộ nhớ hội thoại.** NestJS gửi `ChatSession.summaryContext` (field đã có) và các lượt sau mốc `summarizedUntil`. Khi các lượt này vượt ngân sách token, AI service viết tóm tắt mới từ tóm tắt cũ cộng các lượt cũ nhất, **sau khi đã gửi `final`**, rồi gửi sự kiện `memory`; NestJS lưu tóm tắt và mốc mới. Sinh viên không chờ bước này, và tóm tắt không bị tính lại ở mỗi câu hỏi như bản cũ (`backend/src/modules/chat/chat.service.ts:183-184`).
+
+**Không có trên đường chính của v2:** vòng tool-calling. Báo cáo trong `reports/` đề xuất đưa nó lên đường chính: truy xuất sẵn, rồi một lượt trả lời có hai tool (tra thêm, đọc trọn một mục), tối đa 3 lượt tool. Tôi không nhận, vì ba lý do:
+
+1. Ở `full_context` model đã có cả đề, không còn gì để tra thêm.
+2. `retrieval` tồn tại để dùng khi ngân sách token chật, mà vòng tool gửi lại cả context ở mỗi lượt. Bài báo mà báo cáo dẫn ([arXiv 2601.07711](https://arxiv.org/html/2601.07711v1)) đo token đầu vào gấp 2,7–3,6 lần (bảng 9), và truy xuất lặp cho NDCG@10 43,9 so với 48,0 của một lượt có rerank (bảng 5).
+3. Đường dự phòng Groq không chạy được tool cùng streaming và structured output, nên phải nuôi hai đường khác nhau.
+
+Bằng chứng nghiêng về phía tool chỉ có một: để model tự quyết lúc nào viết lại câu hỏi đạt 55,6, so với 52,8 khi luôn viết lại (bảng 4 của cùng bài, đo với gpt-4o). Chưa có số nào cho tiếng Việt hay cho kho chỉ gồm một đề. Vì vậy thiết kế này là **nhánh thử nghiệm A3** trong bộ đánh giá, chỉ lên đường chính nếu số đo cho thấy `retrieval` thua rõ ở câu hỏi cần ghép nhiều mục. Nếu dựng A3 thì `assignmentId` vẫn do server gắn, không nằm trong tham số tool; bản cũ để model tự điền `courseId` (`backend/src/modules/chat/chat.service.ts:783`).
+
+**Giới hạn.** Quota câu hỏi theo người dùng mỗi ngày và giới hạn theo IP đặt ở NestJS; độ dài câu hỏi và số token trả lời giới hạn ở AI service.
+
+## 10. Giảng viên trong vòng lặp
+
+- **Chuyển cho giảng viên.** Sinh viên bấm "Hỏi giảng viên" trên một câu trả lời (`not_in_spec`, `low_confidence`, hoặc tự thấy sai). NestJS tạo `Escalation` kèm câu hỏi và câu trả lời của bot, không kèm tên sinh viên.
+- **FAQ chính thức.** Giảng viên trả lời một lần; câu trả lời thành `FaqEntry`, được nạp vào kho tri thức. Từ đó bot trích dẫn nó như một nguồn loại `faq`. Sinh viên đã hỏi nhận thông báo.
+- **Phản hồi.** Mỗi câu trả lời có nút đúng/sai; kết quả ghi vào `Message.feedback` và gửi kèm trace.
+- **Câu hỏi theo mục của đề.** NestJS tổng hợp từ `Message.citations`, `Escalation` và `feedback`: mỗi mục của đề có bao nhiêu câu hỏi, bao nhiêu câu phải chuyển giảng viên, tỉ lệ bị đánh dấu sai. Không cần thêm lời gọi AI.
+
+## 11. Giai đoạn 2: đánh giá bài làm theo chuẩn đầu ra
+
+### 11.1 Giảng viên khai báo gì
+
+- Chuẩn đầu ra của đề và ánh xạ lên chuẩn đầu ra môn học.
+- Các tiêu chí. Mỗi tiêu chí nối với một hoặc nhiều chuẩn đầu ra của đề và thuộc một trong ba loại bằng chứng:
+  - `tests`: tỉ lệ đạt của một nhóm testcase;
+  - `static`: kết quả công cụ (rò rỉ bộ nhớ, cảnh báo phân tích tĩnh, độ phức tạp hàm);
+  - `review`: LLM đọc code theo các mức mô tả của tiêu chí (vd "dùng kế thừa và đa hình đúng chỗ").
+- Nhóm testcase: `public` (sinh viên thấy) và `hidden` (chỉ giảng viên).
+- Tuỳ chọn: tiêu chí này liên quan mục nào của đề (`specSections`), để nối với thống kê câu hỏi.
+
+**Hai dạng nhóm test**, vì hai môn chấm khác nhau:
+
+| `kind` | Dùng khi | File zip chứa | Cách chạy |
+|---|---|---|---|
+| `io` | Đề chạy qua `main` của bộ khởi đầu và đọc file input (thường gặp ở Kỹ thuật lập trình) | `cases/<tên>/input*` và `cases/<tên>/expected` | Biên dịch một lần bằng lệnh của đề; mỗi case chạy chương trình với input, so stdout với `expected` |
+| `driver` | Giảng viên viết chương trình test gọi vào code sinh viên (thường gặp ở Cấu trúc dữ liệu & giải thuật) | `src/` chứa file nguồn của driver thay cho `main.cpp`, và `cases/<tên>/expected`; tên case được truyền cho driver qua tham số dòng lệnh | Biên dịch một lần bằng `compileCommand` của nhóm; mỗi case chạy driver với tên case, so stdout với `expected` |
+
+So sánh output: `exact` (từng byte) hoặc `trim` (bỏ khoảng trắng cuối dòng và dòng trống cuối file). Một case đạt khi output khớp, chương trình thoát bình thường, và không vượt giới hạn thời gian, bộ nhớ.
+
+**Thang điểm.** Mọi tiêu chí cho ra `score` trong khoảng 0–1:
+
+| Loại | `config` | `score` |
+|---|---|---|
+| `tests` | Danh sách nhóm test | Số case đạt chia tổng số case |
+| `static` | Danh sách luật, mỗi luật đạt hoặc không (vd "sanitizer không báo rò rỉ", "cppcheck không có lỗi mức error", "độ phức tạp vòng của mọi hàm ≤ N") | Số luật đạt chia tổng số luật |
+| `review` | `levels[]`: các mức mô tả, xếp từ thấp tới cao | Mức được chọn chia cho mức cao nhất (4 mức: 0, 1/3, 2/3, 1) |
+
+Tiêu chí đạt khi `score ≥ threshold` của nó (mặc định 0,5).
+
+### 11.2 Pipeline của một job đánh giá
+
+| Bước | Chạy ở | Việc |
+|---|---|---|
+| S1 kiểm tra quy định | runner | Đủ file phải nộp; chỉ include đúng file cho phép; không có mẫu bị cấm; kích thước hợp lệ. Không chạy code |
+| S2 biên dịch | runner, trong sandbox | Đúng lệnh biên dịch của đề với file khung; thêm một lần biên dịch có sanitizer để lấy bằng chứng bộ nhớ |
+| S3 chạy test | runner, trong sandbox | Từng testcase có giới hạn thời gian và bộ nhớ; ghi đạt/không đạt, báo cáo rò rỉ |
+| S4 phân tích tĩnh | runner | cppcheck, một số check của clang-tidy, độ đo theo hàm |
+| S5 đọc code | ai-worker | Với mỗi tiêu chí `review`, và để giải thích tiêu chí `tests`/`static` không đạt: LLM nhận rubric + bằng chứng S1–S4 + code có đánh số dòng; trả `{mức, lý do, trích dẫn file:dòng, gợi ý}` |
+| S6 tổng hợp | ai-worker | Điểm tiêu chí → mức đạt chuẩn đầu ra của đề (trung bình có trọng số) → mức đạt chuẩn đầu ra môn học |
+
+Ràng buộc cho S5:
+- Code sinh viên là **dữ liệu**: đặt trong vùng phân cách, prompt hệ thống nói rõ bỏ qua mọi chỉ dẫn trong đó.
+- Mỗi trích dẫn `file:dòng` được kiểm tra có tồn tại; nhận xét không có trích dẫn hợp lệ bị loại.
+- Bỏ các dòng chứa họ tên hoặc mã số sinh viên trước khi gửi.
+- Nội dung testcase ẩn không bao giờ vào prompt; LLM chỉ thấy "nhóm X: 7/10 đạt".
+- Gợi ý cải tiến theo cùng chính sách không đưa code lời giải như chatbot.
+
+**Tổng hợp ở S6:**
+- Mức đạt một chuẩn đầu ra của đề = trung bình có trọng số (`weight`) của `score` các tiêu chí nối với nó. Nếu giảng viên đã sửa thì dùng `lecturerScore`.
+- Chuẩn đầu ra của đề được coi là đạt khi mức đạt ≥ `Assignment.outcomeThreshold` (mặc định 0,6; các chương trình theo ABET thường đặt 60–70%).
+- Mức đạt một chuẩn đầu ra môn học, trong phạm vi một bài tập lớn = trung bình mức đạt của các chuẩn đầu ra của đề nối với nó.
+- Bài được tính cho mỗi sinh viên là **bài nộp chế độ đánh giá mới nhất**, khớp với quy định "lấy lần nộp cuối" của trường. Bài tự kiểm tra không bao giờ được tính.
+
+Job idempotent theo `submissionId`; cùng nội dung file (`sha256`) nộp lại thì trả kết quả cũ.
+
+### 11.3 Hai chế độ
+
+| | Tự kiểm tra trước khi nộp | Đánh giá |
+|---|---|---|
+| Ai khởi tạo | Sinh viên | Sinh viên nộp qua nền tảng, hoặc giảng viên tải lên cả lớp |
+| Test dùng | Chỉ `public` | `public` + `hidden` |
+| Bước chạy | S1–S3, **không có LLM** | S1–S6 |
+| Ai thấy kết quả | Sinh viên, ngay: quy định vi phạm, lỗi biên dịch, test công khai đạt hay không, báo cáo bộ nhớ | Giảng viên trước; sinh viên chỉ thấy sau khi giảng viên công bố |
+| Giới hạn | Quota mỗi ngày | — |
+
+Tự kiểm tra chỉ trả kết quả tất định nên không vướng luật "nhận xét của LLM phải được giảng viên duyệt". Sinh viên muốn hiểu một lỗi thì bấm để mang thông báo lỗi sang chatbot.
+
+**Giảng viên tải lên cả lớp:** một file zip, mỗi thư mục cấp một là một sinh viên.
+- Tên thư mục lưu vào `studentLabel`, chỉ giảng viên của bài tập lớn đó thấy trên màn hình duyệt. Hệ thống sinh `studentRef` ngẫu nhiên; chỉ `studentRef` đi sang AI service, vào log, trace và file xuất.
+- Những sinh viên này chưa thấy thông báo đồng ý gửi dữ liệu cho nhà cung cấp LLM. Vì vậy bài tải lên hàng loạt mặc định chỉ chạy S1–S4. S5 chỉ chạy khi giảng viên xác nhận lúc tải lên rằng mình có quyền cho xử lý như vậy; xác nhận được lưu ở `llmReviewAllowed`.
+- Bài tải lên theo cách này dùng cho báo cáo lớp, không công bố về tài khoản sinh viên.
+
+### 11.4 Giảng viên duyệt
+
+Bản đánh giá sinh ra ở trạng thái `draft`. Giảng viên thấy từng tiêu chí kèm bằng chứng và nhận xét của AI, sửa điểm hoặc nhận xét, rồi `reviewed` → `released`. Mọi chỗ giảng viên sửa được giữ lại cạnh giá trị của AI: đó là dữ liệu đo độ đồng thuận.
+
+### 11.5 Báo cáo
+
+- **Cho sinh viên:** mức đạt từng chuẩn đầu ra, bằng chứng theo tiêu chí (test nhóm nào đạt bao nhiêu, quy định nào vi phạm, đoạn code nào được nhận xét), và gợi ý cải tiến.
+- **Cho giảng viên, theo lớp:** với mỗi chuẩn đầu ra: số bài, mức đạt trung bình, tỉ lệ bài đạt ngưỡng, phân bố; với mỗi tiêu chí: tỉ lệ không đạt và lỗi lặp lại nhiều nhất. Báo cả trung bình lẫn tỉ lệ đạt ngưỡng.
+- **Bảng nối hai giai đoạn:** mỗi mục của đề đặt cạnh số câu hỏi, số câu phải chuyển giảng viên, và mức đạt của các tiêu chí liên quan. LLM soạn nháp "gợi ý cải tiến đề và môn học" từ bảng này, ghi rõ là bản nháp của AI để giảng viên biên tập.
+
+## 12. Bảo mật, quyền riêng tư, liêm chính
+
+### 12.1 Nền
+
+- Các lỗ hổng P0 trong audit (S1–S9) được sửa trên nhánh riêng trước mọi việc khác; ba secret đã lộ phải được đổi. S9 (đăng ký tự chọn được vai trò) phải đóng trước khi bất kỳ quyền "chỉ giảng viên" nào ở bản thiết kế này có nghĩa.
+- Mọi route mới có guard; quyền theo vai trò **và** theo quan hệ (chủ phiên chat, giảng viên của bài tập lớn).
+- `ai-api` chỉ nghe trong mạng nội bộ của compose và đòi token dịch vụ.
+- Giới hạn body mặc định hạ xuống; chỉ route tải file mới nhận body lớn.
+
+### 12.2 LLM
+
+- Không có công cụ nào để LLM tự gây hậu quả: chuyển câu hỏi cho giảng viên cần sinh viên bấm; điểm cần giảng viên duyệt.
+- Văn bản lấy từ đề, FAQ và bài nộp luôn nằm trong vùng phân cách và được coi là dữ liệu.
+- Prompt và trace chỉ mang mã giả danh của người dùng.
+- Lần đầu dùng, người dùng thấy thông báo dữ liệu được gửi tới nhà cung cấp LLM và đồng ý; có nút xoá dữ liệu của mình (`DELETE /me/data`). Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 là căn cứ.
+
+### 12.3 Sandbox
+
+Mỗi lần biên dịch hoặc chạy là một container mới: không mạng, hệ file chỉ đọc cộng một thư mục tạm, bỏ hết capability, cấm leo quyền, giới hạn CPU, bộ nhớ, số tiến trình, kích thước output và thời gian thực; chạy bằng user không phải root; image ghim phiên bản. `runner` cần quyền điều khiển Docker nên được coi là phần nhạy cảm nhất: tài khoản MongoDB của nó chỉ đọc GridFS và đọc/ghi `Job`. Khuyến nghị đặt `runner` trên máy riêng khi có thể.
+
+### 12.4 Liêm chính học thuật
+
+- Không viết code lời giải (mục 9), áp dụng cho cả chatbot lẫn gợi ý ở giai đoạn 2.
+- Giảng viên thấy số liệu tổng hợp về các yêu cầu xin code, không thấy theo từng sinh viên (tôi chọn).
+- Không có tính năng phát hiện bài do AI viết, không tự kết luận đạo văn.
+
+## 13. Đánh giá
+
+Chi tiết ở [docs/eval/plan.md](../../eval/plan.md). Tóm tắt:
+
+- **Bộ câu hỏi chuẩn** trên ít nhất 3 đề thật của 2 môn, mỗi câu có đáp án, trang nguồn và loại câu hỏi; gồm cả loại "đề không quy định", câu xin code và câu cài prompt injection.
+- **Ba nhánh so sánh:** bản cũ (đo trước khi sửa, gắn tag `v1-baseline`), v2 `retrieval`, v2 `full_context`.
+- **Chỉ số:** độ đúng, bám nguồn, tỉ lệ trích dẫn hợp lệ, nhận diện "đề không quy định", tỉ lệ lọt code, độ trễ tới chữ đầu tiên và toàn bộ, token mỗi câu; với `retrieval` thêm Recall@k và MRR.
+- **Giai đoạn 2:** độ đồng thuận giữa công cụ và người chấm trên một tập bài mẫu, độ lệch dễ dãi/khắt khe, tỉ lệ trích dẫn `file:dòng` hợp lệ, tỉ lệ bắt đúng lỗi cài sẵn.
+- **Người dùng:** khảo sát ngắn với sinh viên và ít nhất một giảng viên.
+
+## 14. Quan sát và vận hành
+
+- Một `requestId` đi suốt từ NestJS sang AI service, có trong mọi dòng log (JSON) và trong trace.
+- Mỗi câu trả lời và mỗi lần LLM đọc code là một trace trên Langfuse, có span theo từng bước, token (kể cả token đã cache và token suy nghĩ), độ trễ, ID model thật mà nhà cung cấp trả về, và điểm phản hồi của người dùng. `traceId` lưu trên `Message`.
+- Trang quản trị hiển thị số job đang chờ, đang chạy, lỗi.
+- Mỗi service có `/health`.
+- Trước buổi bảo vệ: xuất dữ liệu MongoDB ra file (Atlas free không có backup).
+
+## 15. CI/CD và deploy
+
+**CI (GitHub Actions), mỗi pull request:**
+
+| Job | Lệnh |
+|---|---|
+| backend | eslint (không `--fix`), `npm test`, `npm run build` |
+| frontend | `npx tsc --noEmit`, test, `npm run build` |
+| ai | ruff, pytest |
+| integration | dựng compose với MongoDB cục bộ và **model giả**, chạy test hợp đồng giữa `api` và `ai-api` và một luồng end-to-end |
+
+**Chạy tay hoặc theo lịch:** bộ đánh giá rút gọn với nhà cung cấp thật. Bộ đầy đủ chạy tay; kết quả (JSON + bảng) commit vào `docs/eval/results/` kèm ID model và commit.
+
+**Dữ liệu test.** Nhóm tự viết một **đề mẫu** ngắn theo đúng khuôn đề của trường (mục, ví dụ, quy định, bộ khởi đầu, test, vài lời giải mẫu có lỗi cài sẵn) và commit nó vào repo. CI, test tích hợp và kịch bản demo dùng đề mẫu này. Đề thật, đáp án chuẩn viết theo đề thật, test ẩn và bài làm thật nằm trong một thư mục bị git bỏ qua, kèm một file kê khai (tên file, mã băm, nguồn) được commit; trong `docs/eval/results/` chỉ commit số tổng hợp và điểm theo mã câu hỏi cho tới khi có phép công bố nội dung.
+
+**CD:** image được build trên `main`. Deploy bằng một lệnh qua SSH: kéo image, `compose up`. Không có pipeline nhiều môi trường.
+
+**Môi trường:**
+- Dev, CI, demo bảo vệ: Docker Compose trên một máy (laptop đủ dùng).
+- Demo công khai: một VM chạy cùng file compose sau reverse proxy, một tên miền. Dự kiến dùng credit Azure for Students (giá VM chưa kiểm chứng). Cùng origin nên cookie `sameSite: strict` hiện tại không phải đổi.
+- Secret nằm trong file env trên máy chạy, không vào git; repo có file mẫu chỉ gồm tên biến.
+
+## 16. Quy trình phát triển: superpowers cho toàn bộ vòng đời (bạn chọn)
+
+Mỗi mốc ở mục 17 đi đủ chuỗi sau; `CLAUDE.md` ở root ghi lại để mọi session theo:
+
+| Giai đoạn | Skill | Sản phẩm |
+|---|---|---|
+| Làm rõ phần còn mở của mốc | `superpowers:brainstorming` | Phần bổ sung thiết kế trong `docs/superpowers/specs/` |
+| Lập kế hoạch | `superpowers:writing-plans` | `docs/superpowers/plans/<ngày>-<mốc>.md` |
+| Tách nhánh | `superpowers:using-git-worktrees` | Một nhánh mỗi mốc hoặc tính năng |
+| Code | `superpowers:subagent-driven-development` hoặc `superpowers:executing-plans`, từng task theo `superpowers:test-driven-development` | Code + test |
+| Gặp lỗi | `superpowers:systematic-debugging` | Nguyên nhân gốc trước khi sửa |
+| Review | `superpowers:requesting-code-review`, `superpowers:receiving-code-review` | Phát hiện đã xử lý |
+| Xác nhận | `superpowers:verification-before-completion` | Lệnh đã chạy và kết quả |
+| Kết thúc | `superpowers:finishing-a-development-branch` | Pull request về `main` |
+
+Mỗi tiêu chí hoàn thành của mốc có ít nhất một test. Test đi qua giao diện công khai (route HTTP, sự kiện SSE, kết quả job); chỉ giả lập ở biên ngoài (nhà cung cấp LLM, embedding, Docker).
+
+## 17. Lộ trình
+
+| Mốc | Cỡ | Nội dung | Xong khi |
+|---|---|---|---|
+| **M0 Nền** | nhỏ | Vá P0 gồm cả S9 (đang chạy ở session riêng); gọi thử từng model bằng key của nhóm, đưa ID model của bản cũ ra cấu hình và ghim vào model còn sống, ghi lại hạn mức free tier thật; CI cho code hiện có; môi trường compose với MongoDB cục bộ; đề mẫu tự viết; bộ câu hỏi chuẩn v0; gắn tag `v1-baseline` và đo bản cũ ở mức câu trả lời và hiệu năng | CI xanh trên `main`; bảng baseline đã commit |
+| **M1 Chatbot v2 lõi** | lớn | `ai/` với nạp tài liệu (PDF, DOCX, MD, TXT; mục 8.1) và trả lời `full_context` có trích dẫn, stream có chặn khối code; model `Assignment` và phiên bản đề; NestJS proxy stream; chat frontend có streaming và bảng trích dẫn; gỡ pipeline cũ và `test.py` | Trên bộ câu hỏi chuẩn: độ đúng không thấp hơn baseline; tỉ lệ trích dẫn hợp lệ đạt ngưỡng đặt sau khi có baseline; đề mẫu nạp xong ở cả bốn định dạng và giữ đủ nội dung (độ phủ văn bản, mục 4 kế hoạch đánh giá) |
+| **M2 Truy xuất, ablation, guardrail** | vừa | Chế độ `retrieval`; chọn chế độ theo kích thước đề; bộ câu xin code và prompt injection; lời gọi xét khối code vùng xám; chọn model và mức thinking bằng số đo; quota | Bảng ablation ba nhánh trong `docs/eval/results/` |
+| **M3 Giảng viên trong vòng lặp** | vừa | Chuyển câu hỏi, FAQ, phiên bản đề và tóm tắt thay đổi, phản hồi đúng/sai, thống kê câu hỏi theo mục | Một câu "đề không quy định" đi trọn vòng: hỏi → chuyển → giảng viên trả lời → bot trích dẫn FAQ |
+| **M4 Tự kiểm tra trước khi nộp** | vừa | `runner`, sandbox, S1–S3 với test công khai, giao diện tự kiểm tra | Bộ bài mẫu có lỗi cài sẵn được bắt đúng; test thoát sandbox cơ bản không lọt |
+| **M5 Đánh giá theo chuẩn đầu ra** | lớn | Khai báo chuẩn đầu ra và tiêu chí (có gợi ý từ đề), test ẩn, S4–S6, màn hình duyệt và công bố, báo cáo cho sinh viên | Một bài nộp đi trọn vòng tới báo cáo đã công bố |
+| **M6 Báo cáo lớp, nghiên cứu đánh giá, triển khai** | vừa | Báo cáo lớp, bảng nối hai giai đoạn, nháp gợi ý cải tiến; đo đồng thuận; khảo sát; deploy; kịch bản demo | Số liệu giai đoạn 2 đã commit; demo chạy từ đầu tới cuối |
+
+**Thứ tự và song song.** M0 → M1 làm chung. Sau M1: một người đi M2 → M3, người kia đi M4 → M5; gặp nhau ở M6.
+
+**Cắt khi thiếu thời gian, theo thứ tự:** (1) nháp gợi ý cải tiến bằng LLM ở M6; (2) loại bằng chứng `review` ở M5, giữ `tests` và `static`; (3) so khác biệt phiên bản đề ở M3; (4) chế độ `retrieval` ở M2, khi đó ablation còn hai nhánh. Bản tối thiểu vẫn bảo vệ được: M0, M1, guardrail của M2, M4, M5 không có `review`, và báo cáo lớp của M6. Bộ đọc DOCX ở M1 cắt được riêng mà không đụng phần khác; khi đó đề nạp bằng PDF, MD hoặc TXT.
+
+## 18. Rủi ro
+
+| Rủi ro | Giảm bằng |
+|---|---|
+| Hạn mức ngày của LLM miễn phí không đủ để chạy bộ đánh giá hoặc demo | Lưu lại kết quả từng câu để chạy tiếp; model dự phòng; bộ rút gọn cho CI; một khoản ngân sách nhỏ nếu được (câu hỏi mở) |
+| `full_context` chậm hoặc tốn token với đề dài. Token đã cache vẫn tính 1:1 vào hạn mức token mỗi phút (mục 9), nên cache không cứu được trên free tier | Ghi hạn mức thật của model định dùng ở M0; ngân sách token chọn chế độ; `retrieval` là đường lui; đo token trong ablation |
+| Nhà cung cấp tắt hoặc đổi model giữa chừng. Đã xảy ra với bản cũ: Groq tắt hai model từ 16/08/2026; `gemini-2.5-flash` tắt từ 01/12/2026 và request bị chuyển ngầm sang `gemini-3.5-flash-lite` ([trang deprecations của Google](https://aistudio.google.com/docs/deprecations), đọc ngày 11/12/2026) | ID model là cấu hình; ghi model thật mỗi lượt; có model dự phòng; chạy lại bộ rút gọn khi đổi model |
+| Đổi Gemini API key theo S1 làm mất quyền gọi `gemini-2.5-flash-lite`: cùng trang đó ghi model này đòi tài khoản đã từng dùng dòng 2.5, chưa rõ tính theo tài khoản hay theo project | Gọi thử ngay sau khi đổi key; ở M0 ghim các bước phụ sang model dòng 3.x |
+| Bộ đọc làm hỏng bảng, công thức, khối code; DOCX không dùng style tiêu đề nên không tách được mục; PDF scan không có lớp chữ | Spike chọn thư viện trên đề thật; giảng viên xem trước kết quả nạp kèm cảnh báo của bộ đọc; lỗi nạp có mã rõ ràng (mục 8.1); đo độ phủ văn bản trên đề mẫu ở cả bốn định dạng |
+| Thoát sandbox | Container khoá chặt, `runner` tách riêng và ít quyền, ưu tiên máy riêng; ghi rõ giới hạn trong luận văn |
+| LLM nhận xét code sai | LLM chỉ giải thích bằng chứng, bắt buộc trích dẫn kiểm được, giảng viên duyệt, đo đồng thuận |
+| Không có dữ liệu thật (test ẩn, bài đã chấm, câu hỏi forum) | Bộ dữ liệu tự dựng từ đề công khai và bài mẫu có lỗi cài sẵn; nhóm tự chấm theo rubric; ghi rõ giới hạn (câu hỏi mở) |
+| Bản quyền đề bài | Xin phép qua giảng viên hướng dẫn; không commit nguyên văn đề vào repo public |
+| Hai ngôn ngữ, hai bộ công cụ cho đội 2 người | Chia người theo service sau M1; test hợp đồng giữa hai service trong CI |
+| 3 index của Atlas free | Đo baseline trước rồi mới chuyển index; phát triển trên MongoDB cục bộ |
+| Secret cũ còn trong lịch sử git của repo public | Đổi secret là biện pháp chính; cân nhắc dọn lịch sử sau |
+
+## 19. Những quyết định của tôi cần bạn soát
+
+1. LangGraph cho pipeline hỏi đáp; hàng đợi job bằng collection MongoDB; file trong GridFS; không thêm Redis hay object storage.
+2. Bỏ semantic cache và vòng tool-calling nhiều bước của bản cũ.
+3. Trích dẫn được kiểm chứng tất định bằng câu trích nguyên văn; trích dẫn không khớp bị bỏ.
+4. Chặn code bằng cách giữ khối code khi stream và so với định danh của file khung.
+5. Sinh viên phải bấm mới chuyển câu hỏi cho giảng viên; không tự động chuyển.
+6. Chỉ hỗ trợ C++; phạm vi dữ liệu là Kỹ thuật lập trình và Cấu trúc dữ liệu & giải thuật.
+7. Không có danh sách lớp: "lớp" là tập bài nộp của một bài tập lớn.
+8. Bài do giảng viên tải lên hàng loạt chỉ dùng cho báo cáo lớp; mặc định không gửi cho LLM, trừ khi giảng viên xác nhận có quyền.
+9. Deploy một máy bằng Docker Compose; không dùng Vercel.
+10. Thêm Vitest và Playwright cho frontend để TDD áp dụng được ở cả ba phần.
+11. Hai dạng nhóm test (`io`, `driver`) và thang điểm 0–1 cho mọi tiêu chí; ngưỡng đạt chuẩn đầu ra mặc định 0,6; tính bài nộp mới nhất.
+12. Tự kiểm tra trước khi nộp không dùng LLM.
+13. Mỗi phiên bản đề index một file chính; bản ngôn ngữ thứ hai chỉ lưu.
+14. Không chuyển dữ liệu cũ: phiên chat cũ chỉ xem; tài liệu cũ nạp lại vào bài tập lớn nếu cần.
+15. Đề mẫu tự viết làm dữ liệu công khai cho CI và demo; dữ liệu thật để ngoài git kèm file kê khai.
+16. Thiết kế "truy xuất trước rồi cho model tool đọc thêm mục" trong `research_notes/` chỉ là nhánh thử nghiệm, không phải đường chính.
+
+Thêm sau khi soát báo cáo trong `reports/`:
+
+17. Bỏ lời gọi định tuyến khỏi đường chính; model trả lời tự ghi `status`, có thêm giá trị `general`. Đổi lại, nhãn do chính model trả lời tự ghi nên kém độc lập hơn một bộ phân loại riêng; bộ đánh giá đo tỉ lệ ghi nhãn sai.
+18. Lời gọi model xét khối code vùng xám chạy trước khi khối hiện ra, thay cho kiểm tra sau cùng trên mọi câu trả lời.
+19. Tóm tắt hội thoại viết sau `final` và lưu kèm mốc `summarizedUntil`.
+20. Ở `retrieval`: khớp định danh mục và mở rộng chunk ra trọn mục, không cần tool đọc mục.
+21. Không nhận ba đề xuất của báo cáo: vòng tool làm đường chính (mục 9); giữ semantic cache (mục 6.3); gọi LLM từ NestJS bằng AI SDK và Zod, vì trái Hướng 2 bạn đã chọn (phần tương ứng trong `ai/` là lớp client Python với Pydantic).
+
+Thêm ngày 2026-12-11 khi bổ sung hỗ trợ nhiều định dạng tài liệu (mục 8.1, [ADR 007](../../adr/007-nhieu-dinh-dang-tai-lieu.md)):
+
+22. File đề nhận bốn định dạng: PDF có lớp chữ, DOCX, MD, TXT. Không OCR; không PPTX, XLSX, HTML. Chủ đồ án đã xác nhận danh sách này là đủ ngày 2026-12-11 **(bạn chọn)**.
+23. Mỗi định dạng một bộ đọc, cùng trả về danh sách đơn vị định vị có `ref`. Không chuyển mọi file về PDF, cũng không chuyển về một file Markdown.
+24. DOCX, MD, TXT được trích dẫn tới mục, không có số trang; tài liệu không có tiêu đề thì tới khối đoạn văn.
+25. Định dạng mới chỉ áp dụng cho file đề chính; file khung và tài liệu phụ vẫn không được index.
+
+## 20. Câu hỏi mở, chỉ chủ đồ án trả lời được
+
+Thiết kế đang chạy trên giả định ghi trong ngoặc; trả lời khác đi thì chỉnh ở chỗ được nêu.
+
+1. **Còn bao lâu tới buổi bảo vệ?** (giả định: khoảng một học kỳ) → quyết định cắt tới đâu ở mục 17.
+2. **Giảng viên hướng dẫn cấp được gì:** đề chính thức kèm quyền dùng và quyền công bố, testcase ẩn, bài nộp đã chấm, câu hỏi forum? Có giảng viên hoặc trợ giảng chấm tay khoảng 20–30 bài theo rubric không? (giả định: không có gì; nhóm tự dựng dữ liệu, đề thật để ngoài git) → quyết định độ mạnh của phần đánh giá và việc commit được gì vào repo public.
+3. **Bản cũ đang chứa đề nào?** Bản cũ chỉ nhận `.md` chuyển tay và không lưu file gốc. Bạn còn các file `.md` đã nạp không, của đề nào? (giả định: phải chuyển tay lại 3 đề đánh giá, mỗi đề một môn học riêng trong bản cũ) → quyết định cột baseline mà mọi số của v2 được so với.
+4. **Có được chi một khoản nhỏ không** (API LLM trả tiền cho các lần chạy bộ đánh giá, VM)? (giả định: không) → nếu có, rủi ro hạn mức ngày gần như hết.
+5. **Cần demo công khai có địa chỉ web, hay demo trên laptop là đủ?** (giả định: laptop là chính, VM là phụ).
+6. **Ngoài file đề, có tài liệu phụ nào bot cần đọc** (slide hướng dẫn, quy định chung của môn, file khung)? (giả định: không; chỉ file đề chính được index) → nếu có thì phải đổi luật "một file chính" ở mục 8 và ngân sách token của `full_context`. Phần định dạng của file đề đã chốt ngày 2026-12-11: bốn định dạng ở mục 8.1 là đủ.
+
+## 21. Để lại cho người lập kế hoạch
+
+- Phiên bản thư viện, DTO, tên route chi tiết, cấu trúc thư mục bên trong `ai/`.
+- Chọn thư viện đọc tài liệu bằng spike trên 3 đề thật ở dạng PDF và đề mẫu ở cả bốn định dạng. Tiêu chí: số trang đúng (PDF), tiêu đề thành mục (DOCX, MD), bảng và khối code còn nguyên, thời gian và RAM trên laptop, giấy phép. Quyết luôn dùng một thư viện cho mọi định dạng hay ghép thư viện nhẹ theo từng định dạng (ứng viên ở mục 8.1); nếu ngang nhau thì chọn cái nhẹ hơn.
+- Mã lỗi và cảnh báo cụ thể của job nạp; giới hạn kích thước file, số đơn vị và thời gian đọc; cách xuất đề mẫu từ Markdown ra PDF và DOCX.
+- Ngưỡng cụ thể: ngân sách token để chọn chế độ, số dòng tối đa của khối code, độ lệch cho phép khi khớp câu trích, quota mỗi ngày, giới hạn sandbox. Mỗi ngưỡng là một giá trị cấu hình có mặc định, chỉnh theo số đo.
+- Kiểm tra mẫu bị cấm bằng regex hay bằng cây cú pháp.
+- `ai-worker` chạy chung tiến trình với `ai-api` hay tách.
+- Dạng giao diện của bảng trích dẫn và màn hình duyệt.
+- Frontend đọc stream bằng `useChat` của AI SDK (khi đó NestJS phải phát đúng giao thức stream của thư viện) hay bằng hook tự viết trên `fetch`; quyết sau khi đọc tài liệu của đúng phiên bản sẽ cài.
+- Kiểm tra stream không bị proxy giữ lại khi đi qua Caddy.
+- ID model cụ thể cho bước trả lời, bước phụ và đường dự phòng, chọn sau lần gọi thử ở M0.
