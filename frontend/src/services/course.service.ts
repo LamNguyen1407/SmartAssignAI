@@ -9,18 +9,6 @@ export const getCourseWithFiles = async () => {
   return res.data;
 }
 
-export const uploadFile = async (data: { userID: any; courseId: any, file: File }) => {
-  const formData = new FormData();
-  formData.append('file', data.file);
-  formData.append('userID', data.userID);
-  formData.append('courseId', data.courseId);
-  // axiosClient gửi kèm cookie đăng nhập; ghi đè Content-Type JSON mặc định để axios giữ nguyên FormData.
-  const res = await axiosClient.post('/chat/semantic-chunk', formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  });
-  return res.data
-}
-
 export const deleteFile = async (data: { id: string }) => {
   const res = await axiosClient.delete('/course/file', { params: { id: data.id } });
   return res.data;

@@ -1,0 +1,96 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { Alert, Button, Card, Descriptions, Skeleton, Tag, Typography } from "antd";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useState } from "react";
+import { AssignmentActions } from "@/components/dashboard/assignment/AssignmentActions";
+import { SpecPreviewDrawer } from "@/components/dashboard/assignment/SpecPreviewDrawer";
+import { SpecUpload } from "@/components/dashboard/assignment/SpecUpload";
+import {
+  SpecVersionTable,
+  specVersionsRefetchInterval,
+} from "@/components/dashboard/assignment/SpecVersionTable";
+import { ASSIGNMENT_STATUS_LABELS } from "@/const/assignment-labels";
+import { getErrorMessage } from "@/lib/api-error";
+import { assignmentQueryOptions, specVersionsQueryOptions } from "@/services/assignment.keys";
+
+export default function AssignmentDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const [previewId, setPreviewId] = useState<string | null>(null);
+
+  const assignment = useQuery(assignmentQueryOptions(id));
+  const versions = useQuery({
+    ...specVersionsQueryOptions(id),
+    refetchInterval: (query) => specVersionsRefetchInterval(query.state.data),
+  });
+
+  if (assignment.isPending) return <Skeleton active />;
+  if (assignment.isError) {
+    return (
+      <Alert
+        type="error"
+        showIcon
+        message={getErrorMessage(assignment.error)}
+        action={
+          <Button size="small" onClick={() => void assignment.refetch()}>
+            Thử lại
+          </Button>
+        }
+      />
+    );
+  }
+  const a = assignment.data;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Link href="/dashboard/assignment">← Danh sách bài tập lớn</Link>
+      <Card title={<Typography.Title level={4} className="!m-0">{a.title}</Typography.Title>}>
+        <Descriptions column={2} size="small">
+          <Descriptions.Item label="Môn học">{a.courseName}</Descriptions.Item>
+          <Descriptions.Item label="Học kỳ">{a.semester}</Descriptions.Item>
+          <Descriptions.Item label="Bài số">{a.index}</Descriptions.Item>
+          <Descriptions.Item label="Trạng thái">
+            <Tag>{ASSIGNMENT_STATUS_LABELS[a.status]}</Tag>
+          </Descriptions.Item>
+          <Descriptions.Item label="Đề đang dùng">
+            {a.currentSpec ? `phiên bản ${a.currentSpec.version} · ${a.currentSpec.filename}` : "Chưa có"}
+          </Descriptions.Item>
+        </Descriptions>
+        <AssignmentActions assignment={a} />
+      </Card>
+
+      <Card title="Tải đề lên">
+        <SpecUpload assignmentId={id} />
+      </Card>
+
+      <Card title="Các phiên bản đề">
+        {versions.isError ? (
+          <Alert
+            type="error"
+            showIcon
+            message={getErrorMessage(versions.error)}
+            action={
+              <Button size="small" onClick={() => void versions.refetch()}>
+                Thử lại
+              </Button>
+            }
+          />
+        ) : (
+          <SpecVersionTable
+            assignmentId={id}
+            versions={versions.data ?? []}
+            onPreview={setPreviewId}
+          />
+        )}
+      </Card>
+
+      <SpecPreviewDrawer
+        assignmentId={id}
+        documentId={previewId}
+        onClose={() => setPreviewId(null)}
+      />
+    </div>
+  );
+}

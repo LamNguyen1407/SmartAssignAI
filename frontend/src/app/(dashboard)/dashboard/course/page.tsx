@@ -2,13 +2,13 @@
 
 import { useState } from 'react';
 import { Table, Button, Input, Modal, Tooltip, Typography, Card, Form } from 'antd';
-import { FileAddOutlined, DeleteOutlined, EditOutlined, ReadOutlined, PlusOutlined } from '@ant-design/icons';
+import { DeleteOutlined, EditOutlined, ReadOutlined, PlusOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Swal from 'sweetalert2';
 import { getCourseWithFiles, createCourse } from '@/services/course.service';
 import { toast } from 'react-toastify';
-import AddDocumentModal from '@/components/dashboard/course/FormAddFile';
+import Link from 'next/link';
 import { deleteFile, deleteCourse } from '@/services/course.service';
 import { useAuthStore } from '@/stores/useAuthStore';
 import EditCourseModal from '@/components/dashboard/course/editCourseModal';
@@ -17,7 +17,6 @@ const { Text } = Typography;
 
 const CourseManager = () => {
     const queryClient = useQueryClient();
-    const [isOpenAddFile, setOpenAddFile] = useState(false);
     const [record, setRecord] = useState(null);
     const [isAddOpen, setAddOpen] = useState(false);
     const [isEditOpen, setEditOpen] = useState(false);
@@ -66,11 +65,6 @@ const CourseManager = () => {
             toast.error(finalMessage);
         }
     });
-
-    const handleShowOpen = (record: any) => {
-        setRecord(record);
-        setOpenAddFile(true);
-    }
 
     const handleEditOpen = (record: any) => {
         setRecord(record);
@@ -152,15 +146,12 @@ const CourseManager = () => {
             responsive: ['md'],
         },
         {
-            title: 'Thêm tài liệu',
+            title: 'Thao tác',
             key: 'action',
             fixed: 'right',
             width: 120,
             render: (_, record) => (
                 <div className="flex w-full items-center justify-center gap-2">
-                    <Tooltip title="Thêm tài liệu">
-                        <Button icon={<FileAddOutlined />} onClick={() => handleShowOpen(record)} size="small" className='flex items-center justify-center hover:scale-110' />
-                    </Tooltip>
                     <Tooltip title="Sửa môn học">
                         <Button icon={<EditOutlined />} onClick={() => handleEditOpen(record)} size="small" className='flex items-center justify-center hover:scale-110' />
                     </Tooltip>
@@ -223,7 +214,14 @@ const CourseManager = () => {
                     pagination={false}
                     rowKey="Aid"
                     size="small"
-                    locale={{ emptyText: 'Chưa có tài liệu nào cho môn học này' }}
+                    locale={{
+                        emptyText: (
+                            <span>
+                                Đề bài nay quản lý ở mục{' '}
+                                <Link href="/dashboard/assignment">Bài tập lớn</Link>
+                            </span>
+                        ),
+                    }}
                 />
             </Card>
         );
@@ -266,7 +264,6 @@ const CourseManager = () => {
                     />
                 </Card>
             </div>
-            <AddDocumentModal open={isOpenAddFile} onCancel={() => setOpenAddFile(false)} data={record} />
             <EditCourseModal open={isEditOpen} onCancel={() => setEditOpen(false)} data={record} />
             <Modal
                 open={isAddOpen}

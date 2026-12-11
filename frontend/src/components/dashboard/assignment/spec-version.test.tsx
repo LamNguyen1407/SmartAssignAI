@@ -1,0 +1,195 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactElement } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import axiosClient from "@/config/axios.config";
+import type { AssignmentView, SpecVersionDetail } from "@/interface/assignment.interface";
+import { ApiError } from "@/lib/api-error";
+import * as assignments from "@/services/assignment.service";
+import { readJsonFixture } from "@/test/fixtures";
+import { AssignmentActions } from "./AssignmentActions";
+import { SpecPreviewDrawer } from "./SpecPreviewDrawer";
+import { SPEC_UPLOAD_NOTICE_VI, SpecUpload, validateSpecFile } from "./SpecUpload";
+import { SpecVersionTable, specVersionsRefetchInterval } from "./SpecVersionTable";
+
+afterEach(() => vi.restoreAllMocks());
+
+const f7 = readJsonFixture<SpecVersionDetail>("spec-version-detail.json");
+const f8 = readJsonFixture<AssignmentView>("assignment-view.json");
+
+function renderWith(ui: ReactElement) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+}
+
+function file(name: string, size: number): File {
+  const f = new File(["x"], name);
+  Object.defineProperty(f, "size", { value: size });
+  return f;
+}
+
+describe("validateSpecFile (G13)", () => {
+  it("rejects .pptx", () => {
+    expect(validateSpecFile(file("de.pptx", 100))).toBeTruthy();
+  });
+  it("accepts .PDF of exactly 10 MiB and rejects one byte more", () => {
+    expect(validateSpecFile(file("de.PDF", 10_485_760))).toBeNull();
+    expect(validateSpecFile(file("de.PDF", 10_485_761))).toBeTruthy();
+  });
+});
+
+describe("specVersionsRefetchInterval (G12)", () => {
+  it("polls every 2 s while a version is queued or running", () => {
+    expect(
+      specVersionsRefetchInterval([f7, { ...f7, ingestStatus: "running" }]),
+    ).toBe(2000);
+    expect(
+      specVersionsRefetchInterval([{ ...f7, ingestStatus: "queued" }]),
+    ).toBe(2000);
+  });
+  it("stops when nothing is in flight or there is no data", () => {
+    expect(
+      specVersionsRefetchInterval([f7, { ...f7, ingestStatus: "failed" }]),
+    ).toBe(false);
+    expect(specVersionsRefetchInterval(undefined)).toBe(false);
+  });
+});
+
+describe("SpecVersionTable", () => {
+  it("shows the empty sentence", () => {
+    renderWith(<SpecVersionTable assignmentId="a1" versions={[]} onPreview={() => {}} />);
+    expect(
+      screen.getByText("Chưa có phiên bản đề nào. Tải tệp đề lên để bắt đầu."),
+    ).toBeInTheDocument();
+  });
+
+  it("explains a file error and has no retry button", () => {
+    const failed = {
+      ...f7,
+      ingestStatus: "failed" as const,
+      ingestError: { code: "no_text_layer", message: "raw" },
+      ingestSummary: null,
+    };
+    renderWith(<SpecVersionTable assignmentId="a1" versions={[failed]} onPreview={() => {}} />);
+    expect(screen.getByText(/PDF không có lớp chữ/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Thử lại" })).not.toBeInTheDocument();
+  });
+
+  it("retries a transient error once", async () => {
+    const retry = vi.spyOn(assignments, "retrySpecVersion").mockResolvedValue(f7);
+    const failed = {
+      ...f7,
+      ingestStatus: "failed" as const,
+      ingestError: { code: "provider_unavailable", message: "raw" },
+      ingestSummary: null,
+    };
+    renderWith(<SpecVersionTable assignmentId="a1" versions={[failed]} onPreview={() => {}} />);
+    await userEvent.click(screen.getByRole("button", { name: "Thử lại" }));
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(retry).toHaveBeenCalledWith("a1", f7.documentId);
+  });
+
+  it("marks the current version", () => {
+    renderWith(<SpecVersionTable assignmentId="a1" versions={[f7]} onPreview={() => {}} />);
+    expect(screen.getByText("Đang dùng")).toBeInTheDocument();
+    expect(screen.getByText("Sẵn sàng")).toBeInTheDocument();
+  });
+});
+
+describe("SpecUpload", () => {
+  function consent(consentedAt: string | null) {
+    vi.spyOn(axiosClient, "get").mockResolvedValue({
+      data: { consentedAt, version: 1 },
+    } as never);
+  }
+
+  it("shows the single-file note and the Gemini notice", async () => {
+    consent("2026-12-11T00:00:00Z");
+    renderWith(<SpecUpload assignmentId="a1" />);
+    expect(
+      await screen.findByText(
+        "Mỗi phiên bản chỉ có một file chính; bản dịch chưa được hỗ trợ.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(SPEC_UPLOAD_NOTICE_VI)).toBeInTheDocument();
+  });
+
+  it("shows the consent card instead of the upload button when not consented", async () => {
+    consent(null);
+    renderWith(<SpecUpload assignmentId="a1" />);
+    expect(await screen.findByRole("button", { name: "Tôi đồng ý" })).toBeInTheDocument();
+    expect(screen.queryByText("Chọn tệp đề")).not.toBeInTheDocument();
+  });
+
+  it("shows a Vietnamese message when the server answers 415", async () => {
+    consent("2026-12-11T00:00:00Z");
+    vi.spyOn(assignments, "uploadSpecVersion").mockRejectedValue(
+      new ApiError(415, "unsupported_format"),
+    );
+    const { container } = renderWith(<SpecUpload assignmentId="a1" />);
+    await screen.findByText("Chọn tệp đề");
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    await userEvent.upload(input, new File(["x"], "de.pdf", { type: "application/pdf" }), {
+      applyAccept: false,
+    });
+    expect(await screen.findByText(/Định dạng tệp không được hỗ trợ/)).toBeInTheDocument();
+  });
+
+  it("rejects a .pptx locally without calling the server", async () => {
+    consent("2026-12-11T00:00:00Z");
+    const upload = vi.spyOn(assignments, "uploadSpecVersion");
+    const { container } = renderWith(<SpecUpload assignmentId="a1" />);
+    await screen.findByText("Chọn tệp đề");
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    await userEvent.upload(input, new File(["x"], "de.pptx"), { applyAccept: false });
+    expect(await screen.findByText(/chỉ nhận/i)).toBeInTheDocument();
+    expect(upload).not.toHaveBeenCalled();
+  });
+});
+
+describe("SpecPreviewDrawer", () => {
+  it("shows the outline, token estimate and pre-fills the protected identifiers of F7", async () => {
+    vi.spyOn(assignments, "fetchSpecVersion").mockResolvedValue(f7);
+    renderWith(<SpecPreviewDrawer assignmentId="a1" documentId={f7.documentId} onClose={() => {}} />);
+    expect(await screen.findByText("p2")).toBeInTheDocument();
+    expect(screen.getByText(/3\.1\. Nhiệm vụ 1: Chuẩn hoá biển số xe/)).toBeInTheDocument();
+    expect(screen.getByText(/2950/)).toBeInTheDocument();
+    expect(screen.getByText("normalizePlate")).toBeInTheDocument();
+    expect(screen.getByText("calculateFee")).toBeInTheDocument();
+    expect(screen.queryByText("totalFeeByPlate")).not.toBeInTheDocument();
+  });
+
+  it("falls back to the three suggestions when protectedIdentifiers is empty", async () => {
+    vi.spyOn(assignments, "fetchSpecVersion").mockResolvedValue({ ...f7, protectedIdentifiers: [] });
+    renderWith(<SpecPreviewDrawer assignmentId="a1" documentId={f7.documentId} onClose={() => {}} />);
+    expect(await screen.findByText("totalFeeByPlate")).toBeInTheDocument();
+    expect(screen.getByText("normalizePlate")).toBeInTheDocument();
+    expect(screen.getByText("calculateFee")).toBeInTheDocument();
+  });
+
+  it("confirms with the identifiers currently in the box", async () => {
+    vi.spyOn(assignments, "fetchSpecVersion").mockResolvedValue(f7);
+    const confirm = vi.spyOn(assignments, "confirmSpecVersion").mockResolvedValue(f8);
+    renderWith(<SpecPreviewDrawer assignmentId="a1" documentId={f7.documentId} onClose={() => {}} />);
+    await screen.findByText("normalizePlate");
+    await userEvent.click(screen.getByRole("button", { name: "Xác nhận phiên bản này" }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(confirm).toHaveBeenCalledWith("a1", f7.documentId, ["normalizePlate", "calculateFee"]);
+  });
+});
+
+describe("AssignmentActions", () => {
+  it("disables opening and explains why when there is no confirmed spec", () => {
+    renderWith(<AssignmentActions assignment={{ ...f8, currentSpecId: null }} />);
+    expect(screen.getByRole("button", { name: "Mở cho sinh viên" })).toBeDisabled();
+    expect(screen.getByText("Cần xác nhận một phiên bản đề trước khi mở.")).toBeInTheDocument();
+  });
+
+  it("enables opening when a spec is current", () => {
+    renderWith(<AssignmentActions assignment={{ ...f8, status: "draft" }} />);
+    expect(screen.getByRole("button", { name: "Mở cho sinh viên" })).toBeEnabled();
+  });
+});

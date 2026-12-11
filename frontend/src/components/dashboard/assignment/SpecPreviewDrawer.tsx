@@ -1,0 +1,144 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Alert, Button, Descriptions, Drawer, List, Select, Spin } from "antd";
+import { useState } from "react";
+import { describeIngestCode } from "@/const/ingest-codes";
+import type { SpecVersionDetail } from "@/interface/assignment.interface";
+import { getErrorMessage } from "@/lib/api-error";
+import { assignmentKeys, specVersionQueryOptions } from "@/services/assignment.keys";
+import { confirmSpecVersion } from "@/services/assignment.service";
+
+// K7: the response's protectedIdentifiers when not empty, else the suggestions.
+function initialIdentifiers(d: SpecVersionDetail): string[] {
+  return d.protectedIdentifiers.length > 0
+    ? d.protectedIdentifiers
+    : (d.ingestSummary?.suggestedProtectedIdentifiers ?? []);
+}
+
+function PreviewBody({
+  assignmentId,
+  detail,
+  onClose,
+}: {
+  assignmentId: string;
+  detail: SpecVersionDetail;
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [identifiers, setIdentifiers] = useState(() => initialIdentifiers(detail));
+  const summary = detail.ingestSummary;
+
+  const confirm = useMutation({
+    mutationFn: () => confirmSpecVersion(assignmentId, detail.documentId, identifiers),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: assignmentKeys.all }),
+      ]);
+      onClose();
+    },
+  });
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Descriptions column={1} size="small">
+        <Descriptions.Item label="Tệp">{detail.filename}</Descriptions.Item>
+        {summary && (
+          <Descriptions.Item label="Độ dài đề">
+            {summary.specTokens} token (ước lượng)
+          </Descriptions.Item>
+        )}
+      </Descriptions>
+
+      {detail.ingestWarnings.map((w) => (
+        <Alert key={w.code} type="warning" showIcon message={describeIngestCode("warning", w.code)} />
+      ))}
+
+      {summary && (
+        <List
+          size="small"
+          header="Dàn ý đã nhận diện"
+          bordered
+          dataSource={summary.outline}
+          renderItem={(o) => (
+            <List.Item>
+              <span className="mr-3 font-mono text-xs text-gray-500">{o.ref}</span>
+              <span>
+                {o.sectionPath.join(" › ") || "(không có tiêu đề)"}
+                {o.page != null ? ` — trang ${o.page}` : ""}
+              </span>
+            </List.Item>
+          )}
+        />
+      )}
+
+      <div className="flex flex-col gap-1">
+        <label htmlFor="protected-identifiers" className="text-sm font-medium">
+          Định danh được bảo vệ (trợ lý không viết code thay cho các tên này)
+        </label>
+        <Select
+          id="protected-identifiers"
+          mode="tags"
+          value={identifiers}
+          onChange={setIdentifiers}
+          tokenSeparators={[",", " "]}
+          open={false}
+          placeholder="Nhập tên hàm hoặc lớp rồi Enter"
+        />
+      </div>
+
+      {confirm.isError && <Alert type="error" showIcon message={getErrorMessage(confirm.error)} />}
+
+      <Button
+        type="primary"
+        loading={confirm.isPending}
+        disabled={detail.ingestStatus !== "ready"}
+        onClick={() => confirm.mutate()}
+      >
+        Xác nhận phiên bản này
+      </Button>
+    </div>
+  );
+}
+
+export function SpecPreviewDrawer({
+  assignmentId,
+  documentId,
+  onClose,
+}: {
+  assignmentId: string;
+  documentId: string | null;
+  onClose: () => void;
+}) {
+  const detail = useQuery({
+    ...specVersionQueryOptions(assignmentId, documentId ?? ""),
+    enabled: documentId !== null,
+  });
+
+  return (
+    <Drawer open={documentId !== null} onClose={onClose} width={560} title="Xem trước phiên bản đề">
+      {detail.isPending && <Spin />}
+      {detail.isError && (
+        <Alert
+          type="error"
+          showIcon
+          message={getErrorMessage(detail.error)}
+          action={
+            <Button size="small" onClick={() => void detail.refetch()}>
+              Thử lại
+            </Button>
+          }
+        />
+      )}
+      {detail.isSuccess && (
+        // key: a different version re-seeds the identifier box
+        <PreviewBody
+          key={detail.data.documentId}
+          assignmentId={assignmentId}
+          detail={detail.data}
+          onClose={onClose}
+        />
+      )}
+    </Drawer>
+  );
+}
