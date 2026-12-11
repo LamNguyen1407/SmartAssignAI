@@ -1,0 +1,53 @@
+"""Điểm vào FastAPI của `ai-api`: `uvicorn app.api:create_app --factory`."""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from app.auth import ApiError, RequestIdMiddleware
+from app.deps import Deps, build_deps, close_deps
+from app.logging import configure_logging
+from app.routes import health
+from app.settings import Settings, load_settings
+
+
+def create_app(settings: Settings | None = None, deps: Deps | None = None) -> FastAPI:
+    resolved = deps.settings if deps is not None else (settings or load_settings())
+    configure_logging(resolved.log_level)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        if deps is not None:
+            app.state.deps = deps
+            yield
+            return
+        built = await build_deps(resolved)
+        app.state.deps = built
+        try:
+            yield
+        finally:
+            await close_deps(built)
+
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.settings = resolved
+    if deps is not None:
+        app.state.deps = deps
+    app.add_middleware(RequestIdMiddleware)
+    app.include_router(health.router)
+
+    @app.exception_handler(ApiError)
+    async def api_error(request: Request, exc: ApiError) -> JSONResponse:
+        return JSONResponse({"code": exc.code, "message": exc.message}, status_code=exc.status)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:
+        # chỉ loc và type: input/msg/ctx có thể chứa câu hỏi hoặc chữ của đề
+        parts = [".".join(str(p) for p in err["loc"]) + f": {err['type']}" for err in exc.errors()]
+        return JSONResponse(
+            {"code": "invalid_request", "message": "; ".join(parts)}, status_code=422
+        )
+
+    return app
