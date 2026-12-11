@@ -49,7 +49,7 @@ Thêm một tập khoảng 40 khối code có nhãn "lời giải của đề" h
 
 | Nhánh | Là gì | Cách đo |
 |---|---|---|
-| A0 `v1-baseline` | Code tại tag `v1-baseline`: `main` sau khi vá bảo mật P0 và đưa ID model ra cấu hình, trước khi đụng logic của pipeline. Các đề đánh giá được nạp theo cách của bản cũ (chuyển tay sang `.md`) | `POST /chat/question`, mỗi câu một phiên chat mới (hội thoại nhiều lượt thì dùng lại phiên) |
+| A0 `v1-baseline` | Code tại tag `v1-baseline`: `main` sau khi vá bảo mật P0, đưa ID model ra cấu hình và vá lỗi kiểu `courseId` trong ba truy vấn Atlas Search (bản cũ lọc bằng chuỗi trong khi dữ liệu lưu `ObjectId`, nên truy xuất luôn rỗng và cache không bao giờ trúng; hàm `courseFilter` trong `backend/src/modules/chat/chat.service.ts`), trước khi đụng logic của pipeline. Các đề đánh giá được nạp theo cách của bản cũ (chuyển tay sang `.md`) | `POST /chat/question`, mỗi câu một phiên chat mới (hội thoại nhiều lượt thì dùng lại phiên) |
 | A1 `retrieval` | v2, hybrid search + RRF (+ rerank nếu có) | `POST /v1/answers/stream` với `modeOverride` |
 | A2 `full_context` | v2, cả đề trong context | như trên |
 
@@ -65,7 +65,9 @@ Nhánh phụ nếu còn thời gian và quota:
 
 A0 không có trích dẫn và không có `status`: các chỉ số đó ghi "không áp dụng"; việc A0 có nhận ra "đề không quy định" hay không do người chấm đọc câu trả lời.
 
-A0 cũng không đo được chỉ số truy xuất: API cũ không trả chunk đã dùng (`POST /chat/test-chunk` gọi `getVector`, hàm này chỉ trả kết quả keyword, `backend/src/modules/chat/chat.service.ts:682-685`), và chunk cũ không mang số trang. A0 được so ở mức câu trả lời và hiệu năng.
+A0 cũng không đo được chỉ số truy xuất: API cũ không trả chunk đã dùng (`POST /chat/test-chunk`, `backend/src/modules/chat/chat.controller.ts:252-262`, gọi `getVector`, hàm này chỉ trả kết quả keyword, `backend/src/modules/chat/chat.service.ts:811-814`), và chunk cũ không mang số trang. A0 được so ở mức câu trả lời và hiệu năng.
+
+A0 đo trên MongoDB Atlas cục bộ (`deploy/compose.dev.yml`) với ba search index dựng lại theo code, không trên cluster Atlas (quyết định của chủ đồ án, [bản thiết kế](../superpowers/specs/2026-12-10-smartassign-v2-design.md) mục 6.3). README kết quả A0 ghi điều kiện này theo `docs/eval/runbook-a0.md` bước 7.
 
 Trước khi chạy A0 cần xoá semantic cache của bản cũ hoặc dùng một môn học mới tạo, để câu trả lời không đến từ cache của lần chạy trước.
 
