@@ -24,6 +24,7 @@ import { AuthJwtGuard } from '../guards/jwt.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
 import { Role } from 'src/model/schemas/user.schema';
+import { CreateSessionDto } from 'src/model/dtos/chat/createSession.dto';
 
 @Controller('chat')
 export class ChatController {
@@ -76,6 +77,19 @@ export class ChatController {
       createChatSessionDto.firstMessage,
       createChatSessionDto.courseId,
       req.user.userId,
+    );
+    return {
+      message: 'Chat session created successfully',
+      data: chatSession,
+    };
+  }
+
+  @UseGuards(AuthJwtGuard)
+  @Post('sessions')
+  async createSession(@Body() dto: CreateSessionDto, @Req() req) {
+    const chatSession = await this.chatService.createAssignmentSession(
+      req.user,
+      dto.assignmentId,
     );
     return {
       message: 'Chat session created successfully',

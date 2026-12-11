@@ -17,10 +17,12 @@ import {
   CacheAnswer,
   CacheAnswerSchema,
 } from 'src/model/schemas/cacheAnswer.schema';
+import { AssignmentModule } from '../assignment/assignment.module';
 
 @Module({
   imports: [
     HttpModule,
+    AssignmentModule,
     MongooseModule.forFeature([
       { name: Metadata.name, schema: MetadataSchema },
     ]),

@@ -8,6 +8,7 @@ import * as request from 'supertest';
 import * as cookieParser from 'cookie-parser';
 import { ChatController } from './chat.controller';
 import { ChatService } from './chat.service';
+import { AssignmentAccess } from '../assignment/assignment-access';
 import { JwtStrategy } from '../strategies/jwt.strategy';
 import { Metadata } from 'src/model/schemas/metadata.schema';
 import { ChatSession } from 'src/model/schemas/chatSession.schema';
@@ -112,6 +113,7 @@ describe('ChatController (HTTP)', () => {
       providers: [
         ChatService,
         JwtStrategy,
+        { provide: AssignmentAccess, useValue: {} },
         {
           provide: HttpService,
           useValue: {

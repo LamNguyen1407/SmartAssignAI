@@ -26,6 +26,18 @@ import {
   CacheAnswerDocument,
   CacheAnswer,
 } from 'src/model/schemas/cacheAnswer.schema';
+import { apiError } from 'src/common/api-error';
+import { AssignmentAccess, AuthUser } from '../assignment/assignment-access';
+
+// Tiêu đề tạm tới khi câu đầu có `suggestedTitle` (F1).
+export const NEW_SESSION_TITLE = 'Cuộc hội thoại mới';
+
+// Phiên cũ không có assignmentId nên populate cho ra `null`/thiếu (K9: chỉ xem).
+const ASSIGNMENT_POPULATE = {
+  path: 'assignmentId',
+  model: 'Assignment',
+  select: 'title status',
+};
 
 const LLM_UNAVAILABLE_MESSAGE =
   'Hệ thống đang gặp sự cố, vui lòng thử lại sau ít phút hoặc liên hệ với giảng viên phụ trách để được hỗ trợ.';
@@ -47,6 +59,7 @@ export class ChatService {
     @InjectModel(Message.name) private messageModel: Model<MessageDocument>,
     @InjectModel(CacheAnswer.name)
     private cacheAnswerModel: Model<CacheAnswerDocument>,
+    private readonly assignmentAccess: AssignmentAccess,
   ) {}
 
   private readonly models = resolveLlmModels();
@@ -351,12 +364,38 @@ export class ChatService {
     return await this.chatSessionModel.findById(id).exec();
   }
 
-  async create(objs: { userID: any; courseId: string; title: string }) {
+  async create(objs: {
+    userID: any;
+    courseId: string;
+    title: string;
+    assignmentId?: string;
+  }) {
     return await new this.chatSessionModel({
       courseId: objs.courseId,
       userId: objs.userID,
       title: objs.title,
+      ...(objs.assignmentId ? { assignmentId: objs.assignmentId } : {}),
     }).save();
+  }
+
+  // Bài không thấy → 404; bài không `open` hoặc thiếu đề hiện hành → 409.
+  async createAssignmentSession(user: AuthUser, assignmentId: string) {
+    const assignment = await this.assignmentAccess.findVisible(
+      user,
+      assignmentId,
+    );
+    if (assignment.status !== 'open' || !assignment.currentSpecId) {
+      throw apiError(
+        'assignment_unavailable',
+        'Bài tập lớn chưa sẵn sàng để hỏi đáp',
+      );
+    }
+    return this.create({
+      userID: user.userId,
+      courseId: assignment.courseId,
+      title: NEW_SESSION_TITLE,
+      assignmentId: String(assignment._id),
+    });
   }
 
   async createChatSession(
@@ -377,6 +416,7 @@ export class ChatService {
         model: 'Course',
         select: 'name',
       })
+      .populate(ASSIGNMENT_POPULATE)
       .exec();
 
     return chatSession;
@@ -386,6 +426,7 @@ export class ChatService {
     return await this.chatSessionModel
       .findById(id)
       .populate({ path: 'courseId', model: 'Course', select: 'name' })
+      .populate(ASSIGNMENT_POPULATE)
       .exec();
   }
 

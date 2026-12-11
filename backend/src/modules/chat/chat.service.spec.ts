@@ -3,6 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { HttpService } from '@nestjs/axios';
 import { getModelToken } from '@nestjs/mongoose';
 import { ChatService } from './chat.service';
+import { AssignmentAccess } from '../assignment/assignment-access';
 import { Metadata } from 'src/model/schemas/metadata.schema';
 import { ChatSession } from 'src/model/schemas/chatSession.schema';
 import { DocumentFile } from 'src/model/schemas/document.schema';
@@ -31,6 +32,7 @@ describe('ChatService', () => {
       providers: [
         ChatService,
         { provide: HttpService, useValue: {} },
+        { provide: AssignmentAccess, useValue: {} },
         ...Object.entries(models).map(([name, model]) => ({
           provide: getModelToken(name),
           useValue: model,
