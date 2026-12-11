@@ -3,7 +3,6 @@ import { getModelToken } from '@nestjs/mongoose';
 import { CourseService } from './course.service';
 import { Course } from 'src/model/schemas/course.schema';
 import { DocumentFile } from 'src/model/schemas/document.schema';
-import { Metadata } from 'src/model/schemas/metadata.schema';
 import { ChatSession } from 'src/model/schemas/chatSession.schema';
 import { Message } from 'src/model/schemas/message.schema';
 import { Assignment } from 'src/model/schemas/assignment.schema';
@@ -16,17 +15,12 @@ describe('CourseService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         CourseService,
-        ...[
-          Course,
-          DocumentFile,
-          Metadata,
-          ChatSession,
-          Message,
-          Assignment,
-        ].map((schema) => ({
-          provide: getModelToken(schema.name),
-          useValue: fakeModel(),
-        })),
+        ...[Course, DocumentFile, ChatSession, Message, Assignment].map(
+          (schema) => ({
+            provide: getModelToken(schema.name),
+            useValue: fakeModel(),
+          }),
+        ),
       ],
     }).compile();
 

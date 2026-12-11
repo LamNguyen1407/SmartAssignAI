@@ -8,7 +8,6 @@ import { Model, isObjectIdOrHexString } from 'mongoose';
 import { CreateCourseDto } from 'src/model/dtos/course/createCourse.dto';
 import { Course, CourseDocument } from 'src/model/schemas/course.schema';
 import { DocumentFile } from 'src/model/schemas/document.schema';
-import { Metadata, MetadataDocument } from 'src/model/schemas/metadata.schema';
 import {
   ChatSession,
   ChatSessionDocument,
@@ -26,8 +25,6 @@ export class CourseService {
     private readonly courseModel: Model<CourseDocument>,
     @InjectModel(DocumentFile.name)
     private readonly fileModel: Model<DocumentFile>,
-    @InjectModel(Metadata.name)
-    private readonly metaModel: Model<MetadataDocument>,
     @InjectModel(ChatSession.name)
     private readonly chatSessionModel: Model<ChatSessionDocument>,
     @InjectModel(Message.name)
@@ -101,13 +98,12 @@ export class CourseService {
         {
           $lookup: {
             from: 'documentfiles',
-            let: { course_id_str: { $toString: '$_id' } },
+            let: { id: '$_id' },
             pipeline: [
               {
                 $match: {
-                  $expr: {
-                    $eq: ['$courseId', '$$course_id_str'],
-                  },
+                  $expr: { $eq: ['$courseId', '$$id'] },
+                  assignmentId: { $exists: false },
                 },
               },
             ],
@@ -134,10 +130,7 @@ export class CourseService {
         'Tài liệu thuộc bài tập lớn, hãy xoá qua phiên bản đề',
       );
     }
-    await Promise.all([
-      this.fileModel.findByIdAndDelete(id).exec(),
-      this.metaModel.deleteMany({ fileId: id }).exec(),
-    ]);
+    await this.fileModel.findByIdAndDelete(id).exec();
     return true;
   }
 }

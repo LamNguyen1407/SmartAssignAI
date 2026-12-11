@@ -9,7 +9,6 @@ import { CourseService } from './course.service';
 import { JwtStrategy } from '../strategies/jwt.strategy';
 import { Course } from 'src/model/schemas/course.schema';
 import { DocumentFile } from 'src/model/schemas/document.schema';
-import { Metadata } from 'src/model/schemas/metadata.schema';
 import { ChatSession } from 'src/model/schemas/chatSession.schema';
 import { Message } from 'src/model/schemas/message.schema';
 import { Assignment } from 'src/model/schemas/assignment.schema';
@@ -49,7 +48,6 @@ describe('CourseController (HTTP)', () => {
         { provide: getModelToken(Course.name), useValue: courseModel },
         { provide: getModelToken(DocumentFile.name), useValue: fileModel },
         { provide: getModelToken(Assignment.name), useValue: assignmentModel },
-        { provide: getModelToken(Metadata.name), useValue: fakeModel() },
         {
           provide: getModelToken(ChatSession.name),
           useValue: fakeModel([

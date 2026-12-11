@@ -5,11 +5,9 @@ import { Test } from '@nestjs/testing';
 import * as cookieParser from 'cookie-parser';
 import * as request from 'supertest';
 import { Assignment } from 'src/model/schemas/assignment.schema';
-import { CacheAnswer } from 'src/model/schemas/cacheAnswer.schema';
 import { ChatSession } from 'src/model/schemas/chatSession.schema';
 import { DocumentFile } from 'src/model/schemas/document.schema';
 import { Message } from 'src/model/schemas/message.schema';
-import { Metadata } from 'src/model/schemas/metadata.schema';
 import { Role } from 'src/model/schemas/user.schema';
 import {
   authCookie,
@@ -68,10 +66,8 @@ describe('Chat sessions for an assignment (HTTP)', () => {
           ]),
         },
         { provide: getModelToken(ChatSession.name), useValue: sessionModel },
-        { provide: getModelToken(Metadata.name), useValue: fakeModel() },
         { provide: getModelToken(DocumentFile.name), useValue: fakeModel() },
         { provide: getModelToken(Message.name), useValue: fakeModel() },
-        { provide: getModelToken(CacheAnswer.name), useValue: fakeModel() },
       ],
     }).compile();
     app = moduleRef.createNestApplication();

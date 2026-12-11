@@ -9,10 +9,8 @@ import { ChatStreamService } from './chat-stream.service';
 import { ChatService } from './chat.service';
 import { AssignmentAccess } from '../assignment/assignment-access';
 import { JwtStrategy } from '../strategies/jwt.strategy';
-import { Metadata } from 'src/model/schemas/metadata.schema';
 import { ChatSession } from 'src/model/schemas/chatSession.schema';
 import { Message } from 'src/model/schemas/message.schema';
-import { CacheAnswer } from 'src/model/schemas/cacheAnswer.schema';
 import { Role } from 'src/model/schemas/user.schema';
 import { fakeModel, newId } from '../../../test/helpers/fake-model';
 import {
@@ -51,13 +49,11 @@ describe('ChatController (HTTP)', () => {
         JwtStrategy,
         { provide: AssignmentAccess, useValue: {} },
         { provide: ChatStreamService, useValue: {} },
-        { provide: getModelToken(Metadata.name), useValue: fakeModel() },
         {
           provide: getModelToken(ChatSession.name),
           useValue: chatSessionModel,
         },
         { provide: getModelToken(Message.name), useValue: messageModel },
-        { provide: getModelToken(CacheAnswer.name), useValue: fakeModel() },
       ],
     }).compile();
 

@@ -1,16 +1,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, isObjectIdOrHexString } from 'mongoose';
-import { Metadata, MetadataDocument } from 'src/model/schemas/metadata.schema';
 import {
   ChatSession,
   ChatSessionDocument,
 } from 'src/model/schemas/chatSession.schema';
 import { Message, MessageDocument } from 'src/model/schemas/message.schema';
-import {
-  CacheAnswerDocument,
-  CacheAnswer,
-} from 'src/model/schemas/cacheAnswer.schema';
 import { apiError } from 'src/common/api-error';
 import { AssignmentAccess, AuthUser } from '../assignment/assignment-access';
 
@@ -27,12 +22,9 @@ const ASSIGNMENT_POPULATE = {
 @Injectable()
 export class ChatService {
   constructor(
-    @InjectModel(Metadata.name) private metadataModel: Model<MetadataDocument>,
     @InjectModel(ChatSession.name)
     private chatSessionModel: Model<ChatSessionDocument>,
     @InjectModel(Message.name) private messageModel: Model<MessageDocument>,
-    @InjectModel(CacheAnswer.name)
-    private cacheAnswerModel: Model<CacheAnswerDocument>,
     private readonly assignmentAccess: AssignmentAccess,
   ) {}
 

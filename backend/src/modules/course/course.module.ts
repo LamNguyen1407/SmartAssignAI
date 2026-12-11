@@ -7,7 +7,6 @@ import {
   DocumentFile,
   DocumentFileSchema,
 } from 'src/model/schemas/document.schema';
-import { Metadata, MetadataSchema } from 'src/model/schemas/metadata.schema';
 import {
   ChatSession,
   ChatSessionSchema,
@@ -23,9 +22,6 @@ import {
     MongooseModule.forFeature([{ name: Course.name, schema: CourseSchema }]),
     MongooseModule.forFeature([
       { name: DocumentFile.name, schema: DocumentFileSchema },
-    ]),
-    MongooseModule.forFeature([
-      { name: Metadata.name, schema: MetadataSchema },
     ]),
     MongooseModule.forFeature([
       { name: ChatSession.name, schema: ChatSessionSchema },
