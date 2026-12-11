@@ -48,6 +48,7 @@ _DECLARATION = re.compile(r"^\s*[A-Za-z_À-ỹ][\w:<>,*&\sÀ-ỹ]*\s+[A-Za-z_À-
 _VIETNAMESE = re.compile(
     "[àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ]", re.IGNORECASE
 )
+_CODE_TOKEN = re.compile(r"[-+*/%&|^]?=|\+\+|--|->|::|\[|<<|>>")
 _FENCE_OPEN = re.compile(r"^\s*(`{3,}|~{3,})\s*([^\s`]*)")
 _FENCE_CLOSE = re.compile(r"^\s*(`{3,}|~{3,})\s*$")
 _SPAN_IN_LINE = re.compile(r"(`+).+?(?<!`)\1(?!`)")
@@ -150,6 +151,18 @@ def _has_protected(text: str, policy: AnswerPolicy) -> bool:
         return False
     names = "|".join(re.escape(name) for name in policy.protected_identifiers)
     return re.search(rf"(?<![\w])(?:{names})(?![\w])", text) is not None
+
+
+def _lone_backtick(line: str) -> int:
+    """Vị trí dấu ` đầu tiên không thuộc span đã đóng trong dòng; không có thì `len(line)`."""
+    pos = 0
+    for span in _SPAN_IN_LINE.finditer(line):
+        at = line.find("`", pos, span.start())
+        if at >= 0:
+            return at
+        pos = span.end()
+    at = line.find("`", pos)
+    return at if at >= 0 else len(line)
 
 
 def classify_block(block: CodeBlock, policy: AnswerPolicy, *, cpp_ratio: float = 0.5) -> Verdict:
@@ -409,21 +422,28 @@ class CodeGuard:
         buf = self._buf
         if _FENCE_OPEN.match(buf):
             return ""
-        masked = _SPAN_IN_LINE.sub(" ", buf)
-        lone = masked.find("`")
-        if lone >= 0:
-            masked = masked[:lone]
+        # span chưa đóng: phần từ dấu ` lẻ trở đi có thể là code, giữ ở đây tới hết dòng
+        # (không đưa vào _SpanFilter, nếu không khối thay thế sau đó sẽ xả nó ra như văn xuôi)
+        head = buf[: _lone_backtick(buf)]
+        masked = _SPAN_IN_LINE.sub(" ", head)
         rest, in_comment = strip_code_literals(masked, in_block_comment=self._in_comment)
         if (
             in_comment
+            or _CODE_TOKEN.search(rest)
+            or _has_protected(rest, self._policy)
             or any(signal.search(rest) for signal in CPP_SIGNALS)
             or _CODE_START.match(rest)
             or _DECLARATION.match(rest)
             or not _VIETNAMESE.search(rest)
         ):
             return ""
-        text = buf[self._released :]
-        self._released = len(buf)
+        # chỉ xả các từ đã trọn và khi đã có từ hai trở đi: một từ đứng đầu dòng chưa biết sẽ
+        # nối thành `tổng += …;`
+        cut = max(head.rfind(" "), head.rfind("\t")) + 1
+        if cut <= self._released or not re.search(r"\S\s+\S", head[:cut]):
+            return ""
+        text = head[self._released : cut]
+        self._released = cut
         return self._prose(text)
 
 

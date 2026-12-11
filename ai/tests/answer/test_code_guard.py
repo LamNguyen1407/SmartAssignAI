@@ -13,6 +13,7 @@ from pipelines.answer.code_guard import (
     looks_like_cpp_line,
     strip_code_literals,
 )
+from pipelines.answer.final_block import FinalBlockSplitter
 from pipelines.answer.schemas import AnswerPolicy
 
 POLICY = AnswerPolicy(protected_identifiers=["normalizePlate", "calculateFee"], max_code_lines=10)
@@ -295,8 +296,9 @@ def test_unclosed_fence_is_judged_at_finish() -> None:
 
 def test_partial_lines_are_released_only_when_known_to_be_prose() -> None:
     guard = CodeGuard(POLICY)
-    assert guard.feed("Hãy đọc kỹ mục 3 của đề") == "Hãy đọc kỹ mục 3 của đề"
-    assert guard.feed(" rồi làm tiếp") == " rồi làm tiếp"
+    # từ cuối chưa trọn (có thể là đầu `tổng += …;`) được giữ tới khi gặp dấu cách
+    assert guard.feed("Hãy đọc kỹ mục 3 của đề") == "Hãy đọc kỹ mục 3 của "
+    assert guard.feed(" rồi làm tiếp") == "đề rồi làm "
     guard.feed("\n")
     assert guard.feed("int tong = 0; // tổng") == ""
     guard.feed("\n")
@@ -329,3 +331,39 @@ def test_vietnamese_identifier_line_does_not_split_a_long_unfenced_run() -> None
     out, _, repl = run(text)
     assert repl == [Replacement("too_long", 15, False)]
     assert "v3" not in out and "w5" not in out and CODE_REPLACEMENT_VI in out
+
+
+def stream_through_splitter(text: str, size: int) -> list[str]:
+    """Đường thật của graph.generate: FinalBlockSplitter.feed rồi CodeGuard.feed."""
+    splitter = FinalBlockSplitter()
+    guard = CodeGuard(POLICY)
+    out = [guard.feed(splitter.feed(text[i : i + size])) for i in range(0, len(text), size)]
+    prose, _ = splitter.finish()
+    out.append(guard.feed(prose))
+    out.append(guard.finish())
+    return [d for d in out if d]
+
+
+@pytest.mark.parametrize("size", [1, 3, 7, 12])
+def test_diacritic_identifier_line_opening_an_unfenced_run_is_never_released_early(
+    size: int,
+) -> None:
+    code = [f"tổng += calculateFee(kwh[{i}]);" for i in range(3)]
+    text = "Em xem nhé.\n" + "\n".join(code)
+    expected, _ = guard_text(text, POLICY)
+    deltas = stream_through_splitter(text, size)
+    assert "".join(deltas) == expected
+    assert CODE_REPLACEMENT_VI in expected
+    assert_no_leak(code, deltas)
+
+
+@pytest.mark.parametrize("size", [1, 3, 7, 12, 40])
+def test_prose_prefix_with_unclosed_backtick_before_code_is_not_flushed_by_replacement(
+    size: int,
+) -> None:
+    code = ["int a = calculateFee(x); int b = normalizePlate(a);"]
+    text = "Dùng `" + code[0] + "\n\nHết rồi nhé."
+    expected, _ = guard_text(text, POLICY)
+    deltas = stream_through_splitter(text, size)
+    assert "".join(deltas) == expected
+    assert_no_leak(code, deltas)
