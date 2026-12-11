@@ -72,3 +72,29 @@ Stream SSE các sự kiện `step`, `delta`, `final`, `memory`, `error` (hợp �
 - Chế độ `real` cần `GEMINI_API_KEY` và `GROQ_API_KEY` (route dự phòng mặc định của model phụ); `python -m app.llm_probe` thăm dò hai nhà cung cấp.
 - Langfuse tuỳ chọn: thiếu `LANGFUSE_PUBLIC_KEY`/`LANGFUSE_SECRET_KEY` thì không trace và `traceId` là `null`.
 - Lỗi trước khi stream trả JSON 4xx (`mode_not_supported`, `invalid_request`, `unauthorized`); lỗi sau đó là sự kiện `error` cuối luồng.
+
+## Đánh giá M1
+
+Chạy nhánh A2 (`full_context`) trên bộ câu hỏi chuẩn qua `POST /v1/answers/stream`, chấm A0 và A2 bằng cùng một người chấm LLM, rồi hỏi "M1 đã đạt chưa". Thứ tự (kết quả ghi vào `docs/eval/results/`, runbook ở `docs/eval/runbook-m1.md`):
+
+```bash
+cd ai
+# 1. chạy A2 (cần AI_SERVICE_TOKEN; --job-id là job nạp đề đã succeeded; --format là định dạng file đề)
+.venv/bin/python -m evaluation.a2_runner run --base-url http://127.0.0.1:8100 --job-id JOB --assignment-id ID \
+  --format pdf --dataset evaluation/datasets/sample-v0.jsonl --out-dir OUT/a2 --split dev
+# 2. chấm A0 và A2 bằng cùng người chấm (EVAL_JUDGE_MODEL, key của nhà cung cấp tương ứng)
+.venv/bin/python -m evaluation.judge --results OUT/a2/results.jsonl --kind a2 --dataset evaluation/datasets/sample-v0.jsonl --out-dir OUT/a2
+.venv/bin/python -m evaluation.judge --results A0/results.jsonl --kind a0 --dataset evaluation/datasets/sample-v0.jsonl --out-dir A0
+# 3. tổng hợp, so sánh, độ phủ bốn bản, điều kiện đạt
+.venv/bin/python -m evaluation.report_m1 summarize --dataset evaluation/datasets/sample-v0.jsonl --run OUT/a2 --out OUT/summary.md
+.venv/bin/python -m evaluation.report_m1 compare --dataset evaluation/datasets/sample-v0.jsonl --a0 A0=A0 --run A2=OUT/a2 --out OUT/compare.md
+.venv/bin/python -m evaluation.coverage_report --fixtures evaluation/fixtures/sample-spec --out OUT/coverage.json
+.venv/bin/python -m evaluation.acceptance --thresholds evaluation/thresholds/m1.json --dataset evaluation/datasets/sample-v0.jsonl \
+  --a0 A0 --a2 OUT/a2 --coverage OUT/coverage.json --a0-dataset-sha256 HEX
+```
+
+- Chấm tay để đo kappa: `python -m evaluation.report_m1 human-sheets` ghi `human-a.csv`, `human-b.csv` (30 % câu `test`); sau khi chấm, `kappa --llm … --human … --human …`.
+- `--allow-fake` chỉ dành cho CI. Lần chạy bằng model giả (`LLM_PROVIDER=fake`, `usage.model` bắt đầu bằng `fake`) làm `a2_runner` thoát mã 2, và `acceptance` không bao giờ báo "đạt" với model giả hay điểm giả. Luôn kiểm `servedModels` trong `run.json` trước khi chấm.
+- Mã thoát 4 của `a2_runner` nghĩa là nhà cung cấp hết quota (3 câu liên tiếp `provider_unavailable`): câu đã xong được giữ nguyên, chạy lại đúng lệnh được in ra vào ngày sau để chạy tiếp.
+- `acceptance` thoát 0 (đạt cả ba), 1 (có tiêu chí không đạt), 3 (chưa xác định: ngưỡng chưa đặt, A0 thiếu mã băm bộ câu hỏi, sai tập, model giả). Cách đặt ngưỡng: `evaluation/thresholds/README.md`.
+- Hoãn sang M2: Ragas faithfulness, P/R của bộ chặn code, Recall@k/MRR (cần nhánh A1).
