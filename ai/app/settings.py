@@ -4,6 +4,7 @@ import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
+from pipelines.llm.types import parse_model_route
 from pipelines.readers.types import ReaderLimits
 
 
@@ -19,6 +20,26 @@ class Settings:
     gridfs_bucket: str = "documents"
     llm_provider: str = "real"
     gemini_api_key: str | None = None
+    groq_api_key: str | None = None
+    answer_model_primary: str = "gemini:gemini-3.5-flash-lite"
+    answer_model_fallback: str = "gemini:gemini-3.6-flash"
+    aux_model_primary: str = "gemini:gemini-3.5-flash-lite"
+    aux_model_fallback: str = "groq:openai/gpt-oss-20b"
+    llm_thinking: str = "low"
+    llm_temperature: float = 0.0
+    max_answer_tokens: int = 2048
+    groq_max_input_tokens: int = 6000
+    llm_first_token_timeout_s: float = 20.0
+    llm_idle_timeout_s: float = 20.0
+    answer_deadline_s: float = 90.0
+    summary_deadline_s: float = 30.0
+    citation_min_ratio: float = 0.9
+    history_token_budget: int = 2000
+    history_keep_turns: int = 4
+    fake_llm_chunk_delay_ms: int = 30
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: str | None = None
+    langfuse_base_url: str | None = None
     embedding_model: str = "gemini-embedding-2"
     embed_batch_size: int = 16
     embed_timeout_s: float = 30.0
@@ -79,6 +100,35 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     if provider == "real" and key is None:
         problems.append("GEMINI_API_KEY (thiếu khi LLM_PROVIDER=real)")
 
+    routes = {
+        "ANSWER_MODEL_PRIMARY": raw("ANSWER_MODEL_PRIMARY") or "gemini:gemini-3.5-flash-lite",
+        "ANSWER_MODEL_FALLBACK": raw("ANSWER_MODEL_FALLBACK") or "gemini:gemini-3.6-flash",
+        "AUX_MODEL_PRIMARY": raw("AUX_MODEL_PRIMARY") or "gemini:gemini-3.5-flash-lite",
+        "AUX_MODEL_FALLBACK": raw("AUX_MODEL_FALLBACK") or "groq:openai/gpt-oss-20b",
+    }
+    providers_used: set[str] = set()
+    for name, value in routes.items():
+        try:
+            providers_used.add(parse_model_route(value).provider)
+        except ValueError:
+            problems.append(f"{name} (phải có dạng provider:model)")
+    groq_key = raw("GROQ_API_KEY")
+    if provider == "real" and "groq" in providers_used and groq_key is None:
+        problems.append("GROQ_API_KEY (thiếu khi một route dùng groq)")
+    thinking = raw("LLM_THINKING") or "low"
+    if thinking not in ("minimal", "low", "medium", "high"):
+        problems.append("LLM_THINKING (phải là minimal, low, medium hoặc high)")
+    temperature = raw("LLM_TEMPERATURE")
+    temperature_value = 0.0
+    if temperature is not None:
+        try:
+            temperature_value = float(temperature)
+        except ValueError:
+            problems.append("LLM_TEMPERATURE (không phải số)")
+        else:
+            if not 0 <= temperature_value <= 2:
+                problems.append("LLM_TEMPERATURE (phải trong khoảng 0 đến 2)")
+
     defaults = ReaderLimits()
     reader_limits = ReaderLimits(
         max_units=number("READER_MAX_UNITS", defaults.max_units, int),
@@ -106,6 +156,26 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         gridfs_bucket=raw("GRIDFS_BUCKET") or "documents",
         llm_provider=provider,
         gemini_api_key=key,
+        groq_api_key=groq_key,
+        answer_model_primary=routes["ANSWER_MODEL_PRIMARY"],
+        answer_model_fallback=routes["ANSWER_MODEL_FALLBACK"],
+        aux_model_primary=routes["AUX_MODEL_PRIMARY"],
+        aux_model_fallback=routes["AUX_MODEL_FALLBACK"],
+        llm_thinking=thinking,
+        llm_temperature=temperature_value,
+        max_answer_tokens=number("MAX_ANSWER_TOKENS", 2048, int),
+        groq_max_input_tokens=number("GROQ_MAX_INPUT_TOKENS", 6000, int),
+        llm_first_token_timeout_s=number("LLM_FIRST_TOKEN_TIMEOUT_S", 20.0, float),
+        llm_idle_timeout_s=number("LLM_IDLE_TIMEOUT_S", 20.0, float),
+        answer_deadline_s=number("ANSWER_DEADLINE_S", 90.0, float),
+        summary_deadline_s=number("SUMMARY_DEADLINE_S", 30.0, float),
+        citation_min_ratio=number("CITATION_MIN_RATIO", 0.9, float),
+        history_token_budget=number("HISTORY_TOKEN_BUDGET", 2000, int),
+        history_keep_turns=number("HISTORY_KEEP_TURNS", 4, int),
+        fake_llm_chunk_delay_ms=number("FAKE_LLM_CHUNK_DELAY_MS", 30, int),
+        langfuse_public_key=raw("LANGFUSE_PUBLIC_KEY"),
+        langfuse_secret_key=raw("LANGFUSE_SECRET_KEY"),
+        langfuse_base_url=raw("LANGFUSE_BASE_URL"),
         embedding_model=raw("EMBEDDING_MODEL") or "gemini-embedding-2",
         embed_batch_size=number("EMBED_BATCH_SIZE", 16, int),
         embed_timeout_s=embed_timeout,

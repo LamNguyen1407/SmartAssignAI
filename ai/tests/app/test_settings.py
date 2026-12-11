@@ -35,7 +35,8 @@ def test_gemini_key_required_only_for_real_provider() -> None:
     env = {k: v for k, v in ENV.items() if k != "LLM_PROVIDER"}
     with pytest.raises(SettingsError, match="GEMINI_API_KEY"):
         load_settings(env)
-    assert load_settings({**env, "GEMINI_API_KEY": "k"}).llm_provider == "real"
+    keys = {"GEMINI_API_KEY": "k", "GROQ_API_KEY": "g"}  # route phụ mặc định dùng groq (C1)
+    assert load_settings({**env, **keys}).llm_provider == "real"
     assert load_settings(ENV).gemini_api_key is None
     with pytest.raises(SettingsError, match="LLM_PROVIDER"):
         load_settings({**ENV, "LLM_PROVIDER": "x"})
