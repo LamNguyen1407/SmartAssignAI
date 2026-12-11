@@ -202,6 +202,8 @@ Báo cáo trong `reports/` khuyên giữ cache nếu thêm sáu điều kiện (
 
 Vì giới hạn 3 index: đo baseline của bản cũ **trước**, sau đó mới xoá 3 index cũ và tạo index cho `KbChunk` trên cluster Atlas. Trong lúc phát triển dùng MongoDB cục bộ.
 
+Chủ đồ án quyết định ngày 2026-12-11: đo baseline A0 trên MongoDB Atlas cục bộ (`mongodb/mongodb-atlas-local` trong `deploy/compose.dev.yml`), không trên cluster Atlas. Ba index cũ được dựng lại theo các truy vấn trong code (`deploy/mongo/search-indexes.js`). Báo cáo kết quả A0 phải ghi rõ điều kiện đo này. Hệ quả: A0 vẫn chạy lại được sau khi cluster Atlas chuyển sang index của `KbChunk`.
+
 ## 7. Hợp đồng
 
 ### 7.1 API nội bộ của AI service
