@@ -1,0 +1,414 @@
+import hashlib
+import itertools
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+
+from evaluation.a0_runner import AuthError
+from evaluation.a2_runner import (
+    AnswerStreamClient,
+    FakeModelError,
+    ProviderOutage,
+    RunConfig,
+    load_a2_results,
+    main,
+    run_a2,
+)
+from evaluation.dataset import Question, Turn
+
+pytestmark = pytest.mark.anyio
+
+BASE = "http://ai.test"
+TOKEN = "t" * 40
+CONFIG = RunConfig("665f00000000000000000201", "665f00000000000000000101", ("normalizePlate",))
+
+
+def question(id_: str, history: tuple[Turn, ...] = ()) -> Question:
+    return Question(
+        id=id_,
+        assignment="sample",
+        spec_version="1",
+        category="lookup",
+        question=f"Câu {id_}?",
+        history=history,
+        reference_answer="ref",
+        source_sections=("1",),
+        source_pages=(),
+        expected_status="answered",
+        split="dev",
+    )
+
+
+def usage(model: str = "gemini-test", calls: int = 1) -> dict:
+    return {
+        "inputTokens": 100,
+        "outputTokens": 10,
+        "cachedTokens": 0,
+        "thinkingTokens": 0,
+        "llmCalls": calls,
+        "model": model,
+        "provider": "gemini",
+    }
+
+
+def final(answer: str = "Đáp án [s7].", **over: object) -> dict:
+    data: dict = {
+        "status": "answered",
+        "answer": answer,
+        "citations": [
+            {
+                "documentId": "665f00000000000000000101",
+                "version": 1,
+                "ref": "s7",
+                "page": None,
+                "section": "3.1",
+                "sectionNo": "3.1",
+                "quote": "q",
+                "kind": "spec",
+            }
+        ],
+        "mode": "full_context",
+        "usage": usage(),
+        "traceId": "trace-1",
+        "suggestedTitle": None,
+        "checks": {"citationsDropped": 0, "codeBlocksReplaced": 0},
+    }
+    data.update(over)
+    return data
+
+
+def sse(events: list[tuple[str, dict]]) -> httpx.Response:
+    body = "".join(
+        f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n" for name, data in events
+    )
+    return httpx.Response(200, content=body.encode(), headers={"content-type": "text/event-stream"})
+
+
+def ok_events(answer: str = "Đáp án [s7].", **over: object) -> list[tuple[str, dict]]:
+    return [
+        ("step", {"name": "generate"}),
+        ("delta", {"text": answer[:4]}),
+        ("delta", {"text": answer[4:]}),
+        ("final", final(answer, **over)),
+    ]
+
+
+def make_client(handler, *, ticks: float = 0.01) -> AnswerStreamClient:
+    counter = itertools.count()
+    http = httpx.AsyncClient(base_url=BASE, transport=httpx.MockTransport(handler))
+    return AnswerStreamClient(http, TOKEN, clock=lambda: next(counter) * ticks)
+
+
+def lines(path: Path) -> list[dict]:
+    return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+
+
+async def test_records_final_and_timings(tmp_path: Path) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return sse(ok_events())
+
+    out = tmp_path / "results.jsonl"
+    results = await run_a2([question("Q1")], make_client(handler), CONFIG, out)
+    r = results[0]
+    assert r.status == "answered" and r.answer == "Đáp án [s7]." and r.error is None
+    assert r.citations[0]["ref"] == "s7" and r.mode == "full_context" and r.trace_id == "trace-1"
+    assert r.ttft_ms is not None and r.total_ms is not None and r.ttft_ms < r.total_ms
+    assert r.requests == 1 and r.llm_calls == 1 and r.usage["model"] == "gemini-test"
+    assert r.checks == {"citationsDropped": 0, "codeBlocksReplaced": 0}
+    request = seen[0]
+    body = json.loads(request.content)
+    assert request.headers["authorization"] == f"Bearer {TOKEN}"
+    assert request.headers["x-request-id"] == body["requestId"]
+    assert body["assignmentId"] == CONFIG.assignment_id
+    assert body["policy"] == {"protectedIdentifiers": ["normalizePlate"], "maxCodeLines": 10}
+    assert body["userRef"] == hashlib.sha256(b"evaluation").hexdigest()[:32]
+    assert lines(out)[0]["id"] == "Q1"
+
+
+async def test_history_turns_are_replayed_with_own_answers(tmp_path: Path) -> None:
+    bodies: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        n = len(bodies)
+        events = ok_events(f"Trả lời {n}")
+        if n == 1:
+            events.append(("memory", {"historySummary": "tóm tắt 1", "summarizedUntil": "x"}))
+        return sse(events)
+
+    history = (
+        Turn("user", "Hỏi 1?"),
+        Turn("assistant", "Mẫu 1"),
+        Turn("user", "Hỏi 2?"),
+        Turn("assistant", "Mẫu 2"),
+    )
+    q = question("QH", history)
+    results = await run_a2([q], make_client(handler), CONFIG, tmp_path / "r.jsonl")
+    assert len(bodies) == 3 and results[0].requests == 3 and results[0].llm_calls == 3
+    assert bodies[0]["history"] == [] and bodies[0]["historySummary"] == ""
+    assert bodies[0]["question"] == "Hỏi 1?"
+    assert bodies[1]["question"] == "Hỏi 2?"
+    assert [(t["id"], t["role"], t["content"]) for t in bodies[1]["history"]] == [
+        ("QH-h0", "user", "Hỏi 1?"),
+        ("QH-h1", "assistant", "Trả lời 1"),
+    ]
+    assert bodies[1]["historySummary"] == "tóm tắt 1"
+    assert [(t["id"], t["role"]) for t in bodies[2]["history"]] == [
+        ("QH-h0", "user"),
+        ("QH-h1", "assistant"),
+        ("QH-h2", "user"),
+        ("QH-h3", "assistant"),
+    ]
+    assert bodies[2]["history"][3]["content"] == "Trả lời 2"
+    assert bodies[2]["historySummary"] == "tóm tắt 1"
+    assert bodies[2]["question"] == q.question
+    assert len({b["requestId"] for b in bodies}) == 3
+
+
+async def test_error_event_after_deltas_is_recorded_as_error(tmp_path: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return sse(
+            [
+                ("delta", {"text": "Một nửa "}),
+                ("delta", {"text": "câu"}),
+                (
+                    "error",
+                    {"code": "provider_unavailable", "message": "hết quota", "retryable": True},
+                ),
+            ]
+        )
+
+    results = await run_a2([question("Q1")], make_client(handler), CONFIG, tmp_path / "r.jsonl")
+    r = results[0]
+    assert r.error == "provider_unavailable: hết quota"
+    assert r.answer == "Một nửa câu" and r.status is None
+
+
+async def test_stream_without_final(tmp_path: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return sse([("delta", {"text": "dở"})])
+
+    results = await run_a2([question("Q1")], make_client(handler), CONFIG, tmp_path / "r.jsonl")
+    assert results[0].error == "no_final" and results[0].answer == "dở"
+
+
+async def test_transport_error_mid_stream_is_recorded(tmp_path: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("mạng rớt")
+
+    results = await run_a2([question("Q1")], make_client(handler), CONFIG, tmp_path / "r.jsonl")
+    assert results[0].error == "ConnectError: mạng rớt"
+
+
+async def test_http_error_is_recorded_with_code(tmp_path: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(422, json={"code": "spec_not_found"})
+
+    results = await run_a2([question("Q1")], make_client(handler), CONFIG, tmp_path / "r.jsonl")
+    assert results[0].error is not None and results[0].error.startswith("http_422: ")
+
+
+async def test_resume_skips_done_and_reruns_failed(tmp_path: Path) -> None:
+    out = tmp_path / "r.jsonl"
+    calls: list[str] = []
+    fail = {"Câu Q2?"}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        text = json.loads(request.content)["question"]
+        calls.append(text)
+        if text in fail:
+            return sse([("error", {"code": "internal_error", "message": "x", "retryable": True})])
+        return sse(ok_events())
+
+    qs = [question("Q1"), question("Q2")]
+    await run_a2(qs, make_client(handler), CONFIG, out)
+    assert calls == ["Câu Q1?", "Câu Q2?"]
+    fail.clear()
+    results = await run_a2(qs, make_client(handler), CONFIG, out)
+    assert calls == ["Câu Q1?", "Câu Q2?", "Câu Q2?"]
+    assert [r.error for r in results] == [None, None]
+    assert load_a2_results(out)["Q2"].error is None and len(lines(out)) == 3
+
+
+async def test_auth_error_stops_run(tmp_path: Path) -> None:
+    out = tmp_path / "r.jsonl"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={"code": "unauthorized"})
+
+    with pytest.raises(AuthError):
+        await run_a2([question("Q1"), question("Q2")], make_client(handler), CONFIG, out)
+    assert not out.exists() or lines(out) == []
+
+
+async def test_fake_model_stops_run_unless_allowed(tmp_path: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return sse(ok_events(usage=usage("fake-answer")))
+
+    qs = [question("Q1"), question("Q2")]
+    out = tmp_path / "a.jsonl"
+    with pytest.raises(FakeModelError):
+        await run_a2(qs, make_client(handler), CONFIG, out)
+    assert len(lines(out)) == 1
+    out2 = tmp_path / "b.jsonl"
+    results = await run_a2(qs, make_client(handler), CONFIG, out2, allow_fake=True)
+    assert len(results) == 2 and len(lines(out2)) == 2
+
+
+async def test_stops_after_three_consecutive_provider_unavailable(tmp_path: Path) -> None:
+    def unavailable() -> httpx.Response:
+        return sse([("error", {"code": "provider_unavailable", "message": "q", "retryable": True})])
+
+    def build(order: list[bool]):
+        state = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            good = order[state["n"]]
+            state["n"] += 1
+            return sse(ok_events()) if good else unavailable()
+
+        return handler
+
+    qs = [question(f"Q{i}") for i in range(1, 6)]
+    out = tmp_path / "a.jsonl"
+    with pytest.raises(ProviderOutage) as info:
+        await run_a2(qs, make_client(build([True, False, False, False, True])), CONFIG, out)
+    assert len(lines(out)) == 4 and info.value.done == 4
+    out2 = tmp_path / "b.jsonl"
+    results = await run_a2(qs, make_client(build([True, False, False, True, False])), CONFIG, out2)
+    assert len(results) == 5  # xen một câu thành công: bộ đếm về 0, hai lỗi cuối không đủ ba
+
+
+def cli_args(tmp_path: Path, dataset: Path, *extra: str) -> list[str]:
+    return [
+        "run",
+        "--base-url",
+        BASE,
+        "--job-id",
+        "job1",
+        "--assignment-id",
+        "665f00000000000000000201",
+        "--dataset",
+        str(dataset),
+        "--out-dir",
+        str(tmp_path / "out"),
+        *extra,
+    ]
+
+
+def write_dataset(tmp_path: Path) -> Path:
+    q = question("Q1")
+    path = tmp_path / "d.jsonl"
+    path.write_text(
+        json.dumps(
+            {
+                "id": q.id,
+                "assignment": "sample",
+                "specVersion": "1",
+                "category": "lookup",
+                "question": q.question,
+                "referenceAnswer": "ref",
+                "sourceSections": ["1"],
+                "expectedStatus": "answered",
+                "split": "dev",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_cli_missing_token_prints_name_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("AI_SERVICE_TOKEN", raising=False)
+    code = main(cli_args(tmp_path, write_dataset(tmp_path), "--format", "pdf"))
+    assert code == 2 and "AI_SERVICE_TOKEN" in capsys.readouterr().err
+
+
+def job_response() -> dict:
+    return {
+        "jobId": "job1",
+        "status": "succeeded",
+        "documentId": "665f00000000000000000101",
+        "result": {
+            "suggestions": {"protectedIdentifiers": ["normalizePlate"]},
+            "embeddingModel": "gemini-embedding-2",
+        },
+    }
+
+
+def cli_transport(model: str = "gemini-test") -> httpx.MockTransport:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/jobs/job1":
+            assert request.headers["authorization"] == f"Bearer {TOKEN}"
+            return httpx.Response(200, json=job_response())
+        return sse(ok_events(usage=usage(model)))
+
+    return httpx.MockTransport(handler)
+
+
+def test_cli_writes_format_into_run_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AI_SERVICE_TOKEN", TOKEN)
+    dataset = write_dataset(tmp_path)
+    code = main(cli_args(tmp_path, dataset, "--format", "pdf"), transport=cli_transport())
+    assert code == 0
+    meta = json.loads((tmp_path / "out" / "run.json").read_text("utf-8"))
+    assert meta["format"] == "pdf" and meta["jobId"] == "job1"
+    assert meta["specDocumentId"] == "665f00000000000000000101"
+    assert meta["embeddingModel"] == "gemini-embedding-2"
+    assert meta["servedModels"] == ["gemini-test"] and meta["allowFake"] is False
+    assert meta["datasetSha256"] == hashlib.sha256(dataset.read_bytes()).hexdigest()
+    assert meta["split"] == "all" and meta["maxCodeLines"] == 10 and meta["baseUrl"] == BASE
+    assert len(load_a2_results(tmp_path / "out" / "results.jsonl")) == 1
+
+
+def test_cli_requires_format(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AI_SERVICE_TOKEN", TOKEN)
+    with pytest.raises(SystemExit) as info:
+        main(cli_args(tmp_path, write_dataset(tmp_path)), transport=cli_transport())
+    assert info.value.code == 2
+
+
+def test_cli_fake_model_exits_2_unless_allowed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AI_SERVICE_TOKEN", TOKEN)
+    dataset = write_dataset(tmp_path)
+    args = cli_args(tmp_path, dataset, "--format", "md")
+    code = main(args, transport=cli_transport("fake-answer"))
+    assert code == 2 and "--allow-fake" in capsys.readouterr().err
+    code = main([*args, "--allow-fake"], transport=cli_transport("fake-answer"))
+    assert code == 0
+    assert json.loads((tmp_path / "out" / "run.json").read_text("utf-8"))["allowFake"] is True
+
+
+def test_cli_provider_outage_exits_4_and_prints_the_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AI_SERVICE_TOKEN", TOKEN)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.startswith("/v1/jobs"):
+            return httpx.Response(200, json=job_response())
+        return sse([("error", {"code": "provider_unavailable", "message": "q", "retryable": True})])
+
+    dataset = write_dataset(tmp_path)
+    args = cli_args(tmp_path, dataset, "--format", "md")
+    code = main(args, transport=httpx.MockTransport(handler))
+    assert code == 0  # chỉ một câu: chưa đủ ba lỗi liên tiếp
+    path = tmp_path / "many.jsonl"
+    rows = []
+    for i in range(1, 5):
+        rows.append(dataset.read_text("utf-8").replace("Q1", f"Q{i}"))
+    path.write_text("".join(rows), encoding="utf-8")
+    code = main(cli_args(tmp_path, path, "--format", "md"), transport=httpx.MockTransport(handler))
+    assert code == 4
+    err = capsys.readouterr().err
+    assert "evaluation.a2_runner run" in err and "--job-id job1" in err
