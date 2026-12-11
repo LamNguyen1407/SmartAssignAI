@@ -3,15 +3,16 @@
 //     mongosh "mongodb://localhost:27017/<db>?directConnection=true" /docker-entrypoint-initdb.d/scripts/search-indexes.js
 //
 // Nguồn định nghĩa: truy vấn trong backend/src/modules/chat/chat.service.ts
-//   vector_cache      (dòng 93-110)  trên collection cacheanswers
-//   vector_index      (dòng 384-400) trên collection metadatas
-//   full_text_search  (dòng 403-420) trên collection metadatas
+//   vector_cache      (hàm checkCache)   trên collection cacheanswers
+//   vector_index      (hàm queryVector)  trên collection metadatas
+//   full_text_search  (hàm queryKeyword) trên collection metadatas
 // Tên collection là số nhiều chữ thường của tên class (Mongoose, không đặt `collection`):
 //   Metadata -> metadatas (metadata.schema.ts), CacheAnswer -> cacheanswers (cacheAnswer.schema.ts).
 //
-// GIẢ ĐỊNH: định nghĩa index trên Atlas thật không nằm trong repo, nên `similarity: "cosine"`,
-// `numDimensions: 384` (MiniLM của test.py) và kiểu field `courseId` (objectId, vì schema lưu ObjectId)
-// được suy ra từ code, chưa đối chiếu với index đang chạy.
+// GIẢ ĐỊNH: định nghĩa index trên Atlas thật không nằm trong repo, nên `similarity: "cosine"` và
+// `numDimensions: 384` (MiniLM của test.py) được suy ra từ code, chưa đối chiếu với index đang chạy.
+// `courseId` là objectId vì schema lưu ObjectId; backend đổi courseId sang ObjectId trước khi lọc
+// (hàm courseFilter trong chat.service.ts), vì Mongoose không ép kiểu trong aggregate pipeline.
 
 const vectorDefinition = {
   fields: [

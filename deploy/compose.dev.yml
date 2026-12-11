@@ -7,8 +7,9 @@ services:
     image: mongodb/mongodb-atlas-local:8.0.4
     # Hostname cố định: replica set lưu hostname trong volume, container tạo lại đổi id thì replica set hỏng (RSGhost).
     hostname: mongo
+    # Chỉ mở trên loopback: mongo không bật xác thực, mở mọi interface thì máy khác trong mạng đọc ghi được.
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
     volumes:
       - mongo-data:/data/db
       - mongo-config:/data/configdb
@@ -26,7 +27,7 @@ services:
       context: ..
       dockerfile: deploy/embed/Dockerfile
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - hf-cache:/root/.cache/huggingface
 

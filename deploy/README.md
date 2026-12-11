@@ -7,12 +7,17 @@
 | `mongo` | `localhost:27017` | MongoDB Atlas local (`mongodb/mongodb-atlas-local:8.0.4`), hỗ trợ `$vectorSearch` và `$search` |
 | `embed` | `localhost:8000` | Service cũ `test.py` (FastAPI): `/embed`, `/handle_file` (MiniLM, 384 chiều) |
 
+Hai cổng chỉ mở trên `127.0.0.1` của máy (`deploy/compose.dev.yml`), vì `mongo` không bật xác thực: máy khác trong cùng mạng không kết nối được.
+
 ## Yêu cầu: Colima
 
-Chạy container bằng [Colima](https://github.com/abiosoft/colima) (theo hướng dẫn cài trong tài liệu chính thức của Colima), cùng `docker` CLI và Compose plugin:
+Chạy container bằng [Colima](https://github.com/abiosoft/colima) (theo hướng dẫn cài trong tài liệu chính thức của Colima), cùng `docker` CLI và Compose plugin. Homebrew cài Compose nhưng không đăng ký nó làm plugin của `docker` (mục "Caveats" của `brew info docker-compose`), nên phải tạo liên kết vào `~/.docker/cli-plugins`:
 
 ```bash
 brew install colima docker docker-compose
+mkdir -p ~/.docker/cli-plugins
+ln -sfn "$(brew --prefix)/opt/docker-compose/bin/docker-compose" ~/.docker/cli-plugins/docker-compose
+docker compose version   # phải in ra phiên bản, không báo "'compose' is not a docker command"
 colima start --cpu 4 --memory 8
 docker context show   # phải in ra: colima
 ```
@@ -43,10 +48,10 @@ Script tạo `vector_cache` (collection `cacheanswers`), `vector_index` và `ful
 ```bash
 docker compose -f deploy/compose.dev.yml exec mongo \
   mongosh "mongodb://localhost:27017/<db>?directConnection=true" --quiet \
-  --eval 'db.metadatas.getSearchIndexes().forEach(i => print(i.name, i.status))'
+  --eval '["metadatas", "cacheanswers"].forEach(c => db.getCollection(c).getSearchIndexes().forEach(i => print(c, i.name, i.status)))'
 ```
 
-Lưu ý: `similarity: "cosine"` là giả định, vì định nghĩa index trên Atlas thật không có trong repo.
+Cả ba index phải ở trạng thái `READY`. Lưu ý: `similarity: "cosine"` là giả định, vì định nghĩa index trên Atlas thật không có trong repo.
 
 ## Biến môi trường cho backend
 
@@ -65,6 +70,6 @@ docker compose -f deploy/compose.dev.yml down -v   # dừng và xoá volume: mon
 
 Search index nằm trong container (không trong volume), nên sau mỗi lần `down` (kể cả không `-v`) phải chạy lại script tạo index; dữ liệu collection vẫn còn.
 
-## Kiểm tra khi có dữ liệu thật
+## Kiểu của `courseId` trong search index
 
-Backend truyền `courseId` dạng chuỗi vào `$vectorSearch` và `$search` (`backend/src/modules/chat/chat.service.ts`), trong khi schema lưu `ObjectId`. Trên stack local, filter bằng chuỗi trả về rỗng, chỉ `ObjectId` khớp. Khi chạy A0 thật, nếu truy vấn trả rỗng dù đã có dữ liệu thì đây là nguyên nhân cần kiểm tra trước (sửa ở backend, không sửa định nghĩa index).
+`metadatas` và `cacheanswers` lưu `courseId` kiểu `ObjectId` (`backend/src/model/schemas/metadata.schema.ts:11`, `cacheAnswer.schema.ts:8`), nên index khai báo `courseId` là `objectId`. Mongoose không ép kiểu trong aggregate pipeline, nên backend tự đổi `courseId` sang `ObjectId` trước khi đưa vào filter của `$vectorSearch` và `$search` (hàm `courseFilter` trong `backend/src/modules/chat/chat.service.ts`, dùng ở `checkCache`, `queryVector`, `queryKeyword`). Trên stack local, filter bằng chuỗi trả về rỗng, chỉ `ObjectId` khớp. Kiểm tra dữ liệu và index của một môn: `docs/eval/runbook-a0.md` bước 4.4.
