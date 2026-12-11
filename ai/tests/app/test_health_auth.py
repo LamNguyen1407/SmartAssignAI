@@ -12,10 +12,15 @@ from app.api import create_app
 from app.auth import require_service_token
 from app.deps import Deps
 from app.logging import JsonFormatter
+from jobs.queue import JobQueue
 from pipelines.kb.store import KbStore
 
 TOKEN = "t" * 40
 AUTH = {"Authorization": f"Bearer {TOKEN}", "X-Request-Id": "req-12345678"}
+
+
+def _queue(db) -> JobQueue:
+    return JobQueue(db, lease_s=300, max_attempts=3)
 
 
 def _client(app: FastAPI) -> httpx.AsyncClient:
@@ -40,7 +45,13 @@ def _app_with_test_route(deps: Deps) -> FastAPI:
 
 def _unreachable_deps() -> Deps:
     client = AsyncMongoClient("mongodb://127.0.0.1:1", serverSelectionTimeoutMS=200)
-    return Deps(settings=make_settings(), client=client, db=client["x"], kb=KbStore(client["x"]))
+    return Deps(
+        settings=make_settings(),
+        client=client,
+        db=client["x"],
+        kb=KbStore(client["x"]),
+        queue=_queue(client["x"]),
+    )
 
 
 class _Capture(logging.Handler):
@@ -57,7 +68,13 @@ class _Capture(logging.Handler):
 @pytest.mark.anyio
 async def test_health_ok_without_token(mongo_uri: str) -> None:
     client = AsyncMongoClient(mongo_uri)
-    deps = Deps(settings=make_settings(), client=client, db=client["x"], kb=KbStore(client["x"]))
+    deps = Deps(
+        settings=make_settings(),
+        client=client,
+        db=client["x"],
+        kb=KbStore(client["x"]),
+        queue=_queue(client["x"]),
+    )
     async with _client(create_app(deps=deps)) as c:
         r = await c.get("/health")
     await client.close()
