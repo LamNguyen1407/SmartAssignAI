@@ -1,0 +1,15 @@
+{
+  "jobId": "665f00000000000000000502",
+  "type": "ingestion",
+  "status": "failed",
+  "stage": "reading",
+  "attempts": 1,
+  "documentId": "665f00000000000000000102",
+  "error": {
+    "code": "no_text_layer",
+    "message": "PDF không có lớp chữ"
+  },
+  "result": null,
+  "createdAt": "2026-12-11T08:10:00Z",
+  "updatedAt": "2026-12-11T08:10:02Z"
+}

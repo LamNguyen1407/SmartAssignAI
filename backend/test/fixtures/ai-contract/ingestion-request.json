@@ -1,0 +1,15 @@
+{
+  "kind": "spec",
+  "documentId": "665f00000000000000000101",
+  "assignmentId": "665f00000000000000000201",
+  "courseId": "665f00000000000000000301",
+  "storageId": "665f00000000000000000401",
+  "version": 1,
+  "format": "pdf",
+  "filename": "spec.pdf",
+  "language": "vi",
+  "context": {
+    "courseName": "Kỹ thuật lập trình",
+    "assignmentTitle": "Trạm sạc xe điện"
+  }
+}
