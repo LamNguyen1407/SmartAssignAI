@@ -8,7 +8,7 @@ import { HttpService } from '@nestjs/axios';
 import { firstValueFrom } from 'rxjs';
 import { logLlmCall, resolveLlmModels } from 'src/config/llm-models';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, isObjectIdOrHexString } from 'mongoose';
+import { Model, Types, isObjectIdOrHexString } from 'mongoose';
 import { Metadata, MetadataDocument } from 'src/model/schemas/metadata.schema';
 import {
   ChatSession,
@@ -29,6 +29,11 @@ import {
 
 const LLM_UNAVAILABLE_MESSAGE =
   'Hệ thống đang gặp sự cố, vui lòng thử lại sau ít phút hoặc liên hệ với giảng viên phụ trách để được hỗ trợ.';
+
+// metadatas và cacheanswers lưu courseId kiểu ObjectId; Mongoose không ép kiểu
+// trong aggregate pipeline, nên filter của $vectorSearch/$search phải là ObjectId.
+const courseFilter = (courseId: string) =>
+  isObjectIdOrHexString(courseId) ? new Types.ObjectId(courseId) : courseId;
 
 @Injectable()
 export class ChatService {
@@ -95,7 +100,7 @@ export class ChatService {
     const result = await this.cacheAnswerModel.aggregate([
       {
         $vectorSearch: {
-          filter: { courseId: courseId },
+          filter: { courseId: courseFilter(courseId) },
           index: 'vector_cache',
           path: 'embedding',
           queryVector: embedding[0],
@@ -393,7 +398,7 @@ export class ChatService {
       {
         $vectorSearch: {
           filter: {
-            courseId: courseId,
+            courseId: courseFilter(courseId),
           },
           index: 'vector_index',
           path: 'embedding',
@@ -427,7 +432,9 @@ export class ChatService {
                 },
               },
             ],
-            filter: [{ equals: { path: 'courseId', value: courseId } }],
+            filter: [
+              { equals: { path: 'courseId', value: courseFilter(courseId) } },
+            ],
           },
         },
       },
