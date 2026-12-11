@@ -1,6 +1,54 @@
-# Hạ tầng dev: MongoDB Atlas local (có $vectorSearch/$search) và service embed cũ (test.py).
-# Backend và frontend chạy trên máy như bình thường.
+# Hạ tầng dev của M1: MongoDB Atlas local, ai-api và ai-worker (cùng image build từ ai/).
+# Backend và frontend chạy trên máy như bình thường. Biến của ai-* nội suy từ deploy/.env (mẫu: deploy/.env.example).
 name: smartassign-dev
+
+# Cùng một bộ biến cho ai-api và ai-worker. Thiếu biến bắt buộc thì Settings của ai báo tên biến lúc khởi động.
+x-ai-environment: &ai-environment
+  AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-}
+  MONGODB_URI: mongodb://mongo:27017/?directConnection=true
+  MONGODB_DB: ${MONGODB_DB:-smartassign}
+  GRIDFS_BUCKET: ${GRIDFS_BUCKET:-}
+  LLM_PROVIDER: ${LLM_PROVIDER:-fake}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  GROQ_API_KEY: ${GROQ_API_KEY:-}
+  ANSWER_MODEL_PRIMARY: ${ANSWER_MODEL_PRIMARY:-}
+  ANSWER_MODEL_FALLBACK: ${ANSWER_MODEL_FALLBACK:-}
+  AUX_MODEL_PRIMARY: ${AUX_MODEL_PRIMARY:-}
+  AUX_MODEL_FALLBACK: ${AUX_MODEL_FALLBACK:-}
+  LLM_THINKING: ${LLM_THINKING:-}
+  LLM_TEMPERATURE: ${LLM_TEMPERATURE:-}
+  MAX_ANSWER_TOKENS: ${MAX_ANSWER_TOKENS:-}
+  GROQ_MAX_INPUT_TOKENS: ${GROQ_MAX_INPUT_TOKENS:-}
+  LLM_FIRST_TOKEN_TIMEOUT_S: ${LLM_FIRST_TOKEN_TIMEOUT_S:-}
+  LLM_IDLE_TIMEOUT_S: ${LLM_IDLE_TIMEOUT_S:-}
+  ANSWER_DEADLINE_S: ${ANSWER_DEADLINE_S:-}
+  SUMMARY_DEADLINE_S: ${SUMMARY_DEADLINE_S:-}
+  CITATION_MIN_RATIO: ${CITATION_MIN_RATIO:-}
+  HISTORY_TOKEN_BUDGET: ${HISTORY_TOKEN_BUDGET:-}
+  HISTORY_KEEP_TURNS: ${HISTORY_KEEP_TURNS:-}
+  FAKE_LLM_CHUNK_DELAY_MS: ${FAKE_LLM_CHUNK_DELAY_MS:-}
+  LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+  LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+  LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}
+  EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+  EMBED_BATCH_SIZE: ${EMBED_BATCH_SIZE:-}
+  EMBED_TIMEOUT_S: ${EMBED_TIMEOUT_S:-}
+  EMBED_RETRY_BACKOFF_S: ${EMBED_RETRY_BACKOFF_S:-}
+  EMBED_BATCH_INTERVAL_S: ${EMBED_BATCH_INTERVAL_S:-}
+  READER_MAX_UNITS: ${READER_MAX_UNITS:-}
+  READER_MAX_CHARS: ${READER_MAX_CHARS:-}
+  DOCX_MAX_UNCOMPRESSED_BYTES: ${DOCX_MAX_UNCOMPRESSED_BYTES:-}
+  DOCX_MAX_ENTRIES: ${DOCX_MAX_ENTRIES:-}
+  READER_TIMEOUT_S: ${READER_TIMEOUT_S:-}
+  READER_MAX_MEMORY_MB: ${READER_MAX_MEMORY_MB:-}
+  SPEC_MAX_BYTES: ${SPEC_MAX_BYTES:-}
+  CHUNK_MAX_CHARS: ${CHUNK_MAX_CHARS:-}
+  TOKEN_CHARS_PER_TOKEN: ${TOKEN_CHARS_PER_TOKEN:-}
+  FULL_CONTEXT_TOKEN_BUDGET: ${FULL_CONTEXT_TOKEN_BUDGET:-}
+  INGEST_LEASE_S: ${INGEST_LEASE_S:-}
+  INGEST_MAX_ATTEMPTS: ${INGEST_MAX_ATTEMPTS:-}
+  WORKER_POLL_S: ${WORKER_POLL_S:-}
+  LOG_LEVEL: ${LOG_LEVEL:-}
 
 services:
   mongo:
@@ -10,10 +58,14 @@ services:
     # Chỉ mở trên loopback: mongo không bật xác thực, mở mọi interface thì máy khác trong mạng đọc ghi được.
     ports:
       - "127.0.0.1:27017:27017"
+    # Mỗi test tạo rồi drop một database: với giới hạn mặc định 1024 file, mongod chết vì EMFILE.
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     volumes:
       - mongo-data:/data/db
       - mongo-config:/data/configdb
-      - ./mongo:/docker-entrypoint-initdb.d/scripts:ro
     healthcheck:
       # Lệnh của chính image: chỉ healthy khi cả mongod lẫn mongot (search) sẵn sàng.
       test: ["CMD", "/usr/local/bin/runner", "healthcheck"]
@@ -22,16 +74,38 @@ services:
       retries: 12
       start_period: 60s
 
-  embed:
+  ai-api:
     build:
-      context: ..
-      dockerfile: deploy/embed/Dockerfile
+      context: ../ai
+    image: smartassign-dev-ai:local
+    # Ngoại lệ dev đã được chủ repo duyệt (2026-12-11): chỉ loopback, vẫn đòi token; compose production không publish cổng này.
     ports:
-      - "127.0.0.1:8000:8000"
-    volumes:
-      - hf-cache:/root/.cache/huggingface
+      - "127.0.0.1:8100:8100"
+    mem_limit: 768m
+    environment: *ai-environment
+    depends_on:
+      mongo:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  ai-worker:
+    image: smartassign-dev-ai:local
+    command: ["python", "-m", "jobs.worker"]
+    # Tiến trình con của bộ đọc tự giới hạn 1024 MiB (RLIMIT_AS), cộng phần của chính worker.
+    mem_limit: 1536m
+    environment: *ai-environment
+    depends_on:
+      mongo:
+        condition: service_healthy
+      # Chỉ lifespan của ai-api tạo index; worker chờ ai-api healthy.
+      ai-api:
+        condition: service_healthy
 
 volumes:
   mongo-data:
   mongo-config:
-  hf-cache:

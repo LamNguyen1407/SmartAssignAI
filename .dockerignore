@@ -1,4 +1,0 @@
-# Context build của deploy/embed là gốc repo: chỉ gửi những gì Dockerfile cần.
-*
-!test.py
-!deploy/embed/requirements.txt

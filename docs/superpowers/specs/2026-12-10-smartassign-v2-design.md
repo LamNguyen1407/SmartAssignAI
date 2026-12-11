@@ -463,7 +463,7 @@ Bản đánh giá sinh ra ở trạng thái `draft`. Giảng viên thấy từng
 
 - Các lỗ hổng P0 trong audit (S1–S9) được sửa trên nhánh riêng trước mọi việc khác; ba secret đã lộ phải được đổi. S9 (đăng ký tự chọn được vai trò) phải đóng trước khi bất kỳ quyền "chỉ giảng viên" nào ở bản thiết kế này có nghĩa.
 - Mọi route mới có guard; quyền theo vai trò **và** theo quan hệ (chủ phiên chat, giảng viên của bài tập lớn).
-- `ai-api` chỉ nghe trong mạng nội bộ của compose và đòi token dịch vụ.
+- `ai-api` chỉ nghe trong mạng nội bộ của compose và đòi token dịch vụ. Ngoại lệ dev, chủ repo duyệt ngày 2026-12-11: compose dev (`deploy/compose.dev.yml`) publish `ai-api` ở `127.0.0.1:8100` (chỉ loopback, vẫn đòi token) để backend chạy trên máy gọi được; compose production không publish cổng này.
 - Giới hạn body mặc định hạ xuống; chỉ route tải file mới nhận body lớn.
 
 ### 12.2 LLM

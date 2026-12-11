@@ -1,75 +1,146 @@
 # Môi trường dev bằng Docker Compose
 
-`deploy/compose.dev.yml` chạy hạ tầng cho backend khi dev. Backend và frontend vẫn chạy trên máy.
+`deploy/compose.dev.yml` (project `smartassign-dev`) chạy MongoDB và service AI khi dev. Backend và frontend vẫn chạy trên máy.
 
-| Service | Cổng | Vai trò |
-| --- | --- | --- |
-| `mongo` | `localhost:27017` | MongoDB Atlas local (`mongodb/mongodb-atlas-local:8.0.4`), hỗ trợ `$vectorSearch` và `$search` |
-| `embed` | `localhost:8000` | Service cũ `test.py` (FastAPI): `/embed`, `/handle_file` (MiniLM, 384 chiều) |
+| Service | Cổng | Vai trò | Giới hạn RAM | RAM đo được (2026-12-11) |
+| --- | --- | --- | --- | --- |
+| `mongo` | `127.0.0.1:27017` | MongoDB Atlas local (`mongodb/mongodb-atlas-local:8.0.4`) | không đặt | ≈ 585 MiB (volume đã có dữ liệu test) |
+| `ai-api` | `127.0.0.1:8100` | FastAPI của `ai/`: nhận job nạp đề, stream câu trả lời | `768m` | ≈ 101 MiB |
+| `ai-worker` | không mở cổng | Cùng image với `ai-api`, chạy `python -m jobs.worker`: đọc file từ GridFS, chia đơn vị, embedding | `1536m` | ≈ 101 MiB (lúc nghỉ và khi nạp đề mẫu DOCX, PDF) |
 
-Hai cổng chỉ mở trên `127.0.0.1` của máy (`deploy/compose.dev.yml`), vì `mongo` không bật xác thực: máy khác trong cùng mạng không kết nối được.
+Số đo bằng `docker stats --no-stream` với `LLM_PROVIDER=fake`. Bộ đọc chạy trong tiến trình con tự giới hạn 1.024 MiB (`READER_MAX_MEMORY_MB`), nên `ai-worker` được 1.536 MiB; đề mẫu đọc xong dưới một giây nên lần đo không bắt được đỉnh của tiến trình con. Một file đề lớn hay một PDF nén bất thường không ăn được quá giới hạn này.
+
+Hai cổng chỉ mở trên `127.0.0.1` của máy: `mongo` không bật xác thực, máy khác trong cùng mạng không được kết nối.
 
 ## Yêu cầu: Colima
 
-Chạy container bằng [Colima](https://github.com/abiosoft/colima) (theo hướng dẫn cài trong tài liệu chính thức của Colima), cùng `docker` CLI và Compose plugin. Homebrew cài Compose nhưng không đăng ký nó làm plugin của `docker` (mục "Caveats" của `brew info docker-compose`), nên phải tạo liên kết vào `~/.docker/cli-plugins`:
+Chạy container bằng [Colima](https://github.com/abiosoft/colima) (theo hướng dẫn cài trong tài liệu chính thức của Colima), cùng `docker` CLI và Compose plugin. Không cài Docker Desktop. Homebrew cài Compose nhưng không đăng ký nó làm plugin của `docker` (mục "Caveats" của `brew info docker-compose`), nên phải tạo liên kết vào `~/.docker/cli-plugins`:
 
 ```bash
 brew install colima docker docker-compose
 mkdir -p ~/.docker/cli-plugins
 ln -sfn "$(brew --prefix)/opt/docker-compose/bin/docker-compose" ~/.docker/cli-plugins/docker-compose
 docker compose version   # phải in ra phiên bản, không báo "'compose' is not a docker command"
-colima start --cpu 4 --memory 8
-docker context show   # phải in ra: colima
+docker context show      # phải in ra: colima
 ```
 
-`mongodb-atlas-local` chạy cả `mongod` và `mongot`, còn image `embed` có torch, nên VM cần ít nhất 4 CPU và 8 GiB RAM (số đề xuất, chưa đo chính xác; VM mặc định 2 CPU/2 GiB dễ bị OOM). Đã có VM đang chạy với cấu hình nhỏ hơn thì tăng bằng `colima stop` rồi `colima start --cpu 4 --memory 8` (dữ liệu volume vẫn giữ); các project container khác trong VM sẽ bị dừng trong lúc đó, nên làm lúc không cần chúng.
+VM Colima cần ít nhất 4 CPU và 8 GiB RAM: ba service trên cần khoảng 0,8 GiB lúc nghỉ và tới khoảng 2,9 GiB khi chạm giới hạn, VM còn dùng chung với project khác. Tạo VM và đổi CPU/RAM của VM là việc của chủ repo: đổi VM dừng mọi project đang chạy trong đó.
 
-Lần đầu build `embed` mất vài phút (torch bản CPU) và lần chạy đầu tải model Hugging Face về volume `hf-cache`.
+Xem VM và RAM đang dùng:
+
+```bash
+colima list                 # cột CPUS, MEMORY của VM
+docker stats --no-stream    # RAM từng container, gồm cả project khác
+```
+
+Thiếu RAM (container bị OOM, `ai-worker` thoát với mã 137) thì báo chủ repo; không tự dừng hay khởi động lại VM, không dừng container của project khác.
+
+## Biến cho `ai-api` và `ai-worker`
+
+Compose nội suy biến của hai service từ `deploy/.env` (git bỏ qua). Tạo file từ mẫu rồi điền bằng trình soạn thảo, không `cat` hay `echo` file đó:
+
+```bash
+cp deploy/.env.example deploy/.env
+```
+
+- `AI_SERVICE_TOKEN` bắt buộc (>= 32 ký tự, sinh bằng `openssl rand -hex 32`), trùng `AI_SERVICE_TOKEN` của `backend/.env`.
+- `LLM_PROVIDER` trống thì compose dùng `fake` (không cần key). Chạy model thật phải đặt `LLM_PROVIDER=real` có chủ đích, kèm `GEMINI_API_KEY`; route phụ dự phòng mặc định là `groq`, nên cần thêm `GROQ_API_KEY` hoặc đổi `AUX_MODEL_PRIMARY`/`AUX_MODEL_FALLBACK`. Cả `ai-api` lẫn `ai-worker` dựng client LLM, nên hai service nhận cùng bộ biến.
+- Biến còn lại bỏ trống thì `ai` dùng mặc định trong `ai/app/settings.py`.
+- Biến đặt trong shell thắng giá trị trong `deploy/.env` (đã thử với Compose 5.2.0: `AI_SERVICE_TOKEN=x docker compose … config` cho token dài 1 ký tự dù file có giá trị khác).
+- Thiếu biến bắt buộc thì `ai-api` dừng lúc khởi động, log nêu **tên** biến, và `up --wait` báo lỗi.
+
+Lệnh chỉ dựng `mongo` cho test (`up -d --wait mongo`) không cần `deploy/.env`.
 
 ## Khởi động
 
 ```bash
-docker compose -f deploy/compose.dev.yml up -d --build
-docker compose -f deploy/compose.dev.yml ps   # mongo phải ở trạng thái healthy
+docker compose -f deploy/compose.dev.yml up -d --build --wait
+docker compose -f deploy/compose.dev.yml ps   # mongo, ai-api healthy; ai-worker running
 ```
 
-## Tạo search index
+Lần đầu build image `smartassign-dev-ai:local` (từ `ai/Dockerfile`, `python:3.12-slim`) mất vài phút. `ai-worker` chỉ khởi động sau khi `ai-api` healthy, vì lifespan của `ai-api` tạo index của các collection.
 
-Chạy từ gốc repo. Thay `<db>` bằng tên database của backend. Chạy lại bao nhiêu lần cũng được: index đã có thì bỏ qua.
+Đổi biến trong `deploy/.env` thì tạo lại hai container để đọc biến mới (lệnh `restart` giữ biến cũ (chưa kiểm chứng)):
 
 ```bash
-docker compose -f deploy/compose.dev.yml exec mongo \
-  mongosh "mongodb://localhost:27017/<db>?directConnection=true" \
-  /docker-entrypoint-initdb.d/scripts/search-indexes.js
+docker compose -f deploy/compose.dev.yml up -d --wait ai-api ai-worker
 ```
 
-Script tạo `vector_cache` (collection `cacheanswers`), `vector_index` và `full_text_search` (collection `metadatas`). Index cần vài giây để `READY`; kiểm tra:
+Chỉ cần MongoDB cho test của `ai` và `backend`:
+
+```bash
+docker compose -f deploy/compose.dev.yml up -d --wait mongo
+```
+
+## Ngoại lệ cổng 8100 (dev)
+
+Bản thiết kế ghi `ai-api` chỉ nghe trong mạng nội bộ của compose. Compose dev publish `127.0.0.1:8100` để backend chạy trên máy gọi được `ai-api`; ngoại lệ này đã được chủ repo duyệt ngày 2026-12-11 với ba điều kiện:
+
+- chỉ mở trên loopback (`127.0.0.1`), máy khác trong mạng không gọi được;
+- mọi route `/v1/*` vẫn đòi `Authorization: Bearer <AI_SERVICE_TOKEN>`; chỉ `GET /health` không cần token;
+- compose production không publish cổng này.
+
+## Không in cấu hình
+
+`docker compose … config` và `docker inspect` in giá trị đã nội suy, gồm token và key. Không chạy hai lệnh này nếu không lọc qua `jq` lấy tên khoá. Lệnh an toàn, chỉ in tên biến:
+
+```bash
+docker compose -f deploy/compose.dev.yml config --format json | jq -r '.services["ai-api"].environment | keys[]'
+```
+
+Muốn biết biến nào đã có giá trị mà không in giá trị:
+
+```bash
+docker compose -f deploy/compose.dev.yml config --format json \
+  | jq -r '.services["ai-api"].environment | to_entries[] | "\(.key)=\(if .value == "" then "<rỗng>" else "<có>" end)"'
+```
+
+## Biến môi trường cho backend
+
+Đặt trong `backend/.env` (không commit; mẫu đầy đủ ở `backend/.env.example`). Chỉ ghi tên và dạng giá trị:
+
+- `MONGODB_URI=mongodb://localhost:27017/<db>?directConnection=true`
+- `AI_SERVICE_URL=http://localhost:8100`
+- `AI_SERVICE_TOKEN=<cùng giá trị với deploy/.env>` (>= 32 ký tự)
+- `USER_REF_SECRET=<chuỗi ngẫu nhiên>` (>= 32 ký tự, `openssl rand -hex 32`)
+- `AI_REQUEST_TIMEOUT_MS=<số ms>`, `AI_STREAM_IDLE_TIMEOUT_MS=<số ms>`
+- `SPEC_MAX_BYTES=<số byte>`, `CHAT_MAX_CODE_LINES=<1–200>`, `CHAT_HISTORY_MAX_MESSAGES=<1–40>`
+- `TRUST_PROXY_HOPS=<số nguyên không âm>` (0 khi chạy trên máy)
+
+Backend dừng lúc khởi động nếu `AI_SERVICE_TOKEN` hoặc `USER_REF_SECRET` thiếu hay ngắn hơn 32 ký tự; thông báo chỉ nêu tên biến.
+
+### Tên database phải trùng nhau
+
+Backend ghi file đề vào GridFS bucket `documents` của database trong `MONGODB_URI`; `ai-worker` đọc cùng bucket trong database `MONGODB_DB` của `deploy/.env` (trống = `smartassign`). Lệch tên thì mọi job nạp `failed` với `storage_not_found`. Kiểm mà không in giá trị, chạy từ gốc repo:
+
+```bash
+db=$(sed -n 's/^MONGODB_DB=//p' deploy/.env); grep -cE "^MONGODB_URI=.*/${db:-smartassign}(\?|$)" backend/.env
+```
+
+`1` là khớp, `0` là lệch: sửa một trong hai file bằng trình soạn thảo.
+
+## Dữ liệu cũ
+
+Từ M1, backend không dùng collection `metadatas` và `cacheanswers` của pipeline cũ nữa; dữ liệu cũ vẫn nằm trong database. Chủ repo muốn xoá thì tự chạy (thay `<db>`):
 
 ```bash
 docker compose -f deploy/compose.dev.yml exec mongo \
   mongosh "mongodb://localhost:27017/<db>?directConnection=true" --quiet \
-  --eval '["metadatas", "cacheanswers"].forEach(c => db.getCollection(c).getSearchIndexes().forEach(i => print(c, i.name, i.status)))'
+  --eval 'db.metadatas.drop(); db.cacheanswers.drop()'
 ```
 
-Cả ba index phải ở trạng thái `READY`. Lưu ý: `similarity: "cosine"` là giả định, vì định nghĩa index trên Atlas thật không có trong repo.
+Chạy lại A0 (pipeline cũ, service `embed`, search index cũ) theo `docs/eval/runbook-a0.md` mục "Chạy lại A0 sau M1": dùng worktree tại tag `v1-baseline`, không dùng compose của nhánh này.
 
-## Biến môi trường cho backend
-
-Chỉ ghi tên biến và dạng giá trị; đặt vào file `.env` của backend (không commit).
-
-- `MONGODB_URI=mongodb://localhost:27017/<db>?directConnection=true`
-- `API_EMBEDDINGS=http://localhost:8000/embed`
-- `API_HANDLE_FILE=http://localhost:8000/handle_file`
-
-## Dừng và xoá dữ liệu
+## Dừng
 
 ```bash
-docker compose -f deploy/compose.dev.yml down      # dừng, giữ dữ liệu (volume)
-docker compose -f deploy/compose.dev.yml down -v   # dừng và xoá volume: mongo-data, mongo-config, hf-cache
+docker compose -f deploy/compose.dev.yml down   # dừng và xoá container, giữ dữ liệu (volume)
 ```
 
-Search index nằm trong container (không trong volume), nên sau mỗi lần `down` (kể cả không `-v`) phải chạy lại script tạo index; dữ liệu collection vẫn còn.
+Chỉ dừng hai service AI, giữ `mongo` cho test:
 
-## Kiểu của `courseId` trong search index
+```bash
+docker compose -f deploy/compose.dev.yml stop ai-api ai-worker
+```
 
-`metadatas` và `cacheanswers` lưu `courseId` kiểu `ObjectId` (`backend/src/model/schemas/metadata.schema.ts:11`, `cacheAnswer.schema.ts:8`), nên index khai báo `courseId` là `objectId`. Mongoose không ép kiểu trong aggregate pipeline, nên backend tự đổi `courseId` sang `ObjectId` trước khi đưa vào filter của `$vectorSearch` và `$search` (hàm `courseFilter` trong `backend/src/modules/chat/chat.service.ts`, dùng ở `checkCache`, `queryVector`, `queryKeyword`). Trên stack local, filter bằng chuỗi trả về rỗng, chỉ `ObjectId` khớp. Kiểm tra dữ liệu và index của một môn: `docs/eval/runbook-a0.md` bước 4.4.
+Volume `mongo-data` giữ cả dữ liệu của lần đo A0; tài liệu này không hướng dẫn xoá volume.
