@@ -117,19 +117,6 @@ export async function streamMessage(
   }
 }
 
-export const ChatWithAI = async (
-  question: string,
-  courseId: string,
-  chatSessionID?: string,
-) => {
-  console.log("chatSessionID", chatSessionID);
-  return await axiosClient.post("/chat/question", {
-    question: question,
-    courseId: courseId,
-    chatSessionID: chatSessionID,
-  });
-};
-
 export const fetchChatSession = async () => {
   return await axiosClient
     .get("/chat/get-chat-sessions")

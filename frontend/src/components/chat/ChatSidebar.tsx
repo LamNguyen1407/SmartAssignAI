@@ -290,7 +290,13 @@ export default function ChatSidebar() {
 
                           <div className="flex justify-between items-center">
                             <span className="text-xs text-gray-500 group-hover:text-blue-600">
-                              {session.courseId.name}
+                              {session.assignmentId
+                                ? session.assignmentId.title
+                                : (
+                                  <>
+                                    {session.courseId.name} · <span className="font-semibold">Chỉ xem</span>
+                                  </>
+                                )}
                             </span>
                             <span className="text-[11px] text-gray-400">
                               {new Date(session.createdAt).toLocaleDateString()}
