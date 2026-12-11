@@ -1,0 +1,166 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readFixture } from "@/test/fixtures";
+import { createSseParser } from "@/lib/sse";
+import type { ChatStreamEvent } from "@/interface/chat.interface";
+
+vi.mock("@/services/chat.service", () => ({ streamMessage: vi.fn() }));
+
+import { ApiError } from "@/lib/api-error";
+import { streamMessage } from "@/services/chat.service";
+import {
+  reduceStream,
+  useChatStreamStore,
+  type StreamState,
+} from "./useChatStreamStore";
+
+const streamMock = vi.mocked(streamMessage);
+
+const f6Events: ChatStreamEvent[] = createSseParser()
+  .push(readFixture("chat-stream.sse"))
+  .map((fr) => ({ event: fr.event, data: JSON.parse(fr.data) }) as ChatStreamEvent);
+
+const initial: StreamState = {
+  question: "q",
+  phase: "streaming",
+  steps: [],
+  text: "",
+  final: null,
+  error: null,
+};
+
+beforeEach(() => {
+  streamMock.mockReset();
+  useChatStreamStore.setState({ streams: {} });
+});
+
+describe("reduceStream", () => {
+  it("folds the six F6 events into a done state", () => {
+    const s = f6Events.reduce(reduceStream, initial);
+    expect(s.phase).toBe("done");
+    expect(s.steps).toEqual(["load_scope", "generate", "verify_citations"]);
+    expect(s.final?.messageId).toBe("665f00000000000000000704");
+    expect(s.text).toBe(s.final?.answer);
+  });
+
+  it("does not duplicate step names", () => {
+    const s = reduceStream(
+      reduceStream(initial, { event: "step", data: { name: "generate" } }),
+      { event: "step", data: { name: "generate" } },
+    );
+    expect(s.steps).toEqual(["generate"]);
+  });
+
+  it("events after a terminal event are ignored", () => {
+    const done = f6Events.reduce(reduceStream, initial);
+    const after = reduceStream(done, { event: "delta", data: { text: "zzz" } });
+    expect(after.text).toBe(done.text);
+    const err = reduceStream(initial, {
+      event: "error",
+      data: { code: "internal_error", message: "RAW", retryable: true },
+    });
+    expect(err.phase).toBe("error");
+    expect(err.error?.message).not.toContain("RAW");
+    expect(reduceStream(err, f6Events[5]).phase).toBe("error");
+    expect(reduceStream({ ...initial, phase: "stopped" }, f6Events[2]).text).toBe("");
+  });
+});
+
+describe("useChatStreamStore", () => {
+  it("runs a stream to done and settles once", async () => {
+    streamMock.mockImplementation(async (_id, _q, { onEvent }) => {
+      f6Events.forEach(onEvent);
+    });
+    const onSettled = vi.fn();
+    useChatStreamStore.getState().ask("s1", "hỏi gì đó", onSettled);
+    await vi.waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
+    const s = useChatStreamStore.getState().streams.s1;
+    expect(s.phase).toBe("done");
+    expect(s.question).toBe("hỏi gì đó");
+  });
+
+  it("ask twice while streaming sends one request", async () => {
+    let finish: () => void = () => {};
+    streamMock.mockImplementation(() => new Promise<void>((r) => { finish = r; }));
+    const onSettled = vi.fn();
+    useChatStreamStore.getState().ask("s1", "a", onSettled);
+    useChatStreamStore.getState().ask("s1", "a", onSettled);
+    expect(streamMock).toHaveBeenCalledTimes(1);
+    finish();
+    await vi.waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
+  });
+
+  it("pre-stream 409 becomes an error state with a Vietnamese message", async () => {
+    streamMock.mockRejectedValue(new ApiError(409, "session_read_only"));
+    const onSettled = vi.fn();
+    useChatStreamStore.getState().ask("s1", "q", onSettled);
+    await vi.waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
+    const s = useChatStreamStore.getState().streams.s1;
+    expect(s.phase).toBe("error");
+    expect(s.error).toMatchObject({ code: "session_read_only", retryable: false });
+    expect(s.error?.message).toContain("Phiên cũ");
+  });
+
+  it("pre-stream 409 session_busy becomes a non-retryable error with the Vietnamese message", async () => {
+    streamMock.mockRejectedValue(new ApiError(409, "session_busy"));
+    const onSettled = vi.fn();
+    useChatStreamStore.getState().ask("s1", "q", onSettled);
+    await vi.waitFor(() => expect(onSettled).toHaveBeenCalled());
+    const s = useChatStreamStore.getState().streams.s1;
+    expect(s.error?.retryable).toBe(false);
+    expect(s.error?.message).toBe(
+      "Câu hỏi trước trong phiên này chưa trả lời xong; đợi xong rồi hỏi tiếp.",
+    );
+  });
+
+  it("network error is retryable", async () => {
+    streamMock.mockRejectedValue(new ApiError(0, "network_error"));
+    const onSettled = vi.fn();
+    useChatStreamStore.getState().ask("s1", "q", onSettled);
+    await vi.waitFor(() => expect(onSettled).toHaveBeenCalled());
+    expect(useChatStreamStore.getState().streams.s1.error?.retryable).toBe(true);
+  });
+
+  it("stop aborts and marks stopped", async () => {
+    let signal!: AbortSignal;
+    streamMock.mockImplementation(
+      (_id, _q, opts) =>
+        new Promise<void>((_res, rej) => {
+          signal = opts.signal;
+          opts.signal.addEventListener("abort", () =>
+            rej(Object.assign(new Error("aborted"), { name: "AbortError" })),
+          );
+        }),
+    );
+    const onSettled = vi.fn();
+    useChatStreamStore.getState().ask("s1", "q", onSettled);
+    useChatStreamStore.getState().stop("s1");
+    await vi.waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    expect(signal.aborted).toBe(true);
+    expect(useChatStreamStore.getState().streams.s1.phase).toBe("stopped");
+    expect(onSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it("late events of a stopped stream do not touch a newer one", async () => {
+    let emitOld: (e: ChatStreamEvent) => void = () => {};
+    streamMock.mockImplementationOnce(async (_id, _q, { onEvent }) => {
+      emitOld = onEvent;
+      await new Promise(() => {});
+    });
+    streamMock.mockImplementationOnce(() => new Promise<void>(() => {}));
+    useChatStreamStore.getState().ask("s1", "old", vi.fn());
+    useChatStreamStore.getState().stop("s1");
+    useChatStreamStore.getState().ask("s1", "new", vi.fn());
+    emitOld({ event: "delta", data: { text: "stale" } });
+    expect(useChatStreamStore.getState().streams.s1.text).toBe("");
+  });
+
+  it("clear removes the session entry", async () => {
+    streamMock.mockResolvedValue(undefined);
+    const onSettled = vi.fn();
+    useChatStreamStore.getState().ask("s1", "q", onSettled);
+    await vi.waitFor(() => expect(onSettled).toHaveBeenCalled());
+    useChatStreamStore.getState().clear("s1");
+    expect(useChatStreamStore.getState().streams.s1).toBeUndefined();
+  });
+});
