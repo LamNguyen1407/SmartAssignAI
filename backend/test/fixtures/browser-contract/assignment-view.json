@@ -1,0 +1,20 @@
+{
+  "id": "665f00000000000000000201",
+  "courseId": "665f00000000000000000301",
+  "courseName": "Kỹ thuật lập trình",
+  "semester": "HK251",
+  "index": 1,
+  "title": "Trạm sạc xe điện",
+  "status": "open",
+  "lecturerIds": ["665f00000000000000000801"],
+  "protectedIdentifiers": ["normalizePlate", "calculateFee"],
+  "currentSpecId": "665f00000000000000000101",
+  "createdAt": "2026-12-11T07:50:00.000Z",
+  "updatedAt": "2026-12-11T08:01:00.000Z",
+  "currentSpec": {
+    "documentId": "665f00000000000000000101",
+    "version": 1,
+    "format": "pdf",
+    "filename": "spec.pdf"
+  }
+}

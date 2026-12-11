@@ -13,6 +13,10 @@ import {
   ChatSessionSchema,
 } from 'src/model/schemas/chatSession.schema';
 import { Message, MessageSchema } from 'src/model/schemas/message.schema';
+import {
+  Assignment,
+  AssignmentSchema,
+} from 'src/model/schemas/assignment.schema';
 
 @Module({
   imports: [
@@ -27,6 +31,9 @@ import { Message, MessageSchema } from 'src/model/schemas/message.schema';
       { name: ChatSession.name, schema: ChatSessionSchema },
     ]),
     MongooseModule.forFeature([{ name: Message.name, schema: MessageSchema }]),
+    MongooseModule.forFeature([
+      { name: Assignment.name, schema: AssignmentSchema },
+    ]),
   ],
   controllers: [CourseController],
   providers: [CourseService],

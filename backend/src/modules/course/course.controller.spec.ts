@@ -12,6 +12,7 @@ import { DocumentFile } from 'src/model/schemas/document.schema';
 import { Metadata } from 'src/model/schemas/metadata.schema';
 import { ChatSession } from 'src/model/schemas/chatSession.schema';
 import { Message } from 'src/model/schemas/message.schema';
+import { Assignment } from 'src/model/schemas/assignment.schema';
 import { Role } from 'src/model/schemas/user.schema';
 import { fakeModel, newId } from '../../../test/helpers/fake-model';
 import {
@@ -23,6 +24,8 @@ import {
 describe('CourseController (HTTP)', () => {
   let app: INestApplication;
   let courseModel: any;
+  let fileModel: any;
+  let assignmentModel: any;
 
   const courseId = newId();
   const user = { userId: newId(), role: Role.USER };
@@ -34,6 +37,8 @@ describe('CourseController (HTTP)', () => {
   beforeEach(async () => {
     process.env.JWT_SECRET = TEST_JWT_SECRET;
     courseModel = fakeModel([{ _id: courseId, id: 'CO1', name: 'KTLT' }]);
+    fileModel = fakeModel();
+    assignmentModel = fakeModel();
 
     const moduleRef = await Test.createTestingModule({
       imports: [ConfigModule.forRoot({ ignoreEnvFile: true })],
@@ -42,7 +47,8 @@ describe('CourseController (HTTP)', () => {
         CourseService,
         JwtStrategy,
         { provide: getModelToken(Course.name), useValue: courseModel },
-        { provide: getModelToken(DocumentFile.name), useValue: fakeModel() },
+        { provide: getModelToken(DocumentFile.name), useValue: fileModel },
+        { provide: getModelToken(Assignment.name), useValue: assignmentModel },
         { provide: getModelToken(Metadata.name), useValue: fakeModel() },
         {
           provide: getModelToken(ChatSession.name),
@@ -140,6 +146,32 @@ describe('CourseController (HTTP)', () => {
     it('cho admin xoá', async () => {
       await remove().set('Cookie', authCookie(admin)).expect(200);
       expect(courseModel.docs).toHaveLength(0);
+    });
+
+    it('trả 400 khi môn còn bài tập lớn', async () => {
+      assignmentModel.docs.push({ _id: newId(), courseId });
+      await remove().set('Cookie', authCookie(admin)).expect(400);
+      expect(courseModel.docs).toHaveLength(1);
+    });
+  });
+
+  describe('DELETE /course/file', () => {
+    const fileId = newId();
+    const del = (id: string) =>
+      http()
+        .delete(`/course/file?id=${id}`)
+        .set('Cookie', authCookie(lecturer));
+
+    it('từ chối xoá tài liệu của bài tập lớn (400) và giữ nguyên file', async () => {
+      fileModel.docs.push({ _id: fileId, courseId, assignmentId: newId() });
+      await del(fileId).expect(400);
+      expect(fileModel.docs).toHaveLength(1);
+    });
+
+    it('vẫn xoá tài liệu không thuộc bài tập lớn như cũ', async () => {
+      fileModel.docs.push({ _id: fileId, courseId });
+      await del(fileId).expect(200);
+      expect(fileModel.docs).toHaveLength(0);
     });
   });
 

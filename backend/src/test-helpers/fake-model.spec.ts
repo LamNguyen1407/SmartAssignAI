@@ -100,4 +100,14 @@ describe('fakeModel', () => {
       modifiedCount: 0,
     });
   });
+
+  it('matches $or and array fields by element', async () => {
+    const Model = fakeModel([
+      { s: 'open', ids: ['a'] },
+      { s: 'draft', ids: ['b', 'c'] },
+      { s: 'draft', ids: ['d'] },
+    ]);
+    const found = await Model.find({ $or: [{ s: 'open' }, { ids: 'c' }] });
+    expect(found).toHaveLength(2);
+  });
 });

@@ -14,6 +14,10 @@ import {
   ChatSessionDocument,
 } from 'src/model/schemas/chatSession.schema';
 import { Message } from 'src/model/schemas/message.schema';
+import {
+  Assignment,
+  AssignmentDocument,
+} from 'src/model/schemas/assignment.schema';
 
 @Injectable()
 export class CourseService {
@@ -28,6 +32,8 @@ export class CourseService {
     private readonly chatSessionModel: Model<ChatSessionDocument>,
     @InjectModel(Message.name)
     private readonly messageModel: Model<Message>,
+    @InjectModel(Assignment.name)
+    private readonly assignmentModel: Model<AssignmentDocument>,
   ) {}
   async create(createCourseDto: CreateCourseDto) {
     const createdCourse = new this.courseModel(createCourseDto);
@@ -69,6 +75,9 @@ export class CourseService {
     const file = await this.fileModel.find({ courseId: id }).exec();
     if (file.length > 0) {
       throw new BadRequestException('Môn học này đang có tài liệu');
+    }
+    if (await this.assignmentModel.exists({ courseId: id }).exec()) {
+      throw new BadRequestException('Môn học này đang có bài tập lớn');
     }
     try {
       const sessions = await this.chatSessionModel
@@ -118,6 +127,12 @@ export class CourseService {
     const file = await this.fileModel.findById(id).exec();
     if (!file) {
       return false;
+    }
+    // File đề của bài tập lớn nằm trong GridFS và kho tri thức: xoá qua route spec-versions.
+    if (file.assignmentId) {
+      throw new BadRequestException(
+        'Tài liệu thuộc bài tập lớn, hãy xoá qua phiên bản đề',
+      );
     }
     await Promise.all([
       this.fileModel.findByIdAndDelete(id).exec(),

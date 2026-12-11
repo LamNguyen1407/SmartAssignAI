@@ -76,6 +76,10 @@ const isOperator = (value: any) =>
   Object.keys(value).some((key) => key.startsWith('$'));
 
 const matchValue = (actual: any, expected: any) => {
+  // Như MongoDB: so với mảng là so với từng phần tử.
+  if (Array.isArray(actual) && !isOperator(expected)) {
+    return actual.some((item) => sameId(item, expected));
+  }
   if (!isOperator(expected)) return sameId(actual, expected);
   return Object.entries(expected).every(([op, arg]: [string, any]) => {
     if (op === '$gt') return actual > arg;
@@ -106,8 +110,12 @@ const applyUpdate = (doc: Doc, update: Doc) => {
   }
 };
 
-const matches = (doc: Doc, filter: Doc = {}) =>
-  Object.entries(filter).every(([key, value]) => matchValue(doc[key], value));
+const matches = (doc: Doc, filter: Doc = {}): boolean =>
+  Object.entries(filter).every(([key, value]) =>
+    key === '$or'
+      ? (value as Doc[]).some((sub) => matches(doc, sub))
+      : matchValue(doc[key], value),
+  );
 
 // Mongoose Model giả lưu trong bộ nhớ, chỉ đủ cho các truy vấn backend đang dùng.
 export function fakeModel(docs: Doc[] = []) {
