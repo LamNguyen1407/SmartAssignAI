@@ -6,7 +6,7 @@ import logging
 import unicodedata
 
 from pypdf import PasswordType, PdfReader
-from pypdf.errors import DependencyError, FileNotDecryptedError
+from pypdf.errors import DependencyError, FileNotDecryptedError, LimitReachedError
 
 from pipelines.readers.headings import NumberedHeadingDetector
 from pipelines.readers.types import ReaderError, ReaderLimits, ReadResult, ReadWarning, Unit
@@ -15,28 +15,32 @@ from pipelines.readers.types import ReaderError, ReaderLimits, ReadResult, ReadW
 logging.getLogger("pypdf").setLevel(logging.ERROR)
 
 
+def _as_reader_error(err: Exception) -> ReaderError:
+    if isinstance(err, ReaderError):
+        return err
+    if isinstance(err, DependencyError | FileNotDecryptedError):
+        return ReaderError("encrypted", type(err).__name__)
+    if isinstance(err, LimitReachedError):  # pypdf tự chặn Flate bomb khi giải nén
+        return ReaderError("limit_exceeded", "decompression")
+    return ReaderError("parse_failed", type(err).__name__)
+
+
 def _open(data: bytes) -> PdfReader:
     try:
         reader = PdfReader(io.BytesIO(data))
         if reader.is_encrypted and reader.decrypt("") == PasswordType.NOT_DECRYPTED:
             raise ReaderError("encrypted")
         return reader
-    except ReaderError:
-        raise
-    except (DependencyError, FileNotDecryptedError) as err:
-        raise ReaderError("encrypted", type(err).__name__) from err
     except Exception as err:
-        raise ReaderError("parse_failed", type(err).__name__) from err
+        raise _as_reader_error(err) from err
 
 
 def read_pdf(data: bytes, limits: ReaderLimits) -> ReadResult:
     reader = _open(data)
     try:
         page_count = len(reader.pages)
-    except (DependencyError, FileNotDecryptedError) as err:
-        raise ReaderError("encrypted", type(err).__name__) from err
     except Exception as err:
-        raise ReaderError("parse_failed", type(err).__name__) from err
+        raise _as_reader_error(err) from err
     if page_count == 0:
         raise ReaderError("empty_document")
     if page_count > limits.max_units:
@@ -51,10 +55,8 @@ def read_pdf(data: bytes, limits: ReaderLimits) -> ReadResult:
     for number, page in enumerate(reader.pages, start=1):
         try:
             text = unicodedata.normalize("NFC", page.extract_text() or "")
-        except (DependencyError, FileNotDecryptedError) as err:
-            raise ReaderError("encrypted", type(err).__name__) from err
         except Exception as err:
-            raise ReaderError("parse_failed", type(err).__name__) from err
+            raise _as_reader_error(err) from err
         with contextlib.suppress(Exception):  # ảnh hỏng chỉ làm mất số đếm, không hỏng tài liệu
             images += len(page.images)
         total_chars += len(text)
