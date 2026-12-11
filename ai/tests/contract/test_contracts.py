@@ -4,6 +4,7 @@ from pathlib import Path
 import httpx
 import pytest
 from conftest import make_settings
+from sse_helpers import key_paths, parse_sse
 
 from app.api import create_app
 from app.contracts import CONTRACT_MODELS, render_schemas
@@ -18,6 +19,7 @@ EXAMPLE_MODELS = {
     "ingestion-request.json": "ingestion-request",
     "job-succeeded.json": "job",
     "job-failed.json": "job",
+    "answer-request.json": "answer-request",
 }
 
 
@@ -35,19 +37,6 @@ def test_examples_validate(filename: str) -> None:
     model = CONTRACT_MODELS[EXAMPLE_MODELS[filename]]
     parsed = model.model_validate_json(raw)
     assert json.loads(parsed.model_dump_json(by_alias=True)).keys() == json.loads(raw).keys()
-
-
-def key_paths(obj: object, prefix: str = "") -> set[str]:
-    if isinstance(obj, dict):
-        paths: set[str] = set()
-        for key, value in obj.items():
-            here = f"{prefix}.{key}" if prefix else key
-            paths.add(here)
-            paths |= key_paths(value, here)
-        return paths
-    if isinstance(obj, list):
-        return key_paths(obj[0], f"{prefix}[]") if obj else set()
-    return set()
 
 
 @pytest.mark.mongo
@@ -91,3 +80,28 @@ async def test_real_job_response_has_the_keys_of_fixture_f2(db, mongo_uri: str) 
         assert key_paths(real) == key_paths(f2)
     finally:
         await close_deps(deps)
+
+
+def test_answer_events_schema_has_the_five_events_of_k6() -> None:
+    schema = json.loads((CONTRACTS / "answer-events.schema.json").read_text("utf-8"))
+    assert len(schema["oneOf"]) == 5
+    names = set()
+    for branch in schema["oneOf"]:
+        definition = schema["$defs"][branch["$ref"].rsplit("/", 1)[1]]
+        names.add(definition["properties"]["event"]["const"])
+    assert names == {"step", "delta", "final", "memory", "error"}
+
+
+def test_f5_stream_frames_validate_and_no_step_follows_final() -> None:
+    from pipelines.answer.schemas import AnswerEventFrame
+
+    raw = (CONTRACTS / "examples" / "answer-stream.sse").read_text("utf-8")
+    assert raw.endswith("\n\n")
+    frames = parse_sse(raw)
+    assert [name for name, _ in frames] == [
+        "step", "step", "delta", "delta", "step", "final", "memory"
+    ]  # fmt: skip
+    for name, data in frames:
+        AnswerEventFrame.model_validate({"event": name, "data": data})
+    final_at = [name for name, _ in frames].index("final")
+    assert "step" not in [name for name, _ in frames[final_at:]]

@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, RootModel, StringConstraints
 from pydantic.alias_generators import to_camel
 
 from app.schemas import ObjectIdStr
@@ -116,6 +116,42 @@ class ErrorEvent(_Model):
 
 
 AnswerEvent = tuple[str, BaseModel]
+
+
+class StepFrame(_Model):
+    event: Literal["step"]
+    data: StepEvent
+
+
+class DeltaFrame(_Model):
+    event: Literal["delta"]
+    data: DeltaEvent
+
+
+class FinalFrame(_Model):
+    event: Literal["final"]
+    data: FinalEvent
+
+
+class MemoryFrame(_Model):
+    event: Literal["memory"]
+    data: MemoryEvent
+
+
+class ErrorFrame(_Model):
+    event: Literal["error"]
+    data: ErrorEvent
+
+
+class AnswerEventFrame(
+    RootModel[
+        Annotated[
+            StepFrame | DeltaFrame | FinalFrame | MemoryFrame | ErrorFrame,
+            Field(discriminator="event"),
+        ]
+    ]
+):
+    """Một khung SSE của `/v1/answers/stream`: tên sự kiện và payload (K6)."""
 
 
 def usage_view(usage: Usage) -> UsageView:

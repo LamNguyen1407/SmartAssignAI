@@ -1,0 +1,135 @@
+{
+  "$defs": {
+    "AnswerPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "maxCodeLines": {
+          "maximum": 200,
+          "minimum": 1,
+          "title": "Maxcodelines",
+          "type": "integer"
+        },
+        "protectedIdentifiers": {
+          "items": {
+            "pattern": "^[A-Za-z_]\\w{0,63}$",
+            "type": "string"
+          },
+          "maxItems": 200,
+          "title": "Protectedidentifiers",
+          "type": "array"
+        }
+      },
+      "required": [
+        "protectedIdentifiers",
+        "maxCodeLines"
+      ],
+      "title": "AnswerPolicy",
+      "type": "object"
+    },
+    "HistoryTurn": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "maxLength": 20000,
+          "minLength": 1,
+          "title": "Content",
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "user",
+            "assistant"
+          ],
+          "title": "Role",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "content"
+      ],
+      "title": "HistoryTurn",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "assignmentId": {
+      "pattern": "^[0-9a-f]{24}$",
+      "title": "Assignmentid",
+      "type": "string"
+    },
+    "history": {
+      "items": {
+        "$ref": "#/$defs/HistoryTurn"
+      },
+      "maxItems": 40,
+      "title": "History",
+      "type": "array"
+    },
+    "historySummary": {
+      "default": "",
+      "maxLength": 20000,
+      "title": "Historysummary",
+      "type": "string"
+    },
+    "modeOverride": {
+      "anyOf": [
+        {
+          "enum": [
+            "full_context",
+            "retrieval"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Modeoverride"
+    },
+    "policy": {
+      "$ref": "#/$defs/AnswerPolicy"
+    },
+    "question": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Question",
+      "type": "string"
+    },
+    "requestId": {
+      "pattern": "^[A-Za-z0-9._-]{8,128}$",
+      "title": "Requestid",
+      "type": "string"
+    },
+    "specDocumentId": {
+      "pattern": "^[0-9a-f]{24}$",
+      "title": "Specdocumentid",
+      "type": "string"
+    },
+    "userRef": {
+      "pattern": "^[0-9a-f]{16,64}$",
+      "title": "Userref",
+      "type": "string"
+    }
+  },
+  "required": [
+    "requestId",
+    "assignmentId",
+    "specDocumentId",
+    "question",
+    "history",
+    "userRef",
+    "policy"
+  ],
+  "title": "AnswerRequest",
+  "type": "object"
+}

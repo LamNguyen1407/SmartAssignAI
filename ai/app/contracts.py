@@ -8,12 +8,15 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from app.schemas import IngestionRequest, JobView
+from pipelines.answer.schemas import AnswerEventFrame, AnswerRequest
 
 CONTRACTS_DIR = Path(__file__).resolve().parent.parent / "contracts" / "v1"
 
 CONTRACT_MODELS: dict[str, type[BaseModel]] = {
     "ingestion-request": IngestionRequest,
     "job": JobView,
+    "answer-request": AnswerRequest,
+    "answer-events": AnswerEventFrame,
 }
 
 

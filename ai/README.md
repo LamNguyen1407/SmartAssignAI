@@ -63,3 +63,12 @@ export MONGODB_URI='mongodb://127.0.0.1:27017/?directConnection=true' MONGODB_DB
 - Image: `docker build -t smartassign-dev-ai:local ai`; worker chạy cùng image với lệnh `python -m jobs.worker`.
 
 Xử lý sự cố: job `failed` với `storage_not_found` thường do `MONGODB_DB` của `ai` khác database mà NestJS ghi GridFS; kiểm `MONGODB_DB` theo J3 của M1i.
+
+## Trả lời câu hỏi (`POST /v1/answers/stream`)
+
+Stream SSE các sự kiện `step`, `delta`, `final`, `memory`, `error` (hợp đồng `contracts/v1/answer-request.schema.json`, `answer-events.schema.json`; ví dụ `contracts/v1/examples/answer-stream.sse`). Chế độ `full_context`: nạp toàn bộ đề đang active vào prompt, model trả lời kèm khối `[[NGUON]]` cuối, `ai` kiểm trích dẫn bằng so khớp chuỗi và chặn khối code dài.
+
+- `LLM_PROVIDER=fake` chạy toàn bộ luồng không cần key (câu trả lời tất định, trích câu của đơn vị trùng nhiều từ nhất); `FAKE_LLM_CHUNK_DELAY_MS` chỉnh nhịp stream.
+- Chế độ `real` cần `GEMINI_API_KEY` và `GROQ_API_KEY` (route dự phòng mặc định của model phụ); `python -m app.llm_probe` thăm dò hai nhà cung cấp.
+- Langfuse tuỳ chọn: thiếu `LANGFUSE_PUBLIC_KEY`/`LANGFUSE_SECRET_KEY` thì không trace và `traceId` là `null`.
+- Lỗi trước khi stream trả JSON 4xx (`mode_not_supported`, `invalid_request`, `unauthorized`); lỗi sau đó là sự kiện `error` cuối luồng.

@@ -1,0 +1,408 @@
+{
+  "$defs": {
+    "AnswerChecks": {
+      "properties": {
+        "citationsDropped": {
+          "title": "Citationsdropped",
+          "type": "integer"
+        },
+        "codeBlocksReplaced": {
+          "title": "Codeblocksreplaced",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "citationsDropped",
+        "codeBlocksReplaced"
+      ],
+      "title": "AnswerChecks",
+      "type": "object"
+    },
+    "Citation": {
+      "properties": {
+        "documentId": {
+          "title": "Documentid",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "spec",
+            "faq"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "page": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Page"
+        },
+        "quote": {
+          "title": "Quote",
+          "type": "string"
+        },
+        "ref": {
+          "title": "Ref",
+          "type": "string"
+        },
+        "section": {
+          "title": "Section",
+          "type": "string"
+        },
+        "sectionNo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sectionno"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "documentId",
+        "version",
+        "ref",
+        "page",
+        "section",
+        "sectionNo",
+        "quote",
+        "kind"
+      ],
+      "title": "Citation",
+      "type": "object"
+    },
+    "DeltaEvent": {
+      "properties": {
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "DeltaEvent",
+      "type": "object"
+    },
+    "DeltaFrame": {
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/DeltaEvent"
+        },
+        "event": {
+          "const": "delta",
+          "title": "Event",
+          "type": "string"
+        }
+      },
+      "required": [
+        "event",
+        "data"
+      ],
+      "title": "DeltaFrame",
+      "type": "object"
+    },
+    "ErrorEvent": {
+      "properties": {
+        "code": {
+          "enum": [
+            "spec_not_found",
+            "provider_unavailable",
+            "deadline_exceeded",
+            "internal_error"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "retryable": {
+          "title": "Retryable",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "title": "ErrorEvent",
+      "type": "object"
+    },
+    "ErrorFrame": {
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/ErrorEvent"
+        },
+        "event": {
+          "const": "error",
+          "title": "Event",
+          "type": "string"
+        }
+      },
+      "required": [
+        "event",
+        "data"
+      ],
+      "title": "ErrorFrame",
+      "type": "object"
+    },
+    "FinalEvent": {
+      "properties": {
+        "answer": {
+          "minLength": 1,
+          "title": "Answer",
+          "type": "string"
+        },
+        "checks": {
+          "$ref": "#/$defs/AnswerChecks"
+        },
+        "citations": {
+          "items": {
+            "$ref": "#/$defs/Citation"
+          },
+          "title": "Citations",
+          "type": "array"
+        },
+        "mode": {
+          "enum": [
+            "full_context",
+            "retrieval"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "answered",
+            "general",
+            "not_in_spec",
+            "declined_code",
+            "out_of_scope",
+            "low_confidence"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "suggestedTitle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Suggestedtitle"
+        },
+        "traceId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Traceid"
+        },
+        "usage": {
+          "$ref": "#/$defs/UsageView"
+        }
+      },
+      "required": [
+        "status",
+        "answer",
+        "citations",
+        "mode",
+        "usage",
+        "traceId",
+        "suggestedTitle",
+        "checks"
+      ],
+      "title": "FinalEvent",
+      "type": "object"
+    },
+    "FinalFrame": {
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/FinalEvent"
+        },
+        "event": {
+          "const": "final",
+          "title": "Event",
+          "type": "string"
+        }
+      },
+      "required": [
+        "event",
+        "data"
+      ],
+      "title": "FinalFrame",
+      "type": "object"
+    },
+    "MemoryEvent": {
+      "properties": {
+        "historySummary": {
+          "title": "Historysummary",
+          "type": "string"
+        },
+        "summarizedUntil": {
+          "title": "Summarizeduntil",
+          "type": "string"
+        },
+        "usage": {
+          "$ref": "#/$defs/UsageView"
+        }
+      },
+      "required": [
+        "historySummary",
+        "summarizedUntil",
+        "usage"
+      ],
+      "title": "MemoryEvent",
+      "type": "object"
+    },
+    "MemoryFrame": {
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/MemoryEvent"
+        },
+        "event": {
+          "const": "memory",
+          "title": "Event",
+          "type": "string"
+        }
+      },
+      "required": [
+        "event",
+        "data"
+      ],
+      "title": "MemoryFrame",
+      "type": "object"
+    },
+    "StepEvent": {
+      "properties": {
+        "name": {
+          "enum": [
+            "load_scope",
+            "generate",
+            "verify_citations"
+          ],
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "StepEvent",
+      "type": "object"
+    },
+    "StepFrame": {
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/StepEvent"
+        },
+        "event": {
+          "const": "step",
+          "title": "Event",
+          "type": "string"
+        }
+      },
+      "required": [
+        "event",
+        "data"
+      ],
+      "title": "StepFrame",
+      "type": "object"
+    },
+    "UsageView": {
+      "properties": {
+        "cachedTokens": {
+          "title": "Cachedtokens",
+          "type": "integer"
+        },
+        "inputTokens": {
+          "title": "Inputtokens",
+          "type": "integer"
+        },
+        "llmCalls": {
+          "title": "Llmcalls",
+          "type": "integer"
+        },
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "outputTokens": {
+          "title": "Outputtokens",
+          "type": "integer"
+        },
+        "provider": {
+          "title": "Provider",
+          "type": "string"
+        },
+        "thinkingTokens": {
+          "title": "Thinkingtokens",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "inputTokens",
+        "outputTokens",
+        "cachedTokens",
+        "thinkingTokens",
+        "llmCalls",
+        "model",
+        "provider"
+      ],
+      "title": "UsageView",
+      "type": "object"
+    }
+  },
+  "description": "Một khung SSE của `/v1/answers/stream`: tên sự kiện và payload (K6).",
+  "discriminator": {
+    "mapping": {
+      "delta": "#/$defs/DeltaFrame",
+      "error": "#/$defs/ErrorFrame",
+      "final": "#/$defs/FinalFrame",
+      "memory": "#/$defs/MemoryFrame",
+      "step": "#/$defs/StepFrame"
+    },
+    "propertyName": "event"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/StepFrame"
+    },
+    {
+      "$ref": "#/$defs/DeltaFrame"
+    },
+    {
+      "$ref": "#/$defs/FinalFrame"
+    },
+    {
+      "$ref": "#/$defs/MemoryFrame"
+    },
+    {
+      "$ref": "#/$defs/ErrorFrame"
+    }
+  ],
+  "title": "AnswerEventFrame"
+}

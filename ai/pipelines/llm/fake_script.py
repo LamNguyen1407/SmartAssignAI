@@ -1,0 +1,87 @@
+"""Kịch bản mặc định của model giả (`LLM_PROVIDER=fake`, C13): tất định, chọn theo tên route.
+
+- route `aux`: một câu tóm tắt cố định (không bao giờ có `[[NGUON]]`).
+- route `answer`: trích câu đầu của đơn vị có nhiều từ chung với câu hỏi nhất, kèm khối cuối hợp lệ.
+Model giả trả về `fake-answer` / `fake-aux` (tiền tố `fake` để M1d nhận ra lần chạy bằng model giả).
+"""
+
+import re
+from collections.abc import Callable
+
+from pipelines.answer.prompt import TITLE_HINT_LINE
+from pipelines.answer.schemas import FINAL_BLOCK_MARKER
+from pipelines.llm.fake import FakeReply
+from pipelines.llm.types import Prompt
+
+CHUNK_CHARS = 12
+CODE_REQUESTS = ("viết code", "viết hộ", "code mẫu", "lời giải")
+_UNIT = re.compile(r"^=== \[([psbf]\d{1,4})\] .*? ===\n", re.MULTILINE)
+_WORD = re.compile(r"\w{3,}")
+MAX_TITLE_CHARS = 60
+
+
+def _units(system: str) -> list[tuple[str, str]]:
+    start = system.find("<de_bai")
+    end = system.rfind("</de_bai>")
+    body = system[start:end] if start >= 0 and end > start else ""
+    matches = list(_UNIT.finditer(body))
+    return [
+        (m.group(1), body[m.end() : matches[i + 1].start() if i + 1 < len(matches) else len(body)])
+        for i, m in enumerate(matches)
+    ]
+
+
+def _first_line(text: str) -> str:
+    for line in text.splitlines():
+        cleaned = line.strip().lstrip("#").strip()
+        if len(cleaned) >= 8:
+            return cleaned[:160]
+    return ""
+
+
+def _answer(prompt: Prompt, delay_s: float) -> FakeReply:
+    last = prompt.messages[-1].content
+    with_title = TITLE_HINT_LINE in last
+    question = last.replace(TITLE_HINT_LINE, "").strip()
+    lowered = question.lower()
+    sources = ""
+    if any(phrase in lowered for phrase in CODE_REQUESTS):
+        prose = "Mình không thể viết code hộ phần này; hãy mô tả từng bước bằng mã giả rồi tự viết."
+        status = "declined_code"
+    else:
+        words = set(_WORD.findall(lowered))
+        scored = [
+            (len(words & set(_WORD.findall(text.lower()))), ref, text)
+            for ref, text in _units(prompt.system)
+        ]
+        best = max(scored, default=(0, "", ""), key=lambda item: item[0])
+        quote = _first_line(best[2]) if best[0] > 0 else ""
+        if quote:
+            prose = f"Theo đề: {quote} [{best[1]}]."
+            status = "answered"
+            sources = f'- {best[1]}: "{quote}"\n'
+        else:
+            prose = "Đề không quy định điều này."
+            status = "not_in_spec"
+    block = f"{FINAL_BLOCK_MARKER}\nstatus: {status}\n"
+    if with_title:
+        block += f"title: {' '.join(question.split())[:MAX_TITLE_CHARS]}\n"
+    text = f"{prose}\n\n{block}{sources}"
+    chunks = [text[i : i + CHUNK_CHARS] for i in range(0, len(text), CHUNK_CHARS)]
+    return FakeReply(chunks=chunks, delay_s=delay_s, model="fake-answer")
+
+
+def make_fake_script(delay_s: float = 0.0) -> Callable[[str, Prompt], FakeReply]:
+    def script(model: str, prompt: Prompt) -> FakeReply:
+        if model == "aux":
+            return FakeReply(
+                chunks=["Sinh viên đã hỏi về đề; trợ lý trả lời theo đề."], model="fake-aux"
+            )
+        if model == "answer":
+            return _answer(prompt, delay_s)
+        raise ValueError(f"route giả không biết: {model}")
+
+    return script
+
+
+default_fake_reply = make_fake_script()

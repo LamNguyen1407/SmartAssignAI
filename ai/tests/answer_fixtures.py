@@ -7,7 +7,7 @@ from pipelines.kb.store import KbDocument, KbPage
 from pipelines.readers.headings import section_no
 from pipelines.readers.markdown import split_markdown
 
-SAMPLE_SPEC = Path(__file__).parents[2] / "evaluation" / "fixtures" / "sample-spec" / "spec.md"
+SAMPLE_SPEC = Path(__file__).parents[1] / "evaluation" / "fixtures" / "sample-spec" / "spec.md"
 DOCUMENT_ID = "665f00000000000000000101"
 ASSIGNMENT_ID = "665f00000000000000000201"
 USER_REF = "3f9a1c0e5b7d2468ace013579bdf2468"

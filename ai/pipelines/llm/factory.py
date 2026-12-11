@@ -10,6 +10,7 @@ from groq import AsyncGroq
 from app.settings import Settings, SettingsError
 from pipelines.llm.client import LlmClient
 from pipelines.llm.fake import FakeProvider, FakeReply
+from pipelines.llm.fake_script import make_fake_script
 from pipelines.llm.gemini import GeminiProvider
 from pipelines.llm.groq import GroqProvider
 from pipelines.llm.types import LlmProvider, ModelRoute, Prompt, parse_model_route
@@ -88,16 +89,11 @@ def _assemble(
     )
 
 
-def default_script(model: str, prompt: Prompt) -> FakeReply:
-    """Kịch bản tạm; `pipelines.llm.fake_script.default_fake_reply` thay thế ở Task 8."""
-    return FakeReply(chunks=["ok"], model=f"fake-{model}")
-
-
 def build_llm_clients(settings: Settings) -> LlmClients:
     timeouts = (settings.llm_first_token_timeout_s, settings.llm_idle_timeout_s)
     cpt = settings.token_chars_per_token
     if settings.llm_provider == "fake":
-        provider = FakeProvider(default_script)
+        provider = FakeProvider(make_fake_script(settings.fake_llm_chunk_delay_ms / 1000))
         return LlmClients(
             answer=_assemble(
                 {"fake": provider}, [ModelRoute("fake", "answer")], None, *timeouts, cpt
