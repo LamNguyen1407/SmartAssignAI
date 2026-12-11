@@ -47,6 +47,13 @@ export class User extends Document {
 
   @Prop({ default: false })
   isEmailVerified: boolean;
+
+  // Đồng ý gửi dữ liệu cho nhà cung cấp LLM, có phiên bản (F12).
+  @Prop({ type: Date, default: null })
+  llmConsentAt?: Date | null;
+
+  @Prop({ type: Number, default: null })
+  llmConsentVersion?: number | null;
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);

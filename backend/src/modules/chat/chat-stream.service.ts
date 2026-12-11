@@ -20,6 +20,7 @@ import {
 } from '../ai/ai-client.service';
 import { AnswerRequest, FinalPayload, MemoryPayload } from '../ai/ai-contract';
 import { AuthUser } from '../assignment/assignment-access';
+import { ConsentService } from '../me/consent.service';
 import { NEW_SESSION_TITLE } from './chat.service';
 import { SseSink } from './sse-sink';
 import { toUserRef } from './user-ref';
@@ -41,6 +42,7 @@ export class ChatStreamService {
     private readonly messageModel: Model<MessageDocument>,
     @InjectModel(Assignment.name)
     private readonly assignmentModel: Model<AssignmentDocument>,
+    private readonly consent: ConsentService,
     private readonly ai: AiClientService,
     @Inject(AI_SERVICE_CONFIG) private readonly config: AiServiceConfig,
   ) {}
@@ -76,6 +78,13 @@ export class ChatStreamService {
       throw apiError(
         'assignment_unavailable',
         'Bài tập lớn chưa mở hoặc chưa có đề hiện hành',
+      );
+    }
+
+    if (!(await this.consent.hasConsented(user.userId))) {
+      throw apiError(
+        'llm_consent_required',
+        'Cần đồng ý gửi dữ liệu cho nhà cung cấp LLM trước khi hỏi',
       );
     }
 

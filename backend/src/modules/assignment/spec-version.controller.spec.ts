@@ -28,6 +28,7 @@ import { fakeModel, newId } from '../../../test/helpers/fake-model';
 import { AiClientService } from '../ai/ai-client.service';
 import { JobView } from '../ai/ai-contract';
 import { FileStorage } from '../storage/file-storage';
+import { ConsentService } from '../me/consent.service';
 import { JwtStrategy } from '../strategies/jwt.strategy';
 import { AssignmentAccess, AssignmentManageGuard } from './assignment-access';
 import { AssignmentController } from './assignment.controller';
@@ -140,6 +141,7 @@ describe('Spec versions (HTTP)', () => {
         AssignmentManageGuard,
         SpecVersionService,
         AiClientService,
+        ConsentService,
         JwtStrategy,
         { provide: AI_SERVICE_CONFIG, useValue: config },
         { provide: FileStorage, useValue: storage },
@@ -148,7 +150,17 @@ describe('Spec versions (HTTP)', () => {
           provide: getModelToken(Course.name),
           useValue: fakeModel([{ _id: courseA, id: 'CO1', name: 'Môn A' }]),
         },
-        { provide: getModelToken(User.name), useValue: fakeModel() },
+        {
+          provide: getModelToken(User.name),
+          useValue: fakeModel(
+            // Giảng viên và admin đã đồng ý bản hiện hành (F12), trừ ca test nêu khác.
+            [lecturerA, lecturerB, admin].map((u) => ({
+              _id: u.userId,
+              llmConsentAt: new Date(),
+              llmConsentVersion: 1,
+            })),
+          ),
+        },
         { provide: getModelToken(DocumentFile.name), useValue: documentModel },
       ],
     }).compile();
@@ -390,6 +402,22 @@ describe('Spec versions (HTTP)', () => {
 
     it('returns 401 without a cookie', async () => {
       await http().post(base()).expect(401);
+    });
+
+    it('gives 409 llm_consent_required to a lecturer who has not consented, before reading the file', async () => {
+      const lecturerC = { userId: newId(), role: Role.LECTURE };
+      assignmentModel.docs.push(assignmentSeed(newId(), lecturerC.userId));
+      const id = assignmentModel.docs.at(-1)._id;
+      const detect = jest.spyOn(specFormat, 'detectSpecFormat');
+      const res = await upload(lecturerC, 'a'.repeat(1024), { id }).expect(409);
+      expect(res.body).toEqual(err(409, 'llm_consent_required'));
+      expect(storage.files.size).toBe(0);
+      expect(detect).not.toHaveBeenCalled();
+      expect(ai.requests).toHaveLength(0);
+    });
+
+    it('keeps the role guard first: a student who has not consented still gets 403', async () => {
+      await upload(student).expect(403);
     });
 
     it('rejects two file parts and three text fields with 400', async () => {

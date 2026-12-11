@@ -15,6 +15,7 @@ import {
 } from '../../../test/helpers/auth';
 import { readContractJson } from '../../../test/helpers/contract-fixtures';
 import { fakeModel, newId } from '../../../test/helpers/fake-model';
+import { ConsentService } from '../me/consent.service';
 import { JwtStrategy } from '../strategies/jwt.strategy';
 import { AssignmentAccess, AssignmentManageGuard } from './assignment-access';
 import { AssignmentController } from './assignment.controller';
@@ -92,6 +93,11 @@ describe('AssignmentController (HTTP)', () => {
         AssignmentManageGuard,
         // Route spec-versions được kiểm ở spec-version.controller.spec.ts.
         { provide: SpecVersionService, useValue: {} },
+        // Guard đồng ý của route tải đề được kiểm ở spec-version.controller.spec.ts.
+        {
+          provide: ConsentService,
+          useValue: { hasConsented: async () => true },
+        },
         JwtStrategy,
         { provide: getModelToken(Assignment.name), useValue: assignmentModel },
         {

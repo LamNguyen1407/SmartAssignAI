@@ -18,6 +18,7 @@ import {
   CacheAnswerSchema,
 } from 'src/model/schemas/cacheAnswer.schema';
 import { AssignmentModule } from '../assignment/assignment.module';
+import { MeModule } from '../me/me.module';
 import { ChatStreamService } from './chat-stream.service';
 import {
   Assignment,
@@ -28,6 +29,7 @@ import {
   imports: [
     HttpModule,
     AssignmentModule,
+    MeModule,
     MongooseModule.forFeature([
       { name: Metadata.name, schema: MetadataSchema },
     ]),

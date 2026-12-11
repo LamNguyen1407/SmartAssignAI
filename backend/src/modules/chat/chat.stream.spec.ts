@@ -13,7 +13,7 @@ import { ChatSession } from 'src/model/schemas/chatSession.schema';
 import { DocumentFile } from 'src/model/schemas/document.schema';
 import { Message } from 'src/model/schemas/message.schema';
 import { Metadata } from 'src/model/schemas/metadata.schema';
-import { Role } from 'src/model/schemas/user.schema';
+import { Role, User } from 'src/model/schemas/user.schema';
 import {
   authCookie,
   listenLocal,
@@ -36,6 +36,7 @@ import { fakeModel, newId } from '../../../test/helpers/fake-model';
 import { AiClientService } from '../ai/ai-client.service';
 import { SseParser } from '../ai/sse-parser';
 import { AssignmentAccess } from '../assignment/assignment-access';
+import { ConsentService } from '../me/consent.service';
 import { JwtStrategy } from '../strategies/jwt.strategy';
 import { ChatController } from './chat.controller';
 import { ChatService, NEW_SESSION_TITLE } from './chat.service';
@@ -99,6 +100,7 @@ describe('POST /chat/sessions/:id/messages/stream', () => {
   let sessionModel: any;
   let messageModel: any;
   let assignmentModel: any;
+  let userModel: any;
   let logged: unknown[][];
 
   const courseId = newId();
@@ -143,6 +145,7 @@ describe('POST /chat/sessions/:id/messages/stream', () => {
       assignments?: object[];
       sessions?: object[];
       messages?: object[];
+      users?: object[];
       idleMs?: number;
     } = {},
   ) {
@@ -162,6 +165,17 @@ describe('POST /chat/sessions/:id/messages/stream', () => {
       ],
     );
     messageModel = fakeModel(opts.messages ?? []);
+    // Người dùng đã đồng ý bản hiện hành (F12), trừ khi ca test nêu khác.
+    userModel = fakeModel(
+      opts.users ?? [
+        { _id: owner.userId, llmConsentAt: new Date(), llmConsentVersion: 1 },
+        {
+          _id: stranger.userId,
+          llmConsentAt: new Date(),
+          llmConsentVersion: 1,
+        },
+      ],
+    );
     const config: AiServiceConfig = {
       baseUrl: ai.url,
       token: TOKEN,
@@ -179,12 +193,14 @@ describe('POST /chat/sessions/:id/messages/stream', () => {
         ChatService,
         ChatStreamService,
         AssignmentAccess,
+        ConsentService,
         AiClientService,
         JwtStrategy,
         { provide: AI_SERVICE_CONFIG, useValue: config },
         { provide: getModelToken(Assignment.name), useValue: assignmentModel },
         { provide: getModelToken(ChatSession.name), useValue: sessionModel },
         { provide: getModelToken(Message.name), useValue: messageModel },
+        { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(Metadata.name), useValue: fakeModel() },
         { provide: getModelToken(DocumentFile.name), useValue: fakeModel() },
         { provide: getModelToken(CacheAnswer.name), useValue: fakeModel() },
@@ -819,6 +835,39 @@ describe('POST /chat/sessions/:id/messages/stream', () => {
       await boot();
       const r = await ask();
       expect(r.json).toEqual(err(503, 'upstream_unavailable'));
+    });
+  });
+
+  describe('consent', () => {
+    it('gives 409 llm_consent_required without consent, before ai-api and without the lock', async () => {
+      await boot({ users: [{ _id: owner.userId }] });
+      const r = await ask();
+      expect(r.status).toBe(409);
+      expect(r.json).toEqual(err(409, 'llm_consent_required'));
+      expect(r.headers.get('content-type')).toContain('application/json');
+      expect(ai.requests).toHaveLength(0);
+      userModel.docs[0].llmConsentAt = new Date();
+      userModel.docs[0].llmConsentVersion = 1;
+      expect((await ask()).status).toBe(200);
+    });
+
+    it('gives the same answer for consent to an older version', async () => {
+      await boot({
+        users: [
+          { _id: owner.userId, llmConsentAt: new Date(), llmConsentVersion: 0 },
+        ],
+      });
+      const r = await ask();
+      expect(r.json).toEqual(err(409, 'llm_consent_required'));
+      expect(ai.requests).toHaveLength(0);
+    });
+
+    it('checks the assignment before consent', async () => {
+      await boot({
+        users: [{ _id: owner.userId }],
+        assignments: [assignmentSeed({ status: 'archived' })],
+      });
+      expect((await ask()).json).toEqual(err(409, 'assignment_unavailable'));
     });
   });
 

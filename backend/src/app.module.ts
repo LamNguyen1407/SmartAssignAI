@@ -10,6 +10,7 @@ import { CourseModule } from './modules/course/course.module';
 import { FileModule } from './modules/file/file.module';
 import { UserModule } from './modules/user/user.module';
 import { AssignmentModule } from './modules/assignment/assignment.module';
+import { MeModule } from './modules/me/me.module';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { AssignmentModule } from './modules/assignment/assignment.module';
     FileModule,
     UserModule,
     AssignmentModule,
+    MeModule,
   ],
   controllers: [AppController],
   providers: [AppService, EmailService],

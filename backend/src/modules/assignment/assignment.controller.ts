@@ -24,6 +24,7 @@ import { UpdateAssignmentDto } from 'src/model/dtos/assignment/updateAssignment.
 import { UploadSpecDto } from 'src/model/dtos/assignment/uploadSpec.dto';
 import { Role } from 'src/model/schemas/user.schema';
 import { AuthJwtGuard } from '../guards/jwt.guard';
+import { LlmConsentGuard } from '../me/llm-consent.guard';
 import { AssignmentManageGuard } from './assignment-access';
 import { AssignmentService } from './assignment.service';
 import { SpecVersionService } from './spec-version.service';
@@ -63,7 +64,7 @@ export class AssignmentController {
 
   // Guard (vai trò, quyền trên bài) chạy trước interceptor của multer: người không
   // có quyền không đẩy được file vào bộ nhớ.
-  @UseGuards(AuthJwtGuard, RolesGuard, AssignmentManageGuard)
+  @UseGuards(AuthJwtGuard, RolesGuard, AssignmentManageGuard, LlmConsentGuard)
   @Roles(Role.LECTURE, Role.ADMIN)
   @UseInterceptors(FileInterceptor('file'))
   @Post(':id/spec-versions')
