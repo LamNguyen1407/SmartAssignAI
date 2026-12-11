@@ -41,3 +41,25 @@ result = read_document_isolated("pdf", data, ReaderLimits())  # tiến trình co
 - Cảnh báo: `no_headings`, `images_skipped`, `tables`, `empty_pages`.
 - Thư viện đọc được chọn bằng spike: xem `spikes/results/2026-12-11-reader-spike/README.md`. Ngưỡng độ phủ từng định dạng ở `tests/readers/coverage_thresholds.json` (test `tests/readers/test_sample_coverage.py` chạy trong CI).
 - Đề mẫu bốn bản và cách sinh lại: `evaluation/fixtures/sample-spec/README.md`. Đề thật: `data/README.md`.
+
+## Chạy `ai-api` và `ai-worker` trên máy
+
+Hai tiến trình từ cùng một mã: `ai-api` nhận request và chỉ ghi job; `ai-worker` nhận job từ collection `jobs`, đọc file từ GridFS, chunk, embedding và lưu `KbPage`/`KbChunk` theo lượt nạp. Cần service `mongo` của compose project `smartassign-dev` đang `healthy`.
+
+```bash
+cd ai
+export AI_SERVICE_TOKEN="$(.venv/bin/python -c 'import secrets; print(secrets.token_hex(32))')"
+export MONGODB_URI='mongodb://127.0.0.1:27017/?directConnection=true' MONGODB_DB=smartassign_dev LLM_PROVIDER=fake
+.venv/bin/uvicorn app.api:create_app --factory --host 127.0.0.1 --port 8100 &
+.venv/bin/python -m jobs.worker &
+.venv/bin/python scripts/dev_ingest.py --file evaluation/fixtures/sample-spec/spec.pdf --format pdf
+```
+
+- Tên biến môi trường: `ai/.env.example` (chỉ tên). `LLM_PROVIDER=fake` dùng embedding giả, không cần key; mặc định `real` đòi `GEMINI_API_KEY`.
+- `ai-api` tạo index khi khởi động (lỗi thì không chạy); `ai-worker` khởi động sau đó.
+- Mọi route `/v1/*` cần `Authorization: Bearer <AI_SERVICE_TOKEN>` và `X-Request-Id`; `GET /health` không cần.
+- Hợp đồng JSON Schema: `contracts/v1/` (sinh lại bằng `.venv/bin/python -m app.contracts --write`, kiểm bằng `--check`).
+- Test cần MongoDB: `MONGODB_TEST_URI='mongodb://127.0.0.1:27017/?directConnection=true' REQUIRE_MONGO_TESTS=1 .venv/bin/pytest`. Thiếu `MONGODB_TEST_URI` thì test mang marker `mongo` bị bỏ qua, trừ khi `REQUIRE_MONGO_TESTS=1`.
+- Image: `docker build -t smartassign-dev-ai:local ai`; worker chạy cùng image với lệnh `python -m jobs.worker`.
+
+Xử lý sự cố: job `failed` với `storage_not_found` thường do `MONGODB_DB` của `ai` khác database mà NestJS ghi GridFS; kiểm `MONGODB_DB` theo J3 của M1i.

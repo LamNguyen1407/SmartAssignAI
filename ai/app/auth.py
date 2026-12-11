@@ -39,13 +39,20 @@ class RequestIdMiddleware:
         request_id = headers.get("x-request-id")
         is_v1 = scope["path"].startswith("/v1/")
         if is_v1 and (request_id is None or not REQUEST_ID_RE.fullmatch(request_id)):
-            body = json.dumps(
-                {"code": "missing_request_id", "message": "Thiếu hoặc sai X-Request-Id"}
-            ).encode()
+            # chưa xác thực thì trả 401 trước, không lộ việc thiếu X-Request-Id
+            authenticated = token_matches(
+                headers.get("authorization", ""), scope["app"].state.settings.service_token
+            )
+            status, code, message = (
+                (400, "missing_request_id", "Thiếu hoặc sai X-Request-Id")
+                if authenticated
+                else (401, "unauthorized", "Thiếu hoặc sai token dịch vụ")
+            )
+            body = json.dumps({"code": code, "message": message}).encode()
             await send(
                 {
                     "type": "http.response.start",
-                    "status": 400,
+                    "status": status,
                     "headers": [
                         (b"content-type", b"application/json"),
                         (b"content-length", str(len(body)).encode()),
@@ -84,9 +91,13 @@ class RequestIdMiddleware:
             request_id_var.reset(token)
 
 
+def token_matches(authorization: str, expected: str) -> bool:
+    scheme, _, supplied = authorization.partition(" ")
+    return scheme.lower() == "bearer" and hmac.compare_digest(supplied.encode(), expected.encode())
+
+
 async def require_service_token(request: Request) -> None:
-    expected: str = request.app.state.settings.service_token
-    header = request.headers.get("authorization", "")
-    scheme, _, supplied = header.partition(" ")
-    if scheme.lower() != "bearer" or not hmac.compare_digest(supplied.encode(), expected.encode()):
+    if not token_matches(
+        request.headers.get("authorization", ""), request.app.state.settings.service_token
+    ):
         raise ApiError(401, "unauthorized", "Thiếu hoặc sai token dịch vụ")

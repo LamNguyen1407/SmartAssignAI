@@ -98,7 +98,6 @@ def test_idempotency_key_format() -> None:
 
 async def test_concurrent_claim_gives_job_to_one_worker(db) -> None:
     q = _queue(db)
-    await q.ensure_indexes()
     await q.enqueue_ingestion(DOC, {})
     results = await asyncio.gather(*(q.claim(types=TYPES) for _ in range(5)))
     assert sum(r is not None for r in results) == 1
@@ -106,7 +105,6 @@ async def test_concurrent_claim_gives_job_to_one_worker(db) -> None:
 
 async def test_claim_only_takes_listed_types(db) -> None:
     q = _queue(db)
-    await q.ensure_indexes()
     job, _ = await q.enqueue_ingestion(DOC, {})
     await db.jobs.update_one({"_id": ObjectId(job.job_id)}, {"$set": {"type": "assessment"}})
     assert await q.claim(types=TYPES) is None
@@ -121,7 +119,6 @@ async def test_claim_only_takes_listed_types(db) -> None:
 async def test_expired_lease_can_be_reclaimed_and_old_token_loses(db) -> None:
     clock = Clock()
     q = _queue(db, clock)
-    await q.ensure_indexes()
     await q.enqueue_ingestion(DOC, {})
     old = await q.claim(types=TYPES)
     assert old is not None
@@ -139,7 +136,6 @@ async def test_expired_lease_can_be_reclaimed_and_old_token_loses(db) -> None:
 async def test_retryable_failure_requeues_with_backoff(db) -> None:
     clock = Clock()
     q = _queue(db, clock)
-    await q.ensure_indexes()
     job, _ = await q.enqueue_ingestion(DOC, {})
     for attempt in (1, 2):
         claimed = await q.claim(types=TYPES)
@@ -155,7 +151,6 @@ async def test_retryable_failure_requeues_with_backoff(db) -> None:
 async def test_retryable_failure_at_max_attempts_is_exhausted(db) -> None:
     clock = Clock()
     q = _queue(db, clock, max_attempts=3)
-    await q.ensure_indexes()
     job, _ = await q.enqueue_ingestion(DOC, {})
     for _ in range(3):
         claimed = await q.claim(types=TYPES)
@@ -170,7 +165,6 @@ async def test_retryable_failure_at_max_attempts_is_exhausted(db) -> None:
 async def test_claim_marks_expired_job_at_max_attempts_exhausted(db) -> None:
     clock = Clock()
     q = _queue(db, clock, max_attempts=3)
-    await q.ensure_indexes()
     job, _ = await q.enqueue_ingestion(DOC, {})
     for _ in range(3):
         assert await q.claim(types=TYPES) is not None
@@ -185,7 +179,6 @@ async def test_claim_marks_expired_job_at_max_attempts_exhausted(db) -> None:
 
 async def test_complete_sets_stage_done(db) -> None:
     q = _queue(db)
-    await q.ensure_indexes()
     job, _ = await q.enqueue_ingestion(DOC, {})
     claimed = await q.claim(types=TYPES)
     assert claimed is not None
@@ -223,7 +216,6 @@ async def test_complete_sets_stage_done(db) -> None:
 
 async def test_get_with_malformed_id_returns_none(db) -> None:
     q = _queue(db)
-    await q.ensure_indexes()
     job, _ = await q.enqueue_ingestion(DOC, {})
     assert await q.get("x") is None
     assert len(await q.query(["x", job.job_id])) == 1
@@ -231,7 +223,6 @@ async def test_get_with_malformed_id_returns_none(db) -> None:
 
 async def test_permanent_failure_keeps_code(db) -> None:
     q = _queue(db)
-    await q.ensure_indexes()
     job, _ = await q.enqueue_ingestion(DOC, {})
     claimed = await q.claim(types=TYPES)
     assert claimed is not None
@@ -243,7 +234,6 @@ async def test_permanent_failure_keeps_code(db) -> None:
 
 async def test_cancel_for_document(db) -> None:
     q = _queue(db)
-    await q.ensure_indexes()
     job, _ = await q.enqueue_ingestion(DOC, {})
     claimed = await q.claim(types=TYPES)
     assert claimed is not None

@@ -98,8 +98,6 @@ class Harness:
         return IngestionDeps(**{**base, **overrides})
 
     async def run(self, body: dict | None = None, **overrides: object):
-        await self.queue.ensure_indexes()
-        await self.kb.ensure_indexes()
         job, _ = await self.queue.enqueue_ingestion(DOC, body or payload())
         claimed = await self.queue.claim(types=TYPES)
         assert claimed is not None

@@ -120,6 +120,15 @@ async def test_v1_requires_request_id() -> None:
 
 
 @pytest.mark.anyio
+async def test_no_headers_at_all_is_401_not_400() -> None:
+    deps = _unreachable_deps()
+    async with _client(_app_with_test_route(deps)) as c:
+        r = await c.post("/v1/echo", json={"question": 1})
+        assert r.status_code == 401 and r.json()["code"] == "unauthorized"
+    await deps.client.close()
+
+
+@pytest.mark.anyio
 async def test_log_line_is_json_with_request_id() -> None:
     deps = _unreachable_deps()
     handler = _Capture()

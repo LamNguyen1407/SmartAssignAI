@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+.venv
+.pytest_cache
+.ruff_cache
+data/private
+evaluation/results/
+spikes/
+tests/
+**/__pycache__

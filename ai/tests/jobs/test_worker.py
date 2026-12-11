@@ -1,0 +1,71 @@
+import asyncio
+import json
+import time
+from pathlib import Path
+
+import pytest
+from bson import ObjectId
+from conftest import make_settings
+
+from jobs.ingestion import IngestionDeps
+from jobs.queue import JobQueue
+from jobs.worker import WORKER_JOB_TYPES, run_forever, run_once
+from pipelines.kb.store import KbStore
+from pipelines.llm.embedding import FakeEmbedder
+from pipelines.readers import read_document
+
+pytestmark = [pytest.mark.mongo, pytest.mark.anyio]
+
+CONTRACTS = Path(__file__).parents[2] / "contracts" / "v1"
+SAMPLE = Path(__file__).parents[2] / "evaluation" / "fixtures" / "sample-spec" / "spec.md"
+F1 = json.loads((CONTRACTS / "examples" / "ingestion-request.json").read_text("utf-8"))
+DOC = F1["documentId"]
+
+
+class OneFile:
+    async def read(self, storage_id: str, *, max_bytes: int) -> bytes:
+        return SAMPLE.read_bytes()
+
+
+def make_deps(db) -> IngestionDeps:
+    return IngestionDeps(
+        kb=KbStore(db),
+        queue=JobQueue(db, lease_s=300, max_attempts=3),
+        files=OneFile(),
+        embedder=FakeEmbedder(),
+        settings=make_settings(embed_batch_interval_s=0),
+        read=read_document,
+    )
+
+
+async def test_run_once_without_job_returns_false(db) -> None:
+    assert await run_once(make_deps(db)) is False
+    assert WORKER_JOB_TYPES == ("ingestion",)
+
+
+async def test_run_once_ignores_jobs_of_other_types(db) -> None:
+    deps = make_deps(db)
+    job, _ = await deps.queue.enqueue_ingestion(DOC, {**F1, "format": "md"})
+    await db.jobs.update_one({"_id": ObjectId(job.job_id)}, {"$set": {"type": "assessment"}})
+    assert await run_once(deps) is False
+    still = await deps.queue.get(job.job_id)
+    assert still is not None and still.status == "queued"
+
+
+async def test_run_once_processes_an_ingestion_job(db) -> None:
+    deps = make_deps(db)
+    job, _ = await deps.queue.enqueue_ingestion(DOC, {**F1, "format": "md"})
+    assert await run_once(deps) is True
+    done = await deps.queue.get(job.job_id)
+    assert done is not None and done.status == "succeeded", done.error
+
+
+async def test_run_forever_stops_promptly(db) -> None:
+    deps = make_deps(db)
+    stop = asyncio.Event()
+    task = asyncio.create_task(run_forever(deps, stop))
+    await asyncio.sleep(0.2)
+    started = time.monotonic()
+    stop.set()
+    await asyncio.wait_for(task, timeout=2)
+    assert time.monotonic() - started < 2
