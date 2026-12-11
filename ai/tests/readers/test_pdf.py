@@ -89,3 +89,32 @@ def test_sample_spec_pdf_has_one_unit_per_page():
     result = read_pdf((SAMPLE / "spec.pdf").read_bytes(), DEFAULT_LIMITS)
     assert len(result.units) == exports["pdfPages"]
     assert all(u.page for u in result.units)
+
+
+def test_unknown_security_handler_is_encrypted_error():
+    data = make_pdf(THREE_PAGES, owner_password="owner")
+    forged = data.replace(b"/Filter/Standard", b"/Filter/Standarx").replace(
+        b"/Filter /Standard", b"/Filter /Standarx"
+    )
+    assert forged != data
+    assert error_code(forged) == "encrypted"
+
+
+def test_memory_error_inside_pypdf_is_limit_exceeded(monkeypatch):
+    def boom(self, *args, **kwargs):
+        raise MemoryError
+
+    monkeypatch.setattr("pypdf.PageObject.extract_text", boom)
+    with pytest.raises(ReaderError) as err:
+        read_pdf(make_pdf(THREE_PAGES), DEFAULT_LIMITS)
+    assert (err.value.code, err.value.detail) == ("limit_exceeded", "memory")
+
+
+def test_memory_error_while_counting_images_is_limit_exceeded(monkeypatch):
+    def boom(self):
+        raise MemoryError
+
+    monkeypatch.setattr("pypdf.PageObject.images", property(boom))
+    with pytest.raises(ReaderError) as err:
+        read_pdf(make_pdf(THREE_PAGES), DEFAULT_LIMITS)
+    assert (err.value.code, err.value.detail) == ("limit_exceeded", "memory")

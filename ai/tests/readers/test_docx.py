@@ -221,3 +221,23 @@ def test_sample_docx_headings_match_spec_md():
     }
     assert got == expected
     assert len(expected) > 20
+
+
+def test_memory_error_opening_document_is_limit_exceeded(monkeypatch):
+    def boom(*args, **kwargs):
+        raise MemoryError
+
+    monkeypatch.setattr("pipelines.readers.docx.Document", boom)
+    with pytest.raises(ReaderError) as err:
+        read_docx(make_docx([("h1", "Tieu de")]), DEFAULT_LIMITS)
+    assert (err.value.code, err.value.detail) == ("limit_exceeded", "memory")
+
+
+def test_memory_error_while_walking_document_is_limit_exceeded(monkeypatch):
+    def boom(self):
+        raise MemoryError
+
+    monkeypatch.setattr("docx.document.Document.iter_inner_content", boom)
+    with pytest.raises(ReaderError) as err:
+        read_docx(make_docx([("h1", "Tieu de")]), DEFAULT_LIMITS)
+    assert (err.value.code, err.value.detail) == ("limit_exceeded", "memory")

@@ -150,6 +150,8 @@ def docx_to_markdown(data: bytes, limits: ReaderLimits) -> tuple[str, list[ReadW
     check_docx_zip(data, limits)
     try:
         document = Document(io.BytesIO(data))
+    except MemoryError as err:
+        raise ReaderError("limit_exceeded", "memory") from err
     except Exception as err:
         raise ReaderError("parse_failed", type(err).__name__) from err
 
@@ -207,6 +209,8 @@ def docx_to_markdown(data: bytes, limits: ReaderLimits) -> tuple[str, list[ReadW
         images = len(document.element.body.xpath(".//w:drawing | .//w:pict"))
     except ReaderError:
         raise
+    except MemoryError as err:
+        raise ReaderError("limit_exceeded", "memory") from err
     except Exception as err:
         raise ReaderError("parse_failed", type(err).__name__) from err
 

@@ -1,12 +1,16 @@
 """Bộ đọc PDF: mỗi trang một đơn vị `p<n>`; không OCR."""
 
-import contextlib
 import io
 import logging
 import unicodedata
 
 from pypdf import PasswordType, PdfReader
-from pypdf.errors import DependencyError, FileNotDecryptedError, LimitReachedError
+from pypdf.errors import (
+    DependencyError,
+    FileNotDecryptedError,
+    LimitReachedError,
+    PdfReadError,
+)
 
 from pipelines.readers.headings import NumberedHeadingDetector
 from pipelines.readers.types import ReaderError, ReaderLimits, ReadResult, ReadWarning, Unit
@@ -18,6 +22,8 @@ logging.getLogger("pypdf").setLevel(logging.ERROR)
 def _as_reader_error(err: Exception) -> ReaderError:
     if isinstance(err, ReaderError):
         return err
+    if isinstance(err, MemoryError):  # RLIMIT_AS chạm trần bên trong pypdf
+        return ReaderError("limit_exceeded", "memory")
     if isinstance(err, DependencyError | FileNotDecryptedError):
         return ReaderError("encrypted", type(err).__name__)
     if isinstance(err, LimitReachedError):  # pypdf tự chặn Flate bomb khi giải nén
@@ -28,11 +34,23 @@ def _as_reader_error(err: Exception) -> ReaderError:
 def _open(data: bytes) -> PdfReader:
     try:
         reader = PdfReader(io.BytesIO(data))
-        if reader.is_encrypted and reader.decrypt("") == PasswordType.NOT_DECRYPTED:
-            raise ReaderError("encrypted")
-        return reader
+    except (NotImplementedError, PdfReadError) as err:
+        # bộ xử lý bảo mật lạ hoặc từ điển /Encrypt hỏng: pypdf ném khi dựng PdfReader
+        if b"/Encrypt" in data:
+            raise ReaderError("encrypted", type(err).__name__) from err
+        raise _as_reader_error(err) from err
     except Exception as err:
         raise _as_reader_error(err) from err
+    if reader.is_encrypted:
+        try:
+            decrypted = reader.decrypt("") != PasswordType.NOT_DECRYPTED
+        except MemoryError as err:
+            raise _as_reader_error(err) from err
+        except Exception as err:  # mọi lỗi giải mã, kể cả thuật toán lạ, là encrypted
+            raise ReaderError("encrypted", type(err).__name__) from err
+        if not decrypted:
+            raise ReaderError("encrypted")
+    return reader
 
 
 def read_pdf(data: bytes, limits: ReaderLimits) -> ReadResult:
@@ -55,10 +73,18 @@ def read_pdf(data: bytes, limits: ReaderLimits) -> ReadResult:
     for number, page in enumerate(reader.pages, start=1):
         try:
             text = unicodedata.normalize("NFC", page.extract_text() or "")
+        except NotImplementedError as err:
+            if reader.is_encrypted:
+                raise ReaderError("encrypted", type(err).__name__) from err
+            raise _as_reader_error(err) from err
         except Exception as err:
             raise _as_reader_error(err) from err
-        with contextlib.suppress(Exception):  # ảnh hỏng chỉ làm mất số đếm, không hỏng tài liệu
+        try:
             images += len(page.images)
+        except MemoryError as err:
+            raise _as_reader_error(err) from err
+        except Exception:  # noqa: BLE001, S110  # ảnh hỏng chỉ làm mất số đếm, không hỏng tài liệu
+            pass
         total_chars += len(text)
         if total_chars > limits.max_chars:
             raise ReaderError("limit_exceeded", "max_chars")
