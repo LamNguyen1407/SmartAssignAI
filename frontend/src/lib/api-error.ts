@@ -1,0 +1,73 @@
+import { isAxiosError } from "axios";
+
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+
+  // The third parameter is an object so later milestones can add keys
+  // (M2f adds `details`) without changing the signature.
+  constructor(status: number, code?: string, opts?: { message?: string }) {
+    super(opts?.message ?? code ?? `HTTP ${status}`);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+// Codes of K8 (NestJS), K6 (`error` event), K9 (extra stream codes) and the
+// client-side `network_error`.
+export const API_ERROR_MESSAGES: Record<string, string> = {
+  assignment_exists: "Bài tập lớn này (cùng môn, học kỳ và số thứ tự) đã tồn tại.",
+  spec_not_confirmed: "Bài tập lớn cần một phiên bản đề đã được xác nhận.",
+  spec_not_ready: "Phiên bản đề chưa nạp xong; hãy đợi trạng thái “Sẵn sàng”.",
+  spec_is_current: "Đây là phiên bản đề đang được dùng nên không thể xoá.",
+  spec_not_retryable: "Lỗi này do chính tệp đề; hãy sửa tệp rồi tải phiên bản mới.",
+  unsupported_format: "Định dạng tệp không được hỗ trợ (chỉ nhận PDF, DOCX, MD, TXT).",
+  ai_unavailable: "Dịch vụ AI tạm thời không dùng được; vui lòng thử lại sau.",
+  session_read_only: "Phiên cũ chỉ để xem; hãy tạo phiên mới theo bài tập lớn.",
+  assignment_unavailable: "Bài tập lớn này hiện không mở để hỏi đáp.",
+  session_busy: "Câu hỏi trước trong phiên này chưa trả lời xong; đợi xong rồi hỏi tiếp.",
+  upstream_unavailable: "Dịch vụ AI đang bận; vui lòng thử lại sau.",
+  upstream_rejected: "Dịch vụ AI từ chối yêu cầu; vui lòng thử lại hoặc báo giảng viên.",
+  llm_consent_required: "Bạn cần đồng ý việc gửi dữ liệu cho nhà cung cấp AI trước khi tiếp tục.",
+  spec_not_found: "Không tìm thấy đề của bài tập lớn này.",
+  provider_unavailable: "Nhà cung cấp AI đang quá tải; vui lòng thử lại sau ít phút.",
+  deadline_exceeded: "Câu trả lời mất quá nhiều thời gian; vui lòng thử lại.",
+  internal_error: "Hệ thống gặp lỗi khi trả lời; vui lòng thử lại.",
+  upstream_timeout: "Dịch vụ AI phản hồi quá chậm; vui lòng thử lại.",
+  upstream_incomplete: "Câu trả lời bị ngắt giữa chừng; vui lòng thử lại.",
+  network_error: "Không kết nối được tới máy chủ; hãy kiểm tra mạng rồi thử lại.",
+};
+
+const STATUS_MESSAGES: Record<number, string> = {
+  400: "Dữ liệu gửi lên không hợp lệ",
+  401: "Phiên đăng nhập đã hết hạn",
+  403: "Bạn không có quyền thực hiện thao tác này",
+  404: "Không tìm thấy",
+  413: "Tệp quá lớn (tối đa 10 MB)",
+};
+
+const GENERIC_MESSAGE = "Đã có lỗi xảy ra, vui lòng thử lại";
+const SERVER_BUSY_MESSAGE = "Hệ thống đang bận, vui lòng thử lại";
+
+function describe(status: number | undefined, code: string | undefined): string {
+  if (code && code in API_ERROR_MESSAGES) return API_ERROR_MESSAGES[code];
+  if (status === undefined || status === 0) return GENERIC_MESSAGE;
+  if (status >= 500) return SERVER_BUSY_MESSAGE;
+  return STATUS_MESSAGES[status] ?? GENERIC_MESSAGE;
+}
+
+// Never returns the server's raw `message`.
+export function getErrorMessage(err: unknown): string {
+  if (err instanceof ApiError) return describe(err.status, err.code);
+  if (isAxiosError(err)) {
+    if (!err.response) return API_ERROR_MESSAGES.network_error;
+    const data: unknown = err.response.data;
+    const code =
+      typeof data === "object" && data !== null && "code" in data && typeof data.code === "string"
+        ? data.code
+        : undefined;
+    return describe(err.response.status, code);
+  }
+  return GENERIC_MESSAGE;
+}
