@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from pydantic.alias_generators import to_camel
 
 from app.schemas import ObjectIdStr
+from pipelines.llm.types import Usage
 
 ANSWER_STATUSES = (
     "answered",
@@ -115,3 +116,15 @@ class ErrorEvent(_Model):
 
 
 AnswerEvent = tuple[str, BaseModel]
+
+
+def usage_view(usage: Usage) -> UsageView:
+    return UsageView(
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+        cached_tokens=usage.cached_tokens,
+        thinking_tokens=usage.thinking_tokens,
+        llm_calls=usage.llm_calls,
+        model=usage.model,
+        provider=usage.provider,
+    )
