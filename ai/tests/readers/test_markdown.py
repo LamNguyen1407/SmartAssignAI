@@ -20,6 +20,16 @@ def test_atx_sections_keep_heading_stack():
     assert all(u.page is None for u in result.units)
 
 
+def test_skipped_heading_levels_do_not_leave_phantom_ancestors():
+    result = split_markdown("## A\nx\n### B\ny\n## C\nz\n#### D\nw")
+    assert [u.section_path for u in result.units] == [
+        ("A",),
+        ("A", "B"),
+        ("C",),
+        ("C", "D"),
+    ]
+
+
 def test_text_before_first_heading_is_its_own_unit():
     result = split_markdown("lời mở đầu\n\n# T\nx")
     assert result.units[0].section_path == ()

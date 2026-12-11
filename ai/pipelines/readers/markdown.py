@@ -89,16 +89,18 @@ def _find_numbered_headings(
 
 def _units_from_headings(lines: list[str], headings: list[tuple[int, int, str, int]]) -> list[Unit]:
     units: list[Unit] = []
-    stack: list[str] = []
+    stack: list[tuple[int, str]] = []
     boundaries = [h[0] for h in headings] + [len(lines)]
     preface = "\n".join(lines[: boundaries[0]]).strip()
     if preface:
         units.append(Unit(ref="", page=None, section_path=(), text=preface))
     for position, (start, level, title, _) in enumerate(headings):
-        stack = stack[: level - 1]
-        stack.append(title)
+        while stack and stack[-1][0] >= level:
+            stack.pop()
+        stack.append((level, title))
         text = "\n".join(lines[start : boundaries[position + 1]]).strip()
-        units.append(Unit(ref="", page=None, section_path=tuple(stack), text=text))
+        path = tuple(t for _, t in stack)
+        units.append(Unit(ref="", page=None, section_path=path, text=text))
     return [
         Unit(ref=f"s{number}", page=None, section_path=u.section_path, text=u.text)
         for number, u in enumerate(units, start=1)
