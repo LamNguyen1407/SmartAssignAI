@@ -723,6 +723,24 @@ describe('POST /chat/sessions/:id/messages/stream', () => {
       expect(third.status).toBe(200);
     });
 
+    it('treats upper- and lower-case ids of one session as the same lock', async () => {
+      const held = holdFirst();
+      aiHandler = held.handler;
+      await boot();
+      // Mongoose casts a hex id of any case to the same ObjectId; the fake model compares strings.
+      const findOne = sessionModel.findOne.bind(sessionModel);
+      sessionModel.findOne = (filter: any, ...rest: any[]) =>
+        findOne({ ...filter, _id: String(filter._id).toLowerCase() }, ...rest);
+      const first = ask(QUESTION, { id: sessionId });
+      await eventually(() => ai.requests.length === 1);
+      const second = await ask(QUESTION, { id: sessionId.toUpperCase() });
+      expect(second.status).toBe(409);
+      expect(second.json).toEqual(err(409, 'session_busy'));
+      expect(ai.requests).toHaveLength(1);
+      held.release();
+      expect((await first).status).toBe(200);
+    });
+
     it('runs two different sessions in parallel', async () => {
       const held = holdFirst();
       aiHandler = held.handler;

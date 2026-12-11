@@ -88,13 +88,15 @@ export class ChatStreamService {
       );
     }
 
-    if (this.busy.has(sessionId)) {
+    // Khoá theo id chuẩn của document: id hex viết hoa cũng cast về cùng ObjectId.
+    const lockKey = String(session._id);
+    if (this.busy.has(lockKey)) {
       throw apiError(
         'session_busy',
         'Phiên đang trả lời một câu hỏi khác, hãy đợi xong',
       );
     }
-    this.busy.add(sessionId);
+    this.busy.add(lockKey);
     try {
       const startedAt = Date.now();
       const history = await this.loadHistory(session);
@@ -122,7 +124,7 @@ export class ChatStreamService {
         startedAt,
       });
     } finally {
-      this.busy.delete(sessionId);
+      this.busy.delete(lockKey);
     }
   }
 
