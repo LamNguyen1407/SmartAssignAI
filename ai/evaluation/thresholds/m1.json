@@ -1,0 +1,6 @@
+{
+  "split": "test",
+  "citationValidRateMin": null,
+  "setFromRun": null,
+  "correctnessVsA0": "a2_mean_ge_a0_mean"
+}

@@ -1,0 +1,25 @@
+# Ngưỡng đạt của M1
+
+`m1.json` giữ ngưỡng cho lệnh `python -m evaluation.acceptance`.
+
+| Khoá | Ý nghĩa |
+|---|---|
+| `split` | Tập câu hỏi mà các lần chạy A2 đưa vào `--a2` phải dùng (`test`). `run.json.split` của mỗi lần chạy phải bằng giá trị này, không thì hai tiêu chí A2 ở trạng thái "chưa xác định" (exit 3). |
+| `citationValidRateMin` | Tỉ lệ tối thiểu câu `answered` có ít nhất một trích dẫn hợp lệ. `null` nghĩa là chưa đặt. |
+| `setFromRun` | Đường dẫn thư mục lần chạy A2 trên tập `dev` đã dùng để đặt ngưỡng, tính từ gốc repo. `null` nghĩa là chưa đặt. |
+| `correctnessVsA0` | Luôn là `a2_mean_ge_a0_mean`: trung bình điểm LLM của A2 không thấp hơn A0 trên tập `test`. Kết quả in kèm số câu `n` và khoảng tin cậy bootstrap 95 % của hiệu số. |
+
+## Cách đặt ngưỡng (chủ repo làm, một lần)
+
+1. Chạy A0 (đã có từ M0, chấm lại bằng cùng người chấm LLM) và một lần A2 với `--split dev` trên nhà cung cấp thật. Mở `run.json` của lần `dev` đó: `servedModels` phải là model thật; model giả (tên bắt đầu bằng `fake`) làm mọi tiêu chí A2 thành "chưa xác định".
+2. Tính tỉ lệ trích dẫn hợp lệ của lần `dev` bằng `python -m evaluation.report_m1 summarize` và chọn ngưỡng. Người lập kế hoạch gợi ý 0,8; đây chỉ là gợi ý, không phải giá trị mặc định.
+3. Điền `citationValidRateMin` và `setFromRun` (thư mục lần chạy `dev`, ví dụ `docs/eval/results/m1-a2-dev`) vào `m1.json`.
+4. Commit file này, ghi người đặt và ngày đặt vào thông điệp commit, **trước khi** chạy A2 trên `test`.
+
+Ngưỡng suy ra từ chính lần chạy được nghiệm thu thì tiêu chí luôn đạt, nên `acceptance` chỉ chấp nhận `setFromRun` có `run.json.split == "dev"`. Lần chạy `test` chỉ để lấy số báo cáo, không để chỉnh ngưỡng.
+
+## Mã thoát của `acceptance`
+
+- `0`: cả ba tiêu chí đạt.
+- `1`: có ít nhất một tiêu chí không đạt.
+- `3`: không có tiêu chí nào không đạt nhưng có tiêu chí chưa xác định (ngưỡng chưa đặt, A0 thiếu mã băm bộ câu hỏi, lần chạy sai tập, model giả hoặc điểm giả).
