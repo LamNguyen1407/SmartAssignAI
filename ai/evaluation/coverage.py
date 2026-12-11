@@ -136,8 +136,14 @@ class CoverageReport:
         return self._rate(self.code_blocks_kept, self.code_blocks_total)
 
 
+def _without_separator_rows(text: str) -> str:
+    """Bỏ dòng phân cách bảng pipe (`|---|---|`): không phải nội dung của đề."""
+    kept = [ln for ln in text.split("\n") if not (_TABLE_SEPARATOR.match(ln) and "|" in ln)]
+    return "\n".join(kept)
+
+
 def measure_coverage(source_markdown: str, units: Sequence[Unit]) -> CoverageReport:
-    haystack = normalize_text(" ".join(u.text for u in units))
+    haystack = normalize_text(" ".join(_without_separator_rows(u.text) for u in units))
     sentences = source_sentences(source_markdown)
     parsed = _parse(source_markdown)
 

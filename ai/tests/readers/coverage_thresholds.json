@@ -1,0 +1,6 @@
+{
+  "md": {"sentence_recall": 1.0, "table_rate": 1.0, "code_rate": 1.0},
+  "txt": {"sentence_recall": 1.0, "table_rate": 1.0, "code_rate": 1.0},
+  "docx": {"sentence_recall": 0.98, "table_rate": 0.98, "code_rate": 0.98},
+  "pdf": {"sentence_recall": 0.98, "table_rate": 0.98, "code_rate": 0.98}
+}

@@ -91,5 +91,12 @@ def test_short_fragments_and_fence_lines_are_dropped():
     assert sentences == ["Đây là câu đủ ba từ"]
 
 
+def test_markdown_table_separator_row_in_units_does_not_break_table_match():
+    text = FULL.replace("| Cột A | Cột B |\n", "| Cột A | Cột B |\n|---|---|\n")
+    assert "|---|---|" in text
+    report = measure_coverage(SOURCE, [unit(text)])
+    assert report.tables_kept == 1
+
+
 def test_normalize_text():
     assert normalize_text("  **Ví   DỤ** `x`\n| y ") == "ví dụ x y"

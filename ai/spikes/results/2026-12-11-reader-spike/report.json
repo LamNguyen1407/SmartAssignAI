@@ -1,0 +1,792 @@
+{
+  "pypdf": {
+    "status": "đã chạy",
+    "python": "3.14.7",
+    "packages": [
+      {
+        "name": "cffi",
+        "version": "2.1.1",
+        "license": "MIT-0"
+      },
+      {
+        "name": "cryptography",
+        "version": "51.0.1",
+        "license": "Apache-2.0 OR BSD-3-Clause"
+      },
+      {
+        "name": "pycparser",
+        "version": "3.12",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "pypdf",
+        "version": "7.3.1",
+        "license": "BSD-3-Clause"
+      }
+    ],
+    "install_kb": 18444,
+    "formats": {
+      "pdf": {
+        "units": 8,
+        "sentence_recall": 1.0,
+        "table_rate": 1.0,
+        "code_rate": 1.0,
+        "time_ms_median": 23,
+        "rss_mb_max": 43,
+        "missing_sample": [],
+        "pages_ok": true,
+        "passes_hard_criteria": true
+      }
+    }
+  },
+  "python-docx": {
+    "status": "đã chạy",
+    "python": "3.14.7",
+    "packages": [
+      {
+        "name": "lxml",
+        "version": "6.2.1",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "python-docx",
+        "version": "1.2.0",
+        "license": "MIT"
+      },
+      {
+        "name": "typing_extensions",
+        "version": "4.16.0",
+        "license": "PSF-2.0"
+      }
+    ],
+    "install_kb": 24232,
+    "formats": {
+      "docx": {
+        "units": 26,
+        "sentence_recall": 1.0,
+        "table_rate": 1.0,
+        "code_rate": 1.0,
+        "time_ms_median": 43,
+        "rss_mb_max": 53,
+        "missing_sample": [],
+        "headings_ok": true,
+        "headings_missing": [],
+        "headings_extra": [],
+        "passes_hard_criteria": true
+      }
+    }
+  },
+  "markitdown": {
+    "status": "đã chạy",
+    "python": "3.14.7",
+    "packages": [
+      {
+        "name": "beautifulsoup4",
+        "version": "4.15.0",
+        "license": "MIT License"
+      },
+      {
+        "name": "certifi",
+        "version": "2026.11.20",
+        "license": "MPL-2.0"
+      },
+      {
+        "name": "charset-normalizer",
+        "version": "3.5.3",
+        "license": "MIT"
+      },
+      {
+        "name": "click",
+        "version": "8.5.1",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "cobble",
+        "version": "0.1.4",
+        "license": "BSD License"
+      },
+      {
+        "name": "defusedxml",
+        "version": "0.7.1",
+        "license": "PSFL"
+      },
+      {
+        "name": "flatbuffers",
+        "version": "25.12.19",
+        "license": "Apache 2.0"
+      },
+      {
+        "name": "idna",
+        "version": "3.22",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "lxml",
+        "version": "6.2.1",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "magika",
+        "version": "1.0.3",
+        "license": "Apache-2.0"
+      },
+      {
+        "name": "mammoth",
+        "version": "1.13.1",
+        "license": "BSD-2-Clause"
+      },
+      {
+        "name": "markdownify",
+        "version": "1.2.4",
+        "license": "MIT License"
+      },
+      {
+        "name": "markitdown",
+        "version": "0.1.10",
+        "license": "MIT"
+      },
+      {
+        "name": "numpy",
+        "version": "2.5.5",
+        "license": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0"
+      },
+      {
+        "name": "onnxruntime",
+        "version": "1.32.0",
+        "license": "MIT License"
+      },
+      {
+        "name": "packaging",
+        "version": "26.4",
+        "license": "Apache-2.0 OR BSD-2-Clause"
+      },
+      {
+        "name": "protobuf",
+        "version": "7.37.0",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "requests",
+        "version": "2.34.2",
+        "license": "Apache-2.0"
+      },
+      {
+        "name": "soupsieve",
+        "version": "4.1.4",
+        "license": "MIT"
+      },
+      {
+        "name": "typing_extensions",
+        "version": "4.16.0",
+        "license": "PSF-2.0"
+      },
+      {
+        "name": "urllib3",
+        "version": "2.8.0",
+        "license": "MIT"
+      }
+    ],
+    "install_kb": 160736,
+    "formats": {
+      "docx": {
+        "units": 26,
+        "sentence_recall": 0.9335,
+        "table_rate": 0.6667,
+        "code_rate": 0.875,
+        "time_ms_median": 138,
+        "rss_mb_max": 149,
+        "missing_sample": [
+          "Ký tự bất kỳ khác chữ số, chữ cái, dấu cách, dấu chấm và dấu gạch ngang (ví dụ `'_'`, `'/'`, ký tự tab) không bị bỏ ở bước 1, nên làm chuỗi không hợp lệ ở bước 3",
+          "| Cao điểm, từ 17:00 đến 20:59 | từ 1020 đến 1259 | 4.200 | `PEAK_PRICE` |",
+          "| Mọi thời điểm khác | | 3.500 | `NORMAL_PRICE` |",
+          "Xe thành viên được giảm 10% tiền điện, tức tiền điện nhân với 0,9 (`MEMBER_RATE`)",
+          "60 phút đầu miễn phí (`FREE_MINUTES`)"
+        ],
+        "headings_ok": true,
+        "headings_missing": [],
+        "headings_extra": [],
+        "passes_hard_criteria": false
+      }
+    }
+  },
+  "docling": {
+    "status": "đã chạy",
+    "python": "3.14.7",
+    "packages": [
+      {
+        "name": "accelerate",
+        "version": "1.16.0",
+        "license": "Apache"
+      },
+      {
+        "name": "annotated-doc",
+        "version": "0.0.7",
+        "license": "MIT"
+      },
+      {
+        "name": "annotated-types",
+        "version": "0.8.0",
+        "license": "MIT"
+      },
+      {
+        "name": "anyio",
+        "version": "4.16.0",
+        "license": "MIT"
+      },
+      {
+        "name": "attrs",
+        "version": "26.1.0",
+        "license": "MIT"
+      },
+      {
+        "name": "beautifulsoup4",
+        "version": "4.15.0",
+        "license": "MIT License"
+      },
+      {
+        "name": "certifi",
+        "version": "2026.11.20",
+        "license": "MPL-2.0"
+      },
+      {
+        "name": "charset-normalizer",
+        "version": "3.5.3",
+        "license": "MIT"
+      },
+      {
+        "name": "click",
+        "version": "8.5.1",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "colorlog",
+        "version": "6.12.0",
+        "license": "MIT License"
+      },
+      {
+        "name": "defusedxml",
+        "version": "0.7.1",
+        "license": "PSFL"
+      },
+      {
+        "name": "dill",
+        "version": "0.4.1",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "doclang",
+        "version": "0.11.0",
+        "license": "Apache-2.0"
+      },
+      {
+        "name": "docling",
+        "version": "2.158.0",
+        "license": "MIT"
+      },
+      {
+        "name": "docling-core",
+        "version": "2.110.0",
+        "license": "MIT"
+      },
+      {
+        "name": "docling-ibm-models",
+        "version": "4.0.5",
+        "license": "MIT"
+      },
+      {
+        "name": "docling-parse",
+        "version": "7.29.0",
+        "license": "MIT"
+      },
+      {
+        "name": "docling-slim",
+        "version": "2.158.0",
+        "license": "MIT"
+      },
+      {
+        "name": "et_xmlfile",
+        "version": "2.0.0",
+        "license": "MIT"
+      },
+      {
+        "name": "Faker",
+        "version": "40.69.0",
+        "license": "MIT License"
+      },
+      {
+        "name": "filelock",
+        "version": "4.5.0",
+        "license": "MIT"
+      },
+      {
+        "name": "filetype",
+        "version": "1.2.0",
+        "license": "MIT"
+      },
+      {
+        "name": "fsspec",
+        "version": "2026.9.0",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "h11",
+        "version": "0.16.0",
+        "license": "MIT"
+      },
+      {
+        "name": "hf-xet",
+        "version": "1.8.2",
+        "license": "Apache-2.0"
+      },
+      {
+        "name": "httpcore",
+        "version": "1.0.9",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "httpcore2",
+        "version": "2.18.1",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "httpx",
+        "version": "0.29.0",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "httpx2",
+        "version": "2.18.1",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "huggingface_hub",
+        "version": "2.7.0",
+        "license": "Apache-2.0"
+      },
+      {
+        "name": "idna",
+        "version": "3.22",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "Jinja2",
+        "version": "3.1.6",
+        "license": "BSD License"
+      },
+      {
+        "name": "jsonref",
+        "version": "1.1.0",
+        "license": "MIT"
+      },
+      {
+        "name": "jsonschema",
+        "version": "4.26.0",
+        "license": "MIT"
+      },
+      {
+        "name": "jsonschema-specifications",
+        "version": "2025.9.1",
+        "license": "MIT"
+      },
+      {
+        "name": "kernels",
+        "version": "0.19.1",
+        "license": "Apache-2.0"
+      },
+      {
+        "name": "langcodes",
+        "version": "3.5.1",
+        "license": "MIT License"
+      },
+      {
+        "name": "latex2mathml",
+        "version": "3.81.1",
+        "license": "MIT"
+      },
+      {
+        "name": "lxml",
+        "version": "6.2.1",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "mail-parser",
+        "version": "4.15.0",
+        "license": "Apache-2.0"
+      },
+      {
+        "name": "markdown-it-py",
+        "version": "4.3.0",
+        "license": "MIT License"
+      },
+      {
+        "name": "marko",
+        "version": "2.2.6",
+        "license": "MIT"
+      },
+      {
+        "name": "MarkupSafe",
+        "version": "3.0.4",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "mdurl",
+        "version": "0.1.2",
+        "license": "MIT License"
+      },
+      {
+        "name": "mpire",
+        "version": "2.10.2",
+        "license": "MIT"
+      },
+      {
+        "name": "mpmath",
+        "version": "1.3.0",
+        "license": "BSD"
+      },
+      {
+        "name": "multiprocess",
+        "version": "0.70.19",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "networkx",
+        "version": "3.7",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "numpy",
+        "version": "2.5.5",
+        "license": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0"
+      },
+      {
+        "name": "olefile",
+        "version": "0.47",
+        "license": "BSD"
+      },
+      {
+        "name": "omegaconf",
+        "version": "2.4.0",
+        "license": "BSD License"
+      },
+      {
+        "name": "opencv-python-headless",
+        "version": "5.1.0.95",
+        "license": "Apache 2.0"
+      },
+      {
+        "name": "openpyxl",
+        "version": "3.1.5",
+        "license": "MIT"
+      },
+      {
+        "name": "packaging",
+        "version": "26.4",
+        "license": "Apache-2.0 OR BSD-2-Clause"
+      },
+      {
+        "name": "pandas",
+        "version": "3.1.2",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "pillow",
+        "version": "13.0.0",
+        "license": "MIT-CMU"
+      },
+      {
+        "name": "pluggy",
+        "version": "1.7.0",
+        "license": "MIT"
+      },
+      {
+        "name": "polyfactory",
+        "version": "3.5.0",
+        "license": "MIT"
+      },
+      {
+        "name": "psutil",
+        "version": "7.2.2",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "pyclipper",
+        "version": "1.4.0",
+        "license": "MIT"
+      },
+      {
+        "name": "pydantic",
+        "version": "2.14.4",
+        "license": "MIT"
+      },
+      {
+        "name": "pydantic-settings",
+        "version": "2.16.4",
+        "license": "MIT"
+      },
+      {
+        "name": "pydantic_core",
+        "version": "2.50.5",
+        "license": "MIT"
+      },
+      {
+        "name": "Pygments",
+        "version": "2.21.0",
+        "license": "BSD-2-Clause"
+      },
+      {
+        "name": "pylatexenc",
+        "version": "2.11",
+        "license": "MIT"
+      },
+      {
+        "name": "pypdfium2",
+        "version": "5.15.2",
+        "license": "BSD-3-Clause, Apache-2.0, dependency licenses"
+      },
+      {
+        "name": "python-dateutil",
+        "version": "4.0.0",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "python-docx",
+        "version": "1.2.0",
+        "license": "MIT"
+      },
+      {
+        "name": "python-dotenv",
+        "version": "1.2.4",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "python-oxmsg",
+        "version": "0.0.2",
+        "license": "MIT"
+      },
+      {
+        "name": "python-pptx",
+        "version": "1.0.2",
+        "license": "MIT"
+      },
+      {
+        "name": "PyYAML",
+        "version": "6.0.4",
+        "license": "MIT"
+      },
+      {
+        "name": "rapidocr",
+        "version": "3.10.1",
+        "license": "Apache-2.0"
+      },
+      {
+        "name": "referencing",
+        "version": "0.37.0",
+        "license": "MIT"
+      },
+      {
+        "name": "regex",
+        "version": "2026.12.10",
+        "license": "Apache-2.0 AND CNRI-Python"
+      },
+      {
+        "name": "requests",
+        "version": "2.34.2",
+        "license": "Apache-2.0"
+      },
+      {
+        "name": "rich",
+        "version": "15.0.0",
+        "license": "MIT"
+      },
+      {
+        "name": "rpds-py",
+        "version": "2026.9.1",
+        "license": "MIT"
+      },
+      {
+        "name": "rtree",
+        "version": "1.4.1",
+        "license": "MIT"
+      },
+      {
+        "name": "safetensors",
+        "version": "0.8.0",
+        "license": "Apache Software License"
+      },
+      {
+        "name": "scipy",
+        "version": "1.18.1",
+        "license": "BSD License"
+      },
+      {
+        "name": "semchunk",
+        "version": "3.2.5",
+        "license": "MIT"
+      },
+      {
+        "name": "shapely",
+        "version": "2.2.0",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "shellingham",
+        "version": "1.5.4",
+        "license": "ISC License"
+      },
+      {
+        "name": "six",
+        "version": "1.17.0",
+        "license": "MIT"
+      },
+      {
+        "name": "soupsieve",
+        "version": "4.1.4",
+        "license": "MIT"
+      },
+      {
+        "name": "sympy",
+        "version": "1.14.0",
+        "license": "BSD"
+      },
+      {
+        "name": "tabulate",
+        "version": "0.10.0",
+        "license": "MIT"
+      },
+      {
+        "name": "tokenizers",
+        "version": "0.23.3",
+        "license": "Apache Software License"
+      },
+      {
+        "name": "tomlkit",
+        "version": "0.15.3",
+        "license": "MIT"
+      },
+      {
+        "name": "torch",
+        "version": "2.15.0",
+        "license": "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND ISC AND MIT AND Zlib"
+      },
+      {
+        "name": "torchvision",
+        "version": "0.29.2",
+        "license": "BSD"
+      },
+      {
+        "name": "tqdm",
+        "version": "4.70.1",
+        "license": "MPL-2.0 AND MIT"
+      },
+      {
+        "name": "transformers",
+        "version": "5.27.0",
+        "license": "Apache 2.0 License"
+      },
+      {
+        "name": "tree-sitter",
+        "version": "0.26.1",
+        "license": "MIT License"
+      },
+      {
+        "name": "tree-sitter-c",
+        "version": "0.24.2",
+        "license": "MIT"
+      },
+      {
+        "name": "tree-sitter-javascript",
+        "version": "0.25.0",
+        "license": "MIT"
+      },
+      {
+        "name": "tree-sitter-python",
+        "version": "0.25.0",
+        "license": "MIT"
+      },
+      {
+        "name": "tree-sitter-typescript",
+        "version": "0.23.2",
+        "license": "MIT"
+      },
+      {
+        "name": "truststore",
+        "version": "0.10.5",
+        "license": "MIT"
+      },
+      {
+        "name": "typer",
+        "version": "0.27.3",
+        "license": "MIT"
+      },
+      {
+        "name": "typing-inspection",
+        "version": "0.4.5",
+        "license": "MIT"
+      },
+      {
+        "name": "typing_extensions",
+        "version": "4.16.0",
+        "license": "PSF-2.0"
+      },
+      {
+        "name": "tzdata",
+        "version": "2026.6",
+        "license": "Apache-2.0"
+      },
+      {
+        "name": "urllib3",
+        "version": "2.8.0",
+        "license": "MIT"
+      },
+      {
+        "name": "websockets",
+        "version": "17.4",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "xlsxwriter",
+        "version": "3.3.5",
+        "license": "BSD-2-Clause"
+      }
+    ],
+    "install_kb": 1482540,
+    "formats": {
+      "pdf": {
+        "units": 8,
+        "sentence_recall": 0.9474,
+        "table_rate": 0.3333,
+        "code_rate": 1.0,
+        "time_ms_median": 2547,
+        "rss_mb_max": 1330,
+        "missing_sample": [
+          "Ký tự bất kỳ khác chữ số, chữ cái, dấu cách, dấu chấm và dấu gạch ngang (ví dụ `'_'`, `'/'`, ký tự tab) không bị bỏ ở bước 1, nên làm chuỗi không hợp lệ ở bước 3",
+          "`startMinute < 0`",
+          "`endMinute <= startMinute`",
+          "`energyKwh < 0`",
+          "| Cao điểm, từ 17:00 đến 20:59 | từ 1020 đến 1259 | 4.200 | `PEAK_PRICE` |"
+        ],
+        "pages_ok": true,
+        "passes_hard_criteria": false
+      },
+      "docx": {
+        "units": 26,
+        "sentence_recall": 0.9391,
+        "table_rate": 1.0,
+        "code_rate": 0.5,
+        "time_ms_median": 187,
+        "rss_mb_max": 396,
+        "missing_sample": [
+          "std::string normalizePlate(const std::string& raw)",
+          "Ký tự bất kỳ khác chữ số, chữ cái, dấu cách, dấu chấm và dấu gạch ngang (ví dụ `'_'`, `'/'`, ký tự tab) không bị bỏ ở bước 1, nên làm chuỗi không hợp lệ ở bước 3",
+          "`startMinute < 0`",
+          "`endMinute <= startMinute`",
+          "`energyKwh < 0`"
+        ],
+        "headings_ok": true,
+        "headings_missing": [],
+        "headings_extra": [],
+        "passes_hard_criteria": false
+      }
+    }
+  }
+}
