@@ -1,0 +1,9 @@
+{
+  "sourceSha256": "2831551ca44985c537b2af8ca7e1a616fbd1fa0089ae8ca4346ad76820d12e12",
+  "pdfPages": 8,
+  "font": "DejaVu Sans",
+  "tools": {
+    "reportlab": "5.1.3",
+    "python-docx": "1.2.0"
+  }
+}
