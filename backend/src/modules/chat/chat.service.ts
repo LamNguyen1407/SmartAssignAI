@@ -321,7 +321,7 @@ export class ChatService {
     }
     const msgs = await this.messageModel
       .find({ sessionId })
-      .sort({ createdAt: -1 })
+      .sort({ createdAt: -1, _id: -1 })
       .skip(start)
       .limit(end)
       .exec();

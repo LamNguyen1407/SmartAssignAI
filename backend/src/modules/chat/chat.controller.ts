@@ -10,7 +10,9 @@ import {
   UploadedFile,
   UseInterceptors,
   Req,
+  Res,
   UseGuards,
+  ValidationPipe,
   HttpException,
   InternalServerErrorException,
 } from '@nestjs/common';
@@ -24,11 +26,19 @@ import { AuthJwtGuard } from '../guards/jwt.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
 import { Role } from 'src/model/schemas/user.schema';
+import { Response } from 'express';
+import { RequestWithId } from 'src/common/request-id.middleware';
+import { AskQuestionDto } from 'src/model/dtos/chat/askQuestion.dto';
+import { ChatStreamService } from './chat-stream.service';
+import { expressSseSink } from './sse-sink';
 import { CreateSessionDto } from 'src/model/dtos/chat/createSession.dto';
 
 @Controller('chat')
 export class ChatController {
-  constructor(private readonly chatService: ChatService) {}
+  constructor(
+    private readonly chatService: ChatService,
+    private readonly chatStream: ChatStreamService,
+  ) {}
 
   @UseGuards(AuthJwtGuard, RolesGuard)
   @Post('semantic-chunk')
@@ -95,6 +105,25 @@ export class ChatController {
       message: 'Chat session created successfully',
       data: chatSession,
     };
+  }
+
+  // Lỗi trước stream ném HttpException nên Nest trả JSON; sau đó sink giữ response.
+  // `transform: true` để dto.question là chuỗi đã trim (ValidationPipe toàn cục không transform).
+  @UseGuards(AuthJwtGuard)
+  @Post('sessions/:id/messages/stream')
+  async streamAnswer(
+    @Param('id') id: string,
+    @Body(new ValidationPipe({ transform: true })) dto: AskQuestionDto,
+    @Req() req: RequestWithId & { user: { userId: string; role: Role } },
+    @Res() res: Response,
+  ) {
+    await this.chatStream.ask(
+      req.user,
+      id,
+      dto.question,
+      req.requestId,
+      expressSseSink(res),
+    );
   }
 
   @UseGuards(AuthJwtGuard)

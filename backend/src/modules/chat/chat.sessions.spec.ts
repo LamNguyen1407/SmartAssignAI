@@ -21,6 +21,7 @@ import { fakeModel, newId } from '../../../test/helpers/fake-model';
 import { AssignmentAccess } from '../assignment/assignment-access';
 import { JwtStrategy } from '../strategies/jwt.strategy';
 import { ChatController } from './chat.controller';
+import { ChatStreamService } from './chat-stream.service';
 import { ChatService, NEW_SESSION_TITLE } from './chat.service';
 
 describe('Chat sessions for an assignment (HTTP)', () => {
@@ -63,6 +64,7 @@ describe('Chat sessions for an assignment (HTTP)', () => {
       providers: [
         ChatService,
         AssignmentAccess,
+        { provide: ChatStreamService, useValue: {} },
         JwtStrategy,
         { provide: HttpService, useValue: {} },
         {

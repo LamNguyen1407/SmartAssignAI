@@ -7,6 +7,7 @@ import { of } from 'rxjs';
 import * as request from 'supertest';
 import * as cookieParser from 'cookie-parser';
 import { ChatController } from './chat.controller';
+import { ChatStreamService } from './chat-stream.service';
 import { ChatService } from './chat.service';
 import { AssignmentAccess } from '../assignment/assignment-access';
 import { JwtStrategy } from '../strategies/jwt.strategy';
@@ -114,6 +115,7 @@ describe('ChatController (HTTP)', () => {
         ChatService,
         JwtStrategy,
         { provide: AssignmentAccess, useValue: {} },
+        { provide: ChatStreamService, useValue: {} },
         {
           provide: HttpService,
           useValue: {

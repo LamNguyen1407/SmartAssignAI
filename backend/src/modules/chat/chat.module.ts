@@ -18,6 +18,11 @@ import {
   CacheAnswerSchema,
 } from 'src/model/schemas/cacheAnswer.schema';
 import { AssignmentModule } from '../assignment/assignment.module';
+import { ChatStreamService } from './chat-stream.service';
+import {
+  Assignment,
+  AssignmentSchema,
+} from 'src/model/schemas/assignment.schema';
 
 @Module({
   imports: [
@@ -36,8 +41,11 @@ import { AssignmentModule } from '../assignment/assignment.module';
     MongooseModule.forFeature([
       { name: CacheAnswer.name, schema: CacheAnswerSchema },
     ]),
+    MongooseModule.forFeature([
+      { name: Assignment.name, schema: AssignmentSchema },
+    ]),
   ],
   controllers: [ChatController],
-  providers: [ChatService],
+  providers: [ChatService, ChatStreamService],
 })
 export class ChatModule {}
