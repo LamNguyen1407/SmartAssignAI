@@ -149,8 +149,10 @@ def summarize_a2(
         values = [per_question[q.id] for q in graded]
         low, high = bootstrap_ci(values)
         out += [
-            f"Độ đúng chung: {sum(values) / len(values):.2f} ({len(values)} câu đã chấm, "
-            f"CI 95 %: {low:.2f}–{high:.2f})",
+            (
+                f"Độ đúng chung: {sum(values) / len(values):.2f} ({len(values)} câu đã chấm, "
+                f"CI 95 %: {low:.2f}–{high:.2f})"
+            ),
             "",
         ]
     else:
@@ -167,8 +169,10 @@ def summarize_a2(
         "",
         "## Trích dẫn và trạng thái",
         "",
-        "| Lần chạy | Trích dẫn hợp lệ | Trích dẫn đúng chỗ | P not_in_spec | R not_in_spec "
-        "| `general` sai |",
+        (
+            "| Lần chạy | Trích dẫn hợp lệ | Trích dẫn đúng chỗ | P not_in_spec | R not_in_spec "
+            "| `general` sai |"
+        ),
         "| --- | --- | --- | --- | --- | --- |",
     ]
     matrices: list[str] = []

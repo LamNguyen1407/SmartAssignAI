@@ -208,7 +208,7 @@ def test_human_sheets_report_cleared_scores_and_kappa_cli(
             "question",
             "referenceAnswer",
             "answer",
-            "score",  # fmt: skip
+            "score",
         }
     ids = [q.id for q in sample_for_human(qs)]
     # người chấm điền điểm vào phiếu A, rồi câu trả lời của câu đầu đổi
