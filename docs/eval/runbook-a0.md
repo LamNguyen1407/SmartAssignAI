@@ -41,9 +41,16 @@ Làm theo `deploy/README.md` (Colima, `up -d --build`, chạy script search inde
 
 Terminal backend. Backend phải chạy đúng mã đã commit; xoá log cũ trước lượt chạy đầu tiên của một thư mục kết quả mới:
 
+Chỉ một lần, trước lượt chạy đầu tiên (không chạy lại khi khởi động lại backend, vì sẽ xoá log của các lần trước):
+
+```bash
+rm -f a0-backend.log
+```
+
+Khởi động backend (dán lại khối này mỗi lần backend phải khởi động lại):
+
 ```bash
 git status --porcelain backend   # phải không in gì
-rm -f a0-backend.log             # chỉ trước lượt chạy đầu tiên
 (cd backend && npm run start:dev 2>&1 | tee -a ../a0-backend.log)
 ```
 
