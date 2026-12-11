@@ -1,7 +1,8 @@
 import asyncio
+import contextlib
 import os
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import replace
 from datetime import UTC
 
@@ -10,6 +11,7 @@ from pymongo import AsyncMongoClient
 from pymongo.asynchronous.database import AsyncDatabase
 
 from app.settings import Settings, load_settings
+from pipelines.llm.types import Usage
 
 BASE_ENV = {
     "AI_SERVICE_TOKEN": "t" * 40,
@@ -26,6 +28,51 @@ def make_settings(**overrides: object) -> Settings:
 @pytest.fixture(scope="session")
 def anyio_backend() -> str:
     return "asyncio"
+
+
+class _RecordingHandle:
+    trace_id = "trace-test-1"
+
+    def __init__(self, trace: dict) -> None:
+        self._trace = trace
+
+    @contextlib.contextmanager
+    def span(self, name: str) -> Iterator[None]:
+        self._trace["spans"].append(name)
+        yield
+
+    def generation(self, name: str, model: str, usage: Usage) -> None:
+        self._trace["generations"].append((name, model, usage))
+
+    def event(self, name: str, metadata: dict[str, object]) -> None:
+        self._trace["events"].append((name, metadata))
+
+
+class RecordingTracer:
+    """Bản giả ở biên Langfuse, cùng giao diện `Tracer`."""
+
+    def __init__(self) -> None:
+        self.traces: list[dict] = []
+
+    @contextlib.contextmanager
+    def answer_trace(self, request_id: str, user_ref: str) -> Iterator[_RecordingHandle]:
+        trace: dict = {
+            "request_id": request_id,
+            "user_ref": user_ref,
+            "spans": [],
+            "generations": [],
+            "events": [],
+        }
+        self.traces.append(trace)
+        yield _RecordingHandle(trace)
+
+    def flush(self) -> None:
+        return None
+
+
+@pytest.fixture
+def recording_tracer() -> RecordingTracer:
+    return RecordingTracer()
 
 
 def _required() -> bool:

@@ -1,0 +1,282 @@
+"""Đồ thị LangGraph bốn node của pipeline `full_context` và `run_answer` (C9, C14)."""
+
+import asyncio
+import logging
+import time
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
+from typing import Any, TypedDict
+
+from langgraph.config import get_stream_writer
+from langgraph.graph import END, START, StateGraph
+
+from app.logging import log_event
+from app.settings import Settings
+from app.tracing import TraceHandle, Tracer
+from pipelines.answer.citations import resolve_status, verify_citations
+from pipelines.answer.code_guard import CodeGuard
+from pipelines.answer.final_block import FinalBlockSplitter, parse_final_block
+from pipelines.answer.memory import plan_summary, summarize
+from pipelines.answer.prompt import build_answer_prompt
+from pipelines.answer.schemas import (
+    EMPTY_ANSWER_VI,
+    AnswerChecks,
+    AnswerEvent,
+    AnswerRequest,
+    DeltaEvent,
+    ErrorEvent,
+    FinalEvent,
+    StepEvent,
+    usage_view,
+)
+from pipelines.kb.store import KbDocument, KbPage, KbStore
+from pipelines.llm.factory import LlmClients
+from pipelines.llm.types import (
+    DeadlineExceeded,
+    GenerationOptions,
+    LlmUnavailable,
+    StreamInterrupted,
+    Usage,
+)
+
+logger = logging.getLogger("ai.answer")
+
+_DONE = object()
+
+
+class SpecNotFound(Exception):
+    """Không có đề hiệu lực cho cặp `specDocumentId` và `assignmentId` của request."""
+
+
+@dataclass(frozen=True)
+class AnswerDeps:
+    kb: KbStore
+    llm: LlmClients
+    tracer: Tracer
+    settings: Settings
+    clock: Callable[[], float] = time.monotonic
+
+
+class AnswerState(TypedDict, total=False):
+    req: AnswerRequest
+    handle: TraceHandle
+    doc: KbDocument
+    pages: list[KbPage]
+    answer: str
+    raw_block: str
+    usage: Usage
+    replaced: int
+    empty: bool
+
+
+def _options(settings: Settings) -> GenerationOptions:
+    return GenerationOptions(
+        max_output_tokens=settings.max_answer_tokens,
+        temperature=settings.llm_temperature,
+        thinking=settings.llm_thinking,  # type: ignore[arg-type]
+    )
+
+
+def build_answer_graph(deps: AnswerDeps) -> Any:
+    settings = deps.settings
+
+    async def load_scope(state: AnswerState) -> AnswerState:
+        write = get_stream_writer()
+        write(("step", StepEvent(name="load_scope")))
+        req, handle = state["req"], state["handle"]
+        with handle.span("load_scope"):
+            doc = await deps.kb.get_document(req.spec_document_id)
+            if doc is None or doc.assignment_id != req.assignment_id:
+                raise SpecNotFound
+            pages = await deps.kb.load_active_pages(doc.document_id)
+            if not pages:
+                raise SpecNotFound
+        return {"doc": doc, "pages": pages}
+
+    async def generate(state: AnswerState) -> AnswerState:
+        write = get_stream_writer()
+        write(("step", StepEvent(name="generate")))
+        req, handle = state["req"], state["handle"]
+        deltas: list[str] = []
+
+        def emit(text: str) -> None:
+            if text:
+                deltas.append(text)
+                write(("delta", DeltaEvent(text=text)))
+
+        with handle.span("generate"):
+            prompt = build_answer_prompt(req, state["pages"], state["doc"])
+            splitter = FinalBlockSplitter()
+            guard = CodeGuard(req.policy)
+            stream = deps.llm.answer.stream(
+                prompt, _options(settings), deadline=deps.clock() + settings.answer_deadline_s
+            )
+            try:
+                async for chunk in stream:
+                    prose = splitter.feed(chunk)
+                    if prose:
+                        emit(guard.feed(prose))
+            finally:
+                await stream.aclose()
+            tail, raw_block = splitter.finish()
+            emit(guard.feed(tail) if tail else "")
+            emit(guard.finish())
+            empty = not "".join(deltas).strip()
+            if empty:
+                emit(EMPTY_ANSWER_VI)
+            handle.generation("answer", stream.usage.model, stream.usage)
+            for replacement in guard.replacements:
+                fields = {
+                    "reason": replacement.reason,
+                    "lines": replacement.lines,
+                    "fenced": replacement.fenced,
+                    "inline": replacement.inline,
+                }
+                log_event(logger, "code_block_replaced", **fields)
+                handle.event("code_block_replaced", dict(fields))
+        return {
+            "answer": "".join(deltas),
+            "raw_block": raw_block,
+            "usage": stream.usage,
+            "replaced": len(guard.replacements),
+            "empty": empty,
+        }
+
+    async def verify(state: AnswerState) -> AnswerState:
+        write = get_stream_writer()
+        write(("step", StepEvent(name="verify_citations")))
+        req, handle = state["req"], state["handle"]
+        with handle.span("verify_citations"):
+            block = parse_final_block(state["raw_block"])
+            check = verify_citations(
+                block.sources,
+                state["pages"],
+                state["doc"],
+                min_ratio=settings.citation_min_ratio,
+            )
+            status = resolve_status(block.status, len(check.kept))
+            if state["empty"]:
+                status = "low_confidence"
+            final = FinalEvent(
+                status=status,  # type: ignore[arg-type]
+                answer=state["answer"],
+                citations=list(check.kept),
+                mode="full_context",
+                usage=usage_view(state["usage"]),
+                trace_id=handle.trace_id,
+                suggested_title=None if req.history else block.title,
+                checks=AnswerChecks(
+                    citations_dropped=check.dropped, code_blocks_replaced=state["replaced"]
+                ),
+            )
+        write(("final", final))
+        return {}
+
+    async def summarize_memory(state: AnswerState) -> AnswerState:
+        write = get_stream_writer()
+        req, handle = state["req"], state["handle"]
+        plan = plan_summary(
+            req.history,
+            budget_tokens=settings.history_token_budget,
+            keep_turns=settings.history_keep_turns,
+            chars_per_token=settings.token_chars_per_token,
+        )
+        if plan is None:
+            return {}
+        try:
+            with handle.span("summarize_memory"):
+                event = await summarize(
+                    plan,
+                    req.history_summary,
+                    deps.llm.aux,
+                    _options(settings),
+                    deadline=deps.clock() + settings.summary_deadline_s,
+                )
+                handle.generation("summary", event.usage.model, _to_usage(event))
+        except Exception as error:  # noqa: BLE001 - tóm tắt lỗi không được làm hỏng lượt đã trả lời
+            log_event(logger, "memory_summary_failed", errorType=type(error).__name__)
+            return {}
+        write(("memory", event))
+        return {}
+
+    graph = StateGraph(AnswerState)
+    graph.add_node("load_scope", load_scope)
+    graph.add_node("generate", generate)
+    graph.add_node("verify_citations", verify)
+    graph.add_node("summarize_memory", summarize_memory)
+    graph.add_edge(START, "load_scope")
+    graph.add_edge("load_scope", "generate")
+    graph.add_edge("generate", "verify_citations")
+    graph.add_edge("verify_citations", "summarize_memory")
+    graph.add_edge("summarize_memory", END)
+    return graph.compile()
+
+
+def _to_usage(event: Any) -> Usage:
+    view = event.usage
+    return Usage(
+        input_tokens=view.input_tokens,
+        output_tokens=view.output_tokens,
+        cached_tokens=view.cached_tokens,
+        thinking_tokens=view.thinking_tokens,
+        llm_calls=view.llm_calls,
+        model=view.model,
+        provider=view.provider,
+    )
+
+
+def _error_event(error: Exception) -> ErrorEvent:
+    if isinstance(error, SpecNotFound):
+        return ErrorEvent(
+            code="spec_not_found", message="Không tìm thấy đề của bài tập này.", retryable=False
+        )
+    if isinstance(error, LlmUnavailable | StreamInterrupted):
+        log_event(
+            logger, "answer_failed", code="provider_unavailable", errorType=type(error).__name__
+        )
+        return ErrorEvent(
+            code="provider_unavailable",
+            message="Nhà cung cấp mô hình đang không phản hồi.",
+            retryable=True,
+        )
+    if isinstance(error, DeadlineExceeded):
+        log_event(logger, "answer_failed", code="deadline_exceeded")
+        return ErrorEvent(
+            code="deadline_exceeded", message="Quá thời gian xử lý câu hỏi.", retryable=True
+        )
+    logger.error("answer_failed", extra={"fields": {"code": "internal_error"}}, exc_info=error)
+    return ErrorEvent(code="internal_error", message="Lỗi nội bộ.", retryable=True)
+
+
+async def run_answer(
+    req: AnswerRequest, deps: AnswerDeps, graph: Any
+) -> AsyncIterator[AnswerEvent]:
+    """Chạy đồ thị trong task riêng và chuyển sự kiện qua hàng đợi.
+
+    Dưới `fastapi.sse` (cancel scope của anyio) LangGraph không huỷ node khi người duyệt bị huỷ
+    (spike ai-llm LG4); task riêng bị `cancel()` một lần trong `finally` (không `await`) thì huỷ
+    được, nhờ đó stream nhà cung cấp đóng và `summarize_memory` không chạy.
+    """
+    queue: asyncio.Queue[object] = asyncio.Queue()
+
+    async def pump() -> None:
+        try:
+            with deps.tracer.answer_trace(req.request_id, req.user_ref) as handle:
+                state: AnswerState = {"req": req, "handle": handle}
+                async for event in graph.astream(state, stream_mode="custom"):
+                    queue.put_nowait(event)
+        except Exception as error:  # noqa: BLE001 - đổi thành sự kiện error bên dưới
+            queue.put_nowait(error)
+        finally:
+            queue.put_nowait(_DONE)
+
+    task = asyncio.get_running_loop().create_task(pump())
+    try:
+        while (item := await queue.get()) is not _DONE:
+            if isinstance(item, Exception):
+                yield ("error", _error_event(item))
+                return
+            yield item  # type: ignore[misc]
+    finally:
+        if not task.done():
+            task.cancel()

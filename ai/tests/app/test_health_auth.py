@@ -12,10 +12,13 @@ from app.api import create_app
 from app.auth import require_service_token
 from app.deps import Deps
 from app.logging import JsonFormatter
+from app.tracing import NoopTracer
 from jobs.ingestion import GridFsFileSource
 from jobs.queue import JobQueue
+from pipelines.answer.graph import AnswerDeps, build_answer_graph
 from pipelines.kb.store import KbStore
 from pipelines.llm.embedding import FakeEmbedder
+from pipelines.llm.factory import build_llm_clients
 
 TOKEN = "t" * 40
 AUTH = {"Authorization": f"Bearer {TOKEN}", "X-Request-Id": "req-12345678"}
@@ -47,14 +50,22 @@ def _app_with_test_route(deps: Deps) -> FastAPI:
 
 def _deps(client: AsyncMongoClient) -> Deps:
     db = client["x"]
+    settings = make_settings()
+    kb = KbStore(db)
+    llm = build_llm_clients(settings)
     return Deps(
-        settings=make_settings(),
+        settings=settings,
         client=client,
         db=db,
-        kb=KbStore(db),
+        kb=kb,
         queue=_queue(db),
         files=GridFsFileSource(db, "documents"),
         embedder=FakeEmbedder(),
+        llm=llm,
+        tracer=NoopTracer(),
+        answer_graph=build_answer_graph(
+            AnswerDeps(kb=kb, llm=llm, tracer=NoopTracer(), settings=settings)
+        ),
     )
 
 

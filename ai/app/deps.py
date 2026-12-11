@@ -2,15 +2,19 @@
 
 from dataclasses import dataclass
 from datetime import UTC
+from typing import Any
 
 from pymongo import AsyncMongoClient
 from pymongo.asynchronous.database import AsyncDatabase
 
 from app.settings import Settings
+from app.tracing import Tracer, build_tracer
 from jobs.ingestion import FileSource, GridFsFileSource
 from jobs.queue import JobQueue
+from pipelines.answer.graph import AnswerDeps, build_answer_graph
 from pipelines.kb.store import KbStore
 from pipelines.llm.embedding import Embedder, build_embedder
+from pipelines.llm.factory import LlmClients, build_llm_clients
 
 
 @dataclass
@@ -22,21 +26,32 @@ class Deps:
     queue: JobQueue
     files: FileSource
     embedder: Embedder
+    llm: LlmClients
+    tracer: Tracer
+    answer_graph: Any
 
 
 async def build_deps(settings: Settings, *, create_indexes: bool = True) -> Deps:
     client = AsyncMongoClient(settings.mongodb_uri, tz_aware=True, tzinfo=UTC)
     db = client[settings.mongodb_db]
+    kb = KbStore(db)
+    llm = build_llm_clients(settings)
+    tracer = build_tracer(settings)
     deps = Deps(
         settings=settings,
         client=client,
         db=db,
-        kb=KbStore(db),
+        kb=kb,
         queue=JobQueue(
             db, lease_s=settings.ingest_lease_s, max_attempts=settings.ingest_max_attempts
         ),
         files=GridFsFileSource(db, settings.gridfs_bucket),
         embedder=build_embedder(settings),
+        llm=llm,
+        tracer=tracer,
+        answer_graph=build_answer_graph(
+            AnswerDeps(kb=kb, llm=llm, tracer=tracer, settings=settings)
+        ),
     )
     if create_indexes:
         try:
@@ -49,4 +64,5 @@ async def build_deps(settings: Settings, *, create_indexes: bool = True) -> Deps
 
 
 async def close_deps(deps: Deps) -> None:
+    deps.tracer.flush()
     await deps.client.close()
