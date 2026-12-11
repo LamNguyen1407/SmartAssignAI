@@ -175,7 +175,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
     except AuthError as err:
         print(str(err), file=sys.stderr)
         return 1
-    write_grading_sheet(questions, {r.id: r for r in results}, out_dir / "grading.csv")
+    cleared = write_grading_sheet(questions, {r.id: r for r in results}, out_dir / "grading.csv")
+    if cleared:
+        print(f"Đã bỏ điểm cũ vì câu trả lời đã đổi, cần chấm lại: {', '.join(cleared)}")
     return 0
 
 
@@ -190,6 +192,13 @@ def _cmd_summarize(args: argparse.Namespace) -> int:
     return 0
 
 
+def _out_dir(value: str) -> Path:
+    # Biến shell chưa đặt cho ra chuỗi rỗng, mà Path("") là thư mục hiện tại.
+    if not value.strip():
+        raise argparse.ArgumentTypeError("không được rỗng")
+    return Path(value)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="evaluation.a0_runner")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -197,12 +206,12 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--base-url", required=True)
     run.add_argument("--course-id", required=True)
     run.add_argument("--dataset", type=Path, required=True)
-    run.add_argument("--out-dir", type=Path, required=True)
+    run.add_argument("--out-dir", type=_out_dir, required=True)
     run.add_argument("--split", choices=["all", "dev", "test"], default="all")
     run.set_defaults(func=_cmd_run)
     summ = sub.add_parser("summarize")
     summ.add_argument("--dataset", type=Path, required=True)
-    summ.add_argument("--out-dir", type=Path, required=True)
+    summ.add_argument("--out-dir", type=_out_dir, required=True)
     summ.set_defaults(func=_cmd_summarize)
     args = parser.parse_args(argv)
     return args.func(args)

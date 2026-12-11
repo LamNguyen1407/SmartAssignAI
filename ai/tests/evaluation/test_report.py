@@ -69,6 +69,34 @@ def test_read_grades_rejects_out_of_range_with_id(tmp_path: Path):
         read_grades(path)
 
 
+def test_read_grades_accepts_semicolon_sheet_saved_by_excel(tmp_path: Path):
+    # Excel ở vùng dùng dấu phẩy thập phân lưu CSV bằng dấu ';'.
+    path = tmp_path / "grading.csv"
+    path.write_text(
+        "id;category;question;referenceAnswer;answer;score\r\n"
+        "a;lookup;Q?;ref;ans, có dấu phẩy;0,5\r\n"
+        "b;lookup;Q?;ref;ans;\r\n",
+        encoding="utf-8-sig",
+    )
+    assert read_grades(path) == {"a": 0.5}
+
+
+def test_read_grades_rejects_sheet_without_score_column(tmp_path: Path):
+    path = tmp_path / "grading.csv"
+    path.write_text("id,category\na,lookup\n", encoding="utf-8-sig")
+    with pytest.raises(ValueError, match="grading.csv.*score"):
+        read_grades(path)
+
+
+def test_grading_sheet_refuses_to_overwrite_unreadable_sheet(tmp_path: Path):
+    path = tmp_path / "grading.csv"
+    content = "id\tscore\na\t1\n"
+    path.write_text(content, encoding="utf-8-sig")
+    with pytest.raises(ValueError):
+        write_grading_sheet([question("a")], {"a": result("a")}, path)
+    assert path.read_text(encoding="utf-8-sig") == content
+
+
 def test_grading_sheet_columns_and_excel_encoding(tmp_path: Path):
     path = tmp_path / "grading.csv"
     write_grading_sheet([question("a")], {"a": result("a")}, path)
@@ -94,6 +122,44 @@ def test_grading_sheet_keeps_existing_scores(tmp_path: Path):
     assert read_grades(path) == {"a": 0.5}
 
 
+def set_scores(path: Path, scores: dict[str, str], newline_in_answer: str | None = None) -> None:
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    for row in rows:
+        row["score"] = scores.get(row["id"], row["score"])
+        if newline_in_answer is not None:
+            row["answer"] = row["answer"].replace("\n", newline_in_answer)
+    with path.open("w", encoding="utf-8-sig", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def test_grading_sheet_clears_score_when_answer_changed(tmp_path: Path):
+    path = tmp_path / "grading.csv"
+    questions = [question("a"), question("b")]
+    first = {"a": result("a", error="HTTP 503: x"), "b": result("b")}
+    write_grading_sheet(questions, first, path)
+    set_scores(path, {"a": "0", "b": "1"})
+
+    cleared = write_grading_sheet(questions, {"a": result("a"), "b": result("b")}, path)
+
+    assert read_grades(path) == {"b": 1.0}
+    assert cleared == ["a"]
+
+
+def test_grading_sheet_keeps_score_when_only_line_endings_changed(tmp_path: Path):
+    path = tmp_path / "grading.csv"
+    multiline = A0Result("a", "Dòng 1\nDòng 2", 100.0, 200, "s1", None, 1)
+    write_grading_sheet([question("a")], {"a": multiline}, path)
+    set_scores(path, {"a": "1"}, newline_in_answer="\r\n")
+
+    cleared = write_grading_sheet([question("a")], {"a": multiline}, path)
+
+    assert cleared == []
+    assert read_grades(path) == {"a": 1.0}
+
+
 def test_summarize_counts_latency_accuracy_and_unrun():
     questions = [
         question("a"),
@@ -112,9 +178,12 @@ def test_summarize_counts_latency_accuracy_and_unrun():
     assert "p95: 290" in text
     assert "Độ đúng chung: 0.75" in text
     assert "lookup" in text and "edge_case" in text
-    assert "chưa chạy" in text
+    assert "- d: chưa chạy" in text
+    assert "- c: chưa chạy" not in text
 
 
-def test_summarize_without_grades_says_not_graded():
-    text = summarize([question("a")], {"a": result("a")}, None)
+def test_summarize_without_grades_says_not_graded_and_lists_unrun():
+    text = summarize([question("a"), question("b")], {"a": result("a")}, None)
     assert "chưa chấm" in text
+    assert "- b: chưa chạy" in text
+    assert "- a: chưa chạy" not in text

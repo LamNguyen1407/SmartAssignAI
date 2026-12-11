@@ -229,3 +229,49 @@ def test_cli_run_reports_missing_credentials(monkeypatch, capsys, tmp_path: Path
     captured = capsys.readouterr()
     assert code == 2
     assert "A0_PASSWORD" in captured.out + captured.err
+
+
+def test_cli_run_names_questions_whose_old_score_was_dropped(monkeypatch, capsys, tmp_path: Path):
+    row = {
+        "id": "a",
+        "assignment": "sample",
+        "specVersion": "1",
+        "category": "lookup",
+        "question": "Câu a?",
+        "referenceAnswer": "ref",
+        "sourceSections": ["1"],
+        "sourcePages": [],
+        "expectedStatus": "answered",
+        "split": "dev",
+    }
+    dataset = tmp_path / "d.jsonl"
+    dataset.write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
+    failed = A0Result("a", None, None, 503, None, "HTTP 503: x", 1)
+    (tmp_path / "results.jsonl").write_text(json.dumps(asdict(failed)) + "\n", encoding="utf-8")
+    (tmp_path / "grading.csv").write_text(
+        "id,category,question,referenceAnswer,answer,score\n"
+        "a,lookup,Câu a?,ref,[LỖI] HTTP 503: x,0\n",
+        encoding="utf-8-sig",
+    )
+    monkeypatch.setenv("A0_IDENTIFIER", "user1")
+    monkeypatch.setenv("A0_PASSWORD", PASSWORD)
+    monkeypatch.setattr(
+        "evaluation.a0_runner.BackendClient",
+        lambda base_url: BackendClient(base_url, transport=httpx.MockTransport(lambda r: ok())),
+    )
+
+    code = main(
+        ["run", "--base-url", BASE, "--course-id", "c1"]
+        + ["--dataset", str(dataset), "--out-dir", str(tmp_path)]
+    )
+
+    assert code == 0
+    assert "chấm lại: a" in capsys.readouterr().out
+
+
+def test_cli_rejects_empty_out_dir(capsys, tmp_path: Path):
+    # OUT chưa đặt trong terminal mới thành "--out-dir ''", tức thư mục hiện tại.
+    with pytest.raises(SystemExit) as exit_info:
+        main(["summarize", "--dataset", str(tmp_path / "d.jsonl"), "--out-dir", ""])
+    assert exit_info.value.code == 2
+    assert "--out-dir" in capsys.readouterr().err
