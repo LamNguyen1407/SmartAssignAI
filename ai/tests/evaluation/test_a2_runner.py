@@ -412,3 +412,17 @@ def test_cli_provider_outage_exits_4_and_prints_the_command(
     assert code == 4
     err = capsys.readouterr().err
     assert "evaluation.a2_runner run" in err and "--job-id job1" in err
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_cli_job_fetch_auth_error_exits_2_without_traceback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    status: int,
+) -> None:
+    monkeypatch.setenv("AI_SERVICE_TOKEN", TOKEN)
+    transport = httpx.MockTransport(lambda request: httpx.Response(status, json={}))
+    code = main(cli_args(tmp_path, write_dataset(tmp_path), "--format", "md"), transport=transport)
+    err = capsys.readouterr().err
+    assert code == 2 and str(status) in err and TOKEN not in err

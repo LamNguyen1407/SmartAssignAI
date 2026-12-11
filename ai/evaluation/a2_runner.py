@@ -396,6 +396,9 @@ def _cmd_run(args: argparse.Namespace, transport: httpx.AsyncBaseTransport | Non
         return 2
     try:
         return asyncio.run(_cmd_run_async(args, token, transport))
+    except AuthError as err:
+        print(str(err), file=sys.stderr)
+        return 2
     except httpx.HTTPError as err:
         print(f"Gọi ai-api lỗi: {type(err).__name__}", file=sys.stderr)
         return 2
