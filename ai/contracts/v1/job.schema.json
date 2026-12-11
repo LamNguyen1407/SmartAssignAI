@@ -1,0 +1,243 @@
+{
+  "$defs": {
+    "IngestionResultView": {
+      "properties": {
+        "chunkCount": {
+          "title": "Chunkcount",
+          "type": "integer"
+        },
+        "embeddingModel": {
+          "title": "Embeddingmodel",
+          "type": "string"
+        },
+        "ingestRunId": {
+          "title": "Ingestrunid",
+          "type": "string"
+        },
+        "outline": {
+          "items": {
+            "$ref": "#/$defs/OutlineItem"
+          },
+          "title": "Outline",
+          "type": "array"
+        },
+        "specTokens": {
+          "title": "Spectokens",
+          "type": "integer"
+        },
+        "suggestions": {
+          "$ref": "#/$defs/SuggestionsView"
+        },
+        "tokenEstimate": {
+          "title": "Tokenestimate",
+          "type": "string"
+        },
+        "unitCount": {
+          "title": "Unitcount",
+          "type": "integer"
+        },
+        "warnings": {
+          "items": {
+            "$ref": "#/$defs/WarningView"
+          },
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "ingestRunId",
+        "unitCount",
+        "chunkCount",
+        "specTokens",
+        "tokenEstimate",
+        "outline",
+        "warnings",
+        "suggestions",
+        "embeddingModel"
+      ],
+      "title": "IngestionResultView",
+      "type": "object"
+    },
+    "JobErrorView": {
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "title": "JobErrorView",
+      "type": "object"
+    },
+    "OutlineItem": {
+      "properties": {
+        "page": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Page"
+        },
+        "ref": {
+          "title": "Ref",
+          "type": "string"
+        },
+        "sectionNo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sectionno"
+        },
+        "sectionPath": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Sectionpath",
+          "type": "array"
+        }
+      },
+      "required": [
+        "ref",
+        "page",
+        "sectionPath",
+        "sectionNo"
+      ],
+      "title": "OutlineItem",
+      "type": "object"
+    },
+    "SuggestionsView": {
+      "properties": {
+        "protectedIdentifiers": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Protectedidentifiers",
+          "type": "array"
+        }
+      },
+      "required": [
+        "protectedIdentifiers"
+      ],
+      "title": "SuggestionsView",
+      "type": "object"
+    },
+    "WarningView": {
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Count"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "title": "WarningView",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "attempts": {
+      "title": "Attempts",
+      "type": "integer"
+    },
+    "createdAt": {
+      "format": "date-time",
+      "title": "Createdat",
+      "type": "string"
+    },
+    "documentId": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Documentid"
+    },
+    "error": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/JobErrorView"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "jobId": {
+      "title": "Jobid",
+      "type": "string"
+    },
+    "result": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/IngestionResultView"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "stage": {
+      "title": "Stage",
+      "type": "string"
+    },
+    "status": {
+      "title": "Status",
+      "type": "string"
+    },
+    "type": {
+      "title": "Type",
+      "type": "string"
+    },
+    "updatedAt": {
+      "format": "date-time",
+      "title": "Updatedat",
+      "type": "string"
+    }
+  },
+  "required": [
+    "jobId",
+    "type",
+    "status",
+    "stage",
+    "attempts",
+    "documentId",
+    "error",
+    "result",
+    "createdAt",
+    "updatedAt"
+  ],
+  "title": "JobView",
+  "type": "object"
+}

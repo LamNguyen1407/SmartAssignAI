@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from app.auth import ApiError, RequestIdMiddleware
 from app.deps import Deps, build_deps, close_deps
 from app.logging import configure_logging
-from app.routes import health
+from app.routes import documents, health, ingestions, jobs
 from app.settings import Settings, load_settings
 
 
@@ -37,6 +37,9 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
         app.state.deps = deps
     app.add_middleware(RequestIdMiddleware)
     app.include_router(health.router)
+    app.include_router(ingestions.router)
+    app.include_router(jobs.router)
+    app.include_router(documents.router)
 
     @app.exception_handler(ApiError)
     async def api_error(request: Request, exc: ApiError) -> JSONResponse:

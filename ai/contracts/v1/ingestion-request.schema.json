@@ -1,0 +1,101 @@
+{
+  "$defs": {
+    "IngestionContext": {
+      "additionalProperties": false,
+      "properties": {
+        "assignmentTitle": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Assignmenttitle",
+          "type": "string"
+        },
+        "courseName": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Coursename",
+          "type": "string"
+        }
+      },
+      "required": [
+        "courseName",
+        "assignmentTitle"
+      ],
+      "title": "IngestionContext",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "assignmentId": {
+      "pattern": "^[0-9a-f]{24}$",
+      "title": "Assignmentid",
+      "type": "string"
+    },
+    "context": {
+      "$ref": "#/$defs/IngestionContext"
+    },
+    "courseId": {
+      "pattern": "^[0-9a-f]{24}$",
+      "title": "Courseid",
+      "type": "string"
+    },
+    "documentId": {
+      "pattern": "^[0-9a-f]{24}$",
+      "title": "Documentid",
+      "type": "string"
+    },
+    "filename": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Filename",
+      "type": "string"
+    },
+    "format": {
+      "enum": [
+        "pdf",
+        "docx",
+        "md",
+        "txt"
+      ],
+      "title": "Format",
+      "type": "string"
+    },
+    "kind": {
+      "const": "spec",
+      "title": "Kind",
+      "type": "string"
+    },
+    "language": {
+      "default": "vi",
+      "enum": [
+        "vi",
+        "en"
+      ],
+      "title": "Language",
+      "type": "string"
+    },
+    "storageId": {
+      "pattern": "^[0-9a-f]{24}$",
+      "title": "Storageid",
+      "type": "string"
+    },
+    "version": {
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "kind",
+    "documentId",
+    "assignmentId",
+    "courseId",
+    "storageId",
+    "version",
+    "format",
+    "filename",
+    "context"
+  ],
+  "title": "IngestionRequest",
+  "type": "object"
+}
