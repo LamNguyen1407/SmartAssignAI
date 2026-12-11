@@ -6,10 +6,6 @@ import {
   ChatSession,
   ChatSessionSchema,
 } from 'src/model/schemas/chatSession.schema';
-import {
-  DocumentFile,
-  DocumentFileSchema,
-} from '../../model/schemas/document.schema';
 import { Message, MessageSchema } from 'src/model/schemas/message.schema';
 import { AssignmentModule } from '../assignment/assignment.module';
 import { MeModule } from '../me/me.module';
@@ -25,9 +21,6 @@ import {
     MeModule,
     MongooseModule.forFeature([
       { name: ChatSession.name, schema: ChatSessionSchema },
-    ]),
-    MongooseModule.forFeature([
-      { name: DocumentFile.name, schema: DocumentFileSchema },
     ]),
     MongooseModule.forFeature([{ name: Message.name, schema: MessageSchema }]),
     MongooseModule.forFeature([

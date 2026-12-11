@@ -39,7 +39,6 @@ export const ChatSessionSchema = SchemaFactory.createForClass(ChatSession);
 //     await Promise.all([
 //       mongoose.model('Message').deleteMany({ sessionId }),
 //       mongoose.model('DocumentFile').deleteMany({ sessionId }),
-//       mongoose.model('Metadata').deleteMany({ ChatSessionID: sessionId }),
 //     ])
 //     next();
 //   }

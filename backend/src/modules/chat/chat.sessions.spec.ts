@@ -6,7 +6,6 @@ import * as cookieParser from 'cookie-parser';
 import * as request from 'supertest';
 import { Assignment } from 'src/model/schemas/assignment.schema';
 import { ChatSession } from 'src/model/schemas/chatSession.schema';
-import { DocumentFile } from 'src/model/schemas/document.schema';
 import { Message } from 'src/model/schemas/message.schema';
 import { Role } from 'src/model/schemas/user.schema';
 import {
@@ -66,7 +65,6 @@ describe('Chat sessions for an assignment (HTTP)', () => {
           ]),
         },
         { provide: getModelToken(ChatSession.name), useValue: sessionModel },
-        { provide: getModelToken(DocumentFile.name), useValue: fakeModel() },
         { provide: getModelToken(Message.name), useValue: fakeModel() },
       ],
     }).compile();

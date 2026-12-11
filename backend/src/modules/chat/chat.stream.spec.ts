@@ -9,7 +9,6 @@ import { requestIdMiddleware } from 'src/common/request-id.middleware';
 import { AI_SERVICE_CONFIG, AiServiceConfig } from 'src/config/ai-service';
 import { Assignment } from 'src/model/schemas/assignment.schema';
 import { ChatSession } from 'src/model/schemas/chatSession.schema';
-import { DocumentFile } from 'src/model/schemas/document.schema';
 import { Message } from 'src/model/schemas/message.schema';
 import { Role, User } from 'src/model/schemas/user.schema';
 import {
@@ -194,7 +193,6 @@ describe('POST /chat/sessions/:id/messages/stream', () => {
         { provide: getModelToken(ChatSession.name), useValue: sessionModel },
         { provide: getModelToken(Message.name), useValue: messageModel },
         { provide: getModelToken(User.name), useValue: userModel },
-        { provide: getModelToken(DocumentFile.name), useValue: fakeModel() },
       ],
     }).compile();
     app = moduleRef.createNestApplication();

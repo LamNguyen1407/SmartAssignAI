@@ -3,7 +3,6 @@ import { getModelToken } from '@nestjs/mongoose';
 import { ChatService } from './chat.service';
 import { AssignmentAccess } from '../assignment/assignment-access';
 import { ChatSession } from 'src/model/schemas/chatSession.schema';
-import { DocumentFile } from 'src/model/schemas/document.schema';
 import { Message } from 'src/model/schemas/message.schema';
 import { fakeModel } from '../../../test/helpers/fake-model';
 
@@ -13,10 +12,7 @@ describe('ChatService', () => {
 
   beforeEach(async () => {
     models = Object.fromEntries(
-      [ChatSession, DocumentFile, Message].map((schema) => [
-        schema.name,
-        fakeModel(),
-      ]),
+      [ChatSession, Message].map((schema) => [schema.name, fakeModel()]),
     );
     const module: TestingModule = await Test.createTestingModule({
       providers: [

@@ -3,6 +3,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { Test } from '@nestjs/testing';
+import { getConnectionToken } from '@nestjs/mongoose';
+import type { Connection } from 'mongoose';
 import { describeMongo, randomDbName } from '../test/helpers/mongo-test';
 
 const ENV_EXAMPLE = path.join(__dirname, '..', '.env.example');
@@ -71,6 +73,11 @@ describeMongo('AppModule without the legacy LLM variables', (uri) => {
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
-    await moduleRef.close();
+    try {
+      const connection = moduleRef.get<Connection>(getConnectionToken());
+      await connection.dropDatabase();
+    } finally {
+      await moduleRef.close();
+    }
   });
 });
