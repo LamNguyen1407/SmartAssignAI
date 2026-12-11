@@ -1,0 +1,114 @@
+from answer_fixtures import DOCUMENT_ID, sample_doc, sample_pages
+
+from pipelines.answer.citations import (
+    match_score,
+    normalize_for_match,
+    resolve_status,
+    verify_citations,
+)
+from pipelines.answer.final_block import SourceLine
+from pipelines.kb.store import KbPage
+
+PAGES = sample_pages()
+DOC = sample_doc(PAGES)
+INVALID_QUOTE = 'Nếu không hợp lệ, hàm trả về đúng chuỗi `"INVALID"`.'
+
+
+def check(*sources: SourceLine, pages: list[KbPage] | None = None, **kw):
+    return verify_citations(sources, pages or PAGES, DOC, min_ratio=0.9, **kw)
+
+
+def by_ref(ref: str) -> KbPage:
+    return next(p for p in PAGES if p.ref == ref)
+
+
+def test_verbatim_quote_is_kept_with_location_fields() -> None:
+    result = check(SourceLine("s7", INVALID_QUOTE))
+    assert result.dropped == 0
+    (cite,) = result.kept
+    assert (cite.ref, cite.kind, cite.version, cite.document_id) == ("s7", "spec", 1, DOCUMENT_ID)
+    assert cite.page is None
+    assert cite.section == "3.1. Nhiệm vụ 1: Chuẩn hoá biển số xe"
+    assert cite.section_no == "3.1"
+    assert cite.quote == INVALID_QUOTE
+
+
+def test_paragraph_unit_has_no_section_number_and_a_paragraph_label() -> None:
+    pages = [KbPage(DOCUMENT_ID, "r", 0, "b2", None, (), None, "Sinh viên nộp bài đúng hạn nhé.")]
+    (cite,) = check(SourceLine("b2", "nộp bài đúng hạn"), pages=pages).kept
+    assert cite.section_no is None and cite.section == "đoạn 2"
+
+
+def test_pdf_page_unit_keeps_page_number_and_last_section() -> None:
+    pages = [
+        KbPage(DOCUMENT_ID, "r", 0, "p3", 3, ("2. Dữ liệu", "2.1. Nhập"), "2.1", "Nhập tên tệp."),
+        KbPage(DOCUMENT_ID, "r", 1, "p4", 4, (), None, "Không có mục nào ở đây."),
+    ]
+    first, second = check(
+        SourceLine("p3", "Nhập tên tệp."), SourceLine("p4", "Không có mục nào"), pages=pages
+    ).kept
+    assert (first.page, first.section, first.section_no) == (3, "2.1. Nhập", "2.1")
+    assert (second.page, second.section, second.section_no) == (4, "", None)
+
+
+def test_faq_ref_is_dropped_and_counted_in_m1() -> None:
+    result = check(SourceLine("f1", "Một câu hỏi thường gặp nào đó"))
+    assert result.kept == () and result.dropped == 1
+
+
+def test_case_whitespace_and_table_pipes_are_tolerated() -> None:
+    shouted = "  NẾU KHÔNG HỢP LỆ,   HÀM TRẢ VỀ đúng chuỗi INVALID. "
+    assert check(SourceLine("s7", shouted)).dropped == 0
+    row = (
+        'normalizePlate("59x1-234.56") "59X123456" Sau hai bước đầu còn 9 ký tự, đúng mọi điều kiện'
+    )
+    result = check(SourceLine("s7", row))
+    assert result.dropped == 0 and len(result.kept) == 1
+
+
+def test_unknown_ref_wrong_page_and_too_short_quotes_are_dropped() -> None:
+    assert check(SourceLine("s999", INVALID_QUOTE)).dropped == 1
+    other = by_ref("s5").text.splitlines()[-1][:80]
+    assert match_score(other, by_ref("s4").text) < 0.9
+    assert check(SourceLine("s4", other)).dropped == 1
+    assert check(SourceLine("s5", other)).dropped == 0
+    assert check(SourceLine("s7", "có")).dropped == 1
+
+
+def test_duplicates_collapse_and_citations_are_capped() -> None:
+    twice = check(SourceLine("s7", INVALID_QUOTE), SourceLine("s7", INVALID_QUOTE.upper()))
+    assert len(twice.kept) == 1 and twice.dropped == 0
+    quotes = [
+        "Chuỗi rỗng, hoặc chuỗi chỉ gồm dấu cách",
+        "Hàm không làm tròn số nào",
+        "độ dài là 8 hoặc 9 ký tự",
+        "ký tự thứ ba là chữ cái",
+        "mọi ký tự từ ký tự thứ tư trở đi là chữ số",
+        "Bỏ mọi dấu cách",
+        "Đổi mọi chữ cái thường",
+    ]
+    many = check(*(SourceLine("s7", q) for q in quotes))
+    assert len(many.kept) == 5
+
+
+def test_fuzzy_match_tolerates_small_edits_only() -> None:
+    base = "Chuỗi rỗng, hoặc chuỗi chỉ gồm dấu cách, dấu chấm và dấu gạch ngang"
+    assert match_score(base, by_ref("s7").text) == 1.0
+    assert match_score(base.replace("rỗng", "rổng"), by_ref("s7").text) >= 0.9
+    assert (
+        match_score("một câu hoàn toàn khác với nội dung của đề bài này", by_ref("s7").text) < 0.9
+    )
+
+
+def test_normalize_for_match() -> None:
+    assert normalize_for_match("  “Xin”  `CHÀO`  |  *bạn*\n_ơi_ ") == "xin chào bạn ơi"
+
+
+def test_resolve_status() -> None:
+    assert resolve_status("answered", 0) == "low_confidence"
+    assert resolve_status("general", 0) == "general"
+    assert resolve_status("abc", 1) == "answered"
+    assert resolve_status(None, 0) == "low_confidence"
+    assert resolve_status("not_in_spec", 0) == "not_in_spec"
+    assert resolve_status("answered", 2) == "answered"
+    assert resolve_status("low_confidence", 3) == "answered"
