@@ -1,0 +1,76 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import { CITATION_GRANULARITY_NOTE } from "@/const/answer-status";
+import type { FinalEvent } from "@/interface/chat.interface";
+import { createSseParser } from "@/lib/sse";
+import { readFixture } from "@/test/fixtures";
+import { AssistantMessage } from "./AssistantMessage";
+
+const final = JSON.parse(
+  createSseParser()
+    .push(readFixture("chat-stream.sse"))
+    .find((f) => f.event === "final")!.data,
+) as FinalEvent;
+
+function renderFinal(over: Partial<Parameters<typeof AssistantMessage>[0]> = {}) {
+  return render(
+    <AssistantMessage
+      text={final.answer}
+      status={final.status}
+      citations={final.citations}
+      steps={[]}
+      streaming={false}
+      {...over}
+    />,
+  );
+}
+
+describe("AssistantMessage", () => {
+  it("shows the AI badge and the numbered citation list from F6", () => {
+    renderFinal();
+    expect(screen.getByText("AI")).toBeInTheDocument();
+    const items = screen.getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent("3.1. Nhiệm vụ 1: Chuẩn hoá biển số xe");
+    expect(items[0]).toHaveTextContent("phiên bản 1");
+    expect(screen.getAllByText(CITATION_GRANULARITY_NOTE).length).toBeGreaterThan(0);
+  });
+
+  it("opens the sheet with the full quote when [1] is pressed", async () => {
+    renderFinal();
+    await userEvent.click(screen.getAllByRole("button", { name: "[1]" })[0]);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/trả về đúng chuỗi/)).toBeInTheDocument();
+    expect(within(dialog).getByText(CITATION_GRANULARITY_NOTE)).toBeInTheDocument();
+  });
+
+  it("labels not_in_spec and general answers", () => {
+    const { unmount } = renderFinal({ status: "not_in_spec", citations: [] });
+    expect(screen.getByRole("alert")).toHaveTextContent("Đề không quy định điều này");
+    unmount();
+    renderFinal({ status: "general", citations: [] });
+    expect(screen.getByRole("alert")).toHaveTextContent("Kiến thức chung, không lấy từ đề");
+  });
+
+  it("has no Alert for an answered status", () => {
+    renderFinal();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("does not render script, img or javascript: links", () => {
+    const { container } = renderFinal({
+      text: "<script>alert(1)</script> [x](javascript:alert(1)) <img src=x onerror=alert(1)>",
+      citations: [],
+    });
+    expect(container.querySelector("script")).toBeNull();
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector('a[href^="javascript"]')).toBeNull();
+  });
+
+  it("shows known steps while streaming and ignores unknown ones", () => {
+    renderFinal({ streaming: true, steps: ["load_scope", "future_step"], text: "", citations: [] });
+    expect(screen.getByText("Đọc đề")).toBeInTheDocument();
+    expect(screen.queryByText("future_step")).not.toBeInTheDocument();
+  });
+});
