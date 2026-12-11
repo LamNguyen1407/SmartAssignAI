@@ -60,6 +60,7 @@ describe("ChatPanel", () => {
   it("shows the read-only alert for a legacy session", async () => {
     setup(session(), "given");
     expect(await screen.findByText(/Phiên cũ — chỉ xem/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Tạo phiên mới" })).toHaveAttribute("href", "/chat");
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 

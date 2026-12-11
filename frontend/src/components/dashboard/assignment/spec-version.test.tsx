@@ -183,13 +183,13 @@ describe("SpecPreviewDrawer", () => {
 
 describe("AssignmentActions", () => {
   it("disables opening and explains why when there is no confirmed spec", () => {
-    renderWith(<AssignmentActions assignment={{ ...f8, currentSpecId: null }} />);
+    renderWith(<AssignmentActions assignment={{ ...f8, status: "draft", currentSpecId: null }} />);
     expect(screen.getByRole("button", { name: "Mở cho sinh viên" })).toBeDisabled();
     expect(screen.getByText("Cần xác nhận một phiên bản đề trước khi mở.")).toBeInTheDocument();
   });
 
   it("enables opening when a spec is current", () => {
-    renderWith(<AssignmentActions assignment={{ ...f8, status: "draft" }} />);
+    renderWith(<AssignmentActions assignment={f8} />);
     expect(screen.getByRole("button", { name: "Mở cho sinh viên" })).toBeEnabled();
   });
 });

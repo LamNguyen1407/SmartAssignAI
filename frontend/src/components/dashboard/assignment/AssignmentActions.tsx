@@ -20,7 +20,7 @@ export function AssignmentActions({ assignment }: { assignment: AssignmentView }
       <Space>
         <Button
           type="primary"
-          disabled={noSpec || assignment.status === "open" || change.isPending}
+          disabled={noSpec || change.isPending}
           onClick={() => change.mutate("open")}
         >
           Mở cho sinh viên

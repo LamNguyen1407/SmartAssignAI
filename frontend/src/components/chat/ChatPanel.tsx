@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2Icon } from "lucide-react";
+import Link from "next/link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { ChatSession } from "@/interface/chat.interface";
@@ -59,8 +60,11 @@ export function ChatPanel({
   if (session && !session.assignmentId) {
     return (
       <Alert className="mx-auto max-w-3xl">
-        <AlertDescription>
+        <AlertDescription className="flex flex-col items-start gap-2">
           Phiên cũ — chỉ xem. Tạo phiên mới theo bài tập lớn để hỏi tiếp.
+          <Button asChild size="sm" variant="outline">
+            <Link href="/chat">Tạo phiên mới</Link>
+          </Button>
         </AlertDescription>
       </Alert>
     );

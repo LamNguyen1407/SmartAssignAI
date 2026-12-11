@@ -5,11 +5,14 @@ import { isAxiosError } from "axios";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { ChatThread } from "@/components/chat/ChatThread";
 import ChatSidebar from "@/components/chat/ChatSidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ChatMessageDto, ChatSession } from "@/interface/chat.interface";
+import { getErrorMessage } from "@/lib/api-error";
 import { chatKeys } from "@/services/chat.keys";
 import { fetchChatSessionById, getMessagesBySession } from "@/services/chat.service";
 import { consentKeys } from "@/services/consent.service";
@@ -50,6 +53,14 @@ export default function ChatDetailPage() {
   }, [consentError, queryClient]);
 
   const notFound = isAxiosError(session.error) && session.error.response?.status === 404;
+  const loadError = session.isError ? session : messages.isError ? messages : null;
+  const extraDisabledReason = session.isError
+    ? "Không tải được cuộc hội thoại."
+    : messages.isError
+      ? "Không tải được lịch sử hội thoại."
+      : session.isSuccess
+        ? null
+        : "Đang tải cuộc hội thoại…";
 
   return (
     <div className="flex h-[calc(100vh-80px)] gap-6 bg-[#F0F2F5] p-3 lg:p-5">
@@ -73,7 +84,21 @@ export default function ChatDetailPage() {
               </h2>
             </header>
             <div className="min-h-0 flex-1">
-              {messages.isPending || session.isPending ? (
+              {loadError ? (
+                <Alert variant="destructive" className="m-6 w-auto">
+                  <AlertDescription className="flex flex-col items-start gap-2">
+                    {getErrorMessage(loadError.error)}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void loadError.refetch()}
+                    >
+                      Thử lại
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              ) : messages.isPending || session.isPending ? (
                 <div className="flex flex-col gap-4 p-6">
                   <Skeleton className="h-10 w-1/2 self-end" />
                   <Skeleton className="h-24 w-2/3" />
@@ -89,7 +114,7 @@ export default function ChatDetailPage() {
             <div className="border-t p-4">
               <ChatPanel
                 session={session.data ?? null}
-                extraDisabledReason={session.isSuccess ? null : "Đang tải cuộc hội thoại…"}
+                extraDisabledReason={extraDisabledReason}
                 streaming={stream?.phase === "streaming"}
                 onSend={(q) => ask(id, q, settle)}
                 onStop={() => stop(id)}
