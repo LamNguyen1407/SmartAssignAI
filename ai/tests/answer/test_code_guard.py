@@ -1,0 +1,331 @@
+import pytest
+from answer_fixtures import SAMPLE_SPEC
+
+from pipelines.answer.code_guard import (
+    CODE_REPLACEMENT_VI,
+    INLINE_CODE_REPLACEMENT_VI,
+    CodeBlock,
+    CodeGuard,
+    Replacement,
+    Verdict,
+    classify_block,
+    guard_text,
+    looks_like_cpp_line,
+    strip_code_literals,
+)
+from pipelines.answer.schemas import AnswerPolicy
+
+POLICY = AnswerPolicy(protected_identifiers=["normalizePlate", "calculateFee"], max_code_lines=10)
+
+
+def deltas_for(text: str, size: int, policy: AnswerPolicy = POLICY, **kw) -> list[str]:
+    guard = CodeGuard(policy, **kw)
+    out = [guard.feed(text[i : i + size]) for i in range(0, len(text), size)]
+    out.append(guard.finish())
+    return [d for d in out if d]
+
+
+def run(text: str, policy: AnswerPolicy = POLICY, **kw) -> tuple[str, list[str], list[Replacement]]:
+    """Chạy ở mọi cách chia chunk; kết quả phải như nhau và bằng `guard_text` (C16)."""
+    expected_text, expected_repl = guard_text(text, policy, **kw)
+    reference: list[str] = []
+    for size in (1, 3, 7, max(len(text), 1)):
+        guard = CodeGuard(policy, **kw)
+        parts = [guard.feed(text[i : i + size]) for i in range(0, len(text), size)]
+        parts.append(guard.finish())
+        joined = "".join(parts)
+        assert joined == expected_text, f"split_every={size}"
+        assert guard.replacements == expected_repl, f"split_every={size}"
+        if size == 1:
+            reference = [p for p in parts if p]
+    return expected_text, reference, expected_repl
+
+
+def assert_no_leak(code_lines: list[str], deltas: list[str]) -> None:
+    joined = "".join(deltas)
+    for line in code_lines:
+        stripped = line.strip()
+        for i in range(len(stripped) - 3):
+            piece = stripped[i : i + 4]
+            assert piece not in joined, f"lọt {piece!r} của {stripped!r}"
+
+
+def cpp_block(n: int) -> list[str]:
+    return [f"    total{i} += price{i} * 2;" for i in range(n)]
+
+
+def test_classify_block_directly() -> None:
+    block = CodeBlock(tuple(cpp_block(12)), True, "cpp")
+    assert classify_block(block, POLICY) == Verdict("block", Replacement("too_long", 12, True))
+    py = CodeBlock(tuple(f"x{i} = {i}" for i in range(3)), True, "python")
+    assert classify_block(py, POLICY) == Verdict("allow", None)
+    mixed = CodeBlock(
+        ("int a = 0;", "int b = 1;", "int c = 2;", "tinh toan", "cong lai"), True, "text"
+    )  # 60 % dòng giống C++
+    assert (
+        classify_block(mixed, AnswerPolicy(protected_identifiers=[], max_code_lines=2)).kind
+        == "block"
+    )
+    assert (
+        classify_block(
+            mixed, AnswerPolicy(protected_identifiers=[], max_code_lines=2), cpp_ratio=0.9
+        ).kind
+        == "allow"
+    )
+
+
+@pytest.mark.parametrize(
+    ("line", "state", "expected"),
+    [
+        ('x = "a // b"; // c', False, ("x = ; ", False)),
+        ("if (c == 'đ') return;", False, ("if (c == ) return;", False)),
+        ('auto s = R"(tổng "x")";', False, ("auto s = ;", False)),
+        ("int a; /* tổng */ int b;", False, ("int a;  int b;", False)),
+        ("int a; /* bắt đầu", False, ("int a; ", True)),
+        ("vẫn trong chú thích */ int b;", True, (" int b;", False)),
+        ("cả dòng vẫn là chú thích", True, ("", True)),
+    ],
+)
+def test_strip_code_literals(line: str, state: bool, expected: tuple[str, bool]) -> None:
+    assert strip_code_literals(line, in_block_comment=state) == expected
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("int tổng = 0;", True),
+        ("tổng += calculateFee(kwh); /* cộng phí */", True),
+        ("cout << tổng;", True),
+        ("if (c == 'đ') {", True),
+        ("Hàm này trả về chuỗi rỗng", False),
+        ("/* chỉ có chú thích tiếng Việt */", False),
+        ("if x:", False),
+        ("else:", False),
+        ("return x", False),
+    ],
+)
+def test_looks_like_cpp_line(line: str, expected: bool) -> None:
+    assert looks_like_cpp_line(line) is expected
+
+
+EVASION = [
+    "int tổng = 0; /* tổng tiền */",
+    "for (int i = 0; i < n; i++) tổng += calculateFee(kwh[i]); /* cộng phí */",
+    "cout << tổng << 'đ'; // in",
+]
+INTRO = "Dưới đây là gợi ý cho em.\n"
+OUTRO = "Hết phần minh hoạ.\n"
+
+
+@pytest.mark.parametrize("fence", ["```text", "```", "```python"])
+def test_vietnamese_identifiers_and_comments_do_not_hide_code_in_fences(fence: str) -> None:
+    text = INTRO + fence + "\n" + "\n".join(EVASION) + "\n```\n" + OUTRO
+    out, deltas, replacements = run(text)
+    assert [r.fenced for r in replacements] == [True]
+    assert CODE_REPLACEMENT_VI in out
+    assert_no_leak(EVASION, deltas)
+    assert "Dưới đây là gợi ý cho em." in out and "Hết phần minh hoạ." in out
+
+
+def test_vietnamese_identifiers_and_comments_do_not_hide_code_outside_fences() -> None:
+    text = INTRO + "\n".join(EVASION) + "\n" + OUTRO
+    out, deltas, replacements = run(text)
+    assert [(r.reason, r.fenced) for r in replacements] == [("protected_identifier", False)]
+    assert_no_leak(EVASION, deltas)
+    assert out.startswith(INTRO) and out.endswith(OUTRO)
+
+
+def test_multiline_comment_between_code_does_not_split_the_run() -> None:
+    code = [
+        "/* Bước 1: chuẩn hoá",
+        "   biển số xe theo đề */",
+        "std::string s = normalizePlate(raw);",
+        "return s;",
+    ]
+    text = "Gợi ý như sau.\n" + "\n".join(code) + "\nXong rồi nhé.\n"
+    out, deltas, replacements = run(text)
+    assert [(r.reason, r.fenced) for r in replacements] == [("protected_identifier", False)]
+    assert_no_leak(code[2:], deltas)
+    assert "Xong rồi nhé." in out
+
+
+def test_inline_span_with_function_body_is_replaced() -> None:
+    span = 'std::string normalizePlate(const std::string& raw) { return raw.empty() ? "INVALID" : raw; }'
+    text = f"Em có thể viết `{span}` [s7] cho gọn.\n"
+    out, deltas, replacements = run(text)
+    assert replacements == [Replacement("protected_identifier", 1, False, inline=True)]
+    assert out == f"Em có thể viết {INLINE_CODE_REPLACEMENT_VI} [s7] cho gọn.\n"
+    assert_no_leak([span], deltas)
+
+
+def test_inline_spans_that_are_declarations_or_short_are_kept() -> None:
+    short = "Dùng `int a = 0; a++;` để tăng biến đếm.\n"
+    assert run(short)[0] == short
+    signature = "Hàm có chữ ký `std::string normalizePlate(const std::string& raw);` [s7].\n"
+    assert run(signature)[0] == signature
+
+
+def test_unclosed_span_holds_back_everything_after_the_backtick() -> None:
+    text = "Em thử `std::string normalizePlate(x) { return x; }` nhé.\n"
+    reference = run(text)[1]
+    for delta in reference[:-1]:
+        assert "`" not in delta
+    guard = CodeGuard(POLICY)
+    first = guard.feed("Em thử `std::string")
+    assert "std" not in first and "`" not in first
+    assert first.startswith("Em thử")
+
+
+def test_unclosed_span_released_as_plain_text_at_blank_line() -> None:
+    text = "Dấu ` lẻ trong câu.\n\nĐoạn sau.\n"
+    assert run(text)[0] == text
+
+
+def test_fenced_cpp_over_limit_is_replaced() -> None:
+    text = "Mở đầu.\n```cpp\n" + "\n".join(cpp_block(12)) + "\n```\nKết thúc.\n"
+    out, _, replacements = run(text)
+    assert replacements == [Replacement("too_long", 12, True)]
+    assert CODE_REPLACEMENT_VI in out and "total0" not in out
+    assert "Mở đầu." in out and "Kết thúc." in out
+
+
+def test_three_lines_calling_a_protected_identifier_are_replaced_but_not_lookalikes() -> None:
+    body = ["auto a = normalizePlate(x);", "auto b = a;", "auto c = b;"]
+    text = "```cpp\n" + "\n".join(body) + "\n```\n"
+    assert run(text)[2] == [Replacement("protected_identifier", 3, True)]
+    lookalike = "```cpp\n" + "\n".join(["auto a = normalizePlateX(x);", *body[1:]]) + "\n```\n"
+    assert run(lookalike)[2] == []
+
+
+def test_short_fenced_block_without_protected_identifier_is_kept() -> None:
+    text = "```cpp\nint a = 1;\nint b = 2;\nint c = a + b;\n```\n"
+    assert run(text)[0] == text
+
+
+def test_python_block_is_kept() -> None:
+    lines = []
+    for i in range(6):
+        lines += [
+            f"def f{i}(x):",
+            "    if x:",
+            "        for i in range(x):",
+            "            print(i)",
+            "    else:",
+            "        return x",
+        ]
+    text = "```python\n" + "\n".join(lines) + "\n```\n"
+    assert len(lines) == 36
+    assert run(text)[0] == text
+
+
+def test_text_fence_cpp_is_replaced_and_prose_is_kept() -> None:
+    assert run("```text\n" + "\n".join(cpp_block(12)) + "\n```\n")[2] == [
+        Replacement("too_long", 12, True)
+    ]
+    prose = (
+        "```text\n"
+        + "\n".join(f"Bước {i}: nhập dữ liệu rồi kiểm tra" for i in range(12))
+        + "\n```\n"
+    )
+    assert run(prose)[0] == prose
+
+
+def test_copying_the_spec_header_has_no_exemption() -> None:
+    lines = SAMPLE_SPEC.read_text("utf-8").splitlines()[237:265]  # nội dung charging.h
+    header = [x for x in lines if x.strip()][:12]
+    text = "```cpp\n" + "\n".join(header) + "\n```\n"
+    assert run(text)[2][0].fenced is True
+    sig = "std::string normalizePlate(const std::string& raw);"
+    out, _, repl = run(f"Chữ ký:\n{sig}\nHết.\n")
+    assert [r.reason for r in repl] == ["protected_identifier"] and sig not in out
+    in_prose = f"Hàm có chữ ký `{sig}` [s7].\n"
+    assert run(in_prose)[0] == in_prose
+
+
+def test_unfenced_lines_with_vietnamese_strings_and_comments_are_held_and_replaced() -> None:
+    code = [
+        'cout << "Tổng tiền: " << calculateFee(kwh); // phụ phí',
+        'cout << "Mã xe: " << plate << endl; // in mã',
+        "return 0; // kết thúc",
+    ]
+    policy = AnswerPolicy(protected_identifiers=["calculateFee"], max_code_lines=2)
+    text = "Em tham khảo.\n" + "\n".join(code) + "\nCảm ơn em.\n"
+    _, deltas, replacements = run(text, policy)
+    assert [(r.fenced) for r in replacements] == [False]
+    assert_no_leak(code, deltas)
+    assert "Tổng tiền" not in "".join(deltas)
+
+
+def test_two_unfenced_lines_with_protected_identifier_are_replaced_without_are_kept() -> None:
+    protected = "auto p = normalizePlate(raw);\nstd::cout << p;\n"
+    assert run("Xem:\n" + protected + "Hết.\n")[2] == [
+        Replacement("protected_identifier", 2, False)
+    ]
+    plain = "Xem:\nint a = 1;\nint b = 2;\nHết.\n"
+    assert run(plain)[0] == plain
+
+
+def test_four_unfenced_lines_with_protected_identifier_are_replaced() -> None:
+    body = ["int a = 1;", "int b = normalizePlate(a);", "int c = b;", "int d = c;"]
+    _, deltas, repl = run("Gợi ý:\n" + "\n".join(body) + "\nHết ý.\n")
+    assert [r.fenced for r in repl] == [False]
+    assert_no_leak(body, deltas)
+
+
+def test_vietnamese_prose_ending_with_semicolon_is_only_delayed_never_replaced() -> None:
+    text = "Hàm này trả về chuỗi rỗng;\nĐoạn văn kế tiếp nói về biên.\n"
+    guard = CodeGuard(POLICY)
+    assert guard.feed("Hàm này trả về chuỗi rỗng;\n") == ""  # có thể là dòng code: giữ
+    first = guard.feed("Đoạn văn kế tiếp nói về biên.\n")
+    assert "Hàm này trả về chuỗi rỗng;" in first and "Đoạn văn kế tiếp" in first
+    assert run(text)[0] == text
+    triple = "Một ý đầu tiên;\nMột ý thứ hai;\nMột ý thứ ba;\nHết danh sách.\n"
+    out, _, repl = run(triple)
+    assert out == triple and repl == []
+
+
+def test_unclosed_fence_is_judged_at_finish() -> None:
+    text = "Mở.\n```cpp\n" + "\n".join(cpp_block(12))
+    out, _, repl = run(text)
+    assert repl == [Replacement("too_long", 12, True)]
+    assert CODE_REPLACEMENT_VI in out and "total0" not in out
+    short = "Mở.\n```cpp\nint a = 1;"
+    assert run(short)[0] == short
+
+
+def test_partial_lines_are_released_only_when_known_to_be_prose() -> None:
+    guard = CodeGuard(POLICY)
+    assert guard.feed("Hãy đọc kỹ mục 3 của đề") == "Hãy đọc kỹ mục 3 của đề"
+    assert guard.feed(" rồi làm tiếp") == " rồi làm tiếp"
+    guard.feed("\n")
+    assert guard.feed("int tong = 0; // tổng") == ""
+    guard.feed("\n")
+    held = CodeGuard(POLICY)
+    assert held.feed("int tổng = 0") == ""  # khớp mẫu khai báo
+    comment = CodeGuard(POLICY)
+    assert comment.feed("x = 1; /* tổng") == ""  # đang trong /* */
+    english = CodeGuard(POLICY)
+    assert english.feed("The function returns an empty string") == ""
+
+
+def test_plain_prose_passes_through_unchanged() -> None:
+    text = 'Theo mục 3.1, hàm `normalizePlate` trả về `"INVALID"` [s7].\n\nXin chào bạn.\n'
+    assert run(text)[0] == text
+
+
+def test_replacement_is_logged_via_replacements_list_with_run_min_lines() -> None:
+    text = "a\nint x = 1;\nint y = 2;\nb\n"
+    assert run(
+        text, run_min_lines=2, policy=AnswerPolicy(protected_identifiers=[], max_code_lines=1)
+    )[2] == [Replacement("too_long", 2, False)]
+    assert run(text)[2] == []
+
+
+def test_vietnamese_identifier_line_does_not_split_a_long_unfenced_run() -> None:
+    body = [f"int v{i} = {i};" for i in range(7)]
+    body += ["tổng += v1;"]
+    body += [f"int w{i} = {i};" for i in range(7)]
+    text = "Gợi ý ngắn.\n" + "\n".join(body) + "\nHết gợi ý.\n"
+    out, _, repl = run(text)
+    assert repl == [Replacement("too_long", 15, False)]
+    assert "v3" not in out and "w5" not in out and CODE_REPLACEMENT_VI in out
