@@ -69,3 +69,37 @@ async def test_run_forever_stops_promptly(db) -> None:
     stop.set()
     await asyncio.wait_for(task, timeout=2)
     assert time.monotonic() - started < 2
+
+
+class FlakyClaimQueue:
+    def __init__(self, inner: JobQueue) -> None:
+        self._inner = inner
+        self.claims = 0
+
+    async def claim(self, **kwargs):
+        self.claims += 1
+        if self.claims == 1:
+            raise RuntimeError("transient mongo error")
+        return await self._inner.claim(**kwargs)
+
+
+async def test_run_forever_survives_an_exception_from_run_once(db) -> None:
+    base = make_deps(db)
+    flaky = FlakyClaimQueue(base.queue)
+    deps = IngestionDeps(
+        kb=base.kb,
+        queue=flaky,  # type: ignore[arg-type]
+        files=base.files,
+        embedder=base.embedder,
+        settings=make_settings(embed_batch_interval_s=0, worker_poll_s=0.05),
+        read=base.read,
+    )
+    stop = asyncio.Event()
+    task = asyncio.create_task(run_forever(deps, stop))
+    await asyncio.sleep(0.4)
+    assert not task.done(), "worker loop died on a transient error"
+    assert flaky.claims >= 2
+    started = time.monotonic()
+    stop.set()
+    await asyncio.wait_for(task, timeout=2)
+    assert time.monotonic() - started < 2

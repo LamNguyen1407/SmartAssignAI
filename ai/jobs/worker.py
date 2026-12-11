@@ -23,8 +23,12 @@ async def run_once(deps: IngestionDeps) -> bool:
 
 async def run_forever(deps: IngestionDeps, stop: asyncio.Event) -> None:
     while not stop.is_set():
-        if await run_once(deps):
-            continue
+        try:
+            if await run_once(deps):
+                continue
+        except Exception:
+            # lỗi thoáng qua (Mongo step-down, mạng): lease của job hết hạn rồi claim nhận lại (B5)
+            logger.exception("worker_loop_error", extra={"fields": {}})
         try:
             await asyncio.wait_for(stop.wait(), timeout=deps.settings.worker_poll_s)
         except TimeoutError:
