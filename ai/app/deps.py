@@ -7,8 +7,10 @@ from pymongo import AsyncMongoClient
 from pymongo.asynchronous.database import AsyncDatabase
 
 from app.settings import Settings
+from jobs.ingestion import FileSource, GridFsFileSource
 from jobs.queue import JobQueue
 from pipelines.kb.store import KbStore
+from pipelines.llm.embedding import Embedder, build_embedder
 
 
 @dataclass
@@ -18,6 +20,8 @@ class Deps:
     db: AsyncDatabase
     kb: KbStore
     queue: JobQueue
+    files: FileSource
+    embedder: Embedder
 
 
 async def build_deps(settings: Settings, *, create_indexes: bool = True) -> Deps:
@@ -31,6 +35,8 @@ async def build_deps(settings: Settings, *, create_indexes: bool = True) -> Deps
         queue=JobQueue(
             db, lease_s=settings.ingest_lease_s, max_attempts=settings.ingest_max_attempts
         ),
+        files=GridFsFileSource(db, settings.gridfs_bucket),
+        embedder=build_embedder(settings),
     )
     if create_indexes:
         try:

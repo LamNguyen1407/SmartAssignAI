@@ -1,0 +1,257 @@
+"""Pipeline nạp tài liệu: GridFS -> bộ đọc -> chunk -> embedding -> kho tri thức (B3)."""
+
+import asyncio
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Protocol
+
+from bson import ObjectId
+from gridfs import AsyncGridFSBucket
+from gridfs.errors import NoFile
+from pymongo.asynchronous.database import AsyncDatabase
+
+from app.logging import log_event
+from app.settings import Settings
+from jobs.queue import ClaimedJob, JobError, JobQueue
+from pipelines.kb.chunking import ChunkContext, build_chunks
+from pipelines.kb.identifiers import suggest_identifiers
+from pipelines.kb.store import KbChunk, KbDocument, KbPage, KbStore
+from pipelines.kb.tokens import estimate_tokens
+from pipelines.llm.embedding import Embedder
+from pipelines.llm.errors import ProviderError
+from pipelines.readers import (
+    ReaderError,
+    ReaderLimits,
+    ReadResult,
+    read_document_isolated,
+)
+from pipelines.readers.headings import section_no
+
+logger = logging.getLogger("ai.ingestion")
+
+MESSAGES = {
+    "no_text_layer": "PDF không có lớp chữ",
+    "encrypted": "Tệp được mã hoá",
+    "empty_document": "Tài liệu không có nội dung",
+    "parse_failed": "Không đọc được tệp",
+    "limit_exceeded": "Tệp vượt giới hạn cho phép",
+    "storage_not_found": "Không tìm thấy tệp đã tải lên",
+    "provider_unavailable": "Dịch vụ embedding không khả dụng",
+    "internal_error": "Lỗi nội bộ",
+}
+
+
+class StorageNotFound(Exception):
+    pass
+
+
+class FileTooLarge(Exception):
+    pass
+
+
+class FileSource(Protocol):
+    async def read(self, storage_id: str, *, max_bytes: int) -> bytes: ...
+
+
+class GridFsFileSource:
+    def __init__(self, db: AsyncDatabase, bucket_name: str) -> None:
+        self._bucket = AsyncGridFSBucket(db, bucket_name=bucket_name)
+
+    async def read(self, storage_id: str, *, max_bytes: int) -> bytes:
+        if not ObjectId.is_valid(storage_id):
+            raise StorageNotFound(storage_id)
+        try:
+            stream = await self._bucket.open_download_stream(ObjectId(storage_id))
+        except NoFile as err:
+            raise StorageNotFound(storage_id) from err
+        try:
+            if stream.length > max_bytes:
+                raise FileTooLarge(storage_id)
+            return await stream.read()
+        finally:
+            await stream.close()
+
+
+@dataclass(frozen=True)
+class IngestionDeps:
+    kb: KbStore
+    queue: JobQueue
+    files: FileSource
+    embedder: Embedder
+    settings: Settings
+    read: Callable[[str, bytes, ReaderLimits], ReadResult] = read_document_isolated
+
+
+class _LeaseLost(Exception):
+    """Worker mất lease (hết hạn, hoặc job bị huỷ): thoát im lặng, dọn phần của mình."""
+
+
+async def run_ingestion(claimed: ClaimedJob, deps: IngestionDeps) -> None:
+    job = claimed.job
+    document_id = job.document_id
+    assert document_id is not None  # job ingestion luôn gắn tài liệu
+    body = job.payload
+    settings = deps.settings
+    run_id = str(ObjectId())
+    prev = await deps.kb.get_document(document_id)
+    wrote = False
+    activated = False
+    completed = False
+
+    async def beat(stage: str) -> None:
+        if not await deps.queue.heartbeat(claimed, stage):
+            raise _LeaseLost
+
+    async def cleanup() -> None:
+        if activated:
+            await deps.kb.restore_active(document_id, run_id, prev)
+        if wrote:
+            await deps.kb.delete_run(document_id, run_id)
+
+    log_event(logger, "ingestion_started", jobId=job.job_id, documentId=document_id)
+    try:
+        await beat("reading")
+        data = await deps.files.read(body["storageId"], max_bytes=settings.spec_max_bytes)
+        result = await asyncio.to_thread(deps.read, body["format"], data, settings.reader_limits)
+        units = result.units
+
+        await beat("chunking")
+        spec_tokens = estimate_tokens(
+            "\n\n".join(u.text for u in units), settings.token_chars_per_token
+        )
+        warnings = [{"code": w.code, "count": w.count} for w in result.warnings]
+        if spec_tokens > settings.full_context_token_budget:
+            warnings.append({"code": "exceeds_full_context_budget", "count": spec_tokens})
+        context = ChunkContext(
+            course_name=body["context"]["courseName"],
+            assignment_title=body["context"]["assignmentTitle"],
+            version=body["version"],
+        )
+        drafts = build_chunks(units, context, settings.chunk_max_chars)
+        inputs = [f"{d.context_note}\n\n{d.text}" for d in drafts]
+
+        await beat("embedding")
+        vectors: list[list[float]] = []
+        step = settings.embed_batch_size
+        for start in range(0, len(inputs), step):
+            if start:
+                await asyncio.sleep(settings.embed_batch_interval_s)
+            vectors.extend(await deps.embedder.embed(inputs[start : start + step]))
+            await beat("embedding")
+        if len(vectors) != len(drafts):
+            raise ProviderError("embedding", "bad_embedding_response", retryable=False)
+
+        await beat("storing")
+        wrote = True
+        await deps.kb.insert_pages(
+            [
+                KbPage(
+                    document_id=document_id,
+                    run_id=run_id,
+                    order=i,
+                    ref=u.ref,
+                    page=u.page,
+                    section_path=u.section_path,
+                    section_no=section_no(u.section_path),
+                    text=u.text,
+                )
+                for i, u in enumerate(units)
+            ]
+        )
+        await deps.kb.insert_chunks(
+            [
+                KbChunk(
+                    document_id=document_id,
+                    assignment_id=body["assignmentId"],
+                    course_id=body["courseId"],
+                    kind="spec",
+                    version=body["version"],
+                    ref=d.ref,
+                    page=d.page,
+                    section_path=d.section_path,
+                    section_no=section_no(d.section_path),
+                    text=d.text,
+                    context_note=d.context_note,
+                    embedding=v,
+                    embedding_model=deps.embedder.model,
+                    run_id=run_id,
+                )
+                for d, v in zip(drafts, vectors, strict=True)
+            ]
+        )
+        await beat("storing")
+        document = KbDocument(
+            document_id=document_id,
+            assignment_id=body["assignmentId"],
+            course_id=body["courseId"],
+            version=body["version"],
+            format=body["format"],
+            active_run_id=run_id,
+            spec_tokens=spec_tokens,
+            unit_count=len(units),
+        )
+        expected = prev.active_run_id if prev else None
+        if not await deps.kb.activate(document, expected_run_id=expected):
+            await cleanup()
+            return
+        activated = True
+
+        outcome = {
+            "ingestRunId": run_id,
+            "unitCount": len(units),
+            "chunkCount": len(drafts),
+            "specTokens": spec_tokens,
+            "tokenEstimate": f"chars/{settings.token_chars_per_token:.1f}",
+            "outline": [
+                {
+                    "ref": u.ref,
+                    "page": u.page,
+                    "sectionPath": list(u.section_path),
+                    "sectionNo": section_no(u.section_path),
+                }
+                for u in units
+            ],
+            "warnings": warnings,
+            "suggestions": {"protectedIdentifiers": suggest_identifiers(units)},
+            "embeddingModel": deps.embedder.model,
+        }
+        if not await deps.queue.complete(claimed, outcome):
+            await cleanup()
+            return
+        completed = True
+    except _LeaseLost:
+        await cleanup()
+        return
+    except Exception as err:
+        if completed:
+            log_event(logger, "ingestion_post_complete_failed", jobId=job.job_id)
+            return
+        await cleanup()
+        error, retryable = _classify(err)
+        if error.code == "internal_error":
+            logger.exception("ingestion_internal_error jobId=%s", job.job_id)
+        await deps.queue.fail(claimed, error, retryable=retryable)
+        return
+
+    if prev is not None and prev.active_run_id != run_id:
+        try:
+            await deps.kb.delete_run(document_id, prev.active_run_id)
+        except Exception:
+            logger.exception("ingestion_old_run_cleanup_failed jobId=%s", job.job_id)
+    log_event(logger, "ingestion_done", jobId=job.job_id, chunkCount=len(drafts))
+
+
+def _classify(err: Exception) -> tuple[JobError, bool]:
+    def build(code: str) -> JobError:
+        return JobError(code, MESSAGES[code])
+
+    if isinstance(err, ReaderError):
+        return JobError(err.code, MESSAGES.get(err.code, MESSAGES["parse_failed"])), False
+    if isinstance(err, FileTooLarge):
+        return build("limit_exceeded"), False
+    if isinstance(err, StorageNotFound):
+        return build("storage_not_found"), False
+    if isinstance(err, ProviderError):
+        return build("provider_unavailable"), err.retryable
+    return build("internal_error"), True
