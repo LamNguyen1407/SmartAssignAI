@@ -1,6 +1,49 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import mongoose, { Document } from 'mongoose';
 
+export const SPEC_FORMATS = ['pdf', 'docx', 'md', 'txt'] as const;
+export const INGEST_STATUSES = [
+  'queued',
+  'running',
+  'ready',
+  'failed',
+] as const;
+export const DOCUMENT_KINDS = ['spec', 'starter', 'other'] as const;
+
+export type SpecFormat = (typeof SPEC_FORMATS)[number];
+export type IngestStatus = (typeof INGEST_STATUSES)[number];
+
+@Schema({ _id: false })
+export class IngestError {
+  @Prop() code: string;
+  @Prop() message: string;
+}
+
+@Schema({ _id: false })
+export class IngestWarning {
+  @Prop() code: string;
+  @Prop() count: number;
+}
+
+@Schema({ _id: false })
+export class OutlineItem {
+  @Prop() ref: string;
+  @Prop({ type: Number, default: null }) page: number | null;
+  @Prop({ type: [String], default: [] }) sectionPath: string[];
+  @Prop({ type: String, default: null }) sectionNo: string | null;
+}
+
+@Schema({ _id: false })
+export class IngestSummary {
+  @Prop() unitCount: number;
+  @Prop() specTokens: number;
+  @Prop() tokenEstimate: string;
+  @Prop({ type: [SchemaFactory.createForClass(OutlineItem)], default: [] })
+  outline: OutlineItem[];
+  @Prop({ type: [String], default: [] })
+  suggestedProtectedIdentifiers: string[];
+}
+
 @Schema({ timestamps: true })
 export class DocumentFile extends Document {
   @Prop({ required: true, type: mongoose.Types.ObjectId, ref: 'Course' })
@@ -18,12 +61,53 @@ export class DocumentFile extends Document {
   @Prop({ required: true })
   size: number; // bytes
 
+  // Người tải lên.
   @Prop({ type: mongoose.Schema.Types.ObjectId, required: true, ref: 'User' })
   userId: string;
 
-  // Optional → link tới ChatSession
-  // @Prop({ type: mongoose.Schema.Types.ObjectId, ref: 'ChatSession' })
-  // sessionId?: string;
+  // Các field dưới đây (v2) đều tuỳ chọn: tài liệu cũ vẫn hợp lệ.
+  @Prop({ type: mongoose.Schema.Types.ObjectId, ref: 'Assignment' })
+  assignmentId?: string;
+
+  @Prop({ enum: DOCUMENT_KINDS })
+  kind?: string;
+
+  @Prop({ enum: SPEC_FORMATS })
+  format?: SpecFormat;
+
+  @Prop({ type: Number, min: 1 })
+  version?: number;
+
+  // Ngôn ngữ của file chính.
+  @Prop({ enum: ['vi', 'en'], default: 'vi' })
+  language?: string;
+
+  // Id file trong GridFS (bucket documents).
+  @Prop()
+  storageId?: string;
+
+  @Prop({ enum: INGEST_STATUSES })
+  ingestStatus?: IngestStatus;
+
+  @Prop({ type: SchemaFactory.createForClass(IngestError), default: null })
+  ingestError?: IngestError | null;
+
+  @Prop({ type: [SchemaFactory.createForClass(IngestWarning)], default: [] })
+  ingestWarnings?: IngestWarning[];
+
+  @Prop()
+  ingestJobId?: string;
+
+  @Prop({ type: SchemaFactory.createForClass(IngestSummary), default: null })
+  ingestSummary?: IngestSummary | null;
 }
 
 export const DocumentFileSchema = SchemaFactory.createForClass(DocumentFile);
+// Mỗi bài có một dãy phiên bản cho mỗi loại tài liệu; chỉ áp cho tài liệu v2.
+DocumentFileSchema.index(
+  { assignmentId: 1, kind: 1, version: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { assignmentId: { $exists: true } },
+  },
+);

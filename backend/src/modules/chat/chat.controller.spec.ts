@@ -369,7 +369,12 @@ describe('ChatController (HTTP)', () => {
 
     it('trả 503 khi tóm tắt lịch sử dài thất bại', async () => {
       const longText = 'nội dung dài '.repeat(100);
-      for (const type of ['user', 'assistant']) {
+      // Tóm tắt dài hạn đọc từ tin thứ 12 trở đi (skip 11), nên cần đủ 13 tin
+      // để Mongo thật cũng trả về dữ liệu.
+      const seeded = Array.from({ length: 13 }, (_, i) =>
+        i % 2 === 0 ? 'user' : 'assistant',
+      );
+      for (const type of seeded) {
         messageModel.docs.push({
           _id: newId(),
           sessionId: ownSessionId,
@@ -397,7 +402,7 @@ describe('ChatController (HTTP)', () => {
 
       expect(res.body.message).toBe(LLM_UNAVAILABLE);
       expect(console.error).toHaveBeenCalledTimes(1);
-      expect(messageModel.docs).toHaveLength(2);
+      expect(messageModel.docs).toHaveLength(seeded.length);
     });
 
     it('trả 500 thay vì mã thành công khi gặp lỗi không lường trước', async () => {

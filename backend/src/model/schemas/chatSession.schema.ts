@@ -17,6 +17,14 @@ export class ChatSession {
   @Prop({ default: '' })
   summaryContext: string;
 
+  // Phiên hỏi đáp theo bài tập lớn (v2); phiên cũ không có.
+  @Prop({ type: mongoose.Schema.Types.ObjectId, ref: 'Assignment' })
+  assignmentId?: string;
+
+  // Tin cuối cùng đã được tóm tắt vào summaryContext.
+  @Prop({ type: mongoose.Schema.Types.ObjectId, ref: 'Message' })
+  summarizedUntil?: string;
+
   // Liên kết với 1 tài liệu đã embed (tách riêng)
   // @Prop({ type: mongoose.Schema.Types.ObjectId, ref: 'DocumentFile', default: null })
   // documentId: string | null;

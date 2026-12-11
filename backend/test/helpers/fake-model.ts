@@ -2,15 +2,52 @@ import { Types } from 'mongoose';
 
 type Doc = Record<string, any>;
 
+const compareValues = (a: any, b: any) => {
+  if (a === b) return 0;
+  if (a === undefined || a === null) return -1;
+  if (b === undefined || b === null) return 1;
+  if (a instanceof Date && b instanceof Date) {
+    return a.getTime() - b.getTime();
+  }
+  if (typeof a === 'number' && typeof b === 'number') return a < b ? -1 : 1;
+  const x = String(a);
+  const y = String(b);
+  return x < y ? -1 : x > y ? 1 : 0;
+};
+
 // Kết quả giả của một Mongoose Query: gọi chuỗi được và await/exec được.
+// sort/skip/limit áp dụng khi kết quả là mảng, theo nghĩa của MongoDB:
+// limit(0) = không giới hạn, skip(0) = không bỏ.
 export function query<T>(result: T) {
+  let current: any = result;
   const q: any = {
-    exec: () => Promise.resolve(result),
+    exec: () => Promise.resolve(current),
     then: (resolve: any, reject: any) =>
-      Promise.resolve(result).then(resolve, reject),
+      Promise.resolve(current).then(resolve, reject),
   };
-  for (const method of ['sort', 'skip', 'limit', 'populate', 'select']) {
-    q[method] = () => q;
+  q.sort = jest.fn((spec: Record<string, 1 | -1> = {}) => {
+    if (Array.isArray(current)) {
+      const keys = Object.entries(spec);
+      current = [...current].sort((a, b) => {
+        for (const [key, dir] of keys) {
+          const c = compareValues(a[key], b[key]);
+          if (c !== 0) return dir < 0 ? -c : c;
+        }
+        return 0;
+      });
+    }
+    return q;
+  });
+  q.skip = jest.fn((n: number) => {
+    if (Array.isArray(current) && n > 0) current = current.slice(n);
+    return q;
+  });
+  q.limit = jest.fn((n: number) => {
+    if (Array.isArray(current) && n > 0) current = current.slice(0, n);
+    return q;
+  });
+  for (const method of ['populate', 'select']) {
+    q[method] = jest.fn(() => q);
   }
   return q;
 }
@@ -43,10 +80,30 @@ const matchValue = (actual: any, expected: any) => {
   return Object.entries(expected).every(([op, arg]: [string, any]) => {
     if (op === '$gt') return actual > arg;
     if (op === '$gte') return actual >= arg;
+    if (op === '$lt') return actual < arg;
+    if (op === '$lte') return actual <= arg;
+    if (op === '$exists') return (actual !== undefined) === arg;
     if (op === '$ne') return !sameId(actual, arg);
     if (op === '$in') return arg.some((item: any) => sameId(actual, item));
     throw new Error(`fakeModel: unsupported operator ${op}`);
   });
+};
+
+// Chỉ hỗ trợ $set và $inc; không có toán tử thì coi như $set.
+const applyUpdate = (doc: Doc, update: Doc) => {
+  const hasOperator = Object.keys(update).some((k) => k.startsWith('$'));
+  if (!hasOperator) {
+    Object.assign(doc, update);
+    return;
+  }
+  for (const [op, fields] of Object.entries<any>(update)) {
+    if (op === '$set') Object.assign(doc, fields);
+    else if (op === '$inc') {
+      for (const [k, v] of Object.entries<number>(fields)) {
+        doc[k] = (doc[k] ?? 0) + v;
+      }
+    } else throw new Error(`fakeModel: unsupported update operator ${op}`);
+  }
 };
 
 const matches = (doc: Doc, filter: Doc = {}) =>
@@ -98,12 +155,33 @@ export function fakeModel(docs: Doc[] = []) {
     return query(doc ?? null);
   });
   Model.updateOne = jest.fn((filter, update, options) => {
-    const set = update.$set ?? update;
     const doc = docs.find((d) => matches(d, filter));
-    if (doc) Object.assign(doc, set);
-    else if (options?.upsert) docs.push({ ...filter, ...set });
-    return query({ acknowledged: true });
+    if (doc) {
+      applyUpdate(doc, update);
+      return query({ acknowledged: true, matchedCount: 1, modifiedCount: 1 });
+    }
+    if (options?.upsert) {
+      docs.push({ ...filter, ...(update.$set ?? update) });
+      return query({
+        acknowledged: true,
+        matchedCount: 0,
+        modifiedCount: 0,
+        upsertedCount: 1,
+      });
+    }
+    return query({ acknowledged: true, matchedCount: 0, modifiedCount: 0 });
   });
+  Model.findOneAndUpdate = jest.fn((filter, update, options) => {
+    if (invalidId(filter?._id)) return rejected(filter._id);
+    const doc = docs.find((d) => matches(d, filter));
+    if (!doc) return query(null);
+    const before = { ...doc };
+    applyUpdate(doc, update);
+    return query(options?.new ? doc : before);
+  });
+  Model.countDocuments = jest.fn((filter) =>
+    query(docs.filter((doc) => matches(doc, filter)).length),
+  );
   Model.findByIdAndDelete = jest.fn((id) =>
     invalidId(id)
       ? rejected(id)
@@ -118,7 +196,18 @@ export function fakeModel(docs: Doc[] = []) {
     return { ...doc, toObject: () => ({ ...doc }) };
   });
   Model.aggregate = jest.fn(() => query([]));
-  Model.insertMany = jest.fn(async (items: Doc[]) => items);
+  // Mongoose gán _id tăng dần theo thứ tự mảng và một createdAt chung cho cả lô.
+  Model.insertMany = jest.fn(async (items: Doc[]) => {
+    const createdAt = new Date();
+    const saved = items.map((item) => ({
+      _id: new Types.ObjectId().toHexString(),
+      createdAt,
+      updatedAt: createdAt,
+      ...item,
+    }));
+    docs.push(...saved);
+    return saved;
+  });
   return Model;
 }
 
