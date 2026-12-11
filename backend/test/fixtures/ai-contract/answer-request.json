@@ -1,0 +1,25 @@
+{
+  "requestId": "req-0001-sample",
+  "assignmentId": "665f00000000000000000201",
+  "specDocumentId": "665f00000000000000000101",
+  "question": "Hàm normalizePlate trả về gì khi biển số nhập vào không hợp lệ?",
+  "history": [
+    {
+      "id": "665f00000000000000000701",
+      "role": "user",
+      "content": "Bài có được include <vector> không?"
+    },
+    {
+      "id": "665f00000000000000000702",
+      "role": "assistant",
+      "content": "Không. Mục 5.3 chỉ cho include <iostream>, <fstream>, <string>, <cmath>, <iomanip> và \"charging.h\" [s19]."
+    }
+  ],
+  "historySummary": "",
+  "userRef": "3f9a1c0e5b7d2468ace013579bdf2468",
+  "policy": {
+    "protectedIdentifiers": ["normalizePlate", "calculateFee", "totalFeeByPlate"],
+    "maxCodeLines": 10
+  },
+  "modeOverride": null
+}

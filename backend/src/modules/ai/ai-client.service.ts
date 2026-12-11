@@ -1,11 +1,25 @@
 import { HttpService } from '@nestjs/axios';
 import { Inject, Injectable } from '@nestjs/common';
 import { isAxiosError } from 'axios';
+import { Readable } from 'stream';
 import { AI_SERVICE_CONFIG, AiServiceConfig } from 'src/config/ai-service';
-import { IngestionRequest, JobView } from './ai-contract';
+import {
+  AnswerEvent,
+  AnswerRequest,
+  IngestionRequest,
+  JobView,
+} from './ai-contract';
+import { SseParser } from './sse-parser';
 
 const QUERY_BATCH_SIZE = 100;
 const SAFE_CODE = /^[a-z][a-z0-9_]{0,63}$/;
+const ERROR_BODY_MAX_BYTES = 4096;
+const ANSWER_EVENTS = new Set(['step', 'delta', 'final', 'memory', 'error']);
+
+// Dòng sự kiện của câu trả lời; `abort()` huỷ request lên ai-api.
+export interface AnswerStream extends AsyncIterable<AnswerEvent> {
+  abort(): void;
+}
 
 // ai-api từ chối payload (400/422): tài liệu hay yêu cầu có lỗi, gửi lại vô ích.
 export class AiServiceRejectedError extends Error {
@@ -89,6 +103,142 @@ export class AiClientService {
     );
   }
 
+  // Resolve khi ai-api trả header 2xx. Timeout của axios tắt (nó là bộ đếm socket
+  // rảnh, sẽ cắt câu trả lời im lặng lâu, spike backend.md B10): tự đếm hai đồng
+  // hồ, tới header (`requestTimeoutMs`) và rảnh giữa các sự kiện có tên
+  // (`streamIdleTimeoutMs`, F10; ping `:` không reset).
+  async streamAnswer(
+    body: AnswerRequest,
+    requestId: string,
+  ): Promise<AnswerStream> {
+    const controller = new AbortController();
+    const headerTimer = setTimeout(
+      () => controller.abort(),
+      this.config.requestTimeoutMs,
+    );
+    let response;
+    try {
+      response = await this.http.axiosRef.request<Readable>({
+        method: 'post',
+        url: `${this.config.baseUrl}/v1/answers/stream`,
+        data: body,
+        responseType: 'stream',
+        signal: controller.signal,
+        timeout: 0,
+        validateStatus: () => true,
+        headers: {
+          Authorization: `Bearer ${this.config.token}`,
+          'X-Request-Id': requestId,
+          Accept: 'text/event-stream',
+        },
+      });
+    } catch (error) {
+      throw this.wrap(error);
+    } finally {
+      clearTimeout(headerTimer);
+    }
+    const upstream = response.data;
+    if (response.status < 200 || response.status >= 300) {
+      const code = await this.readErrorCode(upstream);
+      throw this.classify(response.status, code);
+    }
+    upstream.setEncoding('utf8'); // bắt buộc trước SseParser.push (spike B5)
+    return this.answerStream(upstream, controller);
+  }
+
+  private answerStream(
+    upstream: Readable,
+    controller: AbortController,
+  ): AnswerStream {
+    const idleMs = this.config.streamIdleTimeoutMs;
+    const wrap = (error: unknown) => this.wrap(error);
+    let aborted = false;
+    let idle = false;
+    return {
+      abort() {
+        aborted = true;
+        controller.abort();
+        upstream.destroy();
+      },
+      [Symbol.asyncIterator]: async function* () {
+        const parser = new SseParser();
+        let timer: NodeJS.Timeout | undefined;
+        const arm = () => {
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            idle = true;
+            controller.abort();
+            upstream.destroy();
+          }, idleMs);
+        };
+        arm();
+        try {
+          for await (const chunk of upstream) {
+            for (const frame of parser.push(chunk as string)) {
+              arm(); // sự kiện có tên (kể cả tên lạ) mới reset đồng hồ
+              if (!ANSWER_EVENTS.has(frame.event)) continue;
+              let data: unknown;
+              try {
+                data = JSON.parse(frame.data);
+              } catch {
+                data = undefined;
+              }
+              if (data === null || typeof data !== 'object') {
+                throw new AiServiceUnavailableError('unavailable', {
+                  axiosCode: 'bad_event',
+                });
+              }
+              // Thời gian bên nhận xử lý không tính vào đồng hồ rảnh.
+              clearTimeout(timer);
+              yield { event: frame.event, data } as AnswerEvent;
+              arm();
+            }
+          }
+          if (idle) {
+            throw new AiServiceUnavailableError('unavailable', {
+              axiosCode: 'idle_timeout',
+            });
+          }
+        } catch (error) {
+          if (aborted) return;
+          if (idle) {
+            throw new AiServiceUnavailableError('unavailable', {
+              axiosCode: 'idle_timeout',
+            });
+          }
+          if (error instanceof AiServiceUnavailableError) throw error;
+          throw wrap(error);
+        } finally {
+          clearTimeout(timer);
+          upstream.destroy();
+        }
+      },
+    };
+  }
+
+  // Đọc tối đa 4 KB thân lỗi, chỉ lấy `code`; bỏ phần còn lại.
+  private async readErrorCode(upstream: Readable): Promise<string | undefined> {
+    let text = '';
+    try {
+      for await (const chunk of upstream) {
+        text += chunk.toString();
+        if (text.length >= ERROR_BODY_MAX_BYTES) break;
+      }
+    } catch {
+      // thân lỗi hỏng: chỉ mất `code`
+    } finally {
+      upstream.destroy();
+    }
+    try {
+      const code = (JSON.parse(text) as { code?: unknown }).code;
+      return typeof code === 'string' && SAFE_CODE.test(code)
+        ? code
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   private async request<T>(
     method: 'post' | 'delete',
     path: string,
@@ -117,20 +267,26 @@ export class AiClientService {
       return new AiServiceUnavailableError('unavailable');
     }
     const status = error.response?.status;
+    const code = (error.response?.data as { code?: unknown } | undefined)?.code;
+    return this.classify(
+      status,
+      typeof code === 'string' && SAFE_CODE.test(code) ? code : undefined,
+      error.code,
+    );
+  }
+
+  // E13 (M1e): 400/422 ai-api từ chối payload; 401/403/404 sai cấu hình; còn lại không dùng được.
+  private classify(
+    status: number | undefined,
+    code: string | undefined,
+    axiosCode?: string,
+  ): Error {
     if (status === 400 || status === 422) {
-      const code = (error.response?.data as { code?: unknown } | undefined)
-        ?.code;
-      return new AiServiceRejectedError(
-        status,
-        typeof code === 'string' && SAFE_CODE.test(code) ? code : 'unknown',
-      );
+      return new AiServiceRejectedError(status, code ?? 'unknown');
     }
     if (status === 401 || status === 403 || status === 404) {
       return new AiServiceUnavailableError('misconfigured', { status });
     }
-    return new AiServiceUnavailableError('unavailable', {
-      status,
-      axiosCode: error.code,
-    });
+    return new AiServiceUnavailableError('unavailable', { status, axiosCode });
   }
 }

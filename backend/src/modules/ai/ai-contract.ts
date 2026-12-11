@@ -52,3 +52,96 @@ export interface JobView {
   createdAt: string;
   updatedAt: string;
 }
+
+// Kiểu TS của hợp đồng K5-K6 (POST /v1/answers/stream).
+export interface AnswerHistoryItem {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface AnswerRequest {
+  requestId: string;
+  assignmentId: string;
+  specDocumentId: string;
+  question: string;
+  history: AnswerHistoryItem[];
+  historySummary: string;
+  userRef: string;
+  policy: { protectedIdentifiers: string[]; maxCodeLines: number };
+  modeOverride: null | 'full_context' | 'retrieval';
+}
+
+export interface Citation {
+  documentId: string;
+  version: number;
+  ref: string;
+  page: number | null;
+  section: string;
+  sectionNo: string | null;
+  quote: string;
+  kind: 'spec' | 'faq';
+}
+
+export interface AnswerUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  thinkingTokens: number;
+  llmCalls: number;
+  model: string;
+  provider: string;
+}
+
+export interface AnswerChecks {
+  citationsDropped: number;
+  codeBlocksReplaced: number;
+}
+
+export type AnswerStatusValue =
+  | 'answered'
+  | 'general'
+  | 'not_in_spec'
+  | 'declined_code'
+  | 'out_of_scope'
+  | 'low_confidence';
+
+// Field lạ của mốc sau đi theo `final` nguyên vẹn (luật "chỉ thêm", K1).
+export interface FinalPayload {
+  status: AnswerStatusValue;
+  answer: string;
+  citations: Citation[];
+  mode: 'full_context' | 'retrieval';
+  usage: AnswerUsage;
+  traceId: string | null;
+  suggestedTitle: string | null;
+  checks: AnswerChecks;
+  [extra: string]: unknown;
+}
+
+export interface MemoryPayload {
+  historySummary: string;
+  summarizedUntil: string;
+  usage: AnswerUsage;
+}
+
+export interface ErrorPayload {
+  code: string;
+  message: string;
+  retryable: boolean;
+}
+
+export interface StepPayload {
+  name: string;
+}
+
+export interface DeltaPayload {
+  text: string;
+}
+
+export type AnswerEvent =
+  | { event: 'step'; data: StepPayload }
+  | { event: 'delta'; data: DeltaPayload }
+  | { event: 'final'; data: FinalPayload }
+  | { event: 'memory'; data: MemoryPayload }
+  | { event: 'error'; data: ErrorPayload };

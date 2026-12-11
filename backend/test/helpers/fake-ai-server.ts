@@ -7,6 +7,10 @@ export interface RecordedRequest {
   headers: http.IncomingHttpHeaders;
   body: string;
   json: any;
+  // true khi client đóng kết nối trước khi response kết thúc (res close + !writableFinished,
+  // không dùng req: spike backend.md B6).
+  clientClosed: boolean;
+  closed: Promise<void>;
 }
 
 export type FakeAiHandler = (
@@ -33,14 +37,35 @@ export async function startFakeAiServer(handler: FakeAiHandler): Promise<{
       } catch {
         json = undefined;
       }
+      let markClosed!: () => void;
       const recorded: RecordedRequest = {
         method: req.method ?? '',
         url: req.url ?? '',
         headers: req.headers,
         body,
         json,
+        clientClosed: false,
+        closed: new Promise<void>((resolve) => (markClosed = resolve)),
       };
+      res.on('close', () => {
+        if (!res.writableFinished) {
+          recorded.clientClosed = true;
+          markClosed();
+        }
+      });
       requests.push(recorded);
+      // Như ai-api thật (K5): requestId trong body phải bằng header X-Request-Id.
+      if (
+        recorded.method === 'POST' &&
+        recorded.url === '/v1/answers/stream' &&
+        recorded.json?.requestId !== req.headers['x-request-id']
+      ) {
+        sendJson(res, 422, {
+          code: 'invalid_request',
+          message: 'requestId: value_error',
+        });
+        return;
+      }
       Promise.resolve(handler(recorded, res)).catch(() => {
         if (!res.headersSent) res.writeHead(500);
         res.end();
@@ -72,3 +97,33 @@ export const sendJson = (
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(body === undefined ? undefined : JSON.stringify(body));
 };
+
+export const sleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+export const sseHeaders = (res: http.ServerResponse) => {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+  res.flushHeaders();
+};
+
+// Ghi `text` theo từng đoạn `chunkBytes` byte (cắt được giữa ký tự UTF-8), cách nhau `delayMs`.
+export async function writeChunks(
+  res: http.ServerResponse,
+  text: string,
+  {
+    chunkBytes = 0,
+    delayMs = 0,
+  }: { chunkBytes?: number; delayMs?: number } = {},
+): Promise<void> {
+  const bytes = Buffer.from(text, 'utf8');
+  const size = chunkBytes > 0 ? chunkBytes : bytes.length;
+  for (let i = 0; i < bytes.length; i += size) {
+    if (res.destroyed) return;
+    res.write(bytes.subarray(i, i + size));
+    if (delayMs > 0) await sleep(delayMs);
+  }
+}
+
+// Một khung SSE theo dạng FastAPI/ai-api gửi.
+export const sseFrame = (event: string, data: unknown) =>
+  `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
