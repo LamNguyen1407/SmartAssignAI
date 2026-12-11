@@ -19,6 +19,7 @@ import { JwtStrategy } from '../strategies/jwt.strategy';
 import { AssignmentAccess, AssignmentManageGuard } from './assignment-access';
 import { AssignmentController } from './assignment.controller';
 import { AssignmentService } from './assignment.service';
+import { SpecVersionService } from './spec-version.service';
 
 const VIEW_KEYS = [
   'courseId',
@@ -89,6 +90,8 @@ describe('AssignmentController (HTTP)', () => {
         AssignmentService,
         AssignmentAccess,
         AssignmentManageGuard,
+        // Route spec-versions được kiểm ở spec-version.controller.spec.ts.
+        { provide: SpecVersionService, useValue: {} },
         JwtStrategy,
         { provide: getModelToken(Assignment.name), useValue: assignmentModel },
         {

@@ -1,0 +1,45 @@
+{
+  "documentId": "665f00000000000000000101",
+  "version": 1,
+  "format": "pdf",
+  "filename": "spec.pdf",
+  "size": 48213,
+  "language": "vi",
+  "ingestStatus": "ready",
+  "ingestError": null,
+  "ingestWarnings": [
+    {
+      "code": "tables",
+      "count": 1
+    }
+  ],
+  "ingestSummary": {
+    "unitCount": 3,
+    "specTokens": 2950,
+    "tokenEstimate": "chars/3.0",
+    "outline": [
+      {
+        "ref": "p1",
+        "page": 1,
+        "sectionPath": ["1. Chuẩn đầu ra"],
+        "sectionNo": "1"
+      },
+      {
+        "ref": "p2",
+        "page": 2,
+        "sectionPath": ["3. Nhiệm vụ", "3.1. Nhiệm vụ 1: Chuẩn hoá biển số xe"],
+        "sectionNo": "3.1"
+      },
+      {
+        "ref": "p3",
+        "page": 3,
+        "sectionPath": ["3. Nhiệm vụ", "3.2. Nhiệm vụ 2: Tính tiền một phiên sạc"],
+        "sectionNo": "3.2"
+      }
+    ],
+    "suggestedProtectedIdentifiers": ["normalizePlate", "calculateFee", "totalFeeByPlate"]
+  },
+  "isCurrent": true,
+  "createdAt": "2026-12-11T08:00:00.000Z",
+  "protectedIdentifiers": ["normalizePlate", "calculateFee"]
+}

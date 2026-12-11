@@ -1,27 +1,39 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
   Param,
   Patch,
   Post,
   Query,
   Req,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { Roles } from 'src/common/decorators/roles.decorator';
 import { RolesGuard } from 'src/common/guards/roles.guard';
+import { RequestWithId } from 'src/common/request-id.middleware';
+import { ConfirmSpecDto } from 'src/model/dtos/assignment/confirmSpec.dto';
 import { CreateAssignmentDto } from 'src/model/dtos/assignment/createAssignment.dto';
 import { ListAssignmentsQueryDto } from 'src/model/dtos/assignment/listAssignments.dto';
 import { UpdateAssignmentDto } from 'src/model/dtos/assignment/updateAssignment.dto';
+import { UploadSpecDto } from 'src/model/dtos/assignment/uploadSpec.dto';
 import { Role } from 'src/model/schemas/user.schema';
 import { AuthJwtGuard } from '../guards/jwt.guard';
 import { AssignmentManageGuard } from './assignment-access';
 import { AssignmentService } from './assignment.service';
+import { SpecVersionService } from './spec-version.service';
 
 @Controller('assignments')
 export class AssignmentController {
-  constructor(private readonly assignmentService: AssignmentService) {}
+  constructor(
+    private readonly assignmentService: AssignmentService,
+    private readonly specVersions: SpecVersionService,
+  ) {}
 
   @UseGuards(AuthJwtGuard)
   @Get()
@@ -47,5 +59,76 @@ export class AssignmentController {
   @Patch(':id')
   update(@Req() req, @Body() dto: UpdateAssignmentDto) {
     return this.assignmentService.update(req.user, req.assignment, dto);
+  }
+
+  // Guard (vai trò, quyền trên bài) chạy trước interceptor của multer: người không
+  // có quyền không đẩy được file vào bộ nhớ.
+  @UseGuards(AuthJwtGuard, RolesGuard, AssignmentManageGuard)
+  @Roles(Role.LECTURE, Role.ADMIN)
+  @UseInterceptors(FileInterceptor('file'))
+  @Post(':id/spec-versions')
+  uploadSpec(
+    @Req() req: RequestWithId & { user; assignment },
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body() dto: UploadSpecDto,
+  ) {
+    return this.specVersions.upload(
+      req.user,
+      req.assignment,
+      file,
+      dto,
+      req.requestId,
+    );
+  }
+
+  @UseGuards(AuthJwtGuard, RolesGuard, AssignmentManageGuard)
+  @Roles(Role.LECTURE, Role.ADMIN)
+  @Get(':id/spec-versions')
+  listSpecs(@Req() req: RequestWithId & { assignment }) {
+    return this.specVersions.list(req.assignment, req.requestId);
+  }
+
+  @UseGuards(AuthJwtGuard, RolesGuard, AssignmentManageGuard)
+  @Roles(Role.LECTURE, Role.ADMIN)
+  @Get(':id/spec-versions/:documentId')
+  getSpec(
+    @Req() req: RequestWithId & { assignment },
+    @Param('documentId') documentId: string,
+  ) {
+    return this.specVersions.get(req.assignment, documentId, req.requestId);
+  }
+
+  @UseGuards(AuthJwtGuard, RolesGuard, AssignmentManageGuard)
+  @Roles(Role.LECTURE, Role.ADMIN)
+  @HttpCode(200)
+  @Post(':id/spec-versions/:documentId/confirm')
+  confirmSpec(
+    @Req() req: { assignment },
+    @Param('documentId') documentId: string,
+    @Body() dto: ConfirmSpecDto,
+  ) {
+    return this.specVersions.confirm(req.assignment, documentId, dto);
+  }
+
+  @UseGuards(AuthJwtGuard, RolesGuard, AssignmentManageGuard)
+  @Roles(Role.LECTURE, Role.ADMIN)
+  @HttpCode(200)
+  @Post(':id/spec-versions/:documentId/retry')
+  retrySpec(
+    @Req() req: RequestWithId & { assignment },
+    @Param('documentId') documentId: string,
+  ) {
+    return this.specVersions.retry(req.assignment, documentId, req.requestId);
+  }
+
+  @UseGuards(AuthJwtGuard, RolesGuard, AssignmentManageGuard)
+  @Roles(Role.LECTURE, Role.ADMIN)
+  @HttpCode(204)
+  @Delete(':id/spec-versions/:documentId')
+  removeSpec(
+    @Req() req: RequestWithId & { assignment },
+    @Param('documentId') documentId: string,
+  ) {
+    return this.specVersions.remove(req.assignment, documentId, req.requestId);
   }
 }

@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { MulterModule } from '@nestjs/platform-express';
+import { AI_SERVICE_CONFIG, AiServiceConfig } from 'src/config/ai-service';
 import {
   Assignment,
   AssignmentSchema,
@@ -15,6 +17,7 @@ import { StorageModule } from '../storage/storage.module';
 import { AssignmentAccess, AssignmentManageGuard } from './assignment-access';
 import { AssignmentController } from './assignment.controller';
 import { AssignmentService } from './assignment.service';
+import { SpecVersionService, specUploadLimits } from './spec-version.service';
 
 @Module({
   imports: [
@@ -24,11 +27,24 @@ import { AssignmentService } from './assignment.service';
       { name: User.name, schema: UserSchema },
       { name: DocumentFile.name, schema: DocumentFileSchema },
     ]),
+    // FileInterceptor trộn tuỳ chọn của module này (giới hạn kích thước, số file, số field).
+    MulterModule.registerAsync({
+      imports: [AiModule],
+      inject: [AI_SERVICE_CONFIG],
+      useFactory: (config: AiServiceConfig) => ({
+        limits: specUploadLimits(config),
+      }),
+    }),
     AiModule,
     StorageModule,
   ],
   controllers: [AssignmentController],
-  providers: [AssignmentService, AssignmentAccess, AssignmentManageGuard],
+  providers: [
+    AssignmentService,
+    AssignmentAccess,
+    AssignmentManageGuard,
+    SpecVersionService,
+  ],
   // M1f import AssignmentModule để có AssignmentAccess và AiClientService.
   exports: [AssignmentAccess, AiModule],
 })

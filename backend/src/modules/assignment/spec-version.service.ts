@@ -1,0 +1,581 @@
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model, isObjectIdOrHexString } from 'mongoose';
+import { apiError } from 'src/common/api-error';
+import { AiServiceConfig } from 'src/config/ai-service';
+import { ConfirmSpecDto } from 'src/model/dtos/assignment/confirmSpec.dto';
+import { UploadSpecDto } from 'src/model/dtos/assignment/uploadSpec.dto';
+import {
+  Assignment,
+  AssignmentDocument,
+} from 'src/model/schemas/assignment.schema';
+import { Course, CourseDocument } from 'src/model/schemas/course.schema';
+import { DocumentFile, SpecFormat } from 'src/model/schemas/document.schema';
+import {
+  AiClientService,
+  AiServiceRejectedError,
+  AiServiceUnavailableError,
+} from '../ai/ai-client.service';
+import { IngestionRequest, JobView } from '../ai/ai-contract';
+import { FileStorage } from '../storage/file-storage';
+import { AuthUser } from './assignment-access';
+import { AssignmentService } from './assignment.service';
+import { detectSpecFormat } from './spec-format';
+
+const MIMETYPES: Record<SpecFormat, string> = {
+  pdf: 'application/pdf',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  md: 'text/markdown',
+  txt: 'text/plain',
+};
+
+// Lỗi tạm thời của ai-api: giảng viên được bấm "Thử lại" (E14). Lỗi của chính file thì không.
+const RETRYABLE_ERRORS = new Set([
+  'provider_unavailable',
+  'attempts_exhausted',
+  'internal_error',
+]);
+
+const truncate = (text: string, max: number) =>
+  Array.from(text).slice(0, max).join('');
+
+// multer 2.0.2 (bản do @nestjs/platform-express ghim) giải mã tên file theo latin1;
+// trình duyệt gửi UTF-8 nên tên tiếng Việt thành mojibake. `defParamCharset` bị bỏ qua.
+function decodeFilename(name: string): string {
+  if (/[^\u0000-ÿ]/.test(name)) return name;
+  const decoded = Buffer.from(name, 'latin1').toString('utf8');
+  return decoded.includes('�') ? name : decoded;
+}
+
+// "Tối đa SPEC_MAX_BYTES": busboy coi file đúng bằng giới hạn là vượt, nên cộng 1.
+export function specUploadLimits(
+  config: Pick<AiServiceConfig, 'specMaxBytes'>,
+) {
+  return {
+    fileSize: config.specMaxBytes + 1,
+    files: 1,
+    fields: 2,
+    fieldSize: 1024,
+  };
+}
+
+// Giới hạn độ dài của K2 đếm theo code point (cùng cách với `max_length` của Pydantic).
+export function buildIngestionRequest(
+  doc: {
+    documentId: string;
+    assignmentId: string;
+    courseId: string;
+    storageId: string;
+    version: number;
+    format: SpecFormat;
+    filename: string;
+    language: string;
+  },
+  ctx: { courseName: string; assignmentTitle: string },
+): IngestionRequest {
+  return {
+    kind: 'spec',
+    documentId: doc.documentId,
+    assignmentId: doc.assignmentId,
+    courseId: doc.courseId,
+    storageId: doc.storageId,
+    version: doc.version,
+    format: doc.format,
+    filename: truncate(doc.filename, 255),
+    language: doc.language as 'vi' | 'en',
+    context: {
+      courseName: truncate(ctx.courseName, 200),
+      assignmentTitle: truncate(ctx.assignmentTitle, 200),
+    },
+  };
+}
+
+export interface SpecVersionView {
+  documentId: string;
+  version: number;
+  format: string;
+  filename: string;
+  size: number;
+  language: string;
+  ingestStatus: string;
+  ingestError: { code: string; message: string } | null;
+  ingestWarnings: { code: string; count: number }[];
+  ingestSummary: {
+    unitCount: number;
+    specTokens: number;
+    tokenEstimate: string;
+    outline: {
+      ref: string;
+      page: number | null;
+      sectionPath: string[];
+      sectionNo: string | null;
+    }[];
+    suggestedProtectedIdentifiers: string[];
+  } | null;
+  isCurrent: boolean;
+  createdAt: Date;
+}
+
+type SendResult =
+  | { kind: 'sent'; jobId: string }
+  | { kind: 'rejected' }
+  | { kind: 'unavailable' };
+
+interface IngestContext {
+  courseName: string;
+  assignmentTitle: string;
+}
+
+@Injectable()
+export class SpecVersionService {
+  private readonly logger = new Logger(SpecVersionService.name);
+
+  constructor(
+    @InjectModel(Assignment.name)
+    private readonly assignmentModel: Model<AssignmentDocument>,
+    @InjectModel(Course.name)
+    private readonly courseModel: Model<CourseDocument>,
+    @InjectModel(DocumentFile.name)
+    private readonly fileModel: Model<DocumentFile>,
+    private readonly storage: FileStorage,
+    private readonly ai: AiClientService,
+    private readonly assignments: AssignmentService,
+  ) {}
+
+  // Lọc theo assignmentId và kind: documentId của bài khác (hay không phải đề) → 404 (IDOR).
+  async findSpecVersion(
+    assignmentId: string,
+    documentId: string,
+  ): Promise<DocumentFile> {
+    const doc = isObjectIdOrHexString(documentId)
+      ? await this.fileModel
+          .findOne({ _id: documentId, assignmentId, kind: 'spec' })
+          .exec()
+      : null;
+    if (!doc) throw new NotFoundException('Spec version not found');
+    return doc;
+  }
+
+  async upload(
+    user: AuthUser,
+    assignment: AssignmentDocument,
+    file: Express.Multer.File | undefined,
+    dto: UploadSpecDto,
+    requestId: string,
+  ): Promise<SpecVersionView> {
+    if (!file) throw new BadRequestException('Thiếu file đề (field "file")');
+    const filename = decodeFilename(file.originalname);
+    const format = detectSpecFormat(filename, file.buffer);
+    if (!format) {
+      throw apiError(
+        'unsupported_format',
+        'Chỉ nhận .pdf, .docx, .md, .txt và nội dung phải khớp với đuôi file',
+      );
+    }
+
+    // $inc nguyên tử: hai lần tải đồng thời nhận hai số phiên bản khác nhau.
+    const bumped = await this.assignmentModel
+      .findOneAndUpdate(
+        { _id: assignment._id },
+        { $inc: { specVersionSeq: 1 } },
+        { new: true },
+      )
+      .exec();
+    if (!bumped) throw new NotFoundException('Assignment not found');
+    const version = bumped.specVersionSeq;
+
+    const storageId = await this.storage.save(filename, file.buffer, {
+      assignmentId: String(assignment._id),
+      version: String(version),
+    });
+    let doc: DocumentFile;
+    try {
+      doc = await this.fileModel.create({
+        courseId: assignment.courseId,
+        filename,
+        url: '',
+        mimetype: MIMETYPES[format],
+        size: file.size,
+        userId: user.userId,
+        assignmentId: String(assignment._id),
+        kind: 'spec',
+        format,
+        version,
+        language: dto.language ?? 'vi',
+        storageId,
+        ingestStatus: 'queued',
+      });
+    } catch (error) {
+      await this.storage.delete(storageId).catch(() => {
+        this.logger.warn(
+          `Không xoá được file GridFS mồ côi storageId=${storageId}`,
+        );
+      });
+      throw error;
+    }
+
+    const ctx = await this.context(assignment);
+    await this.submitNew(doc, assignment, ctx, requestId);
+    const fresh = await this.fileModel.findById(doc._id).exec();
+    return this.toView(fresh ?? doc, assignment);
+  }
+
+  async list(
+    assignment: AssignmentDocument,
+    requestId: string,
+  ): Promise<SpecVersionView[]> {
+    const find = () =>
+      this.fileModel
+        .find({ assignmentId: String(assignment._id), kind: 'spec' })
+        .sort({ version: -1 })
+        .exec();
+    let docs = await find();
+    if (await this.syncIngestion(assignment, docs, requestId)) {
+      docs = await find();
+    }
+    return docs.map((doc) => this.toView(doc, assignment));
+  }
+
+  async get(
+    assignment: AssignmentDocument,
+    documentId: string,
+    requestId: string,
+  ): Promise<SpecVersionView & { protectedIdentifiers: string[] }> {
+    let doc = await this.findSpecVersion(String(assignment._id), documentId);
+    if (await this.syncIngestion(assignment, [doc], requestId)) {
+      doc = await this.findSpecVersion(String(assignment._id), documentId);
+    }
+    return {
+      ...this.toView(doc, assignment),
+      // Danh sách đang áp dụng của bài, không phải của riêng phiên bản (K7).
+      protectedIdentifiers: [...assignment.protectedIdentifiers],
+    };
+  }
+
+  async confirm(
+    assignment: AssignmentDocument,
+    documentId: string,
+    dto: ConfirmSpecDto,
+  ) {
+    const doc = await this.findSpecVersion(String(assignment._id), documentId);
+    if (doc.ingestStatus !== 'ready') {
+      throw apiError(
+        'spec_not_ready',
+        'Phiên bản đề chưa nạp xong nên chưa thể xác nhận',
+      );
+    }
+    const updated = await this.assignmentModel
+      .findByIdAndUpdate(
+        assignment._id,
+        {
+          currentSpecId: doc._id,
+          protectedIdentifiers: dto.protectedIdentifiers,
+        },
+        { new: true },
+      )
+      .exec();
+    if (!updated) throw new NotFoundException('Assignment not found');
+    return this.assignments.toViewWithCourse(updated);
+  }
+
+  async retry(
+    assignment: AssignmentDocument,
+    documentId: string,
+    requestId: string,
+  ): Promise<SpecVersionView> {
+    const doc = await this.findSpecVersion(String(assignment._id), documentId);
+    if (
+      doc.ingestStatus !== 'failed' ||
+      !RETRYABLE_ERRORS.has(doc.ingestError?.code)
+    ) {
+      throw apiError(
+        'spec_not_retryable',
+        'Lỗi này thuộc về chính file đề, hãy tải một bản khác',
+      );
+    }
+    const ctx = await this.context(assignment);
+    const result = await this.send(doc, assignment, ctx, requestId);
+    if (result.kind === 'unavailable') {
+      throw apiError(
+        'ai_unavailable',
+        'Dịch vụ AI tạm thời không dùng được, thử lại sau',
+      );
+    }
+    if (result.kind === 'sent') {
+      await this.fileModel
+        .updateOne(
+          { _id: doc._id, ingestStatus: 'failed' },
+          {
+            $set: {
+              ingestStatus: 'queued',
+              ingestError: null,
+              ingestJobId: result.jobId,
+            },
+          },
+        )
+        .exec();
+    }
+    const fresh = await this.findSpecVersion(
+      String(assignment._id),
+      documentId,
+    );
+    return this.toView(fresh, assignment);
+  }
+
+  async remove(
+    assignment: AssignmentDocument,
+    documentId: string,
+    requestId: string,
+  ): Promise<void> {
+    const doc = await this.findSpecVersion(String(assignment._id), documentId);
+    if (
+      assignment.currentSpecId &&
+      String(assignment.currentSpecId) === String(doc._id)
+    ) {
+      throw apiError(
+        'spec_is_current',
+        'Đây là phiên bản đang áp dụng, hãy xác nhận một phiên bản khác trước',
+      );
+    }
+    // ai-api trước: DELETE idempotent, nên lỗi giữa chừng thì bấm xoá lại được.
+    try {
+      await this.ai.deleteDocument(String(doc._id), requestId);
+    } catch (error) {
+      this.logAiError(error, requestId, String(doc._id));
+      throw apiError(
+        'ai_unavailable',
+        'Dịch vụ AI tạm thời không dùng được, chưa xoá gì cả',
+      );
+    }
+    if (doc.storageId) await this.storage.delete(doc.storageId);
+    await this.fileModel.findByIdAndDelete(doc._id).exec();
+  }
+
+  // ---- gửi job nạp -------------------------------------------------------
+
+  private async context(assignment: Assignment): Promise<IngestContext> {
+    const course = await this.courseModel.findById(assignment.courseId).exec();
+    return {
+      courseName: course?.name ?? 'Không rõ',
+      assignmentTitle: assignment.title,
+    };
+  }
+
+  // Gửi job; mọi lỗi của ai-api đã được log và phân loại, lỗi lạ thì ném tiếp.
+  private async send(
+    doc: DocumentFile,
+    assignment: Assignment,
+    ctx: IngestContext,
+    requestId: string,
+  ): Promise<SendResult> {
+    try {
+      const { jobId } = await this.ai.createIngestion(
+        buildIngestionRequest(
+          {
+            documentId: String(doc._id),
+            assignmentId: String(assignment['_id']),
+            courseId: String(doc.courseId),
+            storageId: doc.storageId,
+            version: doc.version,
+            format: doc.format,
+            filename: doc.filename,
+            language: doc.language,
+          },
+          ctx,
+        ),
+        requestId,
+      );
+      return { kind: 'sent', jobId };
+    } catch (error) {
+      this.logAiError(error, requestId, String(doc._id));
+      if (error instanceof AiServiceRejectedError) {
+        await this.fileModel
+          .updateOne(
+            { _id: doc._id },
+            {
+              $set: {
+                ingestStatus: 'failed',
+                ingestError: {
+                  code: 'internal_error',
+                  message: `ai-api từ chối yêu cầu nạp (${error.status} ${error.code})`,
+                },
+              },
+            },
+          )
+          .exec();
+        return { kind: 'rejected' };
+      }
+      return { kind: 'unavailable' };
+    }
+  }
+
+  // Bản `queued` chưa có job: gửi (lần đầu lúc tải lên, hoặc gửi lại ở E4).
+  private async submitNew(
+    doc: DocumentFile,
+    assignment: Assignment,
+    ctx: IngestContext,
+    requestId: string,
+  ): Promise<void> {
+    const result = await this.send(doc, assignment, ctx, requestId);
+    if (result.kind === 'sent') {
+      await this.fileModel
+        .updateOne(
+          { _id: doc._id, ingestStatus: 'queued' },
+          { $set: { ingestJobId: result.jobId } },
+        )
+        .exec();
+    }
+  }
+
+  // ---- theo dõi trạng thái (E4): kéo từ ai-api khi dashboard đọc --------
+
+  // Trả true nếu có bản đang chờ (có thể đã đổi trong DB, cần đọc lại).
+  private async syncIngestion(
+    assignment: AssignmentDocument,
+    docs: DocumentFile[],
+    requestId: string,
+  ): Promise<boolean> {
+    const pending = docs.filter(
+      (d) => d.ingestStatus === 'queued' || d.ingestStatus === 'running',
+    );
+    if (pending.length === 0) return false;
+
+    const withJob = pending.filter((d) => d.ingestJobId);
+    const withoutJob = pending.filter(
+      (d) => !d.ingestJobId && d.ingestStatus === 'queued',
+    );
+    if (withoutJob.length > 0) {
+      const ctx = await this.context(assignment);
+      for (const doc of withoutJob) {
+        await this.submitNew(doc, assignment, ctx, requestId);
+      }
+    }
+    if (withJob.length === 0) return true;
+
+    let jobs: JobView[];
+    try {
+      jobs = await this.ai.queryJobs(
+        withJob.map((d) => d.ingestJobId),
+        requestId,
+      );
+    } catch (error) {
+      this.logAiError(error, requestId, 'jobs/query');
+      return true; // trả dữ liệu đang có, không 500
+    }
+    const byId = new Map(jobs.map((j) => [j.jobId, j]));
+    for (const doc of withJob) {
+      const job = byId.get(doc.ingestJobId);
+      if (job && (!job.documentId || job.documentId === String(doc._id))) {
+        await this.applyJob(doc, job);
+      }
+    }
+    return true;
+  }
+
+  // Ánh xạ job (K3) sang phiên bản đề (K7); chỉ ghi khi trạng thái cũ còn nguyên.
+  private async applyJob(doc: DocumentFile, job: JobView): Promise<void> {
+    const from = doc.ingestStatus;
+    let set: Record<string, unknown>;
+    if (job.status === 'queued' || job.status === 'running') {
+      if (job.status === from) return;
+      set = { ingestStatus: job.status };
+    } else if (job.status === 'succeeded') {
+      const result = job.result;
+      if (!result) return;
+      set = {
+        ingestStatus: 'ready',
+        ingestError: null,
+        ingestWarnings: (result.warnings ?? []).map((w) => ({
+          code: w.code,
+          count: w.count,
+        })),
+        ingestSummary: {
+          unitCount: result.unitCount,
+          specTokens: result.specTokens,
+          tokenEstimate: result.tokenEstimate,
+          outline: (result.outline ?? []).map((o) => ({
+            ref: o.ref,
+            page: o.page,
+            sectionPath: [...o.sectionPath],
+            sectionNo: o.sectionNo,
+          })),
+          suggestedProtectedIdentifiers:
+            result.suggestions?.protectedIdentifiers ?? [],
+        },
+      };
+    } else if (job.status === 'failed') {
+      set = {
+        ingestStatus: 'failed',
+        ingestError: {
+          code: job.error?.code ?? 'internal_error',
+          message: job.error?.message ?? '',
+        },
+      };
+    } else {
+      return;
+    }
+    await this.fileModel
+      .updateOne({ _id: doc._id, ingestStatus: from }, { $set: set })
+      .exec();
+  }
+
+  // Log chỉ kèm reason/status/requestId/documentId; không bao giờ token hay lỗi axios.
+  private logAiError(error: unknown, requestId: string, documentId: string) {
+    if (error instanceof AiServiceUnavailableError) {
+      const line = `ai-api reason=${error.reason} status=${error.status ?? '-'} requestId=${requestId} documentId=${documentId}`;
+      if (error.reason === 'misconfigured') this.logger.error(line);
+      else this.logger.warn(line);
+    } else if (error instanceof AiServiceRejectedError) {
+      this.logger.warn(
+        `ai-api rejected status=${error.status} code=${error.code} requestId=${requestId} documentId=${documentId}`,
+      );
+    } else {
+      throw error;
+    }
+  }
+
+  private toView(doc: DocumentFile, assignment: Assignment): SpecVersionView {
+    const summary = doc.ingestSummary;
+    return {
+      documentId: String(doc._id),
+      version: doc.version,
+      format: doc.format,
+      filename: doc.filename,
+      size: doc.size,
+      language: doc.language,
+      ingestStatus: doc.ingestStatus,
+      ingestError: doc.ingestError
+        ? { code: doc.ingestError.code, message: doc.ingestError.message }
+        : null,
+      ingestWarnings: (doc.ingestWarnings ?? []).map((w) => ({
+        code: w.code,
+        count: w.count,
+      })),
+      ingestSummary: summary
+        ? {
+            unitCount: summary.unitCount,
+            specTokens: summary.specTokens,
+            tokenEstimate: summary.tokenEstimate,
+            outline: (summary.outline ?? []).map((o) => ({
+              ref: o.ref,
+              page: o.page,
+              sectionPath: [...o.sectionPath],
+              sectionNo: o.sectionNo,
+            })),
+            suggestedProtectedIdentifiers: [
+              ...(summary.suggestedProtectedIdentifiers ?? []),
+            ],
+          }
+        : null,
+      isCurrent:
+        !!assignment.currentSpecId &&
+        String(assignment.currentSpecId) === String(doc._id),
+      createdAt: (doc as DocumentFile & { createdAt: Date }).createdAt,
+    };
+  }
+}
