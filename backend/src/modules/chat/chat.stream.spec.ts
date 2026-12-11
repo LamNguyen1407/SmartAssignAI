@@ -150,11 +150,6 @@ describe('POST /chat/sessions/:id/messages/stream', () => {
     } = {},
   ) {
     process.env.JWT_SECRET = TEST_JWT_SECRET;
-    process.env.GROQ_API_KEY = 'test-key';
-    process.env.GROQ_MODEL_LARGE = 'groq-large-test';
-    process.env.GROQ_MODEL_SMALL = 'groq-small-test';
-    process.env.GEMINI_MODEL_LIGHT = 'gemini-light-test';
-    process.env.GEMINI_MODEL_ANSWER = 'gemini-answer-test';
     ai = await startFakeAiServer((req, res) => aiHandler(req, res));
     assignmentModel = fakeModel(opts.assignments ?? [assignmentSeed()]);
     sessionModel = fakeModel(

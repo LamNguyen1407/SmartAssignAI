@@ -1,6 +1,5 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { HttpService } from '@nestjs/axios';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import * as cookieParser from 'cookie-parser';
@@ -49,12 +48,6 @@ describe('Chat sessions for an assignment (HTTP)', () => {
 
   beforeEach(async () => {
     process.env.JWT_SECRET = TEST_JWT_SECRET;
-    // ChatService (code cũ) dựng client Groq và đọc tên model khi khởi tạo; không gọi mạng.
-    process.env.GROQ_API_KEY = 'test-key';
-    process.env.GROQ_MODEL_LARGE = 'groq-large-test';
-    process.env.GROQ_MODEL_SMALL = 'groq-small-test';
-    process.env.GEMINI_MODEL_LIGHT = 'gemini-light-test';
-    process.env.GEMINI_MODEL_ANSWER = 'gemini-answer-test';
     sessionModel = fakeModel([
       { _id: oldSessionId, userId: student.userId, courseId, title: 'Cũ' },
     ]);
@@ -66,7 +59,6 @@ describe('Chat sessions for an assignment (HTTP)', () => {
         AssignmentAccess,
         { provide: ChatStreamService, useValue: {} },
         JwtStrategy,
-        { provide: HttpService, useValue: {} },
         {
           provide: getModelToken(Assignment.name),
           useValue: fakeModel([
