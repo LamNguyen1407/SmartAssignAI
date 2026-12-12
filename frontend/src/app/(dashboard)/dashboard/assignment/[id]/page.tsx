@@ -81,6 +81,7 @@ export default function AssignmentDetailPage() {
           <SpecVersionTable
             assignmentId={id}
             versions={versions.data ?? []}
+            loading={versions.isPending}
             onPreview={setPreviewId}
           />
         )}

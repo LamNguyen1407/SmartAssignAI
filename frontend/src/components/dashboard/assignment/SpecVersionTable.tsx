@@ -30,10 +30,12 @@ export function specVersionsRefetchInterval(
 export function SpecVersionTable({
   assignmentId,
   versions,
+  loading,
   onPreview,
 }: {
   assignmentId: string;
   versions: SpecVersionView[];
+  loading: boolean;
   onPreview: (documentId: string) => void;
 }) {
   const queryClient = useQueryClient();
@@ -145,8 +147,12 @@ export function SpecVersionTable({
         rowKey="documentId"
         columns={columns}
         dataSource={versions}
+        loading={loading}
         pagination={false}
-        locale={{ emptyText: "Chưa có phiên bản đề nào. Tải tệp đề lên để bắt đầu." }}
+        // antd shows emptyText under the spinner when dataSource is [], so hide it while loading.
+        locale={{
+          emptyText: loading ? null : "Chưa có phiên bản đề nào. Tải tệp đề lên để bắt đầu.",
+        }}
       />
     </div>
   );

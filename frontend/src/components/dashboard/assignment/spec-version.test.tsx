@@ -1,10 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import axiosClient from "@/config/axios.config";
-import type { AssignmentView, SpecVersionDetail } from "@/interface/assignment.interface";
+import type {
+  AssignmentView,
+  SpecVersionDetail,
+  SpecVersionView,
+} from "@/interface/assignment.interface";
 import { ApiError } from "@/lib/api-error";
 import * as assignments from "@/services/assignment.service";
 import { readJsonFixture } from "@/test/fixtures";
@@ -60,10 +64,20 @@ describe("specVersionsRefetchInterval (G12)", () => {
 
 describe("SpecVersionTable", () => {
   it("shows the empty sentence", () => {
-    renderWith(<SpecVersionTable assignmentId="a1" versions={[]} onPreview={() => {}} />);
+    renderWith(<SpecVersionTable assignmentId="a1" versions={[]} loading={false} onPreview={() => {}} />);
     expect(
       screen.getByText("Chưa có phiên bản đề nào. Tải tệp đề lên để bắt đầu."),
     ).toBeInTheDocument();
+  });
+
+  it("shows a spinner and not the empty sentence while the first load is pending", () => {
+    const { container } = renderWith(
+      <SpecVersionTable assignmentId="a1" versions={[]} loading onPreview={() => {}} />,
+    );
+    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(
+      screen.queryByText("Chưa có phiên bản đề nào. Tải tệp đề lên để bắt đầu."),
+    ).not.toBeInTheDocument();
   });
 
   it("explains a file error and has no retry button", () => {
@@ -73,7 +87,7 @@ describe("SpecVersionTable", () => {
       ingestError: { code: "no_text_layer", message: "raw" },
       ingestSummary: null,
     };
-    renderWith(<SpecVersionTable assignmentId="a1" versions={[failed]} onPreview={() => {}} />);
+    renderWith(<SpecVersionTable assignmentId="a1" versions={[failed]} loading={false} onPreview={() => {}} />);
     expect(screen.getByText(/PDF không có lớp chữ/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Thử lại" })).not.toBeInTheDocument();
   });
@@ -86,14 +100,14 @@ describe("SpecVersionTable", () => {
       ingestError: { code: "provider_unavailable", message: "raw" },
       ingestSummary: null,
     };
-    renderWith(<SpecVersionTable assignmentId="a1" versions={[failed]} onPreview={() => {}} />);
+    renderWith(<SpecVersionTable assignmentId="a1" versions={[failed]} loading={false} onPreview={() => {}} />);
     await userEvent.click(screen.getByRole("button", { name: "Thử lại" }));
     expect(retry).toHaveBeenCalledTimes(1);
     expect(retry).toHaveBeenCalledWith("a1", f7.documentId);
   });
 
   it("marks the current version", () => {
-    renderWith(<SpecVersionTable assignmentId="a1" versions={[f7]} onPreview={() => {}} />);
+    renderWith(<SpecVersionTable assignmentId="a1" versions={[f7]} loading={false} onPreview={() => {}} />);
     expect(screen.getByText("Đang dùng")).toBeInTheDocument();
     expect(screen.getByText("Sẵn sàng")).toBeInTheDocument();
   });
@@ -107,7 +121,7 @@ describe("SpecVersionTable", () => {
         { code: "tables", count: 3 },
       ],
     };
-    renderWith(<SpecVersionTable assignmentId="a1" versions={[v]} onPreview={() => {}} />);
+    renderWith(<SpecVersionTable assignmentId="a1" versions={[v]} loading={false} onPreview={() => {}} />);
     expect(
       screen.getByText("Đề không có tiêu đề rõ ràng nên trích dẫn chỉ tới đoạn."),
     ).toBeInTheDocument();
@@ -153,6 +167,27 @@ describe("SpecUpload", () => {
       applyAccept: false,
     });
     expect(await screen.findByText(/Định dạng tệp không được hỗ trợ/)).toBeInTheDocument();
+  });
+
+  it("says the upload is running, then names the uploaded file", async () => {
+    consent("2026-12-11T00:00:00Z");
+    let finish: (v: SpecVersionView) => void = () => {};
+    vi.spyOn(assignments, "uploadSpecVersion").mockImplementation(
+      () =>
+        new Promise<SpecVersionView>((r) => {
+          finish = r;
+        }),
+    );
+    const { container } = renderWith(<SpecUpload assignmentId="a1" />);
+    await screen.findByText("Chọn tệp đề");
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    await userEvent.upload(input, new File(["x"], "de.pdf", { type: "application/pdf" }), {
+      applyAccept: false,
+    });
+    expect(await screen.findByText("Đang tải lên…")).toBeInTheDocument();
+    await act(async () => finish(f7));
+    expect(await screen.findByText(/Đã tải lên “de\.pdf”/)).toBeInTheDocument();
+    expect(screen.queryByText("Đang tải lên…")).not.toBeInTheDocument();
   });
 
   it("rejects a .pptx locally without calling the server", async () => {

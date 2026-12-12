@@ -1,8 +1,8 @@
 "use client";
 
-import { InboxOutlined } from "@ant-design/icons";
+import { InboxOutlined, LoadingOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Radio, Space, Upload } from "antd";
+import { Alert, Button, Radio, Space, Spin, Upload } from "antd";
 import { useState } from "react";
 import { LlmConsentCard } from "@/components/chat/LlmConsentCard";
 import { ApiError, API_ERROR_MESSAGES, getErrorMessage } from "@/lib/api-error";
@@ -108,6 +108,19 @@ export function SpecUpload({ assignmentId }: { assignmentId: string }) {
           <p className="ant-upload-text">Chọn tệp đề</p>
           <p className="ant-upload-hint">PDF, DOCX, MD hoặc TXT, tối đa 10 MB.</p>
         </Upload.Dragger>
+        <div role="status" className="text-sm">
+          {upload.isPending && (
+            <Space>
+              <Spin size="small" indicator={<LoadingOutlined spin />} />
+              Đang tải lên…
+            </Space>
+          )}
+          {upload.isSuccess && (
+            <span className="text-green-700">
+              Đã tải lên “{upload.variables.name}”. Trạng thái nạp đề hiện ở bảng bên dưới.
+            </span>
+          )}
+        </div>
       </Space>
     );
   }
