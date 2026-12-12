@@ -48,7 +48,8 @@ export function resolveAiServiceConfig(
     baseUrl: env.AI_SERVICE_URL?.trim() || 'http://localhost:8100',
     token: secret('AI_SERVICE_TOKEN'),
     requestTimeoutMs: int('AI_REQUEST_TIMEOUT_MS', 10000, 1),
-    streamIdleTimeoutMs: int('AI_STREAM_IDLE_TIMEOUT_MS', 60000, 1),
+    // Phải lớn hơn ANSWER_DEADLINE_S (90 s) của ai: ai có thể im lặng tới hạn của nó.
+    streamIdleTimeoutMs: int('AI_STREAM_IDLE_TIMEOUT_MS', 100000, 1),
     specMaxBytes: int('SPEC_MAX_BYTES', 10485760, 1),
     chatMaxCodeLines: int('CHAT_MAX_CODE_LINES', 10, 1, 200),
     chatHistoryMaxMessages: int('CHAT_HISTORY_MAX_MESSAGES', 40, 1, 40),

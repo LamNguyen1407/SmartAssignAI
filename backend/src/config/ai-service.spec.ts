@@ -12,7 +12,8 @@ describe('resolveAiServiceConfig', () => {
       baseUrl: 'http://localhost:8100',
       token: 'T'.repeat(32),
       requestTimeoutMs: 10000,
-      streamIdleTimeoutMs: 60000,
+      // Lớn hơn ANSWER_DEADLINE_S (90 s) của ai: ai có thể im lặng tới hạn của nó.
+      streamIdleTimeoutMs: 100000,
       specMaxBytes: 10485760,
       chatMaxCodeLines: 10,
       chatHistoryMaxMessages: 40,
