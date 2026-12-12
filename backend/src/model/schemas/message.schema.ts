@@ -76,3 +76,5 @@ export class Message {
 }
 
 export const MessageSchema = SchemaFactory.createForClass(Message);
+// Lịch sử gửi ai và get-messages đều lọc theo phiên, sort {createdAt: -1, _id: -1}.
+MessageSchema.index({ sessionId: 1, createdAt: -1, _id: -1 });

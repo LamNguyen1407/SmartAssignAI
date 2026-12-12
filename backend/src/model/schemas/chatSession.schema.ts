@@ -31,6 +31,8 @@ export class ChatSession {
 }
 
 export const ChatSessionSchema = SchemaFactory.createForClass(ChatSession);
+// Danh sách phiên của một người, mới nhất trước.
+ChatSessionSchema.index({ userId: 1, createdAt: -1 });
 
 // ChatSessionSchema.pre('findOneAndDelete', async function (next) {
 //   try {

@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { AssignmentSchema } from './assignment.schema';
+import { ChatSessionSchema } from './chatSession.schema';
 import { DocumentFileSchema } from './document.schema';
 import { MessageSchema } from './message.schema';
 
@@ -126,5 +127,23 @@ describe('Message schema', () => {
       citations: [citation({ sectionNo: null })],
     });
     expect(nullDoc.validateSync()).toBeUndefined();
+  });
+});
+
+// Khoá so theo JSON để giữ thứ tự: index ghép phụ thuộc thứ tự khoá.
+const indexKeys = (schema: mongoose.Schema) =>
+  schema.indexes().map(([fields]) => JSON.stringify(fields));
+
+describe('chat indexes', () => {
+  it('indexes messages by session in the order history and get-messages sort', () => {
+    expect(indexKeys(MessageSchema)).toContain(
+      JSON.stringify({ sessionId: 1, createdAt: -1, _id: -1 }),
+    );
+  });
+
+  it('indexes sessions by user, newest first', () => {
+    expect(indexKeys(ChatSessionSchema)).toContain(
+      JSON.stringify({ userId: 1, createdAt: -1 }),
+    );
   });
 });
