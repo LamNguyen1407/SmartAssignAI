@@ -46,7 +46,6 @@
 | Không có test runner | `18fbd9e` (Vitest + RTL, `npm test`); E2E Playwright ở `e2e/` gốc repo (M1i) |
 | Refresh token không chống race | `afcc9f3` (`src/lib/refresh.ts`: một promise refresh dùng chung) |
 | URL backend hardcode, bỏ qua `axiosClient` | `9e9ecf2` (`course.service.ts` dùng `axiosClient`, xoá `app/chatbot`), `afcc9f3` (`chat.service.ts` bỏ URL hardcode) |
-
 | Route `/chatbot` không nằm trong `protectedRoutes` | `9e9ecf2` (xoá `app/chatbot`) |
 | `any` ở handler chat, khối code chết hàng trăm dòng trong hai page chat, `components/chat/ChatPage.tsx` | `952c55b` (viết lại hai page chat), `9e9ecf2` (xoá `ChatPage.tsx`) |
 | Ghi chú "`tsc`/`build` chưa chạy, baseline chưa biết" | `node_modules` đã cài; `npx tsc --noEmit` và `npm run build` nằm trong lệnh verify của `CLAUDE.md` và chạy ở mỗi mốc M1 |
