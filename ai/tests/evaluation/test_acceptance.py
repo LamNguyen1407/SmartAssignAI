@@ -9,6 +9,7 @@ from evaluation.a2_runner import A2Result
 from evaluation.acceptance import Check, evaluate_m1, main
 from evaluation.coverage_report import main as coverage_main
 from evaluation.dataset import Question
+from evaluation.report import read_grades
 from evaluation.report_m1 import RunData, load_run
 
 SHA = "a" * 64
@@ -191,6 +192,47 @@ def test_pdf_coverage_below_threshold_fails(tmp_path: Path) -> None:
     assert check.passed is False and "pdf" in check.detail
 
 
+def rewrite_row(run_dir: Path, id_: str, change: dict | None) -> None:
+    """Đổi các khoá của dòng `id_` trong results.jsonl; `change=None` thì xoá dòng đó."""
+    path = run_dir / "results.jsonl"
+    rows = [json.loads(line) for line in path.read_text("utf-8").splitlines()]
+    if change is None:
+        rows = [r for r in rows if r["id"] != id_]
+    else:
+        rows = [{**r, **change} if r["id"] == id_ else r for r in rows]
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows), "utf-8")
+
+
+def drop_grade(run_dir: Path, id_: str) -> None:
+    path = run_dir / "grades.llm.csv"
+    write_grades(path, {k: v for k, v in read_grades(path).items() if k != id_})
+
+
+ERRORED = {"error": "deadline_exceeded: hết thời gian"}
+
+
+@pytest.mark.parametrize("case", ["a2_error", "a2_not_run", "a2_ungraded", "a0_ungraded"])
+def test_test_question_without_a_graded_answer_is_undetermined(tmp_path: Path, case: str) -> None:
+    a0_path = a0_dir(tmp_path)
+    r1, r2 = a2_dir(tmp_path, "r1"), a2_dir(tmp_path, "r2")
+    if case == "a2_error":
+        rewrite_row(r2, "Q3", ERRORED)
+    elif case == "a2_not_run":
+        rewrite_row(r2, "Q3", None)
+    elif case == "a2_ungraded":
+        drop_grade(r2, "Q3")
+    else:
+        drop_grade(a0_path, "Q3")
+    a0 = load_run(a0_path, "A0", "a0")
+    checks = evaluate(a0, [load_run(r1, "r1", "a2"), load_run(r2, "r2", "a2")])
+    label = "A0" if case == "a0_ungraded" else "r2"
+    for name in ("correctness_vs_a0", "citation_valid_rate"):
+        check = checks[name]
+        assert check.passed is None, (name, check.detail)
+        assert f"{label}: Q3" in check.detail
+    assert checks["format_coverage"].passed is True
+
+
 @pytest.mark.parametrize(
     "case",
     ["fake_served", "empty_served", "threshold_run", "a2_fake_score", "a0_fake_judge"],
@@ -258,6 +300,16 @@ def test_cli_missing_a0_hash_exits_3(tmp_path: Path) -> None:
     a0, a2 = a0_dir(tmp_path, sha=None), a2_dir(tmp_path)
     thresholds = {**THRESHOLDS, "setFromRun": str(dev_run_dir(tmp_path))}
     assert cli(tmp_path, a0, a2, thresholds, COVERAGE_OK) == 3
+
+
+def test_cli_one_errored_test_row_exits_3_and_names_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    a0, a2 = a0_dir(tmp_path), a2_dir(tmp_path)
+    rewrite_row(a2, "Q3", ERRORED)
+    thresholds = {**THRESHOLDS, "setFromRun": str(dev_run_dir(tmp_path))}
+    assert cli(tmp_path, a0, a2, thresholds, COVERAGE_OK) == 3
+    assert "Q3" in capsys.readouterr().out
 
 
 def test_cli_fake_model_exits_3_and_prints_the_reason(

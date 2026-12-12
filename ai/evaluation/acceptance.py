@@ -12,7 +12,7 @@ from pathlib import Path
 from evaluation.a2_runner import A2Result, is_fake_model
 from evaluation.dataset import Question, load_dataset
 from evaluation.metrics import bootstrap_diff_ci, citation_stats, mean_or_none
-from evaluation.report_m1 import RunData, _per_question, load_run
+from evaluation.report_m1 import RunData, _per_question, _usable_grades, load_run
 
 DEFAULT_COVERAGE_THRESHOLDS = (
     Path(__file__).resolve().parents[1] / "tests" / "readers" / "coverage_thresholds.json"
@@ -57,12 +57,29 @@ def _in_split(questions: Sequence[Question], split: str) -> list[Question]:
     return [q for q in questions if q.split == split]
 
 
+def _incomplete(
+    split: str, questions: Sequence[Question], a0: RunData, a2_runs: Sequence[RunData]
+) -> str | None:
+    """Câu của tập `split` thiếu kết quả không lỗi đã chấm ở A0 hoặc ở một lần A2."""
+    scope = _in_split(questions, split)
+    parts = []
+    for run in (a0, *a2_runs):
+        graded = _usable_grades(scope, run)
+        missing = [q.id for q in scope if q.id not in graded]
+        if missing:
+            parts.append(f"{run.label}: {', '.join(missing)}")
+    if not parts:
+        return None
+    return f"câu {split} lỗi, chưa chạy hoặc chưa chấm ({'; '.join(parts)}): không so"
+
+
 def _correctness(
     thresholds: dict,
     questions: Sequence[Question],
     a0: RunData,
     a2_runs: Sequence[RunData],
     a0_dataset_sha256: str | None,
+    incomplete: str | None,
 ) -> Check:
     name = "correctness_vs_a0"
     split = thresholds["split"]
@@ -85,6 +102,8 @@ def _correctness(
     wrong = [r.label for r in a2_runs if r.run_meta.get("split") != split]
     if wrong:
         return Check(name, None, f"lần chạy A2 ({', '.join(wrong)}) không phải tập {split}")
+    if incomplete:
+        return Check(name, None, incomplete)
     scope = _in_split(questions, split)
     a0_scores = list(_per_question(scope, [a0]).values())
     a2_scores = list(_per_question(scope, a2_runs).values())
@@ -104,6 +123,7 @@ def _citation_rate(
     questions: Sequence[Question],
     a2_runs: Sequence[RunData],
     threshold_run_meta: dict | None,
+    incomplete: str | None,
 ) -> Check:
     name = "citation_valid_rate"
     minimum = thresholds.get("citationValidRateMin")
@@ -117,6 +137,8 @@ def _citation_rate(
     wrong = [r.label for r in a2_runs if r.run_meta.get("split") != split]
     if wrong:
         return Check(name, None, f"lần chạy A2 ({', '.join(wrong)}) không phải tập {split}")
+    if incomplete:
+        return Check(name, None, incomplete)
     scope = _in_split(questions, split)
     rates = [
         valid for run in a2_runs if (valid := citation_stats(scope, _a2(run), None)[0]) is not None
@@ -168,9 +190,10 @@ def evaluate_m1(
             Check("citation_valid_rate", None, detail),
         ]
     else:
+        incomplete = _incomplete(thresholds["split"], questions, a0, a2_runs)
         first = [
-            _correctness(thresholds, questions, a0, a2_runs, a0_dataset_sha256),
-            _citation_rate(thresholds, questions, a2_runs, threshold_run_meta),
+            _correctness(thresholds, questions, a0, a2_runs, a0_dataset_sha256, incomplete),
+            _citation_rate(thresholds, questions, a2_runs, threshold_run_meta, incomplete),
         ]
     return [*first, _coverage(coverage, coverage_thresholds)]
 

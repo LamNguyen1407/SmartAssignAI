@@ -22,4 +22,4 @@ Ngưỡng suy ra từ chính lần chạy được nghiệm thu thì tiêu chí 
 
 - `0`: cả ba tiêu chí đạt.
 - `1`: có ít nhất một tiêu chí không đạt.
-- `3`: không có tiêu chí nào không đạt nhưng có tiêu chí chưa xác định (ngưỡng chưa đặt, A0 thiếu mã băm bộ câu hỏi, lần chạy sai tập, model giả hoặc điểm giả).
+- `3`: không có tiêu chí nào không đạt nhưng có tiêu chí chưa xác định (ngưỡng chưa đặt, A0 thiếu mã băm bộ câu hỏi, lần chạy sai tập, model giả hoặc điểm giả, hoặc có câu `test` lỗi, chưa chạy hay chưa chấm ở A0 hoặc ở một lần A2; bảng in ra nêu id từng câu). Câu A2 lỗi hoặc chưa chạy thì chạy lại `a2_runner run` với cùng `--out-dir` (câu đã xong giữ nguyên, câu lỗi chạy lại), rồi `judge` để chấm câu mới.
