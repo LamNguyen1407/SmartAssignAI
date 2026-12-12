@@ -33,7 +33,7 @@ import { fakeModel, newId } from '../../../test/helpers/fake-model';
 import { AiClientService } from '../ai/ai-client.service';
 import { SseParser } from '../ai/sse-parser';
 import { AssignmentAccess } from '../assignment/assignment-access';
-import { ConsentService } from '../me/consent.service';
+import { ConsentService, LLM_CONSENT_VERSION } from '../me/consent.service';
 import { JwtStrategy } from '../strategies/jwt.strategy';
 import { ChatController } from './chat.controller';
 import { ChatService, NEW_SESSION_TITLE } from './chat.service';
@@ -160,11 +160,15 @@ describe('POST /chat/sessions/:id/messages/stream', () => {
     // Người dùng đã đồng ý bản hiện hành (F12), trừ khi ca test nêu khác.
     userModel = fakeModel(
       opts.users ?? [
-        { _id: owner.userId, llmConsentAt: new Date(), llmConsentVersion: 1 },
+        {
+          _id: owner.userId,
+          llmConsentAt: new Date(),
+          llmConsentVersion: LLM_CONSENT_VERSION,
+        },
         {
           _id: stranger.userId,
           llmConsentAt: new Date(),
-          llmConsentVersion: 1,
+          llmConsentVersion: LLM_CONSENT_VERSION,
         },
       ],
     );
@@ -881,14 +885,18 @@ describe('POST /chat/sessions/:id/messages/stream', () => {
       expect(r.headers.get('content-type')).toContain('application/json');
       expect(ai.requests).toHaveLength(0);
       userModel.docs[0].llmConsentAt = new Date();
-      userModel.docs[0].llmConsentVersion = 1;
+      userModel.docs[0].llmConsentVersion = LLM_CONSENT_VERSION;
       expect((await ask()).status).toBe(200);
     });
 
     it('gives the same answer for consent to an older version', async () => {
       await boot({
         users: [
-          { _id: owner.userId, llmConsentAt: new Date(), llmConsentVersion: 0 },
+          {
+            _id: owner.userId,
+            llmConsentAt: new Date(),
+            llmConsentVersion: LLM_CONSENT_VERSION - 1,
+          },
         ],
       });
       const r = await ask();

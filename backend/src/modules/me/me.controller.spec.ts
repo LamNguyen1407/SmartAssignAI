@@ -29,7 +29,11 @@ describe('Consent to send data to the LLM provider (HTTP)', () => {
     users = fakeModel([
       { _id: fresh.userId },
       { _id: other.userId },
-      { _id: old.userId, llmConsentAt: oldAt, llmConsentVersion: 0 },
+      {
+        _id: old.userId,
+        llmConsentAt: oldAt,
+        llmConsentVersion: LLM_CONSENT_VERSION - 1,
+      },
     ]);
     const moduleRef = await Test.createTestingModule({
       imports: [ConfigModule.forRoot({ ignoreEnvFile: true })],
@@ -66,17 +70,17 @@ describe('Consent to send data to the LLM provider (HTTP)', () => {
 
   it('starts with consentedAt null and the current version', async () => {
     const res = await get(fresh).expect(200);
-    expect(res.body).toEqual({ consentedAt: null, version: 1 });
-    expect(LLM_CONSENT_VERSION).toBe(1);
+    expect(res.body).toEqual({ consentedAt: null, version: 2 });
+    expect(LLM_CONSENT_VERSION).toBe(2);
   });
 
   it('POST records consent with an ISO timestamp and the version, answering 200', async () => {
     const res = await post(fresh).expect(200);
-    expect(res.body.version).toBe(1);
+    expect(res.body.version).toBe(LLM_CONSENT_VERSION);
     expect(new Date(res.body.consentedAt).toISOString()).toBe(
       res.body.consentedAt,
     );
-    expect(users.docs[0].llmConsentVersion).toBe(1);
+    expect(users.docs[0].llmConsentVersion).toBe(LLM_CONSENT_VERSION);
   });
 
   it('keeps the first timestamp when the same version is posted again', async () => {
@@ -101,13 +105,15 @@ describe('Consent to send data to the LLM provider (HTTP)', () => {
     expect(new Date(res.body.consentedAt).getTime()).toBeGreaterThan(
       oldAt.getTime(),
     );
-    expect(users.docs[2].llmConsentVersion).toBe(1);
+    expect(users.docs[2].llmConsentVersion).toBe(LLM_CONSENT_VERSION);
     expect(await consent.hasConsented(old.userId)).toBe(true);
   });
 
-  it('hasConsented(user, 2) is false for a user who consented to version 1', async () => {
+  it('hasConsented(user, next version) is false for a user who consented to the current version', async () => {
     await post(fresh).expect(200);
     expect(await consent.hasConsented(fresh.userId)).toBe(true);
-    expect(await consent.hasConsented(fresh.userId, 2)).toBe(false);
+    expect(
+      await consent.hasConsented(fresh.userId, LLM_CONSENT_VERSION + 1),
+    ).toBe(false);
   });
 });

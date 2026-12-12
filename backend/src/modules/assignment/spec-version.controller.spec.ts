@@ -28,7 +28,7 @@ import { fakeModel, newId, query } from '../../../test/helpers/fake-model';
 import { AiClientService } from '../ai/ai-client.service';
 import { JobView } from '../ai/ai-contract';
 import { FileStorage } from '../storage/file-storage';
-import { ConsentService } from '../me/consent.service';
+import { ConsentService, LLM_CONSENT_VERSION } from '../me/consent.service';
 import { JwtStrategy } from '../strategies/jwt.strategy';
 import { AssignmentAccess, AssignmentManageGuard } from './assignment-access';
 import { AssignmentController } from './assignment.controller';
@@ -157,7 +157,7 @@ describe('Spec versions (HTTP)', () => {
             [lecturerA, lecturerB, admin].map((u) => ({
               _id: u.userId,
               llmConsentAt: new Date(),
-              llmConsentVersion: 1,
+              llmConsentVersion: LLM_CONSENT_VERSION,
             })),
           ),
         },

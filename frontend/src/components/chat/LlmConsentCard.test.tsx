@@ -24,7 +24,9 @@ describe("LlmConsentCard", () => {
     expect(screen.getAllByText(/Google Gemini/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/gói miễn phí/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/mã số sinh viên/).length).toBeGreaterThan(0);
-    expect(LLM_CONSENT_VI.version).toBe(1);
+    expect(screen.getAllByText(/không che họ tên/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/chưa có nút xoá toàn bộ dữ liệu/).length).toBeGreaterThan(0);
+    expect(LLM_CONSENT_VI.version).toBe(2);
   });
 
   it("calls giveLlmConsent once and then onAccepted, even on a double click", async () => {
