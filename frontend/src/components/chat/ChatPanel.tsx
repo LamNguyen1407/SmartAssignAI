@@ -27,7 +27,7 @@ export function ChatPanel({
   extraDisabledReason: string | null;
   streaming: boolean;
   saving: boolean;
-  onSend: (question: string) => void;
+  onSend: (question: string) => boolean | Promise<boolean>;
   onStop: () => void;
 }) {
   const queryClient = useQueryClient();

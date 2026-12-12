@@ -1,12 +1,25 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import axiosClient from "@/config/axios.config";
+import type { AssignmentView } from "@/interface/assignment.interface";
 import * as assignments from "@/services/assignment.service";
+import * as chat from "@/services/chat.service";
+import { readJsonFixture } from "@/test/fixtures";
 import ChatPage from "./page";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/components/chat/ChatSidebar", () => ({ default: () => null }));
+
+const f8 = readJsonFixture<AssignmentView>("assignment-view.json");
+
+// The Radix Select calls these, and jsdom does not implement them.
+beforeAll(() => {
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.releasePointerCapture ??= () => {};
+  Element.prototype.scrollIntoView ??= () => {};
+});
 
 beforeEach(() => {
   // ChatPanel reads the LLM consent.
@@ -41,5 +54,23 @@ describe("ChatPage open assignments", () => {
     await screen.findByRole("textbox", { name: "Câu hỏi" });
     expect(await screen.findAllByText("Chưa có bài tập lớn nào đang mở.")).toHaveLength(1);
     expect(screen.getByRole("textbox", { name: "Câu hỏi" })).toBeDisabled();
+  });
+});
+
+describe("ChatPage sending", () => {
+  it("keeps the typed question when the session cannot be created", async () => {
+    vi.spyOn(assignments, "fetchOpenAssignments").mockResolvedValue([f8]);
+    const create = vi.spyOn(chat, "createChatSession").mockRejectedValue(new Error("down"));
+    renderPage();
+    await userEvent.click(await screen.findByRole("combobox", { name: "Bài tập lớn" }));
+    await userEvent.click(await screen.findByRole("option", { name: /Trạm sạc xe điện/ }));
+    const box = await screen.findByRole("textbox", { name: "Câu hỏi" });
+    await waitFor(() => expect(box).toBeEnabled());
+
+    await userEvent.type(box, "Đề yêu cầu gì?{Enter}");
+    expect(create).toHaveBeenCalledWith(f8.id);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await waitFor(() => expect(box).toBeEnabled());
+    expect(box).toHaveValue("Đề yêu cầu gì?");
   });
 });

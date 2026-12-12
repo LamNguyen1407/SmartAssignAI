@@ -10,6 +10,8 @@ const MAX_CODE_POINTS = 2000; // same counting as backend M1f F2
 
 // `saving`: the answer is shown but the request is still open (the server is storing
 // the conversation memory and holds the session lock); the draft stays editable.
+// `onSend` reports whether the question went out; the draft is cleared only then,
+// so a failed session creation on the new-chat page does not lose it.
 export function ChatComposer({
   disabled,
   disabledReason,
@@ -22,7 +24,7 @@ export function ChatComposer({
   disabledReason: string | null;
   streaming: boolean;
   saving: boolean;
-  onSend: (question: string) => void;
+  onSend: (question: string) => boolean | Promise<boolean>;
   onStop: () => void;
 }) {
   const [value, setValue] = useState("");
@@ -31,10 +33,9 @@ export function ChatComposer({
   const tooLong = length > MAX_CODE_POINTS;
   const canSend = !disabled && !streaming && !saving && length >= 1 && !tooLong;
 
-  const send = () => {
+  const send = async () => {
     if (!canSend) return;
-    onSend(trimmed);
-    setValue("");
+    if (await onSend(trimmed)) setValue("");
   };
 
   return (
@@ -53,7 +54,7 @@ export function ChatComposer({
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              send();
+              void send();
             }
           }}
         />
@@ -62,7 +63,7 @@ export function ChatComposer({
             <SquareIcon /> Dừng
           </Button>
         ) : null}
-        <Button type="button" aria-label="Gửi" disabled={!canSend} onClick={send}>
+        <Button type="button" aria-label="Gửi" disabled={!canSend} onClick={() => void send()}>
           <SendIcon />
         </Button>
       </div>

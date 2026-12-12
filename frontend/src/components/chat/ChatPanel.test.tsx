@@ -35,7 +35,7 @@ function setup(s: ChatSession | null, consent: "error" | "none" | "given", savin
         extraDisabledReason={null}
         streaming={false}
         saving={saving}
-        onSend={() => {}}
+        onSend={() => true}
         onStop={() => {}}
       />
     </QueryClientProvider>,

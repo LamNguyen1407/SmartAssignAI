@@ -50,8 +50,9 @@ export default function ChatPage() {
       ? "Chọn một bài tập lớn để bắt đầu."
       : null;
 
-  const send = async (question: string) => {
-    if (busy.current || !assignmentId) return;
+  // Resolves to false when no question went out, so the composer keeps the draft.
+  const send = async (question: string): Promise<boolean> => {
+    if (busy.current || !assignmentId) return false;
     busy.current = true;
     setCreating(true);
     setError(null);
@@ -63,11 +64,13 @@ export default function ChatPage() {
       });
       void queryClient.invalidateQueries({ queryKey: chatKeys.sessions() });
       router.push(`/chat/${session._id}`);
+      return true;
     } catch (err) {
       if (consentRequired(err)) {
         void queryClient.invalidateQueries({ queryKey: consentKeys.llm() });
       }
       setError(getErrorMessage(err));
+      return false;
     } finally {
       busy.current = false;
       setCreating(false);
@@ -138,7 +141,7 @@ export default function ChatPage() {
             }
             streaming={false}
             saving={false}
-            onSend={(q) => void send(q)}
+            onSend={send}
             onStop={() => {}}
           />
           <p className="mt-3 text-center text-[11px] font-medium italic text-gray-400">

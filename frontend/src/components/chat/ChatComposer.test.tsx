@@ -1,10 +1,10 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ChatComposer } from "./ChatComposer";
 
 function setup(over: Partial<Parameters<typeof ChatComposer>[0]> = {}) {
-  const onSend = vi.fn();
+  const onSend = vi.fn<(question: string) => boolean>(() => true);
   const onStop = vi.fn();
   render(
     <ChatComposer
@@ -25,6 +25,27 @@ describe("ChatComposer", () => {
     const { onSend, box } = setup();
     await userEvent.type(box, "  xin chào  {Enter}");
     expect(onSend).toHaveBeenCalledWith("xin chào");
+  });
+
+  it("clears the draft once the question is accepted", async () => {
+    const { box } = setup();
+    await userEvent.type(box, "xin chào{Enter}");
+    await waitFor(() => expect(box).toHaveValue(""));
+  });
+
+  it("keeps the draft when sending fails", async () => {
+    let answer: (sent: boolean) => void = () => {};
+    const onSend = vi.fn(
+      () =>
+        new Promise<boolean>((r) => {
+          answer = r;
+        }),
+    );
+    const { box } = setup({ onSend });
+    await userEvent.type(box, "xin chào{Enter}");
+    expect(onSend).toHaveBeenCalledWith("xin chào");
+    await act(async () => answer(false));
+    expect(box).toHaveValue("xin chào");
   });
 
   it("does not send on Shift+Enter", async () => {

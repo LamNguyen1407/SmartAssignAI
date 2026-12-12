@@ -124,7 +124,11 @@ export default function ChatDetailPage() {
                 extraDisabledReason={extraDisabledReason}
                 streaming={streaming}
                 saving={inFlight && !streaming}
-                onSend={(q) => ask(id, q, settle)}
+                onSend={(q) => {
+                  // The stream store keeps the question (Thử lại resends it), so the draft can go.
+                  ask(id, q, settle);
+                  return true;
+                }}
                 onStop={() => stop(id)}
               />
               <p className="mt-3 text-center text-[11px] font-medium italic text-gray-400">

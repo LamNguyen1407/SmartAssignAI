@@ -48,6 +48,12 @@ export function ChatThread({
       <MessageScroller>
         <MessageScrollerViewport>
           <MessageScrollerContent className="mx-auto w-full max-w-3xl p-4">
+            {/* A stopped or failed first answer stores nothing (both messages are saved at final). */}
+            {messages.length === 0 && !live && (
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                Chưa có tin nhắn nào trong cuộc hội thoại này.
+              </p>
+            )}
             {messages.map((m) => (
               <MessageScrollerItem
                 key={m._id}

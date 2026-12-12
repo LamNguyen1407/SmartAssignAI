@@ -93,6 +93,21 @@ describe("ChatThread", () => {
     expect(screen.queryByRole("button", { name: "Thử lại" })).not.toBeInTheDocument();
   });
 
+  // A session whose first answer was stopped or failed has no stored message.
+  it("says the conversation is empty when there is no message and no stream", () => {
+    render(<ChatThread messages={[]} stream={undefined} onRetry={() => {}} />);
+    expect(
+      screen.getByText("Chưa có tin nhắn nào trong cuộc hội thoại này."),
+    ).toBeInTheDocument();
+  });
+
+  it("does not say the conversation is empty while a first answer streams", () => {
+    render(<ChatThread messages={[]} stream={base} onRetry={() => {}} />);
+    expect(
+      screen.queryByText("Chưa có tin nhắn nào trong cuộc hội thoại này."),
+    ).not.toBeInTheDocument();
+  });
+
   it("marks a stopped answer as not saved", () => {
     render(<ChatThread messages={[]} stream={{ ...base, phase: "stopped" }} onRetry={() => {}} />);
     expect(screen.getByText("Đã dừng — câu này không được lưu")).toBeInTheDocument();
