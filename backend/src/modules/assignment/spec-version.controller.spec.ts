@@ -566,6 +566,22 @@ describe('Spec versions (HTTP)', () => {
       ]);
     });
 
+    it('keeps a warning without a count as count null', async () => {
+      const doc = queuedDoc();
+      await boot([doc]);
+      const job = jobFor(doc);
+      // ai gửi `count: null` cho cảnh báo không đếm được (WarningView.count: integer | null).
+      job.result.warnings = [{ code: 'no_headings', count: null }];
+      jobViews.set(doc.ingestJobId, job);
+      const res = await http()
+        .get(base())
+        .set('Cookie', as(lecturerA))
+        .expect(200);
+      expect(res.body[0].ingestWarnings).toEqual([
+        { code: 'no_headings', count: null },
+      ]);
+    });
+
     it('keeps a running job running and records the stage change', async () => {
       const doc = queuedDoc();
       await boot([doc]);

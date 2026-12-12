@@ -35,7 +35,7 @@ export interface IngestionResult {
   specTokens: number;
   tokenEstimate: string;
   outline: OutlineEntry[];
-  warnings: { code: string; count: number }[];
+  warnings: { code: string; count: number | null }[]; // null: cảnh báo không đếm được
   suggestions: { protectedIdentifiers: string[] };
   embeddingModel: string;
 }

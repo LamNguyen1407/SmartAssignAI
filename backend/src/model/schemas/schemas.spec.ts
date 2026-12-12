@@ -80,6 +80,15 @@ describe('DocumentFile schema', () => {
     expect(doc.validateSync()).toBeUndefined();
     expect(doc.language).toBe('vi');
   });
+
+  it('keeps a warning count of null', () => {
+    const doc = new DocumentM({
+      ...legacyDocument(),
+      ingestWarnings: [{ code: 'no_headings', count: null }],
+    });
+    expect(doc.validateSync()).toBeUndefined();
+    expect(doc.toObject().ingestWarnings[0].count).toBeNull();
+  });
 });
 
 describe('Message schema', () => {

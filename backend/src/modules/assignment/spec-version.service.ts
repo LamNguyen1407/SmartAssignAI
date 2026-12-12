@@ -104,7 +104,7 @@ export interface SpecVersionView {
   language: string;
   ingestStatus: string;
   ingestError: { code: string; message: string } | null;
-  ingestWarnings: { code: string; count: number }[];
+  ingestWarnings: { code: string; count: number | null }[];
   ingestSummary: {
     unitCount: number;
     specTokens: number;

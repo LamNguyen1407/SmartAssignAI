@@ -22,7 +22,7 @@ export class IngestError {
 @Schema({ _id: false })
 export class IngestWarning {
   @Prop() code: string;
-  @Prop() count: number;
+  @Prop({ type: Number }) count: number | null;
 }
 
 @Schema({ _id: false })
