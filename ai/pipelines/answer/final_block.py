@@ -14,7 +14,8 @@ _PARTIAL_MARKER = re.compile(
     + "|".join(re.escape(FINAL_BLOCK_MARKER[:k]) for k in range(1, len(FINAL_BLOCK_MARKER)))
     + r")?$"
 )
-_SOURCE_LINE = re.compile(r"^[-*]?\s*([psbf]\d{1,4})\s*[:|]\s*[\"“](.+?)[\"”]\s*$")
+# ref trần (`s7`) hoặc trong ngoặc vuông như dấu trích dẫn của văn xuôi (`[s7]`)
+_SOURCE_LINE = re.compile(r"^[-*]?\s*(\[)?([psbf]\d{1,4})(?(1)\])\s*[:|]\s*[\"“](.+?)[\"”]\s*$")
 
 
 class FinalBlockSplitter:
@@ -69,7 +70,7 @@ def parse_final_block(raw: str) -> FinalBlock:
         source = _SOURCE_LINE.match(stripped)
         if source is not None:
             if len(sources) < MAX_SOURCES:
-                sources.append(SourceLine(source.group(1), source.group(2).strip()))
+                sources.append(SourceLine(source.group(2), source.group(3).strip()))
             continue
         key, sep, value = stripped.partition(":")
         if not sep:

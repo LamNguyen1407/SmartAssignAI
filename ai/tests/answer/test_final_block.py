@@ -76,6 +76,23 @@ def test_parse_normalises_status_and_reads_sources() -> None:
     )
 
 
+def test_parse_reads_a_ref_written_in_brackets_like_the_inline_marker() -> None:
+    # gemini-3.5-flash-lite chép dấu `[s7]` của văn xuôi sang dòng nguồn (2026-12-13)
+    block = parse_final_block(
+        "status: answered\n"
+        '- [s7]: "Nếu không hợp lệ, hàm trả về đúng chuỗi `"INVALID"`."\n'
+        "[p3] | “Chuỗi rỗng”\n"
+    )
+    assert block.sources == (
+        SourceLine("s7", 'Nếu không hợp lệ, hàm trả về đúng chuỗi `"INVALID"`.'),
+        SourceLine("p3", "Chuỗi rỗng"),
+    )
+
+
+def test_parse_drops_a_ref_with_an_unbalanced_bracket() -> None:
+    assert parse_final_block('- [s7: "Nếu không hợp lệ"\n- s7]: "Nếu không hợp lệ"').sources == ()
+
+
 def test_parse_keeps_unknown_status_drops_bad_lines_and_caps_sources() -> None:
     lines = ["status: tuyệt vời", '- x2: "sai tiền tố"', "- s1: không có ngoặc kép", "rác"]
     lines += [f'- s{i}: "câu trích số {i}"' for i in range(1, 15)]
