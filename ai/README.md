@@ -57,7 +57,7 @@ export MONGODB_URI='mongodb://127.0.0.1:27017/?directConnection=true' MONGODB_DB
 
 - Tên biến môi trường: `ai/.env.example` (chỉ tên). `LLM_PROVIDER=fake` dùng embedding giả, không cần key; mặc định `real` đòi `GEMINI_API_KEY`.
 - `ai-api` tạo index khi khởi động (lỗi thì không chạy); `ai-worker` khởi động sau đó.
-- Mọi route `/v1/*` cần `Authorization: Bearer <AI_SERVICE_TOKEN>` và `X-Request-Id`; `GET /health` không cần.
+- Mọi route `/v1/*` cần `Authorization: Bearer <AI_SERVICE_TOKEN>` và `X-Request-Id`; `GET /health` không cần. Token được kiểm trước khi đọc body (sai token → 401 `unauthorized` kể cả khi body hỏng); body có `Content-Length` quá 6 MiB → 413 `payload_too_large`.
 - Hợp đồng JSON Schema: `contracts/v1/` (sinh lại bằng `.venv/bin/python -m app.contracts --write`, kiểm bằng `--check`).
 - Test cần MongoDB: `MONGODB_TEST_URI='mongodb://127.0.0.1:27017/?directConnection=true' REQUIRE_MONGO_TESTS=1 .venv/bin/pytest`. Thiếu `MONGODB_TEST_URI` thì test mang marker `mongo` bị bỏ qua, trừ khi `REQUIRE_MONGO_TESTS=1`.
 - Image: `docker build -t smartassign-dev-ai:local ai`; worker chạy cùng image với lệnh `python -m jobs.worker`.

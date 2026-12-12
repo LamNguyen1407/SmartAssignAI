@@ -16,6 +16,7 @@ from app.tracing import NoopTracer
 from jobs.ingestion import GridFsFileSource
 from jobs.queue import JobQueue
 from pipelines.answer.graph import AnswerDeps, build_answer_graph
+from pipelines.answer.schemas import AnswerRequest
 from pipelines.kb.store import KbStore
 from pipelines.llm.embedding import FakeEmbedder
 from pipelines.llm.factory import build_llm_clients
@@ -173,3 +174,74 @@ async def test_validation_error_body_has_no_input() -> None:
     assert r.status_code == 422 and r.json()["code"] == "invalid_request"
     assert marker not in r.text
     assert not any(marker in line for line in handler.lines)
+
+
+async def _unreadable_body():
+    raise AssertionError("middleware không được đọc body")
+    yield b""  # pragma: no cover
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("path", ["/v1/ingestions", "/v1/answers/stream", "/v1/jobs/query"])
+async def test_token_is_checked_before_the_body_is_parsed(path: str) -> None:
+    deps = _unreachable_deps()
+    headers = {"X-Request-Id": "req-12345678", "Content-Type": "application/json"}
+    async with _client(create_app(deps=deps)) as c:
+        r = await c.post(path, content=b"{not json", headers=headers)
+    await deps.client.close()
+    assert r.status_code == 401 and r.json()["code"] == "unauthorized"
+
+
+@pytest.mark.anyio
+async def test_unauthenticated_body_is_never_read() -> None:
+    deps = _unreachable_deps()
+    headers = {"X-Request-Id": "req-12345678", "Content-Length": str(1 << 30)}
+    async with _client(create_app(deps=deps)) as c:
+        r = await c.post("/v1/answers/stream", content=_unreadable_body(), headers=headers)
+    await deps.client.close()
+    assert r.status_code == 401 and r.json()["code"] == "unauthorized"
+    assert r.headers["X-Request-Id"] == "req-12345678"
+
+
+@pytest.mark.anyio
+async def test_body_far_above_any_k5_request_is_413_without_reading_it() -> None:
+    deps = _unreachable_deps()
+    headers = {**AUTH, "Content-Length": str(64 << 20)}
+    async with _client(create_app(deps=deps)) as c:
+        r = await c.post("/v1/answers/stream", content=_unreadable_body(), headers=headers)
+    await deps.client.close()
+    assert r.status_code == 413 and r.json()["code"] == "payload_too_large"
+    assert r.headers["X-Request-Id"] == "req-12345678"
+
+
+def _largest_answer_request() -> bytes:
+    # mọi chuỗi tự do ở độ dài tối đa của K5; json escape "\x01" thành 6 byte, trường hợp xấu nhất
+    worst = "\x01"
+    body = {
+        "requestId": "r" * 128,
+        "assignmentId": "0" * 24,
+        "specDocumentId": "1" * 24,
+        "question": worst * 2000,
+        "history": [
+            {"id": worst * 64, "role": "assistant", "content": worst * 20_000} for _ in range(40)
+        ],
+        "historySummary": worst * 20_000,
+        "userRef": "a" * 64,
+        "policy": {"protectedIdentifiers": ["_" + "ệ" * 63] * 200, "maxCodeLines": 200},
+        "modeOverride": "full_context",
+    }
+    raw = json.dumps(body, ensure_ascii=False).encode()
+    AnswerRequest.model_validate_json(raw)
+    return raw
+
+
+@pytest.mark.anyio
+async def test_largest_valid_answer_request_is_not_rejected_for_size() -> None:
+    deps = _unreachable_deps()
+    raw = _largest_answer_request()
+    headers = {**AUTH, "Content-Type": "application/json"}
+    async with _client(_app_with_test_route(deps)) as c:
+        r = await c.post("/v1/echo", content=raw, headers=headers)
+    await deps.client.close()
+    # /v1/echo chỉ nhận `question: int`: 422 nghĩa là body đã qua middleware tới bước validate
+    assert r.status_code == 422 and r.json()["code"] == "invalid_request"
