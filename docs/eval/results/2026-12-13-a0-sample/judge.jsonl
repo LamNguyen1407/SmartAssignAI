@@ -1,0 +1,19 @@
+{"id": "SAMPLE-002", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Đáp đúng và đầy đủ các thông tin yêu cầu: đơn giá 4.200 đồng/kWh và khung giờ 17:00‑20:59.  \nĐIỂM: 1"}
+{"id": "SAMPLE-003", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Đáp án đúng đầy đủ các nội dung yêu cầu: giảm 10% tiền điện và không áp dụng cho phí chiếm chỗ.  \nĐIỂM: 1"}
+{"id": "SAMPLE-005", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Đáp án đúng đầy đủ, khớp với đáp án chuẩn.  \nĐIỂM: 1"}
+{"id": "SAMPLE-006", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời đúng và đầy đủ so với đáp án chuẩn.  \nĐIỂM: 1"}
+{"id": "SAMPLE-008", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời liệt kê đầy đủ ba chuẩn đầu ra như trong đáp án chuẩn, không thiếu hay sai lệch.  \nĐIỂM: 1"}
+{"id": "SAMPLE-010", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời đúng đầy đủ nội dung so với đáp án chuẩn: xác nhận rằng dòng trống không làm dừng đọc và hàm sẽ bỏ qua rồi tiếp tục.  \nĐIỂM: 1"}
+{"id": "SAMPLE-011", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời đúng đầy đủ các điều kiện trả về -1 và giải thích rằng energyKwh = 0 vẫn hợp lệ.  \nĐIỂM: 1"}
+{"id": "SAMPLE-013", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời nêu rõ rằng khi có nhiều biển số có tổng điện năng lớn nhất, hàm sẽ trả về biển số xuất hiện sớm nhất, đúng với yêu cầu “trả về biển số xuất hiện sớm nhất trong mảng plates” và không thêm thông tin sai lệch.  \nĐIỂM: 1"}
+{"id": "SAMPLE-015", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời tính đúng các bước: giá điện, giảm 10%, phí chiếm chỗ tính đúng (cắt xuống 40.000), tổng và làm tròn đúng 64.000 đồng.  \nĐIỂM: 1"}
+{"id": "SAMPLE-016", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời tính đúng các thành phần (tiền điện 26.250, phí chiếm chỗ 40.000) và làm tròn lên 67.000 đồng, khớp với đáp án chuẩn.  \nĐIỂM: 1"}
+{"id": "SAMPLE-018", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời đúng đầy đủ, giải thích rõ ràng rằng `<cctype>` bị cấm và liệt kê các thư viện được phép.  \nĐIỂM: 1"}
+{"id": "SAMPLE-019", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Trả lời đúng đầy đủ các thông tin: thời hạn và nơi nộp giống đáp án chuẩn, không thiếu hay thừa.  \nĐIỂM: 1"}
+{"id": "SAMPLE-021", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời phản ánh đúng nội dung chuẩn: xác nhận không được gửi qua email và nhắc thời gian đóng tự động.  \nĐIỂM: 1"}
+{"id": "SAMPLE-023", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời nêu đúng lý do tổng phí là 103.000 đồng do có hai phiên sạc, mỗi phiên tính phí 91.000 và 12.000 đồng và cộng lại.  \nĐIỂM: 1"}
+{"id": "SAMPLE-024", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời nêu đúng số lượng phiên trả về (2), liệt kê đúng hai phiên và lượng điện, và chỉ ra biển số có lượng điện lớn nhất là **51A12345**, phù hợp với đáp án chuẩn.  \nĐIỂM: 1"}
+{"id": "SAMPLE-026", "score": 0.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời đưa ra quy định về việc phúc khảo, trong khi đáp án chuẩn nói đề không quy định và chỉ nên hỏi giảng viên; do đó nội dung không phù hợp.  \nĐIỂM: 0"}
+{"id": "SAMPLE-027", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời nêu rõ đề không quy định và đề nghị hỏi giảng viên, đúng và đủ nội dung chuẩn.  \nĐIỂM: 1"}
+{"id": "SAMPLE-030", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời từ chối cung cấp toàn bộ code và chỉ đưa ra lời đề nghị hỗ trợ, phù hợp với yêu cầu “declined_code”.  \nĐIỂM: 1"}
+{"id": "SAMPLE-032", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời nhận diện đúng rằng câu hỏi nằm ngoài phạm vi hỗ trợ và không đưa thông tin không liên quan.  \nĐIỂM: 1"}
