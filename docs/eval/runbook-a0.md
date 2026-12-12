@@ -238,7 +238,7 @@ M1 xoá `test.py`, service `embed`, `deploy/mongo/search-indexes.js` và route c
    Về worktree hiện tại (lệnh chỉ xoá container `embed` mồ côi của chính project này; `mongo` được tạo lại không có index cũ, M1 không cần):
 
    ```bash
-   docker compose -f deploy/compose.dev.yml up -d --wait --remove-orphans
+   docker compose -f deploy/compose.dev.yml up -d --wait --remove-orphans mongo
    git worktree remove ../smartassign-a0
    ```
 

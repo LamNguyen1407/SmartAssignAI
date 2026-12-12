@@ -49,7 +49,7 @@ Bộ `sample-v0` (`ai/evaluation/datasets/sample-v0.jsonl`, đếm ngày 2026-12
 | 5 A2 `dev` | 13 + 1 = 14 | 13 (tối đa 26 khi chấm lại) | tóm tắt hội thoại hiếm (aux) |
 | 7 A2 `test` ×6 (MD ×3, PDF, DOCX, TXT) | 6 × (19 + 4) = 138 | 6 × 19 = 114 (tối đa 228) | như trên |
 | 8 chấm A0 | 0 | 19 (tối đa 38) | 0 |
-| 13 một lượt UI | 1 | 0 | 0 |
+| 13 một lượt UI | 1 | 0 | embedding theo lô của một lần nạp `spec.md` qua giao diện, vài lời gọi |
 
 Tổng khoảng 160 lời gọi trả lời và 150–290 lời gọi người chấm. Vượt RPD của model trả lời thì chia bước 7 sang nhiều ngày. `a2_runner` gặp 3 câu liên tiếp `provider_unavailable` thì thoát mã 4 và in lệnh chạy tiếp: chạy lại **đúng lệnh đó với cùng `--out-dir`**, câu đã xong giữ nguyên. `judge` chạy lại không chấm lại câu đã có điểm.
 
@@ -140,12 +140,28 @@ Từ đây không bước nào được sửa file ngưỡng: `dev` dùng để 
 
 ## 7. Đo trên `test` (sau commit ở bước 6)
 
-- Bản MD, ba lần, `--split test`, `--out-dir ../docs/eval/results/<ngày>-m1-a2-md-r1`, `…-a2-md-r2`, `…-a2-md-r3`.
-- Mỗi bản PDF, DOCX, TXT một lần, `--split test`, `--format pdf|docx|txt` với `--job-id`, `--assignment-id` của bản đó, `--out-dir ../docs/eval/results/<ngày>-m1-a2-pdf|docx|txt` (so định dạng, `docs/eval/plan.md:94-97`).
+Lệnh cho một lần chạy (bản MD, lần 1); `--job-id`, `--assignment-id` là của bản đó ở bước 3:
+
+```bash
+(cd ai && .venv/bin/python -m evaluation.a2_runner run --base-url http://127.0.0.1:8100 \
+  --job-id <jobId bản MD> --assignment-id <assignmentId bản MD> --format md \
+  --dataset evaluation/datasets/sample-v0.jsonl --split test \
+  --out-dir ../docs/eval/results/<ngày>-m1-a2-md-r1)
+```
+
+- Bản MD ba lần: đúng lệnh trên với `--out-dir ../docs/eval/results/<ngày>-m1-a2-md-r1`, `…-a2-md-r2`, `…-a2-md-r3`.
+- Mỗi bản PDF, DOCX, TXT một lần: đổi `--format pdf|docx|txt`, `--job-id`, `--assignment-id` sang của bản đó, `--out-dir ../docs/eval/results/<ngày>-m1-a2-pdf|docx|txt` (so định dạng, `docs/eval/plan.md:94-97`).
 
 ## 8. Chấm
 
-- `evaluation.judge --kind a2 --split test` cho mỗi thư mục của bước 7 (`--results <thư mục>/results.jsonl --out-dir <thư mục>`).
+- Chấm A2 cho mỗi thư mục của bước 7 (đổi `<thư mục>` lần lượt qua `…-a2-md-r1`, `r2`, `r3`, `pdf`, `docx`, `txt`):
+
+```bash
+(cd ai && .venv/bin/python -m evaluation.judge --results ../docs/eval/results/<ngày>-m1-a2-<x>/results.jsonl \
+  --kind a2 --dataset evaluation/datasets/sample-v0.jsonl --split test \
+  --out-dir ../docs/eval/results/<ngày>-m1-a2-<x>)
+```
+
 - A0 chưa có `grades.llm.csv` thì chấm bằng cùng người chấm: `(cd ai && .venv/bin/python -m evaluation.judge --results ../<thư mục A0>/results.jsonl --kind a0 --dataset evaluation/datasets/sample-v0.jsonl --split test --out-dir ../<thư mục A0>)`. Lệnh thêm `grades.llm.csv`, `judge.json`, `judge.jsonl` vào thư mục A0; commit chúng ở bước 14.
 - Phiếu chấm tay và kappa:
 
@@ -202,6 +218,21 @@ jq -r '.servedModels[]' docs/eval/results/<ngày>-m1-a2-*/run.json | sort -u
 
 Không dòng nào được bắt đầu bằng `fake`; có thì dừng (`LLM_PROVIDER` chưa là `real`).
 
+Trước khi nghiệm thu, kiểm độ đầy đủ: mục "Số câu" trong `…-a2-md-r1/summary.md` (bước 11) có một dòng cho mỗi lần chạy (`md-r1`, `md-r2`, `md-r3`) và mỗi dòng phải kết thúc bằng `lỗi: 0, chưa chấm: 0, chưa chạy: 0`.
+
+```bash
+grep -n "chưa chấm" docs/eval/results/<ngày>-m1-a2-md-r1/summary.md
+```
+
+Dòng nào khác không thì làm cho lần chạy đó, theo thứ tự:
+
+1. chạy lại đúng lệnh `a2_runner run` của bước 7 với cùng `--out-dir` (chỉ câu lỗi hoặc chưa chạy được chạy lại);
+2. chấm lại bằng lệnh `evaluation.judge --kind a2` của bước 8 trên thư mục đó;
+3. chạy lại `report_m1 summarize` của bước 11;
+4. lặp lại cho tới khi mọi dòng là 0.
+
+Câu A0 chưa có điểm thì chạy `evaluation.judge --kind a0` trên thư mục A0 (lệnh ở bước 8), rồi mới nghiệm thu. Từ bản này `acceptance` thoát mã `3` (chưa xác định) khi còn câu `test` lỗi, chưa chạy hoặc chưa chấm ở A0 hoặc ở một lần A2, và in id từng câu: coi đó là việc phải làm ở danh sách trên, không phải kết quả đạt hay không đạt.
+
 ```bash
 (cd ai && .venv/bin/python -m evaluation.acceptance --thresholds evaluation/thresholds/m1.json \
   --dataset evaluation/datasets/sample-v0.jsonl --a0 ../<thư mục A0> \
@@ -214,7 +245,13 @@ Exit `0` là đạt ba tiêu chí của M1; `1` hoặc `3` thì ghi tiêu chí n
 ## 13. Một lượt thật qua giao diện, Langfuse
 
 - Backend (`(cd backend && npm run start:dev)`, `backend/.env` có `AI_SERVICE_TOKEN` trùng `deploy/.env`) và frontend (`(cd frontend && npm run dev)`).
-- Sinh viên hỏi câu của `SAMPLE-001` ở `/chat` trên một bài đã mở với bản MD. Ghi thời gian tới chữ đầu tiên nhìn thấy (đồng hồ tay, hoặc DevTools → Network → thời điểm nhận byte `delta` đầu) và tổng thời gian vào README.
+- Dựng một bài mở với bản MD qua giao diện. Các tài liệu nạp ở bước 3 bằng `dev_ingest.py` có id mà backend không có `Assignment` nào biết, nên bước này làm bằng tay:
+  1. đăng ký một tài khoản, rồi nâng vai trò lên `lecture` (hoặc `admin`; giá trị `role` của schema `User`, `backend/src/model/schemas/user.schema.ts:10-14`) bằng mongosh trên database của backend, như ở runbook A0 (theo tên vai trò, không ghi mật khẩu hay khoá vào đâu);
+  2. đăng nhập ở dashboard, tạo một môn học và một bài tập lớn;
+  3. tải `ai/evaluation/fixtures/sample-spec/spec.md` lên bài đó, chờ trạng thái "Sẵn sàng", xác nhận phiên bản đề rồi mở bài (nút mở ở `AssignmentActions.tsx`);
+  4. đăng nhập bằng một tài khoản sinh viên (vai trò mặc định), đồng ý để dùng LLM khi giao diện hỏi, rồi vào `/chat` của bài vừa mở.
+- Việc tải lên ở bước 3 kích hoạt thêm một lần nạp và nhúng thật qua Gemini; tính vào dòng 13 của bảng ngân sách (b).
+- Sinh viên hỏi câu của `SAMPLE-001` ở `/chat` trên bài đó. Ghi thời gian tới chữ đầu tiên nhìn thấy (đồng hồ tay, hoặc DevTools → Network → thời điểm nhận byte `delta` đầu) và tổng thời gian vào README.
 - Langfuse: có key thì mở trace theo `traceId` của câu trả lời đó, kiểm có span `generate` và `usage`; không có key thì ghi "bỏ qua: không cấu hình Langfuse".
 
 ## 14. Commit và dọn
