@@ -1,6 +1,6 @@
 {
   "split": "test",
-  "citationValidRateMin": null,
-  "setFromRun": null,
+  "citationValidRateMin": 0.75,
+  "setFromRun": "docs/eval/results/2026-12-13-m1-a2-md-dev",
   "correctnessVsA0": "a2_mean_ge_a0_mean"
 }
