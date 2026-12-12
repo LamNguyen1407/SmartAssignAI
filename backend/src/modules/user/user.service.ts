@@ -34,14 +34,30 @@ export class UserService {
       throw new BadRequestException('Tài khoản hoặc email đã tồn tại');
     }
     const hashPassword = await bcrypt.hash(password, 10);
-    return this.userModel.create({ ...userSignUpDto, password: hashPassword });
+    // Chỉ nhận field của form tạo người dùng ở dashboard; đồng ý LLM, isActive,
+    // isEmailVerified để schema đặt mặc định.
+    const { name, gender, phoneNumber, dateOfBirth, role } = userSignUpDto;
+    return this.userModel.create({
+      name,
+      username,
+      email,
+      password: hashPassword,
+      gender,
+      phoneNumber,
+      dateOfBirth,
+      role,
+    });
   }
 
+  // Chỉ nhận field của form sửa người dùng ở dashboard; form không có mật khẩu
+  // nên route này không đổi mật khẩu.
   async editUser(userEditDto: any) {
-    const { id, ...updateData } = userEditDto;
-    return await this.userModel.findByIdAndUpdate(id, updateData, {
-      new: true,
-    });
+    const { id, name, gender, phoneNumber, dateOfBirth, role } = userEditDto;
+    return await this.userModel.findByIdAndUpdate(
+      id,
+      { name, gender, phoneNumber, dateOfBirth, role },
+      { new: true },
+    );
   }
 
   async deleteUser(userData: any) {
