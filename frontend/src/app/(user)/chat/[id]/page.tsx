@@ -114,6 +114,7 @@ export default function ChatDetailPage() {
                 <ChatThread
                   messages={history ?? []}
                   stream={stream}
+                  retryDisabled={inFlight}
                   onRetry={() => stream && ask(id, stream.question, settle)}
                 />
               )}

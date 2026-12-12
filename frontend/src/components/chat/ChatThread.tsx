@@ -29,13 +29,17 @@ function UserMessage({ text }: { text: string }) {
   );
 }
 
+// `retryDisabled`: an error can arrive before the response body ends; until then
+// the store refuses a new ask for this session.
 export function ChatThread({
   messages,
   stream,
+  retryDisabled,
   onRetry,
 }: {
   messages: ChatMessageDto[];
   stream: StreamState | undefined;
+  retryDisabled: boolean;
   onRetry: () => void;
 }) {
   // G5: once the refreshed history holds the final message, the store copy is hidden.
@@ -95,7 +99,13 @@ export function ChatThread({
                   <AlertDescription className="flex flex-col items-start gap-2">
                     {live.error.message}
                     {live.error.retryable && (
-                      <Button type="button" size="sm" variant="outline" onClick={onRetry}>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={retryDisabled}
+                        onClick={onRetry}
+                      >
                         Thử lại
                       </Button>
                     )}

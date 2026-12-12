@@ -32,6 +32,7 @@ describe("ChatThread", () => {
       <ChatThread
         messages={history}
         stream={{ ...base, text: "Xin " + "chào" }}
+        retryDisabled={false}
         onRetry={() => {}}
       />,
     );
@@ -53,6 +54,7 @@ describe("ChatThread", () => {
       <ChatThread
         messages={history}
         stream={{ ...base, phase: "done", text: "trả lời cũ", final }}
+        retryDisabled={false}
         onRetry={() => {}}
       />,
     );
@@ -70,6 +72,7 @@ describe("ChatThread", () => {
           phase: "error",
           error: { code: "upstream_incomplete", message: "Câu trả lời bị ngắt giữa chừng", retryable: true },
         }}
+        retryDisabled={false}
         onRetry={onRetry}
       />,
     );
@@ -87,6 +90,7 @@ describe("ChatThread", () => {
           phase: "error",
           error: { code: "session_busy", message: "Đợi xong rồi hỏi tiếp", retryable: false },
         }}
+        retryDisabled={false}
         onRetry={() => {}}
       />,
     );
@@ -95,21 +99,30 @@ describe("ChatThread", () => {
 
   // A session whose first answer was stopped or failed has no stored message.
   it("says the conversation is empty when there is no message and no stream", () => {
-    render(<ChatThread messages={[]} stream={undefined} onRetry={() => {}} />);
+    render(
+      <ChatThread messages={[]} stream={undefined} retryDisabled={false} onRetry={() => {}} />,
+    );
     expect(
       screen.getByText("Chưa có tin nhắn nào trong cuộc hội thoại này."),
     ).toBeInTheDocument();
   });
 
   it("does not say the conversation is empty while a first answer streams", () => {
-    render(<ChatThread messages={[]} stream={base} onRetry={() => {}} />);
+    render(<ChatThread messages={[]} stream={base} retryDisabled={false} onRetry={() => {}} />);
     expect(
       screen.queryByText("Chưa có tin nhắn nào trong cuộc hội thoại này."),
     ).not.toBeInTheDocument();
   });
 
   it("marks a stopped answer as not saved", () => {
-    render(<ChatThread messages={[]} stream={{ ...base, phase: "stopped" }} onRetry={() => {}} />);
+    render(
+      <ChatThread
+        messages={[]}
+        stream={{ ...base, phase: "stopped" }}
+        retryDisabled={false}
+        onRetry={() => {}}
+      />,
+    );
     expect(screen.getByText("Đã dừng — câu này không được lưu")).toBeInTheDocument();
   });
 });

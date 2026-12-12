@@ -85,6 +85,39 @@ describe("ChatDetailPage error states", () => {
   });
 });
 
+describe("ChatDetailPage retry", () => {
+  // The store ignores ask while the previous body is open, so a click then would do nothing.
+  it("keeps Thử lại disabled until the body of the failed request ends", async () => {
+    vi.spyOn(chat, "fetchChatSessionById").mockResolvedValue({ data: session } as never);
+    vi.spyOn(chat, "getMessagesBySession").mockResolvedValue({ data: [] } as never);
+    let finish: () => void = () => {};
+    const stream = vi
+      .spyOn(chat, "streamMessage")
+      .mockImplementationOnce(async (_id, _q, { onEvent }) => {
+        onEvent({
+          event: "error",
+          data: { code: "upstream_incomplete", message: "", retryable: true },
+        });
+        await new Promise<void>((r) => {
+          finish = r;
+        });
+      })
+      .mockImplementation(() => new Promise<void>(() => {}));
+    renderPage();
+    const panel = screen.getByTestId("panel");
+    await waitFor(() => expect(panel).toHaveTextContent("enabled"));
+
+    await userEvent.click(screen.getByRole("button", { name: "gửi thử" }));
+    const retry = await screen.findByRole("button", { name: "Thử lại" });
+    expect(retry).toBeDisabled();
+
+    await act(async () => finish());
+    await waitFor(() => expect(retry).toBeEnabled());
+    await userEvent.click(retry);
+    expect(stream).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("ChatDetailPage after final", () => {
   // The backend holds the session lock until the body ends (it reads `memory` after
   // `final`, K9 + M1f F13); sending before that would get 409 session_busy.
