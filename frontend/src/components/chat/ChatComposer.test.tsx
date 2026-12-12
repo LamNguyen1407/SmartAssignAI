@@ -11,6 +11,7 @@ function setup(over: Partial<Parameters<typeof ChatComposer>[0]> = {}) {
       disabled={false}
       disabledReason={null}
       streaming={false}
+      saving={false}
       onSend={onSend}
       onStop={onStop}
       {...over}
@@ -40,6 +41,17 @@ describe("ChatComposer", () => {
     expect(screen.getByRole("button", { name: "Gửi" })).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: "Dừng" }));
     expect(onStop).toHaveBeenCalledTimes(1);
+  });
+
+  it("while the previous turn is saving, keeps the draft, blocks Gửi and says why", async () => {
+    const { onSend, box } = setup({ saving: true });
+    expect(screen.getByRole("status")).toHaveTextContent("Đang lưu cuộc hội thoại…");
+    expect(box).toBeEnabled();
+    await userEvent.type(box, "hỏi tiếp{Enter}");
+    expect(onSend).not.toHaveBeenCalled();
+    expect(box).toHaveValue("hỏi tiếp");
+    expect(screen.getByRole("button", { name: "Gửi" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Dừng" })).not.toBeInTheDocument();
   });
 
   it("refuses 2001 code points and shows the count in red", async () => {

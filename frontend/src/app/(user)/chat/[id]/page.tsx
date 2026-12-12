@@ -22,6 +22,7 @@ export default function ChatDetailPage() {
   const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
   const stream = useChatStreamStore((s) => s.streams[id]);
+  const inFlight = useChatStreamStore((s) => s.inFlight[id] ?? false);
   const ask = useChatStreamStore((s) => s.ask);
   const stop = useChatStreamStore((s) => s.stop);
   const clear = useChatStreamStore((s) => s.clear);
@@ -43,9 +44,15 @@ export default function ChatDetailPage() {
 
   const finalId = stream?.final?.messageId;
   const history = messages.data;
+  // Both messages are stored before `final`; the body stays open while the server
+  // stores the conversation memory, so load the history now rather than at settle.
+  useEffect(() => {
+    if (finalId) void queryClient.invalidateQueries({ queryKey: chatKeys.messages(id) });
+  }, [finalId, queryClient, id]);
   useEffect(() => {
     if (finalId && history?.some((m) => m._id === finalId)) clear(id);
   }, [finalId, history, clear, id]);
+  const streaming = stream?.phase === "streaming";
 
   const consentError = stream?.error?.code === "llm_consent_required";
   useEffect(() => {
@@ -115,7 +122,8 @@ export default function ChatDetailPage() {
               <ChatPanel
                 session={session.data ?? null}
                 extraDisabledReason={extraDisabledReason}
-                streaming={stream?.phase === "streaming"}
+                streaming={streaming}
+                saving={inFlight && !streaming}
                 onSend={(q) => ask(id, q, settle)}
                 onStop={() => stop(id)}
               />

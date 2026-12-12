@@ -29,8 +29,10 @@ const initial: StreamState = {
 };
 
 beforeEach(() => {
+  // A test may leave a request open; stop drops it from the in-flight runs.
+  useChatStreamStore.getState().stop("s1");
   streamMock.mockReset();
-  useChatStreamStore.setState({ streams: {} });
+  useChatStreamStore.setState({ streams: {}, inFlight: {} });
 });
 
 describe("reduceStream", () => {
@@ -89,6 +91,36 @@ describe("useChatStreamStore", () => {
     await vi.waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
   });
 
+  // The backend reads `memory` after `final` and holds the session lock until the
+  // body ends (K9, M1f F13); a question sent in that window would get 409 session_busy.
+  it("after final, stays in flight and ignores a second ask until the body ends", async () => {
+    let finish: () => void = () => {};
+    streamMock.mockImplementationOnce(async (_id, _q, { onEvent }) => {
+      f6Events.forEach(onEvent);
+      await new Promise<void>((r) => {
+        finish = r;
+      });
+    });
+    const onSettled = vi.fn();
+    useChatStreamStore.getState().ask("s1", "câu đầu", onSettled);
+    await vi.waitFor(() =>
+      expect(useChatStreamStore.getState().streams.s1.phase).toBe("done"),
+    );
+    expect(useChatStreamStore.getState().inFlight.s1).toBe(true);
+
+    useChatStreamStore.getState().ask("s1", "câu tiếp", vi.fn());
+    expect(streamMock).toHaveBeenCalledTimes(1);
+    expect(useChatStreamStore.getState().streams.s1.question).toBe("câu đầu");
+    expect(onSettled).not.toHaveBeenCalled();
+
+    finish();
+    await vi.waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
+    expect(useChatStreamStore.getState().inFlight.s1).toBe(false);
+    streamMock.mockResolvedValueOnce(undefined);
+    useChatStreamStore.getState().ask("s1", "câu tiếp", vi.fn());
+    expect(streamMock).toHaveBeenCalledTimes(2);
+  });
+
   it("pre-stream 409 becomes an error state with a Vietnamese message", async () => {
     streamMock.mockRejectedValue(new ApiError(409, "session_read_only"));
     const onSettled = vi.fn();
@@ -138,6 +170,7 @@ describe("useChatStreamStore", () => {
     await Promise.resolve();
     expect(signal.aborted).toBe(true);
     expect(useChatStreamStore.getState().streams.s1.phase).toBe("stopped");
+    expect(useChatStreamStore.getState().inFlight.s1).toBe(false);
     expect(onSettled).toHaveBeenCalledTimes(1);
   });
 

@@ -19,12 +19,14 @@ export function ChatPanel({
   session,
   extraDisabledReason,
   streaming,
+  saving,
   onSend,
   onStop,
 }: {
   session: ChatSession | null;
   extraDisabledReason: string | null;
   streaming: boolean;
+  saving: boolean;
   onSend: (question: string) => void;
   onStop: () => void;
 }) {
@@ -78,6 +80,7 @@ export function ChatPanel({
       disabled={Boolean(closed) || extraDisabledReason !== null}
       disabledReason={reason}
       streaming={streaming}
+      saving={saving}
       onSend={onSend}
       onStop={onStop}
     />

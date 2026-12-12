@@ -1,18 +1,45 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChatStreamEvent } from "@/interface/chat.interface";
+import { createSseParser } from "@/lib/sse";
 import * as chat from "@/services/chat.service";
+import { useChatStreamStore } from "@/stores/useChatStreamStore";
+import { readFixture } from "@/test/fixtures";
 import ChatDetailPage from "./page";
 
 vi.mock("next/navigation", () => ({ useParams: () => ({ id: "s1" }) }));
 vi.mock("@/components/chat/ChatSidebar", () => ({ default: () => null }));
 vi.mock("@/components/chat/ChatPanel", () => ({
-  ChatPanel: ({ extraDisabledReason }: { extraDisabledReason: string | null }) => (
-    <div data-testid="panel">{extraDisabledReason ?? "enabled"}</div>
+  ChatPanel: ({
+    extraDisabledReason,
+    streaming,
+    saving,
+    onSend,
+  }: {
+    extraDisabledReason: string | null;
+    streaming: boolean;
+    saving: boolean;
+    onSend: (q: string) => void;
+  }) => (
+    <div data-testid="panel" data-streaming={String(streaming)} data-saving={String(saving)}>
+      {extraDisabledReason ?? "enabled"}
+      <button type="button" onClick={() => onSend("hỏi")}>
+        gửi thử
+      </button>
+    </div>
   ),
 }));
 
+const f6Events: ChatStreamEvent[] = createSseParser()
+  .push(readFixture("chat-stream.sse"))
+  .map((fr) => ({ event: fr.event, data: JSON.parse(fr.data) }) as ChatStreamEvent);
+
+beforeEach(() => {
+  useChatStreamStore.getState().stop("s1");
+  useChatStreamStore.setState({ streams: {}, inFlight: {} });
+});
 afterEach(() => vi.restoreAllMocks());
 
 const session = {
@@ -55,5 +82,41 @@ describe("ChatDetailPage error states", () => {
     const before = fetchSession.mock.calls.length;
     await userEvent.click(retry);
     await waitFor(() => expect(fetchSession.mock.calls.length).toBeGreaterThan(before));
+  });
+});
+
+describe("ChatDetailPage after final", () => {
+  // The backend holds the session lock until the body ends (it reads `memory` after
+  // `final`, K9 + M1f F13); sending before that would get 409 session_busy.
+  it("refetches history at final and keeps the composer saving until the body ends", async () => {
+    vi.spyOn(chat, "fetchChatSessionById").mockResolvedValue({ data: session } as never);
+    const saved = [
+      { _id: "665f00000000000000000703", type: "user", content: "hỏi", createdAt: "" },
+      { _id: "665f00000000000000000704", type: "assistant", content: "đáp", createdAt: "" },
+    ];
+    const messages = vi
+      .spyOn(chat, "getMessagesBySession")
+      .mockResolvedValueOnce({ data: [] } as never)
+      .mockResolvedValue({ data: saved } as never);
+    let finish: () => void = () => {};
+    vi.spyOn(chat, "streamMessage").mockImplementation(async (_id, _q, { onEvent }) => {
+      f6Events.forEach(onEvent);
+      await new Promise<void>((r) => {
+        finish = r;
+      });
+    });
+    renderPage();
+    const panel = screen.getByTestId("panel");
+    await waitFor(() => expect(panel).toHaveTextContent("enabled"));
+
+    await userEvent.click(screen.getByRole("button", { name: "gửi thử" }));
+    await waitFor(() => expect(messages).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("đáp")).toBeInTheDocument();
+    expect(useChatStreamStore.getState().streams.s1).toBeUndefined();
+    expect(panel).toHaveAttribute("data-streaming", "false");
+    expect(panel).toHaveAttribute("data-saving", "true");
+
+    await act(async () => finish());
+    await waitFor(() => expect(panel).toHaveAttribute("data-saving", "false"));
   });
 });

@@ -8,16 +8,20 @@ import { cn } from "@/lib/utils";
 
 const MAX_CODE_POINTS = 2000; // same counting as backend M1f F2
 
+// `saving`: the answer is shown but the request is still open (the server is storing
+// the conversation memory and holds the session lock); the draft stays editable.
 export function ChatComposer({
   disabled,
   disabledReason,
   streaming,
+  saving,
   onSend,
   onStop,
 }: {
   disabled: boolean;
   disabledReason: string | null;
   streaming: boolean;
+  saving: boolean;
   onSend: (question: string) => void;
   onStop: () => void;
 }) {
@@ -25,7 +29,7 @@ export function ChatComposer({
   const trimmed = value.trim();
   const length = Array.from(trimmed).length;
   const tooLong = length > MAX_CODE_POINTS;
-  const canSend = !disabled && !streaming && length >= 1 && !tooLong;
+  const canSend = !disabled && !streaming && !saving && length >= 1 && !tooLong;
 
   const send = () => {
     if (!canSend) return;
@@ -62,14 +66,12 @@ export function ChatComposer({
           <SendIcon />
         </Button>
       </div>
-      <span
-        className={cn(
-          "self-end text-xs text-muted-foreground",
-          tooLong && "text-destructive",
-        )}
-      >
-        {length}/{MAX_CODE_POINTS}
-      </span>
+      <div className="flex justify-between gap-2 text-xs text-muted-foreground">
+        <span role="status">{saving ? "Đang lưu cuộc hội thoại…" : null}</span>
+        <span className={cn(tooLong && "text-destructive")}>
+          {length}/{MAX_CODE_POINTS}
+        </span>
+      </div>
     </div>
   );
 }

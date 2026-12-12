@@ -49,23 +49,29 @@ const runs = new Map<string, Run>();
 
 interface ChatStreamStore {
   streams: Record<string, StreamState>;
+  // True until the response body ends, not just until `final`: the backend reads
+  // `memory` after `final` and holds the session lock until then (K9, M1f F13).
+  inFlight: Record<string, boolean>;
   ask: (sessionId: string, question: string, onSettled: () => void) => void;
   stop: (sessionId: string) => void;
   clear: (sessionId: string) => void;
 }
 
-export const useChatStreamStore = create<ChatStreamStore>((set, get) => {
+export const useChatStreamStore = create<ChatStreamStore>((set) => {
   const update = (sessionId: string, fn: (s: StreamState) => StreamState) =>
     set((st) => {
       const prev = st.streams[sessionId];
       return prev ? { streams: { ...st.streams, [sessionId]: fn(prev) } } : st;
     });
+  const syncInFlight = (sessionId: string) =>
+    set((st) => ({ inFlight: { ...st.inFlight, [sessionId]: runs.has(sessionId) } }));
 
   return {
     streams: {},
+    inFlight: {},
 
     ask(sessionId, question, onSettled) {
-      if (get().streams[sessionId]?.phase === "streaming") return;
+      if (runs.has(sessionId)) return;
 
       const controller = new AbortController();
       let settled = false;
@@ -75,6 +81,7 @@ export const useChatStreamStore = create<ChatStreamStore>((set, get) => {
           if (settled) return;
           settled = true;
           if (runs.get(sessionId) === run) runs.delete(sessionId);
+          syncInFlight(sessionId);
           onSettled();
         },
       };
@@ -82,6 +89,7 @@ export const useChatStreamStore = create<ChatStreamStore>((set, get) => {
       const isCurrent = () => runs.get(sessionId) === run;
 
       set((st) => ({
+        inFlight: { ...st.inFlight, [sessionId]: true },
         streams: {
           ...st.streams,
           [sessionId]: {

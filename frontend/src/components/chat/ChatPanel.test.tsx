@@ -20,7 +20,7 @@ function session(assignment?: { status: string }): ChatSession {
   };
 }
 
-function setup(s: ChatSession | null, consent: "error" | "none" | "given") {
+function setup(s: ChatSession | null, consent: "error" | "none" | "given", saving = false) {
   const get = vi.spyOn(axiosClient, "get");
   if (consent === "error") get.mockRejectedValue(new Error("down"));
   else
@@ -34,6 +34,7 @@ function setup(s: ChatSession | null, consent: "error" | "none" | "given") {
         session={s}
         extraDisabledReason={null}
         streaming={false}
+        saving={saving}
         onSend={() => {}}
         onStop={() => {}}
       />
@@ -73,5 +74,12 @@ describe("ChatPanel", () => {
   it("enables the textbox for an open assignment", async () => {
     setup(session({ status: "open" }), "given");
     expect(await screen.findByRole("textbox")).toBeEnabled();
+  });
+
+  it("passes saving to the composer: textbox enabled, Gửi blocked", async () => {
+    setup(session({ status: "open" }), "given", true);
+    await userEvent.type(await screen.findByRole("textbox"), "hỏi tiếp");
+    expect(screen.getByRole("button", { name: "Gửi" })).toBeDisabled();
+    expect(screen.getByRole("status")).toHaveTextContent("Đang lưu cuộc hội thoại…");
   });
 });

@@ -132,6 +132,7 @@ export default function ChatPage() {
             session={null}
             extraDisabledReason={assignments.isSuccess ? reason : "Đang tải danh sách bài tập lớn…"}
             streaming={false}
+            saving={false}
             onSend={(q) => void send(q)}
             onStop={() => {}}
           />
