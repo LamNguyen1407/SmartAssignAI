@@ -18,6 +18,9 @@ _SKIP = {
     "ofstream", "getline",
 }  # fmt: skip
 _STATEMENT_START = {"return", "else", "delete", "throw", "case", "goto", "using", "typedef"}
+# K7: form xác nhận chỉ nhận tên ASCII tối đa 64 ký tự và tối đa 200 tên
+_ACCEPTED = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
+MAX_SUGGESTIONS = 200
 
 
 def suggest_identifiers(units: Sequence[Unit]) -> list[str]:
@@ -29,9 +32,9 @@ def suggest_identifiers(units: Sequence[Unit]) -> list[str]:
             if not in_fence[i] or line.strip().startswith(("```", "~~~")):
                 continue
             name = _identifier(line)
-            if name and name not in _SKIP and not name.startswith("std::"):
+            if name and name not in _SKIP and _ACCEPTED.fullmatch(name):
                 found.setdefault(name)
-    return list(found)
+    return list(found)[:MAX_SUGGESTIONS]
 
 
 def _identifier(line: str) -> str | None:
