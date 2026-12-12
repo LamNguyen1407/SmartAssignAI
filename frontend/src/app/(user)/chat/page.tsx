@@ -116,7 +116,6 @@ export default function ChatPage() {
               </AlertDescription>
             </Alert>
           )}
-          {noneOpen && <p>Chưa có bài tập lớn nào đang mở.</p>}
           {assignments.isSuccess && !noneOpen && (
             <p>Chọn bài tập lớn phía trên rồi đặt câu hỏi về đề bài.</p>
           )}
@@ -130,7 +129,13 @@ export default function ChatPage() {
         <div className="border-t p-4">
           <ChatPanel
             session={null}
-            extraDisabledReason={assignments.isSuccess ? reason : "Đang tải danh sách bài tập lớn…"}
+            extraDisabledReason={
+              assignments.isError
+                ? "Không tải được danh sách bài tập lớn."
+                : assignments.isSuccess
+                  ? reason
+                  : "Đang tải…"
+            }
             streaming={false}
             saving={false}
             onSend={(q) => void send(q)}
