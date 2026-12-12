@@ -62,7 +62,7 @@ export MONGODB_URI='mongodb://127.0.0.1:27017/?directConnection=true' MONGODB_DB
 - Test cần MongoDB: `MONGODB_TEST_URI='mongodb://127.0.0.1:27017/?directConnection=true' REQUIRE_MONGO_TESTS=1 .venv/bin/pytest`. Thiếu `MONGODB_TEST_URI` thì test mang marker `mongo` bị bỏ qua, trừ khi `REQUIRE_MONGO_TESTS=1`.
 - Image: `docker build -t smartassign-dev-ai:local ai`; worker chạy cùng image với lệnh `python -m jobs.worker`.
 
-Xử lý sự cố: job `failed` với `storage_not_found` thường do `MONGODB_DB` của `ai` khác database mà NestJS ghi GridFS; kiểm `MONGODB_DB` theo J3 của M1i.
+Xử lý sự cố: job `failed` với `storage_not_found` thường do `MONGODB_DB` của `ai` khác database mà NestJS ghi GridFS; kiểm `MONGODB_DB` theo mục [Tên database và giới hạn file phải trùng nhau](../deploy/README.md#tên-database-và-giới-hạn-file-phải-trùng-nhau) của `deploy/README.md`.
 
 ## Trả lời câu hỏi (`POST /v1/answers/stream`)
 
