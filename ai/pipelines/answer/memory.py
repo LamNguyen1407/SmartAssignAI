@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from pipelines.answer.prompt import fence_safe
 from pipelines.answer.schemas import HistoryTurn, MemoryEvent, usage_view
 from pipelines.answer.scrub import scrub_pii
 from pipelines.kb.tokens import estimate_tokens
@@ -44,17 +45,13 @@ def plan_summary(
     return SummaryPlan(turns=older, summarized_until=older[-1].id)
 
 
-def _fenced(text: str, tag: str) -> str:
-    return text.replace(f"</{tag}", f"<\\/{tag}")
-
-
 def build_summary_prompt(previous_summary: str, turns: Sequence[HistoryTurn]) -> Prompt:
-    previous = _fenced(scrub_pii(previous_summary), "tom_tat_cu")
+    previous = fence_safe(scrub_pii(previous_summary), "tom_tat_cu")
     lines = "\n".join(
         f"[{'sinh viên' if turn.role == 'user' else 'trợ lý'}] {scrub_pii(turn.content)}"
         for turn in turns
     )
-    lines = _fenced(lines, "luot_hoi_thoai")
+    lines = fence_safe(lines, "luot_hoi_thoai")
     body = (
         f"<tom_tat_cu>\n{previous}\n</tom_tat_cu>\n"
         f"<luot_hoi_thoai>\n{lines}\n</luot_hoi_thoai>\n"

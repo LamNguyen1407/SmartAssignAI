@@ -1,5 +1,6 @@
 """Dựng prompt `full_context`: chỉ dẫn → đề → tóm tắt → lượt cũ → câu hỏi (spec dòng 341)."""
 
+import re
 from collections.abc import Sequence
 
 from pipelines.answer.instructions import SYSTEM_INSTRUCTIONS_VI
@@ -23,18 +24,19 @@ def unit_label(page: KbPage) -> str:
     return " > ".join(page.section_path) or page.ref
 
 
-def _fence_safe(text: str, tag: str) -> str:
-    return text.replace(f"</{tag}", f"<\\/{tag}")
+def fence_safe(text: str, tag: str) -> str:
+    """Vô hiệu thẻ mở và thẻ đóng `tag` trong dữ liệu (mọi kiểu hoa thường, có khoảng trắng)."""
+    return re.sub(rf"<(?=\s*/?\s*{re.escape(tag)})", r"<\\", text, flags=re.IGNORECASE)
 
 
 def build_answer_prompt(req: AnswerRequest, pages: Sequence[KbPage], doc: KbDocument) -> Prompt:
     units = "\n\n".join(
-        f"=== [{p.ref}] {_fence_safe(unit_label(p), 'de_bai')} ===\n{_fence_safe(p.text, 'de_bai')}"
+        f"=== [{p.ref}] {fence_safe(unit_label(p), 'de_bai')} ===\n{fence_safe(p.text, 'de_bai')}"
         for p in pages
     )
     system = f'{SYSTEM_INSTRUCTIONS_VI}\n<de_bai phien_ban="{doc.version}">\n{units}\n</de_bai>'
     if req.history_summary:
-        summary = _fence_safe(scrub_pii(req.history_summary), "tom_tat_hoi_thoai")
+        summary = fence_safe(scrub_pii(req.history_summary), "tom_tat_hoi_thoai")
         system += f"\n<tom_tat_hoi_thoai>\n{summary}\n</tom_tat_hoi_thoai>"
     messages = [ChatMessage(turn.role, scrub_pii(turn.content)) for turn in req.history]
     question = scrub_pii(req.question)
