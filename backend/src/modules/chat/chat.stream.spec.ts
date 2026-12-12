@@ -750,6 +750,33 @@ describe('POST /chat/sessions/:id/messages/stream', () => {
       await first;
     });
 
+    it('deleting the session while it answers leaves no message of it behind', async () => {
+      const held = holdFirst();
+      aiHandler = held.handler;
+      await boot();
+      const pending = ask();
+      await eventually(() => ai.requests.length === 1);
+      const deleted = await fetch(url('/chat/deleteChatSession'), {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: authCookie(owner),
+        },
+        body: JSON.stringify({ chatSessionID: sessionId }),
+      });
+      expect(deleted.status).toBe(200);
+      held.release();
+      const r = await pending;
+      expect(names(r)).toEqual(['step', 'error']);
+      expect(r.events[1].data).toMatchObject({
+        code: 'internal_error',
+        retryable: true,
+      });
+      expect(
+        stored().filter((m: any) => String(m.sessionId) === sessionId),
+      ).toEqual([]);
+    });
+
     it('frees the lock after an error event and after streamAnswer throws 503', async () => {
       let mode: 'error' | 'down' | 'ok' = 'error';
       aiHandler = async (_req, res) => {

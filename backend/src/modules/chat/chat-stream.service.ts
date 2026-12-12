@@ -298,6 +298,19 @@ export class ChatStreamService {
         ]);
       userMessageId = String(userMessage._id);
       messageId = String(assistantMessage._id);
+      // Xoá phiên không chờ khoá `busy`: kiểm lại sau khi ghi, phiên đã xoá thì xoá luôn tin vừa ghi.
+      if (!(await this.sessionModel.exists({ _id: ctx.session._id }).exec())) {
+        await this.messageModel.deleteMany({ sessionId: ctx.sessionId }).exec();
+        this.logger.warn(
+          `phiên bị xoá trong lúc trả lời, bỏ câu trả lời requestId=${ctx.requestId} sessionId=${ctx.sessionId}`,
+        );
+        sink.send('error', {
+          code: 'internal_error',
+          message: 'Phiên đã bị xoá nên câu trả lời không được lưu',
+          retryable: true,
+        });
+        return false;
+      }
     } catch (error) {
       this.logger.error(
         `lưu tin nhắn thất bại requestId=${ctx.requestId} sessionId=${ctx.sessionId} ${(error as Error).name}`,
