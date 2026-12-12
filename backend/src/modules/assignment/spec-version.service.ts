@@ -333,10 +333,12 @@ export class SpecVersionService {
     requestId: string,
   ): Promise<void> {
     const doc = await this.findSpecVersion(String(assignment._id), documentId);
-    if (
-      assignment.currentSpecId &&
-      String(assignment.currentSpecId) === String(doc._id)
-    ) {
+    // Đọc lại từ DB ngay trước khi xoá: `assignment` là bản đọc lúc đầu request, một confirm
+    // đồng thời có thể đã đặt bản này làm bản hiện hành.
+    const isCurrent = await this.assignmentModel
+      .exists({ _id: assignment._id, currentSpecId: doc._id })
+      .exec();
+    if (isCurrent) {
       throw apiError(
         'spec_is_current',
         'Đây là phiên bản đang áp dụng, hãy xác nhận một phiên bản khác trước',

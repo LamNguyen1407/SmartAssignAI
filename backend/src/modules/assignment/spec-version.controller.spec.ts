@@ -24,7 +24,7 @@ import {
   startFakeAiServer,
 } from '../../../test/helpers/fake-ai-server';
 import { FakeFileStorage } from '../../../test/helpers/fake-file-storage';
-import { fakeModel, newId } from '../../../test/helpers/fake-model';
+import { fakeModel, newId, query } from '../../../test/helpers/fake-model';
 import { AiClientService } from '../ai/ai-client.service';
 import { JobView } from '../ai/ai-contract';
 import { FileStorage } from '../storage/file-storage';
@@ -674,6 +674,27 @@ describe('Spec versions (HTTP)', () => {
         .set('Cookie', as(lecturerA))
         .expect(409);
       expect(res.body).toEqual(err(409, 'spec_is_current'));
+      expect(documentModel.docs).toHaveLength(1);
+    });
+
+    it('refuses to delete a version confirmed after the request read the assignment', async () => {
+      const doc = readyDoc();
+      await boot([doc]);
+      storage.files.set(doc.storageId, Buffer.from('x'));
+      // Guard đọc bài khi doc chưa là bản hiện hành; một confirm đồng thời đặt doc làm bản hiện hành ngay sau đó.
+      assignmentModel.findById.mockImplementationOnce((id: string) => {
+        const live = assignmentModel.docs.find((a: any) => a._id === id);
+        const snapshot = { ...live };
+        live.currentSpecId = doc._id;
+        return query(snapshot);
+      });
+      const res = await http()
+        .delete(`${base()}/${doc._id}`)
+        .set('Cookie', as(lecturerA))
+        .expect(409);
+      expect(res.body).toEqual(err(409, 'spec_is_current'));
+      expect(ai.requests).toHaveLength(0);
+      expect(storage.files.size).toBe(1);
       expect(documentModel.docs).toHaveLength(1);
     });
 
