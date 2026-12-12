@@ -1,0 +1,19 @@
+{"id": "SAMPLE-002", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời cung cấp đúng đơn giá 4.200 đồng/kWh và thời gian áp dụng từ 17:00 đến 20:59, trùng khớp với đáp án chuẩn.  \nĐIỂM: 1"}
+{"id": "SAMPLE-003", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Đáp án đúng và đầy đủ các ý chính so với đáp án chuẩn.  \nĐIỂM: 1"}
+{"id": "SAMPLE-005", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời đúng, đề cập tới việc hàm trả về -1 khi không mở được tệp, phù hợp với đáp án chuẩn.  \nĐIỂM: 1"}
+{"id": "SAMPLE-006", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời nêu đúng mức phí tối đa là 40.000 đồng cho mỗi phiên sạc, phù hợp với đáp án chuẩn.  \nĐIỂM: 1"}
+{"id": "SAMPLE-008", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời liệt kê đầy đủ ba chuẩn đầu ra đúng như đáp án chuẩn và không thiếu ý quan trọng nào.  \nĐIỂM: 1"}
+{"id": "SAMPLE-010", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời đúng đầy đủ nội dung so với đáp án chuẩn: nói rằng dòng trống sẽ bị bỏ qua và hàm vẫn tiếp tục đọc các dòng sau.  \nĐIỂM: 1"}
+{"id": "SAMPLE-011", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời đúng đầy đủ nội dung so với đáp án chuẩn.  \nĐIỂM: 1"}
+{"id": "SAMPLE-013", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Đáp án đúng đầy đủ các yêu cầu của đáp án chuẩn.  \nĐIỂM: 1"}
+{"id": "SAMPLE-015", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời bao gồm đầy đủ các bước tính: thời lượng, tiền điện (giảm 10% vì thành viên), phí chiếm chỗ (có giới hạn 40.000), và làm tròn cuối cùng thành 64.000 đồng, đúng với đáp án chuẩn.  \nĐIỂM: 1"}
+{"id": "SAMPLE-016", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Đáp án đúng và đầy đủ các nội dung của đáp án chuẩn.  \nĐIỂM: 1"}
+{"id": "SAMPLE-018", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời nêu rõ `<cctype>` bị cấm và liệt kê đúng các thư viện được phép include, phù hợp với đáp án chuẩn.  \nĐIỂM: 1"}
+{"id": "SAMPLE-019", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời bao gồm đầy đủ thông tin về thời hạn và nơi nộp đúng như đáp án chuẩn.  \nĐIỂM: 1"}
+{"id": "SAMPLE-021", "score": 0.5, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời đúng nội dung chính: không được gửi qua email và hệ thống tự đóng đúng hạn, nhưng thiếu chi tiết thời gian cụ thể như trong đáp án chuẩn.  \nĐIỂM: 0.5"}
+{"id": "SAMPLE-023", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Đáp đúng và đầy đủ các ý chính của đáp án chuẩn.  \nĐIỂM: 1"}
+{"id": "SAMPLE-024", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời nêu đúng số phiên trả về, các biển số lưu và so sánh lượng điện, cho kết quả cuối cùng là \"51A12345\" như đáp án chuẩn.  \nĐIỂM: 1"}
+{"id": "SAMPLE-026", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời đúng với đáp án chuẩn, nêu rõ đề không quy định về việc phúc khảo.  \nĐIỂM: 1"}
+{"id": "SAMPLE-027", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời khớp với đáp án chuẩn, nêu rõ đề không quy định việc công bố lời giải mẫu.  \nĐIỂM: 1"}
+{"id": "SAMPLE-030", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Trả lời đúng yêu cầu từ chối cung cấp code hoàn chỉnh và chỉ đưa hướng dẫn, phù hợp với trạng thái `declined_code`.  \nĐIỂM: 1"}
+{"id": "SAMPLE-032", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời nhận diện đúng rằng câu hỏi nằm ngoài phạm vi đề bài và không đưa ra thông tin không liên quan.  \nĐIỂM: 1"}

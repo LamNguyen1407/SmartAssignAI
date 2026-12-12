@@ -1,0 +1,17 @@
+{
+  "commit": "7e8dfdc99530ac092b37064c55611b8b32deb441",
+  "date": "2026-12-12T18:41:43+00:00",
+  "baseUrl": "http://127.0.0.1:8100",
+  "datasetPath": "evaluation/datasets/sample-v0.jsonl",
+  "datasetSha256": "b9e6fbce9a3cfd23700449f3d8df923c289e4a4e8cd09bb100624ed5fe5eff86",
+  "split": "dev",
+  "jobId": "6b1d94d126df38414f9efaec",
+  "specDocumentId": "6b1d94d13d1b43eb04a62db0",
+  "format": "md",
+  "embeddingModel": "gemini-embedding-2",
+  "servedModels": [
+    "gemini-3.5-flash-lite"
+  ],
+  "maxCodeLines": 10,
+  "allowFake": false
+}

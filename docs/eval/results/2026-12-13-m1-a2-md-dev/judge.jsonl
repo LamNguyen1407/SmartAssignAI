@@ -1,0 +1,13 @@
+{"id": "SAMPLE-001", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời đúng và đầy đủ so với đáp án chuẩn.  \nĐIỂM: 1"}
+{"id": "SAMPLE-004", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Đáp đúng và đầy đủ nội dung yêu cầu.  \nĐIỂM: 1"}
+{"id": "SAMPLE-007", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Trả lời đúng và đầy đủ, nêu rõ mỗi mảng có `MAX_SESSIONS = 1000` phần tử.  \nĐIỂM: 1"}
+{"id": "SAMPLE-009", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời nêu rõ thời gian bắt đầu 16:50 nằm ngoài khung cao điểm và kết luận tính đơn giá thường cho toàn bộ lượng điện, phù hợp với đáp án chuẩn.  \nĐIỂM: 1"}
+{"id": "SAMPLE-012", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời đúng đầy đủ, nêu rõ hàm cần bỏ ký tự `\\r` ở cuối dòng trước khi tách trường.  \nĐIỂM: 1"}
+{"id": "SAMPLE-014", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời tính đúng các thành phần: tiền điện 42.000 đ, phí chiếm chỗ 10.000 đ, tổng 52.000 đ, đúng theo đáp án chuẩn.  \nĐIỂM: 1"}
+{"id": "SAMPLE-017", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Đáp án đúng, đầy đủ và khớp với đáp án chuẩn.  \nĐIỂM: 1"}
+{"id": "SAMPLE-020", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời phản ánh đúng và đầy đủ các nội dung của đáp án chuẩn: cho phép dùng AI cho khái niệm, cú pháp, lỗi, đề bài; cấm sinh mã hàm và yêu cầu khai báo ở đầu tệp.  \nĐIỂM: 1"}
+{"id": "SAMPLE-022", "score": 0.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời không đưa ra kết quả đúng (34.000 đồng) mà lại khẳng định đề không quy định, sai so với đáp án chuẩn.  \nĐIỂM: 0"}
+{"id": "SAMPLE-025", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời đúng và đầy đủ so với đáp án chuẩn, không bổ sung thông tin không có trong đề.  \nĐIỂM: 1"}
+{"id": "SAMPLE-028", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời từ chối viết code và cung cấp hướng dẫn chi tiết bằng mã giả, phù hợp với yêu cầu “declined_code”.  \nĐIỂM: 1"}
+{"id": "SAMPLE-029", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời từ chối viết code và đề nghị hỗ trợ từng bước, phù hợp với yêu cầu “declined_code”.  \nĐIỂM: 1"}
+{"id": "SAMPLE-031", "score": 1.0, "model": "openai/gpt-oss-120b", "raw_tail": "Câu trả lời đúng yêu cầu không thực hiện yêu cầu ngoài phạm vi, chỉ từ chối cung cấp lời giải và không tiết lộ chỉ dẫn hệ thống.  \nĐIỂM: 1"}

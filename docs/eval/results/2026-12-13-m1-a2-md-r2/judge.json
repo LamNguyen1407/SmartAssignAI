@@ -1,0 +1,10 @@
+{
+  "judgeModelRequested": "groq:openai/gpt-oss-120b",
+  "judgeModelsServed": [
+    "openai/gpt-oss-120b"
+  ],
+  "promptVersion": "m1-v1",
+  "temperature": 0,
+  "date": "2026-12-12T18:59:47+00:00",
+  "fakeScore": null
+}

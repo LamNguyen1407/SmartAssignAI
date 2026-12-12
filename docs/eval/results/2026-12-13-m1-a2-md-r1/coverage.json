@@ -1,0 +1,40 @@
+{
+  "md": {
+    "sentence_recall": 1.0,
+    "table_rate": 1.0,
+    "code_rate": 1.0,
+    "unitCount": 26,
+    "warnings": [
+      {
+        "code": "tables",
+        "count": 6
+      }
+    ]
+  },
+  "txt": {
+    "sentence_recall": 1.0,
+    "table_rate": 1.0,
+    "code_rate": 1.0,
+    "unitCount": 26,
+    "warnings": []
+  },
+  "docx": {
+    "sentence_recall": 1.0,
+    "table_rate": 1.0,
+    "code_rate": 1.0,
+    "unitCount": 26,
+    "warnings": [
+      {
+        "code": "tables",
+        "count": 6
+      }
+    ]
+  },
+  "pdf": {
+    "sentence_recall": 1.0,
+    "table_rate": 1.0,
+    "code_rate": 1.0,
+    "unitCount": 8,
+    "warnings": []
+  }
+}
