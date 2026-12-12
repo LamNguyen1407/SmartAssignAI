@@ -120,7 +120,20 @@ Khoảng tin cậy 95 % của hiệu số độ đúng (−0,05 đến +0,16) ch
 
 ## Một lượt qua giao diện (bước 13)
 
-Chưa làm: xem phần ghi chú cuối README khi làm xong.
+Ngày 2026-12-13, backend (`npm run start:dev`) và frontend (`next dev`) chạy trên máy, `ai-*` dùng nhà cung cấp thật. Claude làm qua trình duyệt trong app, theo quyết định D7 của chủ repo.
+
+1. Tạo hai tài khoản thử qua `POST /auth/signup` và nâng một tài khoản lên `admin` bằng mongosh. Vai trò `lecture` không tạo được môn học, vì `POST /course` chỉ cho `admin` (`backend/src/modules/course/course.controller.ts:27`).
+2. Ở dashboard: tạo môn và bài tập lớn, đồng ý câu chữ bản 2, tải `ai/evaluation/fixtures/sample-spec/spec.md`.
+   - Bài nạp tới trạng thái "Sẵn sàng", kèm cảnh báo bảng (6).
+   - Xác nhận phiên bản 1 rồi "Mở cho sinh viên"; trạng thái chuyển thành "Đang mở".
+3. Sinh viên đăng nhập, thấy thẻ đồng ý bản 2 và bấm đồng ý, chọn bài rồi hỏi câu của `SAMPLE-001`.
+   - Câu trả lời đúng (`"INVALID"`), có trích dẫn [1] trỏ mục 3.1 kèm câu trích, phiên bản 1.
+   - Tổng thời gian 2263 ms từ lúc gửi tới hết stream (Resource Timing); log `ai-api` ghi `POST /v1/answers/stream` 2233 ms.
+   - Thời gian tới chữ đầu không đo được ở lượt này, vì Resource Timing không có `responseStart` cho request khác origin.
+4. Hỏi tiếp câu của `SAMPLE-002` trong cùng phiên, đo bằng cách bọc `fetch` trong trang.
+   - Byte đầu sau 76 ms. Sự kiện `delta` đầu (chữ đầu nhìn thấy) sau **1458 ms**. `final` sau 1482 ms; hết stream sau **1498 ms**.
+   - Câu trả lời đúng (4.200 đồng/kWh, 17:00–20:59), có trích dẫn mục 4.2.
+   - Ký hiệu `[s8, s13]` trong văn bản hiện thành chữ thường (xem "Sai lệch so với runbook", mục 3).
 
 ## Langfuse
 
