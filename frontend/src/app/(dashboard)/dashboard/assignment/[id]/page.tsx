@@ -15,14 +15,23 @@ import {
 import { ASSIGNMENT_STATUS_LABELS } from "@/const/assignment-labels";
 import { getErrorMessage } from "@/lib/api-error";
 import { assignmentQueryOptions, specVersionsQueryOptions } from "@/services/assignment.keys";
+import { useAuthStore } from "@/stores/useAuthStore";
 
 export default function AssignmentDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const userId: unknown = useAuthStore((s) => s.user);
+  const role = useAuthStore((s) => s.role);
 
   const assignment = useQuery(assignmentQueryOptions(id));
+  // Lecturers also see other lecturers' open assignments, but the write routes
+  // (AssignmentManageGuard) allow only a lecturer of the assignment or an admin.
+  const canManage =
+    role === "admin" ||
+    (typeof userId === "string" && (assignment.data?.lecturerIds.includes(userId) ?? false));
   const versions = useQuery({
     ...specVersionsQueryOptions(id),
+    enabled: canManage,
     refetchInterval: (query) => specVersionsRefetchInterval(query.state.data),
   });
 
@@ -58,40 +67,52 @@ export default function AssignmentDetailPage() {
             {a.currentSpec ? `phiên bản ${a.currentSpec.version} · ${a.currentSpec.filename}` : "Chưa có"}
           </Descriptions.Item>
         </Descriptions>
-        <AssignmentActions assignment={a} />
-      </Card>
-
-      <Card title="Tải đề lên">
-        <SpecUpload assignmentId={id} />
-      </Card>
-
-      <Card title="Các phiên bản đề">
-        {versions.isError ? (
-          <Alert
-            type="error"
-            showIcon
-            message={getErrorMessage(versions.error)}
-            action={
-              <Button size="small" onClick={() => void versions.refetch()}>
-                Thử lại
-              </Button>
-            }
-          />
+        {canManage ? (
+          <AssignmentActions assignment={a} />
         ) : (
-          <SpecVersionTable
-            assignmentId={id}
-            versions={versions.data ?? []}
-            loading={versions.isPending}
-            onPreview={setPreviewId}
+          <Alert
+            type="info"
+            showIcon
+            message="Bạn chỉ xem được bài tập lớn này; chỉ giảng viên phụ trách hoặc quản trị viên mới sửa được."
           />
         )}
       </Card>
 
-      <SpecPreviewDrawer
-        assignmentId={id}
-        documentId={previewId}
-        onClose={() => setPreviewId(null)}
-      />
+      {canManage && (
+        <>
+          <Card title="Tải đề lên">
+            <SpecUpload assignmentId={id} />
+          </Card>
+
+          <Card title="Các phiên bản đề">
+            {versions.isError ? (
+              <Alert
+                type="error"
+                showIcon
+                message={getErrorMessage(versions.error)}
+                action={
+                  <Button size="small" onClick={() => void versions.refetch()}>
+                    Thử lại
+                  </Button>
+                }
+              />
+            ) : (
+              <SpecVersionTable
+                assignmentId={id}
+                versions={versions.data ?? []}
+                loading={versions.isPending}
+                onPreview={setPreviewId}
+              />
+            )}
+          </Card>
+
+          <SpecPreviewDrawer
+            assignmentId={id}
+            documentId={previewId}
+            onClose={() => setPreviewId(null)}
+          />
+        </>
+      )}
     </div>
   );
 }

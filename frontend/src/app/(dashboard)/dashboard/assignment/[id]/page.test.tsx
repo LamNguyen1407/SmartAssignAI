@@ -33,6 +33,45 @@ function renderAs(user: string, role: string) {
   );
 }
 
+// Write routes need AssignmentManageGuard: a lecturer of the assignment or an admin.
+describe("AssignmentDetailPage permissions", () => {
+  function expectManageControls() {
+    expect(screen.getByRole("button", { name: "Mở cho sinh viên" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Lưu trữ" })).toBeInTheDocument();
+    expect(screen.getByText("Tải đề lên")).toBeInTheDocument();
+    expect(screen.getByText("Các phiên bản đề")).toBeInTheDocument();
+  }
+
+  it("gives a lecturer of the assignment the actions, the upload and the versions", async () => {
+    const list = vi.spyOn(assignments, "fetchSpecVersions").mockResolvedValue([]);
+    renderAs(LECTURER_OF_F8, "lecture");
+    expect(await screen.findByText(f8.title)).toBeInTheDocument();
+    expectManageControls();
+    expect(await screen.findByText(EMPTY)).toBeInTheDocument();
+    expect(list).toHaveBeenCalledWith("a1");
+  });
+
+  it("gives an admin who is not a lecturer of the assignment the same controls", async () => {
+    vi.spyOn(assignments, "fetchSpecVersions").mockResolvedValue([]);
+    renderAs("665f00000000000000000999", "admin");
+    expect(await screen.findByText(f8.title)).toBeInTheDocument();
+    expectManageControls();
+  });
+
+  it("shows another lecturer a read-only view and does not ask for the versions", async () => {
+    const list = vi.spyOn(assignments, "fetchSpecVersions").mockResolvedValue([]);
+    renderAs("665f00000000000000000999", "lecture");
+    expect(await screen.findByText(f8.title)).toBeInTheDocument();
+    expect(screen.getByText("Kỹ thuật lập trình")).toBeInTheDocument();
+    expect(screen.getByText(/chỉ giảng viên phụ trách hoặc quản trị viên/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mở cho sinh viên" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Lưu trữ" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Tải đề lên")).not.toBeInTheDocument();
+    expect(screen.queryByText("Các phiên bản đề")).not.toBeInTheDocument();
+    expect(list).not.toHaveBeenCalled();
+  });
+});
+
 describe("AssignmentDetailPage versions table", () => {
   it("shows the table as loading, not empty, until the first list arrives", async () => {
     vi.spyOn(assignments, "fetchSpecVersions").mockReturnValue(
