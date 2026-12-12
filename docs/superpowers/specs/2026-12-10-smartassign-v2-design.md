@@ -204,6 +204,25 @@ Vì giới hạn 3 index: đo baseline của bản cũ **trước**, sau đó m�
 
 Chủ đồ án quyết định ngày 2026-12-11: đo baseline A0 trên MongoDB Atlas cục bộ (`mongodb/mongodb-atlas-local` trong `deploy/compose.dev.yml`), không trên cluster Atlas. Ba index cũ được dựng lại theo các truy vấn trong code (`deploy/mongo/search-indexes.js`). Báo cáo kết quả A0 phải ghi rõ điều kiện đo này. Hệ quả: A0 vẫn chạy lại được sau khi cluster Atlas chuyển sang index của `KbChunk`.
 
+### 6.4 Bổ sung đã duyệt khi đóng M1 (chủ repo duyệt 2026-12-13)
+
+Collection, field và index dưới đây có trong code M1 nhưng không nằm trong bảng 6.1, 6.2 (đầu vào O5 của [chỉ mục M1](../plans/2026-12-11-m1-index.md)). `Job.type` và `Job.stage` đã có ở bảng 6.2. Số dòng đo tại commit `7920bf7`.
+
+| Bổ sung | Nội dung | Định nghĩa |
+|---|---|---|
+| Collection `kbdocuments` (AI service ghi) | Con trỏ lượt nạp hiệu lực của từng tài liệu, `_id` là `documentId`: `assignmentId`, `courseId`, `version`, `format`, `activeRunId`, `specTokens`, `unitCount`, `updatedAt` | `ai/pipelines/kb/store.py:42-64`, `:71`, `:126` |
+| `KbPage.ingestRunId`, `KbPage.order` | Lượt nạp sinh ra đơn vị và thứ tự đọc | `ai/pipelines/kb/store.py:84-85` |
+| `sectionNo` | Số mục của đơn vị (vd `3.1`), có ở `KbPage`, `KbChunk` và mỗi phần tử `citations[]` | `ai/pipelines/kb/store.py:89`, `:110`; `ai/pipelines/answer/schemas.py:73`; `backend/src/model/schemas/message.schema.ts:26` |
+| `DocumentFile.ingestJobId` | Job nạp của phiên bản đề | `backend/src/model/schemas/document.schema.ts:98-99` |
+| `DocumentFile.ingestSummary` | `unitCount`, `specTokens`, `tokenEstimate`, `outline[]`, `suggestedProtectedIdentifiers`; gợi ý mới ở M2/M3 thêm phẳng theo dạng `suggestedXxx` | `backend/src/model/schemas/document.schema.ts:36-45`, `:101-102` |
+| `Assignment.specVersionSeq` | Bộ đếm cấp số phiên bản đề, tăng nguyên tử bằng `$inc` | `backend/src/model/schemas/assignment.schema.ts:43-45` |
+| `Message.checks` | `citationsDropped`, `codeBlocksReplaced` | `backend/src/model/schemas/message.schema.ts:32-35`, `:74-75` |
+| `User.llmConsentAt`, `User.llmConsentVersion` | Đồng ý gửi dữ liệu cho nhà cung cấp LLM, có phiên bản | `backend/src/model/schemas/user.schema.ts:51-56` |
+| `Job.documentId`, `Job.leaseToken`, `Job.availableAt`, `Job.createdAt`, `Job.updatedAt` | Tài liệu của job nạp; mã của một lần nhận job; thời điểm sớm nhất được nhận (lùi lịch khi thử lại); dấu thời gian | `ai/jobs/queue.py:99`, `:171`, `:103-105` |
+| Bucket GridFS `documents` | File tài liệu do NestJS ghi, `ai-worker` đọc | `backend/src/modules/storage/gridfs-storage.ts:16` |
+| Index | unique `jobs {idempotencyKey}`; `jobs {type, status, availableAt}`; `kbpages {documentId, ingestRunId, order}`; `kbchunks {documentId, ingestRunId}`; `messages {sessionId, createdAt: -1, _id: -1}`; `chatsessions {userId, createdAt: -1}`; unique partial `documentfiles {assignmentId, kind, version}` (chỉ tài liệu có `assignmentId`); unique `assignments {courseId, semester, index}` | `ai/jobs/queue.py:87-88`; `ai/pipelines/kb/store.py:74-75`; `backend/src/model/schemas/message.schema.ts:80`; `backend/src/model/schemas/chatSession.schema.ts:35`; `backend/src/model/schemas/document.schema.ts:107-113`; `backend/src/model/schemas/assignment.schema.ts:49-52` |
+| Cảnh báo nạp `exceeds_full_context_budget` | `count` là số token ước lượng của cả đề (`specTokens`), không phải số lần | `ai/jobs/ingestion.py:124-125` |
+
 ## 7. Hợp đồng
 
 ### 7.1 API nội bộ của AI service
