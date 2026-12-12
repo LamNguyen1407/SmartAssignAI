@@ -5,8 +5,9 @@ Kiểm ba luồng chính của M1 trên stack thật với model giả (`LLM_PRO
 - `tests/lecturer-spec.spec.ts` — giảng viên tạo bài, tải `spec.md`, xem trước, xác nhận, mở cho sinh viên; tệp sai định dạng bị từ chối; xoá một phiên bản không phải bản hiện hành (bản ghi `kbpages`, `kbchunks` và file GridFS đều mất); PDF không có lớp chữ báo lỗi `no_text_layer`, không có nút "Thử lại".
 - `tests/student-chat.spec.ts` — sinh viên đồng ý gửi dữ liệu cho LLM, hỏi một câu, thấy chữ chạy trước rồi mới thấy trích dẫn, tải lại trang vẫn thấy câu hỏi, câu trả lời và trích dẫn; bài đã lưu trữ thì phiên chỉ xem và route stream trả 409 `assignment_unavailable`.
 - `tests/legacy-session.spec.ts` — phiên trước v2 (chỉ có `courseId`) chỉ xem, route stream trả 409 `session_read_only`.
+- `tests/clear-database.spec.ts` — bước dọn database từ chối database không phải E2E (không cần stack).
 
-Mỗi test tự tạo dữ liệu của mình (môn, bài, sinh viên mới) nên chạy lặp (`--repeat-each`) được. `global-setup.ts` xoá dữ liệu của database E2E bằng `deleteMany` (không drop: backend và `ai-api` đã tạo index trong đó) rồi tạo một `admin` và một `lecture` dùng chung, lưu cookie vào `.auth/` (git bỏ qua).
+Mỗi test tự tạo dữ liệu của mình (môn, bài, sinh viên mới) nên chạy lặp (`--repeat-each`) được. `global-setup.ts` xoá dữ liệu của database E2E bằng `deleteMany` (không drop: backend và `ai-api` đã tạo index trong đó) rồi tạo một `admin` và một `lecture` dùng chung, lưu cookie vào `.auth/` (git bỏ qua). Tên database phải bắt đầu bằng `smartassign_e2e`, không thì bước dọn dừng với lỗi nêu tên database và không xoá gì.
 
 ## Stack
 
@@ -51,7 +52,7 @@ cd e2e && npx playwright test                    # một lần
 cd e2e && npx playwright test --repeat-each 3    # kiểm chập chờn
 ```
 
-`E2E_MONGODB_URI` đổi database mà test đọc và seed (mặc định `mongodb://127.0.0.1:27017/smartassign_e2e?directConnection=true`); phải trùng `MONGODB_URI` của backend và `MONGODB_DB` của compose. Ngoài CI, Playwright dùng lại backend/frontend đang nghe ở cổng 3001/3000 nếu có (`reuseExistingServer`): khi đó chính các tiến trình đó phải chạy với biến ở trên. Test fail thì xem `npx playwright show-report` và trace trong `test-results/`.
+`E2E_MONGODB_URI` đổi database mà test đọc và seed (mặc định `mongodb://127.0.0.1:27017/smartassign_e2e?directConnection=true`); phải trùng `MONGODB_URI` của backend và `MONGODB_DB` của compose. Tên database trong URI phải bắt đầu bằng `smartassign_e2e` (ví dụ `smartassign_e2e_2`): `global-setup.ts` xoá sạch mọi collection của database đó, nên nó từ chối chạy với database khác, kể cả URI không ghi database (driver dùng `test`). Không trỏ `E2E_MONGODB_URI` vào database dev (`smartassign`) để dùng lại backend dev đang chạy: đổi backend sang database E2E rồi mới chạy test. Ngoài CI, Playwright dùng lại backend/frontend đang nghe ở cổng 3001/3000 nếu có (`reuseExistingServer`): khi đó chính các tiến trình đó phải chạy với biến ở trên. Test fail thì xem `npx playwright show-report` và trace trong `test-results/`.
 
 ## Dọn
 

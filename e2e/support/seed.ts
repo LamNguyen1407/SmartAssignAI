@@ -229,8 +229,18 @@ export async function seedLegacySession(
   });
 }
 
+// Chỉ xoá database có tên dành cho E2E: URI trỏ nhầm database dev (hay không ghi database, khi đó
+// driver dùng `test`) sẽ mất sạch dữ liệu trong volume dùng chung. Kiểm tên trước khi kết nối.
+const E2E_DATABASE_NAME = /^smartassign_e2e/;
+
 // Không drop database: backend và ai-api đã tạo index (unique) trong đó khi khởi động.
 export async function clearDatabase(mongoUri: string): Promise<void> {
+  const { databaseName } = new MongoClient(mongoUri).db();
+  if (!E2E_DATABASE_NAME.test(databaseName)) {
+    throw new Error(
+      `"${databaseName}" không phải database E2E: tên phải bắt đầu bằng smartassign_e2e (e2e/README.md)`,
+    );
+  }
   await withDb(mongoUri, async (db) => {
     const collections = await db.listCollections({}, { nameOnly: true }).toArray();
     for (const { name, type } of collections) {
