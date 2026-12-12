@@ -70,10 +70,10 @@ Không đoán API của lib: version thật ở `frontend/package.json` (next 15
 - `strict` đã bật: không `any`, không `as` để im compiler. File > ~250 dòng → tách hook/component. Không comment code chết. `useEffect` chỉ để đồng bộ với hệ thống ngoài. List dùng `key` theo id.
 
 ## 8. Verify trước khi báo xong
-Repo **chưa có** ESLint config và test runner cho FE (`references/repo-debt.md`). Tối thiểu:
-- `cd frontend && npx tsc --noEmit` và `npm run build` (deps chưa cài thì `npm ci` trước). Ghi lệnh + kết quả vào báo cáo.
+Repo **chưa có** ESLint config cho FE (`references/repo-debt.md`). Tối thiểu:
+- `cd frontend && npx tsc --noEmit`, `npm test` (Vitest + React Testing Library, có từ M1g) và `npm run build` (deps chưa cài thì `npm ci` trước). Ghi lệnh + kết quả vào báo cáo.
+- Test: Vitest + React Testing Library cho client component/hook/zod schema (mock ở boundary service/axios). Luồng E2E (giảng viên tải đề, sinh viên hỏi, phiên chỉ xem) bằng Playwright ở `e2e/` gốc repo (`e2e/README.md`); async Server Component cũng kiểm bằng Playwright (Vitest chưa hỗ trợ async RSC — theo docs Next.js 15). Sửa bug: test tái hiện trước.
 - Thay đổi UI: chạy `npm run dev`, xem thật (loading/error/empty, bề ngang mobile), rồi tự review bằng skill `web-design-guidelines` trên file đã sửa. Không xem được thì nói rõ là chưa xem.
-- Khi được duyệt thêm test: Vitest + React Testing Library cho client component/hook/zod schema (mock ở boundary service/axios); Playwright cho luồng E2E (login, chat, quản lý khoá học) và async Server Component (Vitest chưa hỗ trợ async RSC — theo docs Next.js 15). Sửa bug: test tái hiện trước.
 
 ## Checklist
 - [ ] `"use client"` chỉ ở file cần; không lib client trong middleware/Server Component
@@ -81,4 +81,4 @@ Repo **chưa có** ESLint config và test runner cho FE (`references/repo-debt.m
 - [ ] Không `any`; lỗi `unknown` được thu hẹp; đủ loading/error/empty
 - [ ] Form zod + react-hook-form; không thêm UI lib/toast mới
 - [ ] Đã qua các rule liên quan của `vercel-react-best-practices` / `shadcn`; UI đã review bằng `web-design-guidelines`
-- [ ] `tsc --noEmit` và `npm run build` đã chạy, kết quả ghi kèm
+- [ ] `tsc --noEmit`, `npm test` và `npm run build` đã chạy, kết quả ghi kèm

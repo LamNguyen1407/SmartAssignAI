@@ -2,6 +2,8 @@
 
 Dành cho chủ đồ án, làm tay một lần. A0 là hệ thống hiện tại (backend cũ) chạy bộ câu hỏi mẫu, làm mốc để so sánh với bản v2. Không dán giá trị secret vào chat, commit hay README kết quả; chỉ dùng tên biến.
 
+Các bước 0–8 dưới đây áp dụng cho code tại tag `v1-baseline` (backend cũ, `test.py`, service `embed`, search index cũ). M1 đã gỡ những phần đó khỏi nhánh chính, nên sau M1 chạy lại A0 theo mục "Chạy lại A0 sau M1" ở cuối file.
+
 **Thư mục làm việc.** Mọi lệnh chạy từ gốc repo. Lệnh cần vào thư mục con được bọc trong `( … )` để shell vẫn ở gốc repo sau lệnh đó. Dùng ba terminal: một cho backend (bước 3), một cho frontend (bước 3), một cho các lệnh còn lại.
 
 ## 0. Điều kiện trước khi chạy
@@ -173,3 +175,62 @@ git merge-base --is-ancestor <commit đo> origin/main && git tag v1-baseline <co
 ```
 
 Chỉ tag, chưa push khi chưa cần; mở PR cho nhánh kết quả và xác nhận CI xanh là việc làm tay sau đó.
+
+## Chạy lại A0 sau M1
+
+M1 xoá `test.py`, service `embed`, `deploy/mongo/search-indexes.js` và route chat cũ khỏi nhánh chính; bản cũ còn đủ ở tag `v1-baseline`. Chạy lại A0 (ví dụ khi bộ câu hỏi đổi, `docs/eval/runbook-m1.md` bước 10) trong một worktree tại tag, dùng compose dev **của tag** trong cùng project `smartassign-dev` (cùng volume dữ liệu, database riêng). Mọi lệnh chạy từ gốc worktree ghi ở từng bước.
+
+1. **Kiểm nhanh, không chạy gì** (worktree hiện tại):
+
+   ```bash
+   git rev-parse -q --verify 'v1-baseline^{commit}'
+   git merge-base --is-ancestor 'v1-baseline^{commit}' origin/main; echo $?
+   git show v1-baseline:deploy/compose.dev.yml | grep -n "mongodb-atlas-local:8.0.4\|embed:"
+   git show v1-baseline:deploy/mongo/search-indexes.js | head -1
+   git show v1-baseline:test.py | head -1
+   ```
+
+   Lệnh đầu không in gì thì A0 chưa đo: dừng, báo chủ repo (tiêu chí xong của M1 cần A0, chỉ mục M1 đầu vào O2). Lệnh thứ hai phải in `0` (tag nằm trên commit của `main`, bước 8). Ba lệnh cuối đều phải in kết quả.
+2. Dừng backend/frontend dev đang chạy trên cổng 3000/3001 (tiến trình của chính mình), rồi dừng hai service AI của nhánh hiện tại:
+
+   ```bash
+   docker compose -f deploy/compose.dev.yml stop ai-api ai-worker
+   ```
+
+3. Tạo worktree tại tag (HEAD tách rời):
+
+   ```bash
+   git worktree add ../smartassign-a0 v1-baseline
+   ```
+
+   Trong `../smartassign-a0` **chỉ làm bước 1.5** của runbook tag: `cp backend/.env.example backend/.env`, rồi điền bằng trình soạn thảo với key **đang dùng** (không `cat`, không in giá trị). **Không** làm bước 1.1–1.4 (đổi mật khẩu Atlas, `JWT_SECRET`, key Gemini/Groq): secret đã đổi ở lần đo A0 đầu, đổi lại sẽ thu hồi key mà M1 đang dùng. Cài dependency cho `backend/`, `frontend/` (`npm ci`) và venv `ai/` theo `ai/README.md` của tag (cần mạng: hỏi chủ repo trước).
+4. Bước 2 của runbook tag (`probe-models.ts`) gọi mỗi model một lần và tốn quota trong ngày: chỉ chạy khi cần ghi lại "model thực sự phục vụ" cho lần chạy lại; không thì chép bảng probe từ README A0 cũ và ghi rõ là chép.
+5. Trong `../smartassign-a0`: `docker context show` phải in `colima`; xem RAM còn trống bằng `docker stats --no-stream` (`embed` cần thêm khoảng 0,75 GiB). Làm bước 3 của runbook tag: `docker compose -f deploy/compose.dev.yml up -d --build --wait`. Cùng project `smartassign-dev`, nên `mongo` được tạo lại với cấu hình của tag, volume dữ liệu giữ nguyên, còn `ai-api`/`ai-worker` thành container mồ côi đã dừng (compose cảnh báo; **không** dùng `--remove-orphans` ở bước này). Dựng lại ba search index cũ bằng `deploy/mongo/search-indexes.js` **của tag**, theo mục "Tạo search index" trong `deploy/README.md` của tag, đợi `READY`.
+6. Database riêng `smartassign_a0_<YYYYMMDD>`, đặt trong `MONGODB_URI` của `backend/.env` ở worktree tag. Làm bước 3 (backend, frontend), 4 (kể cả kiểm tra 4.4: `chunks`, ba index `READY`, `vector_hits`, `text_hits`), 5 và 6 của runbook tag **trong worktree tag**, với `OUT=docs/eval/results/<YYYY-MM-DD>-a0-rerun-sample`.
+7. README kết quả theo bước 7 của runbook tag, cộng ba điểm:
+   - dòng điều kiện đo giữ nguyên ý: MongoDB Atlas cục bộ `mongodb/mongodb-atlas-local:8.0.4`, không phải cluster Atlas; ba index dựng lại từ `deploy/mongo/search-indexes.js` của tag (`cosine`, 384 chiều, `courseId` kiểu `objectId`), chưa đối chiếu với index thật;
+   - commit đo là `git rev-parse 'v1-baseline^{commit}'`; ghi rõ đây là lần chạy lại và lý do;
+   - một dòng đúng dạng `datasetSha256: <hex>` với `<hex>` lấy từ `shasum -a 256 ai/evaluation/datasets/sample-v0.jsonl | cut -d' ' -f1` (`evaluation.acceptance` đọc dòng này).
+8. Commit kết quả, sau khi backend của tag đã dừng. Trong `../smartassign-a0` (cần mạng cho `git fetch`: hỏi chủ repo trước):
+
+   ```bash
+   git fetch origin main
+   git switch -c eval/a0-rerun-<YYYYMMDD> origin/main   # thư mục kết quả chưa theo dõi đi theo
+   git add -- "$OUT" && git commit -m "docs(eval): rerun A0 from the v1-baseline tag" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- "$OUT"
+   ```
+
+   Đưa về `main` theo cách chủ repo chọn (PR hoặc đẩy thẳng). Không commit khi HEAD còn ở tag; không làm bước 8 của runbook tag: tag `v1-baseline` không bao giờ bị dời, xoá hay ghi đè.
+9. Dọn. Trong `../smartassign-a0`:
+
+   ```bash
+   docker compose -f deploy/compose.dev.yml stop embed
+   ```
+
+   Về worktree hiện tại (lệnh chỉ xoá container `embed` mồ côi của chính project này; `mongo` được tạo lại không có index cũ, M1 không cần):
+
+   ```bash
+   docker compose -f deploy/compose.dev.yml up -d --wait --remove-orphans
+   git worktree remove ../smartassign-a0
+   ```
+
+   Không xoá volume. Nếu git từ chối gỡ worktree vì còn file, báo chủ repo, không tự thêm `--force` (worktree có `backend/.env` chứa key).

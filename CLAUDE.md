@@ -4,8 +4,11 @@
 
 - `backend/` — NestJS 10, Mongoose 8, MongoDB Atlas, JWT trong cookie httpOnly, jest.
 - `frontend/` — Next.js 15 App Router, React 19, TanStack Query v5, Zustand, shadcn/ui (trang người dùng) + antd (dashboard).
-- `test.py` — service FastAPI sinh chunk và embedding (sẽ được thay bằng `ai/` theo bản thiết kế v2).
-- `docs/discovery/` — audit code và research. `docs/superpowers/specs/` — bản thiết kế. `docs/superpowers/plans/` — kế hoạch triển khai.
+- `ai/` — Python 3.12: FastAPI `ai-api` + tiến trình `ai-worker` (nạp đề, trả lời có trích dẫn), LangGraph, bộ đánh giá `evaluation`.
+- `ai/contracts/v1/` — hợp đồng của `ai-api`; chỉ thêm, không đổi tên, không bỏ, không đổi kiểu.
+- `deploy/` — compose dev (`mongo`, `ai-api`, `ai-worker`) chạy qua Colima; xem `deploy/README.md`.
+- `e2e/` — Playwright, ba luồng chính trên stack thật với model giả; xem `e2e/README.md`.
+- `docs/discovery/` — audit code và research. `docs/superpowers/specs/` — bản thiết kế. `docs/superpowers/plans/` — kế hoạch triển khai. `docs/eval/` — runbook và kết quả đánh giá. `docs/adr/` — quyết định kiến trúc.
 
 ## Quy trình: superpowers cho toàn bộ vòng đời
 
@@ -22,9 +25,11 @@ Chủ repo quyết định ngày 2026-12-10: mọi thay đổi code đi qua chu�
 
 ## Verify
 
-- backend: `cd backend && npx eslint "{src,apps,libs,test}/**/*.ts"` (không dùng `npm run lint` vì script đó có `--fix`), `npm test`, `npm run build`
-- frontend: `cd frontend && npx tsc --noEmit`, `npm run build`. Frontend chưa có test runner; cho tới khi có thì kiểm tra thêm bằng UI thật.
-- ai: `cd ai && .venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/pytest`
+- MongoDB cho test của backend và ai: `docker compose -f deploy/compose.dev.yml up -d --wait mongo`
+- backend: `cd backend && npx eslint "{src,apps,libs,test}/**/*.ts"` (không dùng `npm run lint` vì script đó có `--fix`), `MONGODB_TEST_URI='mongodb://127.0.0.1:27017/?directConnection=true' REQUIRE_MONGO_TESTS=1 npm test`, `npm run build`
+- frontend: `cd frontend && npx tsc --noEmit`, `npm test`, `npm run build`
+- ai: `cd ai && .venv/bin/ruff check . && .venv/bin/ruff format --check . && MONGODB_TEST_URI='mongodb://127.0.0.1:27017/?directConnection=true' REQUIRE_MONGO_TESTS=1 .venv/bin/pytest`
+- e2e: `cd e2e && npx playwright test` (cần stack và biến theo `e2e/README.md`)
 - Code frontend theo skill `frontend-best-practices`.
 
 ## Luật riêng của repo
@@ -33,3 +38,4 @@ Chủ repo quyết định ngày 2026-12-10: mọi thay đổi code đi qua chu�
 - Không đưa tên, mã số sinh viên, bài làm thật của sinh viên vào tài liệu, test fixture hay prompt mẫu.
 - Mọi khẳng định về code kèm `path:line`; về công nghệ ngoài kèm nguồn, không kiểm chứng được thì ghi "(chưa kiểm chứng)".
 - Commit và push chỉ khi chủ repo yêu cầu.
+- Docker chạy qua Colima; chỉ thao tác project `smartassign-dev` (`docker compose -f deploy/compose.dev.yml …`); `docker compose … down` không kèm `-v`; không chạy `docker compose … config` hay `docker inspect` mà không lọc qua `jq` lấy tên khoá (hai lệnh này in token và key).
