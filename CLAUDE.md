@@ -16,12 +16,12 @@ Chủ repo quyết định ngày 2026-12-10: mọi thay đổi code đi qua chu�
 
 1. `superpowers:brainstorming` — làm rõ yêu cầu, chốt hướng, viết bản thiết kế vào `docs/superpowers/specs/`. Việc nhỏ đã rõ thì skill này cho làm ngay.
 2. `superpowers:writing-plans` — kế hoạch vào `docs/superpowers/plans/`. Chỉ lập sau khi bản thiết kế được duyệt.
-3. `superpowers:using-git-worktrees` — mỗi mốc hoặc tính năng một nhánh riêng; không code thẳng trên `main`.
+3. `superpowers:using-git-worktrees` — code làm trên nhánh hoặc worktree riêng; không code thẳng trên `main` (kết quả đo và file ngưỡng là ngoại lệ, bước 8).
 4. `superpowers:subagent-driven-development` hoặc `superpowers:executing-plans`, mỗi task theo `superpowers:test-driven-development` (viết test, thấy nó fail, rồi mới code).
 5. `superpowers:systematic-debugging` khi có lỗi hoặc test fail, trước khi đề xuất cách sửa.
 6. `superpowers:requesting-code-review` rồi `superpowers:receiving-code-review`.
 7. `superpowers:verification-before-completion` — chạy lệnh verify bên dưới, báo kèm kết quả.
-8. `superpowers:finishing-a-development-branch` — đưa về `main` qua pull request (repo này merge bằng PR).
+8. `superpowers:finishing-a-development-branch` — chủ repo chọn ngày 2026-12-12/13: fast-forward `main` từ nhánh hoặc worktree, không mở PR; kết quả đo (`docs/eval/results/`) và file ngưỡng (`ai/evaluation/thresholds/`) commit thẳng trên `main`; đẩy chỉ khi chủ repo bảo.
 
 ## Verify
 

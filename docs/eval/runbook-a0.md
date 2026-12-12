@@ -4,6 +4,8 @@ Dành cho chủ đồ án, làm tay một lần. A0 là hệ thống hiện tạ
 
 Các bước 0–8 dưới đây áp dụng cho code tại tag `v1-baseline` (backend cũ, `test.py`, service `embed`, search index cũ). M1 đã gỡ những phần đó khỏi nhánh chính, nên sau M1 chạy lại A0 theo mục "Chạy lại A0 sau M1" ở cuối file.
 
+**Lần đo đầu sau khi M1 đã ở `main`.** M1 lên `main` (2026-12-12) trước khi A0 được đo, nên lần đo đầu không chạy trên `main`: backend, frontend và compose dev chạy trong một worktree tách rời tại `399d4c2` (đỉnh M0, đã có bản vá `courseId` `83a37d0`; `git worktree add --detach ../smartassign-a0 399d4c2`), và các bước 1–6 làm trong worktree đó, trừ lệnh `a0_runner`. Khoá stack như mục "Chạy lại A0 sau M1" bước 5 và dùng database riêng `smartassign_a0_<YYYYMMDD>` như bước 6 của mục đó. Kết quả ghi thẳng vào working tree của `main`: lệnh `a0_runner` ở bước 5 chạy từ gốc `main` bằng `ai/.venv` của `main`, vì `ai/evaluation/a0_runner.py`, `dataset.py`, `report.py` và `ai/evaluation/datasets/sample-v0.jsonl` giống hệt `399d4c2`. Bước 8 gắn tag `v1-baseline` vào `399d4c2`. README kết quả phải có dòng `datasetSha256: <hex>` (bước 7).
+
 **Thư mục làm việc.** Mọi lệnh chạy từ gốc repo. Lệnh cần vào thư mục con được bọc trong `( … )` để shell vẫn ở gốc repo sau lệnh đó. Dùng ba terminal: một cho backend (bước 3), một cho frontend (bước 3), một cho các lệnh còn lại.
 
 ## 0. Điều kiện trước khi chạy
@@ -14,7 +16,7 @@ Các bước 0–8 dưới đây áp dụng cho code tại tag `v1-baseline` (ba
 
 ## 1. Đổi secret đã lộ, tạo `backend/.env`
 
-`GEMINI_API_KEY`, `MONGODB_URI` và `JWT_SECRET` đã nằm trong `env.txt` trên repo public từ commit `4c00105` (audit S1, `docs/discovery/01-codebase-audit.md:51`). Đổi hết, kể cả khi A0 chạy trên Mongo local:
+`GEMINI_API_KEY`, `MONGODB_URI` và `JWT_SECRET` đã nằm trong `env.txt` trên repo public từ commit `4c00105` (audit S1, `docs/discovery/01-codebase-audit.md:51`). Lịch sử public còn hai secret ghi cứng trong code: URI MongoDB có user và mật khẩu ở `backend/src/app.module.ts` (commit `d9f29ab`..`b2ec4aa`), và tài khoản SMTP Ethereal ở `backend/src/modules/email/email.service.ts` (`70c3f50`..`bf4e9d5`; Ethereal là SMTP giả nên rủi ro thấp: bỏ tài khoản cũ, không dùng lại). Đổi hết, kể cả khi A0 chạy trên Mongo local; ý 1 áp cho user DB của cả hai URI:
 
 1. Atlas: đổi mật khẩu (hoặc xoá) user DB có trong URI cũ, dù A0 không dùng cluster này; giới hạn Network Access chỉ còn IP cần thiết; xem log truy cập của cluster có kết nối lạ không (audit, `docs/discovery/01-codebase-audit.md:114`).
 2. `JWT_SECRET`: đặt giá trị mới ở mọi nơi backend đang chạy (máy dev và mọi bản deploy, nếu có), không chỉ `backend/.env`. Nơi nào còn secret cũ thì ai cũng ký được token admin.
@@ -106,6 +108,8 @@ print("vector_hits", vector.length, "text_hits", text.length);
 
 Đạt khi `chunks` lớn hơn 0, cả ba index (`vector_index`, `full_text_search`, `vector_cache`) ở trạng thái `READY`, `vector_hits` và `text_hits` lớn hơn 0. `chunks 0` nghĩa là tải đề chưa xong hoặc sai `courseId`. Index chưa `READY` thì đợi vài giây rồi chạy lại. Chép kết quả vào README kết quả (bước 7).
 
+Ghi chú tại `399d4c2`: schema `Metadata` khai `courseId` là `type: mongoose.Types.ObjectId` (`backend/src/model/schemas/metadata.schema.ts:11-12`) nhưng `@Prop` của `@nestjs/mongoose` 11.0.3 trên Mongoose 8.18.2 dựng path này thành `Mixed`, nên lúc tải đề chunk lưu `courseId` dạng chuỗi, trong khi bộ lọc của `83a37d0` (và kiểm tra trên) dùng ObjectId: kiểm tra báo `chunks 0`. Sau khi tải đề, đổi `courseId` của chunk sang ObjectId bằng mongosh trên database đang đo, `db.metadatas.updateMany({courseId: "<courseId>"}, [{$set: {courseId: {$toObjectId: "$courseId"}}}])`, đợi search index đồng bộ rồi chạy lại kiểm tra này.
+
 ## 5. Chạy A0, chấm điểm, tổng hợp
 
 Đặt `OUT` bằng ngày của lần chạy đầu tiên, điền tay (không dùng `$(date …)`), và dùng lại đúng giá trị này cho mọi lần chạy tiếp và cho `summarize`, kể cả ở terminal mới hay ngày khác. `OUT` rỗng thì lệnh báo lỗi.
@@ -155,15 +159,13 @@ Thư mục `docs/eval/results/<YYYY-MM-DD>-a0-sample/` gồm `results.jsonl`, `g
 - model embedding: `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (`test.py:13`, service `embed`)
 - tham số gọi model của bản cũ: temperature 0.1 ở `cache_check`, `summary`, `classify` và `rewrite` qua Groq; mặc định của nhà cung cấp ở `rewrite` dự phòng qua Gemini, `reasoning` và `answer` (`backend/src/modules/chat/chat.service.ts`). A0 không chạy ở nhiệt độ 0 như eval plan mục 5 yêu cầu cho v2
 - hạn mức RPM/RPD/TPM từng model (bước 2)
-- đề (`sample-ktlt-01`, specVersion `1.1`), tập câu hỏi (`sample-v0.jsonl`) và mã băm của nó (`shasum -a 256 ai/evaluation/datasets/sample-v0.jsonl`)
+- đề (`sample-ktlt-01`, specVersion `1.1`), tập câu hỏi (`sample-v0.jsonl`) và mã băm của nó trên một dòng đúng dạng `datasetSha256: <hex>`, `<hex>` lấy từ `shasum -a 256 ai/evaluation/datasets/sample-v0.jsonl | cut -d' ' -f1` (`evaluation.acceptance` đọc dòng này)
 - cách chấm: hai thành viên chấm tay theo thang 0 / 0,5 / 1 so với `referenceAnswer` (ai chấm câu nào, có chấm chéo không); các câu để trống điểm và lý do
 
-Repo merge bằng PR, nên commit kết quả trên một nhánh mới từ `main`:
+Kết quả đo commit thẳng trên `main` (chủ repo chọn 2026-12-12/13), từ working tree của `main`:
 
 ```bash
-git switch -c eval/a0-baseline
-git add docs/eval/results/<YYYY-MM-DD>-a0-sample
-git commit -m "docs(eval): record A0 baseline on the sample assignment"
+git add -- docs/eval/results/<YYYY-MM-DD>-a0-sample && git commit -m "docs(eval): record A0 baseline on the sample assignment" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- docs/eval/results/<YYYY-MM-DD>-a0-sample
 ```
 
 ## 8. Gắn tag
@@ -174,7 +176,7 @@ Tag commit đo (commit `main` đã chạy ở bước 3), không phải commit k
 git merge-base --is-ancestor <commit đo> origin/main && git tag v1-baseline <commit đo>
 ```
 
-Chỉ tag, chưa push khi chưa cần; mở PR cho nhánh kết quả và xác nhận CI xanh là việc làm tay sau đó.
+Chỉ tag, chưa push khi chưa cần; đẩy `main` và tag khi chủ repo bảo, rồi xác nhận CI xanh.
 
 ## Chạy lại A0 sau M1
 

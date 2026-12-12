@@ -1,27 +1,22 @@
 # Runbook đo M1 (A2 trên đề mẫu, nhà cung cấp thật)
 
-Dành cho chủ đồ án, làm tay trên nhánh M1 trước khi đưa M1 về `main` (chỉ mục M1, "Cổng merge"). Kết quả mỗi lần đo ghi vào `docs/eval/results/<ngày>-m1-<tên>/`, với `<ngày>` là ngày của lần chạy đầu tiên (`YYYY-MM-DD`, điền tay, dùng lại đúng giá trị đó cho mọi bước sau, kể cả sang ngày khác).
+Dành cho chủ đồ án, làm tay trên `main` (M1 đã ở `main` từ 2026-12-12 nhưng chưa đóng; chỉ mục M1, "Cổng merge"). Kết quả mỗi lần đo ghi vào `docs/eval/results/<ngày>-m1-<tên>/`, với `<ngày>` là ngày của lần chạy đầu tiên (`YYYY-MM-DD`, điền tay, dùng lại đúng giá trị đó cho mọi bước sau, kể cả sang ngày khác).
 
 **Thư mục làm việc.** Mọi lệnh chạy từ gốc repo. Lệnh cần vào `ai/` được bọc trong `( … )` để shell vẫn ở gốc repo; trong ngoặc, đường dẫn kết quả viết dạng `../docs/eval/results/…`. Không dán giá trị secret vào chat, commit hay README kết quả; chỉ dùng tên biến.
 
-**Điều kiện trước khi chạy.** A0 đã đo và tag `v1-baseline` đã có trên `main` (`docs/eval/runbook-a0.md`); thiếu thì dừng, M1 chưa nghiệm thu được. Kết quả A0 đã về nhánh M1 theo bước 0. Venv của `ai/` cài theo `ai/README.md`. Docker chạy qua Colima, chỉ project `smartassign-dev` (`deploy/README.md`).
+**Điều kiện trước khi chạy.** A0 đã đo và tag `v1-baseline` đã có trên `main` (`docs/eval/runbook-a0.md`); thiếu thì dừng, M1 chưa nghiệm thu được. Thư mục kết quả A0 có trong working tree (bước 0). Venv của `ai/` cài theo `ai/README.md`. Docker chạy qua Colima, chỉ project `smartassign-dev` (`deploy/README.md`).
 
-## 0. Đưa kết quả A0 về nhánh M1
+## 0. Kiểm đã có kết quả A0
 
-Kết quả A0 được commit trên nhánh tách từ `main` và vào `main` (runbook A0 bước 7, mục "Chạy lại A0 sau M1" bước 8) sau khi nhánh M1 đã tách, nên nhánh M1 chưa có thư mục A0 mà bước 8, 10, 11, 12 đọc và bước 14 thêm file vào. Sau khi kết quả A0 đã vào `main` (và lại làm bước này sau mỗi lần A0 chạy lại), từ gốc worktree của nhánh `m1-chatbot-core` (cần mạng cho `git fetch`: hỏi chủ repo trước):
+Không còn nhánh M1: mọi bước chạy trên `main`. Bước 8, 10, 11, 12 đọc thư mục kết quả A0 và bước 14 thêm file vào đó, nên chỉ kiểm thư mục này đã có:
 
 ```bash
-git branch --show-current       # phải in m1-chatbot-core
-git status --porcelain          # phải không in gì
-git fetch origin main
-git merge --no-edit origin/main
+git branch --show-current       # phải in main
 ls docs/eval/results/*-a0-*/README.md
 ```
 
-- Merge báo xung đột thì dừng, báo chủ repo; không tự giải bằng `-X ours` hay `-X theirs`.
-- `ls` báo lỗi hoặc không in đường dẫn nào thì kết quả A0 chưa vào `main`: dừng.
+- `ls` báo lỗi hoặc không in đường dẫn nào thì A0 chưa đo xong (runbook A0): dừng.
 - `<thư mục A0>` ở các bước sau là thư mục chứa `README.md` mà `ls` in ra, tính từ gốc repo (dạng `docs/eval/results/<YYYY-MM-DD>-a0-sample`). In nhiều thư mục (A0 đã chạy lại) thì dùng thư mục của lần chạy mới nhất, `…-a0-rerun-sample`.
-- Merge này cũng là điều kiện để đưa M1 về `main` bằng fast-forward (chỉ mục M1, I8): `main` đã có commit kết quả A0 mà nhánh M1 chưa có, nên thiếu merge thì không fast-forward được. Ngay trước khi đẩy, `git fetch origin main && git merge-base --is-ancestor origin/main HEAD; echo $?` phải in `0`; in `1` thì `main` lại có commit mới: làm lại bước này.
 
 ## (a) Nạp biến cho lệnh chạy trên máy
 
@@ -259,10 +254,10 @@ Exit `0` là đạt ba tiêu chí của M1; `1` hoặc `3` thì ghi tiêu chí n
 Trước khi commit, không được có key trong kết quả (lệnh không in gì):
 
 ```bash
-grep -rnE "AIza|gsk_|sk-lf-|pk-lf-|mongodb\+srv" docs/eval/results/<ngày>-m1-*
+grep -rnE "AIza|AQ\.[A-Za-z0-9_-]{20,}|gsk_|sk-lf-|pk-lf-|mongodb\+srv" docs/eval/results/<ngày>-m1-*
 ```
 
-Commit mọi thư mục kết quả **trên nhánh M1** (bước 8 thêm file vào thư mục A0 thì thêm thư mục đó vào cả hai danh sách; gặp `index.lock: File exists` thì đợi 2 giây, chạy lại, tối đa 10 lần):
+Commit mọi thư mục kết quả thẳng trên `main` (chủ repo chọn 2026-12-12/13; bước 8 thêm file vào thư mục A0 thì thêm thư mục đó vào cả hai danh sách; gặp `index.lock: File exists` thì đợi 2 giây, chạy lại, tối đa 10 lần):
 
 ```bash
 git add -- docs/eval/results/<ngày>-m1-calib docs/eval/results/<ngày>-m1-a2-md-dev docs/eval/results/<ngày>-m1-a2-md-r1 docs/eval/results/<ngày>-m1-a2-md-r2 docs/eval/results/<ngày>-m1-a2-md-r3 docs/eval/results/<ngày>-m1-a2-pdf docs/eval/results/<ngày>-m1-a2-docx docs/eval/results/<ngày>-m1-a2-txt && git commit -m "docs(eval): record the M1 evaluation on the sample assignment" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- docs/eval/results/<ngày>-m1-calib docs/eval/results/<ngày>-m1-a2-md-dev docs/eval/results/<ngày>-m1-a2-md-r1 docs/eval/results/<ngày>-m1-a2-md-r2 docs/eval/results/<ngày>-m1-a2-md-r3 docs/eval/results/<ngày>-m1-a2-pdf docs/eval/results/<ngày>-m1-a2-docx docs/eval/results/<ngày>-m1-a2-txt
