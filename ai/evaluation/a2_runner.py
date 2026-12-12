@@ -310,7 +310,8 @@ def _resume_command(args: argparse.Namespace) -> str:
 
 
 async def _fetch_job(http: httpx.AsyncClient, token: str, job_id: str) -> dict:
-    response = await http.get(f"/v1/jobs/{job_id}", headers={"Authorization": f"Bearer {token}"})
+    headers = {"Authorization": f"Bearer {token}", "X-Request-Id": uuid.uuid4().hex}
+    response = await http.get(f"/v1/jobs/{job_id}", headers=headers)
     if response.status_code in (401, 403):
         raise AuthError(f"ai-api trả HTTP {response.status_code}: token không hợp lệ")
     response.raise_for_status()

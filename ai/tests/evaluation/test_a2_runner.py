@@ -6,6 +6,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from app.auth import REQUEST_ID_RE
 from evaluation.a0_runner import AuthError
 from evaluation.a2_runner import (
     AnswerStreamClient,
@@ -348,6 +349,8 @@ def cli_transport(model: str = "gemini-test") -> httpx.MockTransport:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/jobs/job1":
             assert request.headers["authorization"] == f"Bearer {TOKEN}"
+            # ai-api trả 400 missing_request_id cho mọi route /v1/* thiếu header này
+            assert REQUEST_ID_RE.fullmatch(request.headers.get("x-request-id", ""))
             return httpx.Response(200, json=job_response())
         return sse(ok_events(usage=usage(model)))
 
