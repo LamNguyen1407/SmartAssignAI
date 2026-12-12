@@ -49,7 +49,8 @@ export interface SpecVersionView {
   language: "vi" | "en";
   ingestStatus: IngestStatus;
   ingestError: { code: string; message: string } | null;
-  ingestWarnings: { code: string; count: number }[];
+  // count is null for warnings that have no count (ai WarningView.count: integer | null).
+  ingestWarnings: { code: string; count: number | null }[];
   ingestSummary: IngestSummary | null;
   isCurrent: boolean;
   createdAt: string;

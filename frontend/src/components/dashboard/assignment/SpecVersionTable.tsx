@@ -95,7 +95,7 @@ export function SpecVersionTable({
           {v.ingestWarnings.map((w) => (
             <span key={w.code} className="text-xs text-amber-600">
               {describeIngestCode("warning", w.code)}
-              {w.count > 1 ? ` (${w.count})` : ""}
+              {w.count !== null && w.count > 1 ? ` (${w.count})` : ""}
             </span>
           ))}
           {v.ingestError && (

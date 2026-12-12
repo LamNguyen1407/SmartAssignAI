@@ -97,6 +97,23 @@ describe("SpecVersionTable", () => {
     expect(screen.getByText("Đang dùng")).toBeInTheDocument();
     expect(screen.getByText("Sẵn sàng")).toBeInTheDocument();
   });
+
+  // The ai contract sends count: null for warnings that have no count (no_headings).
+  it("shows a warning whose count is null without printing null, and a count above 1", () => {
+    const v = {
+      ...f7,
+      ingestWarnings: [
+        { code: "no_headings", count: null },
+        { code: "tables", count: 3 },
+      ],
+    };
+    renderWith(<SpecVersionTable assignmentId="a1" versions={[v]} onPreview={() => {}} />);
+    expect(
+      screen.getByText("Đề không có tiêu đề rõ ràng nên trích dẫn chỉ tới đoạn."),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/\(3\)/)).toBeInTheDocument();
+    expect(screen.queryByText(/null/)).not.toBeInTheDocument();
+  });
 });
 
 describe("SpecUpload", () => {
