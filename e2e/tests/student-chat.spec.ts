@@ -14,7 +14,17 @@ import {
 
 // SAMPLE-001 (ai/evaluation/datasets/sample-v0.jsonl:1).
 const QUESTION = 'Hàm normalizePlate trả về gì khi biển số nhập vào không hợp lệ?';
+// SAMPLE-004 (ai/evaluation/datasets/sample-v0.jsonl:4): model giả trích mục 3.3 của đề mẫu.
+const FOLLOW_UP = 'Dòng đầu tiên của tệp nhật ký là gì? readSessions có phải kiểm tra dòng đó không?';
 const ANSWER_TIMEOUT = 60_000;
+const SECTION_NO = /^\d+(\.\d+)*$/;
+
+// Khung `final` trong thân SSE backend gửi cho trình duyệt: `event: final\ndata: {...}` (K6, K9).
+function finalFrame(body: string): { suggestedTitle: string | null } {
+  const frame = body.split('\n\n').find((f) => f.startsWith('event: final\n'));
+  if (!frame) throw new Error('stream không có khung final');
+  return JSON.parse(frame.slice('event: final\ndata: '.length));
+}
 
 let assignment: { assignmentId: string; title: string };
 let student: { userId: string; cookies: Cookie[] };
@@ -54,6 +64,13 @@ test('asks and sees streamed answer with citations', async ({ page }) => {
   await expect(composer).toHaveCount(0);
   await page.getByRole('button', { name: LLM_CONSENT_VI.accept }).click();
   await expect(composer).toBeVisible();
+  // K9: backend ghi nhận đúng phiên bản câu chữ sinh viên vừa đọc (LLM_CONSENT_VERSION của backend).
+  const consent = await page.request.get(`${API_URL}/me/llm-consent`);
+  await expectOk(consent, 'GET /me/llm-consent');
+  expect(await consent.json()).toEqual({
+    consentedAt: expect.any(String),
+    version: LLM_CONSENT_VI.version,
+  });
 
   await page.reload();
   await expect(composer).toBeVisible();
@@ -85,6 +102,44 @@ test('asks and sees streamed answer with citations', async ({ page }) => {
     );
   expect(order).toEqual(['user', 'assistant']);
   await expect(page.locator(`a[href="/chat/${sessionId}"] h3`)).toHaveText(/^Hàm normalizePlate/);
+
+  // Câu thứ hai cùng phiên: backend gửi lịch sử khác rỗng (K5) nên ai-api không gợi ý tiêu đề, và
+  // trích dẫn đi hết chuỗi ai → NestJS → Mongo → GET /chat/get-messages vẫn giữ `sectionNo` (K6).
+  const sessionTitle = async () => {
+    const res = await page.request.get(`${API_URL}/chat/get-session-by-id/${sessionId}`);
+    await expectOk(res, 'GET /chat/get-session-by-id/:id');
+    return (await res.json()).data.title as string;
+  };
+  const title = await sessionTitle();
+  await page.evaluate(() => {
+    (window as { textBeforeCitations?: boolean }).textBeforeCitations = false;
+  });
+  const streamUrl = `${API_URL}/chat/sessions/${sessionId}/messages/stream`;
+  const streamed = page.waitForResponse(
+    (r) => r.url() === streamUrl && r.request().method() === 'POST',
+  );
+  await composer.fill(FOLLOW_UP);
+  await composer.press('Enter');
+  await expect
+    .poll(() => page.evaluate(() => (window as { textBeforeCitations?: boolean }).textBeforeCitations))
+    .toBe(true);
+  await expect(
+    answer.nth(1).getByRole('button', { name: /^\d+\. .+ · phiên bản 1$/ }).first(),
+  ).toBeVisible({ timeout: ANSWER_TIMEOUT });
+  expect(finalFrame(await (await streamed).text()).suggestedTitle).toBeNull();
+  expect(await sessionTitle()).toBe(title);
+
+  const res = await page.request.get(`${API_URL}/chat/get-messages/${sessionId}`);
+  await expectOk(res, 'GET /chat/get-messages/:id');
+  const messages: { type: string; citations?: { sectionNo: string | null }[] }[] = (
+    await res.json()
+  ).data;
+  expect(messages.map((m) => m.type)).toEqual(['user', 'assistant', 'user', 'assistant']);
+  for (const message of messages.filter((m) => m.type === 'assistant')) {
+    const sectionNos = (message.citations ?? []).map((c) => c.sectionNo);
+    expect(sectionNos.length).toBeGreaterThan(0);
+    expect(sectionNos).toEqual(sectionNos.map(() => expect.stringMatching(SECTION_NO)));
+  }
 });
 
 test('archived assignment becomes read-only', async ({ page }) => {

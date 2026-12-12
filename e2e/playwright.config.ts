@@ -9,6 +9,8 @@ export default defineConfig({
   workers: 1,
   // Mặc định 30 s không đủ: seed một bài đang mở chờ nạp đề tới 60 s, rồi test còn chờ câu trả lời.
   timeout: 180_000,
+  // Mỗi lần chạy, kể cả ngoài CI, ghi báo cáo HTML vào playwright-report/ cho `npx playwright show-report`.
+  reporter: [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL: 'http://localhost:3000',
     trace: 'retain-on-failure',
