@@ -4,7 +4,24 @@ Dành cho chủ đồ án, làm tay trên nhánh M1 trước khi đưa M1 về `
 
 **Thư mục làm việc.** Mọi lệnh chạy từ gốc repo. Lệnh cần vào `ai/` được bọc trong `( … )` để shell vẫn ở gốc repo; trong ngoặc, đường dẫn kết quả viết dạng `../docs/eval/results/…`. Không dán giá trị secret vào chat, commit hay README kết quả; chỉ dùng tên biến.
 
-**Điều kiện trước khi chạy.** A0 đã đo và tag `v1-baseline` đã có trên `main` (`docs/eval/runbook-a0.md`); thiếu thì dừng, M1 chưa nghiệm thu được. Venv của `ai/` cài theo `ai/README.md`. Docker chạy qua Colima, chỉ project `smartassign-dev` (`deploy/README.md`).
+**Điều kiện trước khi chạy.** A0 đã đo và tag `v1-baseline` đã có trên `main` (`docs/eval/runbook-a0.md`); thiếu thì dừng, M1 chưa nghiệm thu được. Kết quả A0 đã về nhánh M1 theo bước 0. Venv của `ai/` cài theo `ai/README.md`. Docker chạy qua Colima, chỉ project `smartassign-dev` (`deploy/README.md`).
+
+## 0. Đưa kết quả A0 về nhánh M1
+
+Kết quả A0 được commit trên nhánh tách từ `main` và vào `main` (runbook A0 bước 7, mục "Chạy lại A0 sau M1" bước 8) sau khi nhánh M1 đã tách, nên nhánh M1 chưa có thư mục A0 mà bước 8, 10, 11, 12 đọc và bước 14 thêm file vào. Sau khi kết quả A0 đã vào `main` (và lại làm bước này sau mỗi lần A0 chạy lại), từ gốc worktree của nhánh `m1-chatbot-core` (cần mạng cho `git fetch`: hỏi chủ repo trước):
+
+```bash
+git branch --show-current       # phải in m1-chatbot-core
+git status --porcelain          # phải không in gì
+git fetch origin main
+git merge --no-edit origin/main
+ls docs/eval/results/*-a0-*/README.md
+```
+
+- Merge báo xung đột thì dừng, báo chủ repo; không tự giải bằng `-X ours` hay `-X theirs`.
+- `ls` báo lỗi hoặc không in đường dẫn nào thì kết quả A0 chưa vào `main`: dừng.
+- `<thư mục A0>` ở các bước sau là thư mục chứa `README.md` mà `ls` in ra, tính từ gốc repo (dạng `docs/eval/results/<YYYY-MM-DD>-a0-sample`). In nhiều thư mục (A0 đã chạy lại) thì dùng thư mục của lần chạy mới nhất, `…-a0-rerun-sample`.
+- Merge này cũng là điều kiện để đưa M1 về `main` bằng fast-forward (chỉ mục M1, I8): `main` đã có commit kết quả A0 mà nhánh M1 chưa có, nên thiếu merge thì không fast-forward được. Ngay trước khi đẩy, `git fetch origin main && git merge-base --is-ancestor origin/main HEAD; echo $?` phải in `0`; in `1` thì `main` lại có commit mới: làm lại bước này.
 
 ## (a) Nạp biến cho lệnh chạy trên máy
 
