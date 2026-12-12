@@ -1,0 +1,242 @@
+import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { request, type APIRequestContext, type APIResponse } from '@playwright/test';
+import { MongoClient, ObjectId, type Db } from 'mongodb';
+
+// Dữ liệu E2E nằm trong database riêng; backend chạy với MONGODB_URI trỏ cùng database (e2e/README.md).
+export const API_URL = 'http://localhost:3001';
+export const MONGODB_URI =
+  process.env.E2E_MONGODB_URI ??
+  'mongodb://127.0.0.1:27017/smartassign_e2e?directConnection=true';
+export const SAMPLE_SPEC_DIR = path.join(
+  __dirname,
+  '..',
+  '..',
+  'ai',
+  'evaluation',
+  'fixtures',
+  'sample-spec',
+);
+const AUTH_DIR = path.join(__dirname, '..', '.auth');
+
+export type Role = 'student' | 'lecture' | 'admin';
+export type Cookie = Awaited<ReturnType<APIRequestContext['storageState']>>['cookies'][number];
+
+export const LEGACY_QUESTION = 'Câu hỏi của phiên cũ: đề có yêu cầu đọc tệp nhật ký không?';
+export const LEGACY_ANSWER = 'Câu trả lời của phiên cũ: có, nhiệm vụ 3 đọc tệp nhật ký phiên sạc.';
+
+export function randomHex(length: number): string {
+  return randomBytes(Math.ceil(length / 2))
+    .toString('hex')
+    .slice(0, length);
+}
+
+export function authFile(role: 'lecture' | 'admin'): string {
+  return path.join(AUTH_DIR, `${role}.json`);
+}
+
+export function savedCookies(role: 'lecture' | 'admin'): Cookie[] {
+  return JSON.parse(readFileSync(authFile(role), 'utf8')).cookies;
+}
+
+// Chỉ nêu route và mã HTTP: thân lỗi có thể chép lại dữ liệu đã gửi.
+export async function expectOk(res: APIResponse, label: string): Promise<void> {
+  if (!res.ok()) throw new Error(`${label} → HTTP ${res.status()}`);
+}
+
+export async function withDb<T>(mongoUri: string, fn: (db: Db) => Promise<T>): Promise<T> {
+  const client = new MongoClient(mongoUri);
+  try {
+    await client.connect();
+    return await fn(client.db());
+  } finally {
+    await client.close();
+  }
+}
+
+export function apiAs(apiUrl: string, cookies: Cookie[]): Promise<APIRequestContext> {
+  return request.newContext({ baseURL: apiUrl, storageState: { cookies, origins: [] } });
+}
+
+// Đăng ký không cho tự chọn vai trò, nên vai trò khác sinh viên được nâng bằng driver trước khi đăng nhập
+// (vai trò nằm trong JWT). Mật khẩu sinh ngẫu nhiên, không ghi ra đâu.
+export async function seedUser(
+  apiUrl: string,
+  mongoUri: string,
+  role: Role,
+): Promise<{ userId: string; cookies: Cookie[] }> {
+  const username = `e2e_${role}_${randomHex(8)}`;
+  const password = `Aa1!${randomHex(12)}`;
+  const api = await request.newContext({ baseURL: apiUrl });
+  try {
+    await expectOk(
+      await api.post('/auth/signup', {
+        data: {
+          name: `E2E ${role}`,
+          username,
+          password,
+          email: `${username}@example.test`,
+          gender: 'other',
+        },
+      }),
+      'POST /auth/signup',
+    );
+    if (role !== 'student') {
+      const { matchedCount } = await withDb(mongoUri, (db) =>
+        db.collection('users').updateOne({ username }, { $set: { role } }),
+      );
+      if (matchedCount !== 1) throw new Error(`không nâng được vai trò ${role}`);
+    }
+    const login = await api.post('/auth/login', { data: { identifier: username, password } });
+    await expectOk(login, 'POST /auth/login');
+    const body = await login.json();
+    const { cookies } = await api.storageState();
+    return { userId: String(body.data._id), cookies };
+  } finally {
+    await api.dispose();
+  }
+}
+
+export async function seedCourse(mongoUri: string): Promise<{ courseId: string; name: string }> {
+  const suffix = randomHex(6);
+  const name = `Môn E2E ${suffix}`;
+  const now = new Date();
+  const { insertedId } = await withDb(mongoUri, (db) =>
+    db.collection('courses').insertOne({ name, id: `E2E-${suffix}`, createdAt: now, updatedAt: now }),
+  );
+  return { courseId: insertedId.toHexString(), name };
+}
+
+export async function createAssignment(
+  api: APIRequestContext,
+  courseId: string,
+  title: string,
+): Promise<{ assignmentId: string; title: string }> {
+  const res = await api.post('/assignments', {
+    data: { courseId, semester: 'HK251', index: 1, title },
+  });
+  await expectOk(res, 'POST /assignments');
+  return { assignmentId: (await res.json()).id, title };
+}
+
+export async function waitUntilReady(
+  api: APIRequestContext,
+  assignmentId: string,
+  documentId: string,
+): Promise<void> {
+  // Đếm số lần hỏi thay vì đọc đồng hồ: Date.now() nhảy khi máy ngủ, còn setTimeout thì không.
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const res = await api.get(`/assignments/${assignmentId}/spec-versions`);
+    await expectOk(res, 'GET /assignments/:id/spec-versions');
+    const version = (await res.json()).find(
+      (v: { documentId: string }) => v.documentId === documentId,
+    );
+    if (version?.ingestStatus === 'ready') return;
+    if (version?.ingestStatus === 'failed') {
+      throw new Error(`nạp đề thất bại: ${version.ingestError?.code}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  throw new Error('nạp đề chưa xong sau 60 s');
+}
+
+// Bài đang mở với `spec.md` của đề mẫu đã nạp và xác nhận, tạo hoàn toàn qua route K7.
+export async function seedOpenAssignment(
+  apiUrl: string,
+  lecturerCookies: Cookie[],
+  courseId: string,
+): Promise<{ assignmentId: string; title: string }> {
+  const api = await apiAs(apiUrl, lecturerCookies);
+  try {
+    // Tiêu đề duy nhất: database không bị xoá giữa các lần lặp của --repeat-each.
+    const { assignmentId, title } = await createAssignment(
+      api,
+      courseId,
+      `Bài mẫu E2E ${randomHex(6)}`,
+    );
+    const upload = await api.post(`/assignments/${assignmentId}/spec-versions`, {
+      multipart: {
+        file: {
+          name: 'spec.md',
+          mimeType: 'text/markdown',
+          buffer: readFileSync(path.join(SAMPLE_SPEC_DIR, 'spec.md')),
+        },
+        language: 'vi',
+      },
+    });
+    await expectOk(upload, 'POST /assignments/:id/spec-versions');
+    const { documentId } = await upload.json();
+    await waitUntilReady(api, assignmentId, documentId);
+
+    const detail = await api.get(`/assignments/${assignmentId}/spec-versions/${documentId}`);
+    await expectOk(detail, 'GET /assignments/:id/spec-versions/:documentId');
+    const { ingestSummary } = await detail.json();
+    await expectOk(
+      await api.post(`/assignments/${assignmentId}/spec-versions/${documentId}/confirm`, {
+        data: { protectedIdentifiers: ingestSummary.suggestedProtectedIdentifiers },
+      }),
+      'POST /assignments/:id/spec-versions/:documentId/confirm',
+    );
+    await expectOk(
+      await api.patch(`/assignments/${assignmentId}`, { data: { status: 'open' } }),
+      'PATCH /assignments/:id',
+    );
+    return { assignmentId, title };
+  } finally {
+    await api.dispose();
+  }
+}
+
+// Phiên trước v2: chỉ có courseId, không có assignmentId (K9: chỉ xem).
+export async function seedLegacySession(
+  mongoUri: string,
+  studentId: string,
+  courseId: string,
+): Promise<{ sessionId: string }> {
+  const asked = new Date(Date.now() - 60_000);
+  const answered = new Date(asked.getTime() + 1_000);
+  return withDb(mongoUri, async (db) => {
+    const { insertedId } = await db.collection('chatsessions').insertOne({
+      courseId: new ObjectId(courseId),
+      userId: new ObjectId(studentId),
+      title: 'Phiên cũ E2E',
+      summaryContext: '',
+      createdAt: asked,
+      updatedAt: answered,
+    });
+    await db.collection('messages').insertMany([
+      {
+        sessionId: insertedId,
+        type: 'user',
+        content: LEGACY_QUESTION,
+        contextContent: '',
+        summary: '',
+        createdAt: asked,
+        updatedAt: asked,
+      },
+      {
+        sessionId: insertedId,
+        type: 'assistant',
+        content: LEGACY_ANSWER,
+        contextContent: '',
+        summary: '',
+        createdAt: answered,
+        updatedAt: answered,
+      },
+    ]);
+    return { sessionId: insertedId.toHexString() };
+  });
+}
+
+// Không drop database: backend và ai-api đã tạo index (unique) trong đó khi khởi động.
+export async function clearDatabase(mongoUri: string): Promise<void> {
+  await withDb(mongoUri, async (db) => {
+    const collections = await db.listCollections({}, { nameOnly: true }).toArray();
+    for (const { name, type } of collections) {
+      if (type === 'collection' && !name.startsWith('system.')) {
+        await db.collection(name).deleteMany({});
+      }
+    }
+  });
+}

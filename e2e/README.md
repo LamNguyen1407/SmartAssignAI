@@ -1,0 +1,64 @@
+# E2E (Playwright)
+
+Kiểm ba luồng chính của M1 trên stack thật với model giả (`LLM_PROVIDER=fake`, không cần key):
+
+- `tests/lecturer-spec.spec.ts` — giảng viên tạo bài, tải `spec.md`, xem trước, xác nhận, mở cho sinh viên; tệp sai định dạng bị từ chối; xoá một phiên bản không phải bản hiện hành (bản ghi `kbpages`, `kbchunks` và file GridFS đều mất); PDF không có lớp chữ báo lỗi `no_text_layer`, không có nút "Thử lại".
+- `tests/student-chat.spec.ts` — sinh viên đồng ý gửi dữ liệu cho LLM, hỏi một câu, thấy chữ chạy trước rồi mới thấy trích dẫn, tải lại trang vẫn thấy câu hỏi, câu trả lời và trích dẫn; bài đã lưu trữ thì phiên chỉ xem và route stream trả 409 `assignment_unavailable`.
+- `tests/legacy-session.spec.ts` — phiên trước v2 (chỉ có `courseId`) chỉ xem, route stream trả 409 `session_read_only`.
+
+Mỗi test tự tạo dữ liệu của mình (môn, bài, sinh viên mới) nên chạy lặp (`--repeat-each`) được. `global-setup.ts` xoá dữ liệu của database E2E bằng `deleteMany` (không drop: backend và `ai-api` đã tạo index trong đó) rồi tạo một `admin` và một `lecture` dùng chung, lưu cookie vào `.auth/` (git bỏ qua).
+
+## Stack
+
+Máy dev chạy Docker qua Colima (`deploy/README.md`). Mọi lệnh chạy từ gốc repo trừ khi ghi khác.
+
+1. Sinh secret thử nghiệm trong **một** terminal, không in ra:
+
+   ```bash
+   export AI_SERVICE_TOKEN="$(openssl rand -hex 32)" USER_REF_SECRET="$(openssl rand -hex 32)" JWT_SECRET="$(openssl rand -hex 32)"
+   export MONGODB_DB=smartassign_e2e LLM_PROVIDER=fake
+   ```
+
+2. Dựng `mongo`, `ai-api`, `ai-worker` (biến shell thắng `deploy/.env`):
+
+   ```bash
+   docker compose -f deploy/compose.dev.yml up -d --build --wait
+   ```
+
+3. Biến của backend (chỉ tên và dạng; cùng terminal):
+
+   - `MONGODB_URI=mongodb://127.0.0.1:27017/smartassign_e2e?directConnection=true` — cùng database với `MONGODB_DB` ở bước 1
+   - `AI_SERVICE_URL=http://127.0.0.1:8100`
+   - `AI_SERVICE_TOKEN`, `USER_REF_SECRET`, `JWT_SECRET` — đã đặt ở bước 1 (backend dừng lúc khởi động nếu hai biến đầu ngắn hơn 32 ký tự)
+   - `FRONTEND_URL=http://localhost:3000`, `PORT=3001`
+   - còn lại (`AI_REQUEST_TIMEOUT_MS`, `AI_STREAM_IDLE_TIMEOUT_MS`, `SPEC_MAX_BYTES`, `CHAT_MAX_CODE_LINES`, `CHAT_HISTORY_MAX_MESSAGES`, `TRUST_PROXY_HOPS`) để trống thì dùng mặc định
+
+   Nếu có `backend/.env`, biến đặt trong shell thắng giá trị trong file.
+
+4. Build hai phần (Playwright chỉ khởi động bản đã build: backend `npm run start:prod`, frontend `next start` ở cổng 3000):
+
+   ```bash
+   (cd backend && npm run build)
+   (cd frontend && NEXT_PUBLIC_API_BASE_URL=http://localhost:3001 npm run build)
+   ```
+
+## Chạy
+
+Lần đầu (cần mạng): `cd e2e && npm ci && npx playwright install chromium`.
+
+```bash
+cd e2e && npx playwright test                    # một lần
+cd e2e && npx playwright test --repeat-each 3    # kiểm chập chờn
+```
+
+`E2E_MONGODB_URI` đổi database mà test đọc và seed (mặc định `mongodb://127.0.0.1:27017/smartassign_e2e?directConnection=true`); phải trùng `MONGODB_URI` của backend và `MONGODB_DB` của compose. Ngoài CI, Playwright dùng lại backend/frontend đang nghe ở cổng 3001/3000 nếu có (`reuseExistingServer`): khi đó chính các tiến trình đó phải chạy với biến ở trên. Test fail thì xem `npx playwright show-report` và trace trong `test-results/`.
+
+## Dọn
+
+```bash
+docker compose -f deploy/compose.dev.yml stop ai-api ai-worker
+cd ai && .venv/bin/python -c "from pymongo import MongoClient; MongoClient('mongodb://127.0.0.1:27017/?directConnection=true').drop_database('smartassign_e2e')"
+unset AI_SERVICE_TOKEN USER_REF_SECRET JWT_SECRET MONGODB_DB LLM_PROVIDER
+```
+
+Không dùng `docker compose … down -v` (xoá volume dữ liệu).

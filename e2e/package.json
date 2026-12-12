@@ -1,0 +1,11 @@
+{
+  "name": "smartassign-e2e",
+  "private": true,
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "mongodb": "6.18.0"
+  }
+}
