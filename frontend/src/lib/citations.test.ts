@@ -57,6 +57,42 @@ describe("splitCitationMarkers", () => {
     expect(parts).toContainEqual({ kind: "cite", index: 1, ref: "f2" });
   });
 
+  // Seen with Gemini in the M1 run (docs/eval/results/2026-12-13-m1-a2-md-*).
+  const two: Citation[] = [
+    { ...base, ref: "s8" },
+    { ...base, ref: "s13" },
+  ];
+
+  it("turns a grouped marker [s8, s13] into one cite per ref, in order", () => {
+    const parts = splitCitationMarkers("giá 4.200 [s8, s13].", two);
+    expect(parts).toEqual([
+      { kind: "text", text: "giá 4.200 " },
+      { kind: "cite", index: 1, ref: "s8" },
+      { kind: "cite", index: 2, ref: "s13" },
+      { kind: "text", text: "." },
+    ]);
+  });
+
+  it("reads a marker that copies the prompt's [ref] placeholder", () => {
+    const parts = splitCitationMarkers("x [ref: s13]", two);
+    expect(parts).toEqual([
+      { kind: "text", text: "x " },
+      { kind: "cite", index: 2, ref: "s13" },
+    ]);
+  });
+
+  it("keeps only the refs of a group that have a citation", () => {
+    const parts = splitCitationMarkers("x [s99; s8]", two);
+    expect(parts).toEqual([
+      { kind: "text", text: "x " },
+      { kind: "cite", index: 1, ref: "s8" },
+    ]);
+  });
+
+  it("leaves a bracket that holds anything but refs as text", () => {
+    expect(splitCitationMarkers("a[s8, x] b", two)).toEqual([{ kind: "text", text: "a[s8, x] b" }]);
+  });
+
   it("returns an empty list for an empty answer", () => {
     expect(splitCitationMarkers("", [])).toEqual([]);
   });

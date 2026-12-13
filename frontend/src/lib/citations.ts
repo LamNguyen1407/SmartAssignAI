@@ -12,8 +12,10 @@ export type AnswerPart =
   | { kind: "text"; text: string }
   | { kind: "cite"; index: number; ref: string };
 
-// K6: [p12] page, [s7] section, [b3] paragraph, [f2] FAQ (M3).
-export const CITATION_MARKER = /\[([psbf]\d{1,4})\]/g;
+// K6: [p12] page, [s7] section, [b3] paragraph, [f2] FAQ (M3). The model also
+// groups refs ([s8, s13]) and copies the prompt's placeholder ([ref: s17]).
+export const CITATION_MARKER = /\[(?:ref\s*:\s*)?([psbf]\d{1,4}(?:\s*[,;]\s*[psbf]\d{1,4})*)\]/g;
+const REF_SEPARATOR = /\s*[,;]\s*/;
 
 export function splitCitationMarkers(
   answer: string,
@@ -25,11 +27,13 @@ export function splitCitationMarkers(
   for (const m of answer.matchAll(CITATION_MARKER)) {
     text += answer.slice(last, m.index);
     last = m.index + m[0].length;
-    const index = citations.findIndex((c) => c.ref === m[1]) + 1;
-    if (index === 0) continue; // dropped citation: the marker disappears
-    if (text) parts.push({ kind: "text", text });
-    text = "";
-    parts.push({ kind: "cite", index, ref: m[1] });
+    for (const ref of m[1].split(REF_SEPARATOR)) {
+      const index = citations.findIndex((c) => c.ref === ref) + 1;
+      if (index === 0) continue; // dropped citation: its ref disappears
+      if (text) parts.push({ kind: "text", text });
+      text = "";
+      parts.push({ kind: "cite", index, ref });
+    }
   }
   text += answer.slice(last);
   if (text) parts.push({ kind: "text", text });
