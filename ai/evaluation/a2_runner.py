@@ -75,6 +75,10 @@ class ProviderOutage(Exception):
         self.done = done
 
 
+class ResumeMismatch(Exception):
+    """Thư mục đã có câu trả lời của một cấu hình khác: chạy tiếp sẽ trộn hai cấu hình."""
+
+
 class AnswerStreamClient:
     def __init__(
         self,
@@ -286,6 +290,43 @@ def _commit() -> str | None:
     return out.stdout.strip() or None
 
 
+RESUME_KEYS = (
+    "commit",
+    "combo",
+    "mode",
+    "datasetSha256",
+    "split",
+    "specDocumentId",
+    "format",
+    "maxCodeLines",
+)
+
+
+def _started_meta(out_dir: Path, meta: dict) -> dict:
+    """Thông tin lần chạy: thư mục đã có câu trả lời giữ commit và ngày bắt đầu của nó.
+
+    Chỉ có dòng lỗi thì coi như chưa chạy, vì câu lỗi được chạy lại.
+    """
+    results = load_a2_results(out_dir / "results.jsonl").values()
+    if all(r.error is not None for r in results):
+        return meta
+    path = out_dir / "run.json"
+    if not path.exists():
+        raise ResumeMismatch(f"{out_dir} đã có câu trả lời nhưng thiếu run.json")
+    started = json.loads(path.read_text("utf-8"))
+    changed = [
+        f"{key}: {started.get(key)} → {meta[key]}"
+        for key in RESUME_KEYS
+        if started.get(key) != meta[key]
+    ]
+    if changed:
+        raise ResumeMismatch(
+            f"{out_dir} đã chạy bằng cấu hình khác ({'; '.join(changed)}); "
+            "chạy lại đúng cấu hình cũ hoặc dùng --out-dir mới"
+        )
+    return {**meta, "date": started["date"]}
+
+
 def _served_models(results: dict[str, A2Result]) -> list[str]:
     models: dict[str, None] = {}
     for r in results.values():
@@ -369,6 +410,11 @@ async def _cmd_run_async(
             "combo": args.combo,
             "outline": result.get("outline") or [],
         }
+        try:
+            meta = _started_meta(out_dir, meta)
+        except ResumeMismatch as err:
+            print(str(err), file=sys.stderr)
+            return 2
         run_json = out_dir / "run.json"
 
         def write_meta(_: A2Result | None = None) -> None:

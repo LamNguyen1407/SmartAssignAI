@@ -515,3 +515,73 @@ def test_reads_m1_results_without_retrieval(tmp_path: Path) -> None:
     path = tmp_path / "r.jsonl"
     path.write_text(json.dumps(record) + "\n", encoding="utf-8")
     assert load_a2_results(path)["Q1"].retrieval is None
+
+
+def test_cli_refuses_to_resume_under_another_configuration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AI_SERVICE_TOKEN", TOKEN)
+    dataset = write_dataset(tmp_path)
+    run_json = tmp_path / "out" / "run.json"
+    first = cli_args(tmp_path, dataset, "--format", "md", "--combo", "X", "--mode", "full_context")
+    assert main(first, transport=cli_transport()) == 0
+    started = run_json.read_text("utf-8")
+    for changed, name in (
+        (
+            cli_args(tmp_path, dataset, "--format", "md", "--combo", "Y", "--mode", "full_context"),
+            "combo",
+        ),
+        (
+            cli_args(tmp_path, dataset, "--format", "md", "--combo", "X", "--mode", "retrieval"),
+            "mode",
+        ),
+        ([*first, "--max-code-lines", "5"], "maxCodeLines"),
+    ):
+        assert main(changed, transport=cli_transport()) == 2
+        assert name in capsys.readouterr().err
+        assert run_json.read_text("utf-8") == started
+
+
+def test_cli_finished_directory_keeps_the_commit_it_was_started_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AI_SERVICE_TOKEN", TOKEN)
+    monkeypatch.setattr("evaluation.a2_runner._commit", lambda: "a" * 40)
+    args = cli_args(tmp_path, write_dataset(tmp_path), "--format", "md")
+    run_json = tmp_path / "out" / "run.json"
+    assert main(args, transport=cli_transport()) == 0
+    run_json.write_text(
+        json.dumps(
+            {**json.loads(run_json.read_text("utf-8")), "date": "2026-12-01T00:00:00+00:00"}
+        ),
+        "utf-8",
+    )
+    # chạy lại trên cùng commit: không có gì để làm, ngày bắt đầu giữ nguyên
+    assert main(args, transport=cli_transport()) == 0
+    assert json.loads(run_json.read_text("utf-8"))["date"] == "2026-12-01T00:00:00+00:00"
+    monkeypatch.setattr("evaluation.a2_runner._commit", lambda: "b" * 40)
+    capsys.readouterr()
+    assert main(args, transport=cli_transport()) == 2
+    assert "commit" in capsys.readouterr().err
+    assert json.loads(run_json.read_text("utf-8"))["commit"] == "a" * 40
+
+
+def test_cli_partial_directory_is_not_relabelled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AI_SERVICE_TOKEN", TOKEN)
+    monkeypatch.setattr("evaluation.a2_runner._commit", lambda: "a" * 40)
+    dataset, out = write_dataset(tmp_path), tmp_path / "out"
+    row = dataset.read_text("utf-8")
+    dataset.write_text(row + row.replace("Q1", "Q2"), "utf-8")
+    full = cli_args(tmp_path, dataset, "--format", "md")
+    assert main([*full, "--limit", "1"], transport=cli_transport()) == 0
+    before = (out / "results.jsonl").read_bytes()
+    monkeypatch.setattr("evaluation.a2_runner._commit", lambda: "b" * 40)
+    assert main(full, transport=cli_transport()) == 2
+    assert "commit" in capsys.readouterr().err
+    assert (out / "results.jsonl").read_bytes() == before
+    # câu trả lời không có run.json thì không biết chạy bằng gì
+    (out / "run.json").unlink()
+    assert main(full, transport=cli_transport()) == 2
+    assert "run.json" in capsys.readouterr().err
