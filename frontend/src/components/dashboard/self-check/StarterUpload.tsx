@@ -37,7 +37,11 @@ export function StarterUpload({
     mutationFn: (file: File) => uploadStarter(assignmentId, file),
     onMutate: () => setError(null),
     onSuccess: refresh,
-    onError: (err) => setError(getErrorMessage(err)),
+    onError: (err) => {
+      setError(getErrorMessage(err));
+      // Someone else's newer kit, or this one when only the answer was lost.
+      void refresh();
+    },
   });
   const remove = useMutation({
     mutationFn: () => deleteStarter(assignmentId),

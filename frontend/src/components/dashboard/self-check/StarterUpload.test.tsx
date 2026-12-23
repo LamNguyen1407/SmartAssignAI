@@ -165,6 +165,17 @@ describe("StarterUpload", () => {
     expect(await screen.findByText(API_ERROR_MESSAGES.network_error)).toBeInTheDocument();
   });
 
+  it.each([
+    ["starter_upload_conflict", 409],
+    ["network_error", 0],
+  ])("explains %s and reloads the configuration", async (code, status) => {
+    vi.spyOn(checkConfig, "uploadStarter").mockRejectedValue(new ApiError(status, code));
+    const { choose, invalidate } = renderCard(starter);
+    await choose(file("initial.zip", 100));
+    expect(await screen.findByText(API_ERROR_MESSAGES[code])).toBeInTheDocument();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: checkConfigKeys.detail("a1") });
+  });
+
   it("explains a zip the server refuses", async () => {
     vi.spyOn(checkConfig, "uploadStarter").mockRejectedValue(new ApiError(400, "invalid_zip"));
     const { choose } = renderCard(null);

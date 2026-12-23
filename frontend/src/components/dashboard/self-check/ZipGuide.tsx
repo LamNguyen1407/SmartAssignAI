@@ -21,13 +21,14 @@ export function TestGroupZipGuide({ kind }: { kind: TestGroupKind }) {
       <ul className="m-0 list-disc pl-5">
         {kind === "driver" && (
           <li>
-            <code>src/</code>: mã nguồn của chương trình kiểm, ít nhất một tệp, không có thư mục con.
+            <code>src/</code>: nằm ngay ở gốc tệp zip, chứa mã nguồn của chương trình kiểm, ít nhất một tệp, không có thư mục con.
             Chương trình nhận đúng một đối số là tên case.
           </li>
         )}
         <li>
-          <code>cases/&lt;tên&gt;/</code>: mỗi case một thư mục, ít nhất một case; tên tối đa 64 ký
-          tự, gồm chữ cái không dấu, chữ số và các dấu <code>. _ -</code>
+          <code>cases/&lt;tên&gt;/</code>: mỗi case một thư mục, ít nhất một case. Thư mục{" "}
+          <code>cases</code> nằm ngay ở gốc tệp zip, không bọc trong thư mục khác. Tên case tối đa
+          64 ký tự, gồm chữ cái không dấu, chữ số và các dấu <code>. _ -</code>
         </li>
         <li>
           <code>expected</code> (bắt buộc): kết quả mong đợi, tối đa 1 MB.
@@ -35,7 +36,7 @@ export function TestGroupZipGuide({ kind }: { kind: TestGroupKind }) {
         {kind === "io" && (
           <li>
             <code>args</code> (tuỳ chọn): đối số dòng lệnh, một dòng UTF-8, cả tệp tối đa 1.024 byte
-            kể cả ký tự xuống dòng, tối đa 16 đối số.
+            kể cả ký tự xuống dòng, tối đa 16 đối số, không có dấu <code>\</code>.
           </li>
         )}
         <li>
@@ -53,7 +54,7 @@ export function TestGroupZipGuide({ kind }: { kind: TestGroupKind }) {
         </li>
         <li>
           <code>exit_code</code> (tuỳ chọn): mã thoát mong đợi, chỉ một số 0–119, không có khoảng
-          trắng; mặc định 0.
+          trắng (được xuống dòng ở cuối); mặc định 0.
         </li>
         <li>Tệp có tên khác các tên trên sẽ bị từ chối.</li>
         <ZipCommonRules />

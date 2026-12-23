@@ -43,9 +43,9 @@ export const API_ERROR_MESSAGES: Record<string, string> = {
   invalid_submit_files:
     "Danh sách tệp phải nộp không hợp lệ (1–10 tên, đuôi .cpp, .cc, .cxx, .h, .hpp, không trùng).",
   invalid_rules: "Quy định không hợp lệ; hãy kiểm lại danh sách thư viện và mẫu cấm.",
-  invalid_zip: 
+  invalid_zip:
     "Tệp zip không đọc được, có mục không được phép hoặc vượt giới hạn; xem hướng dẫn về tệp zip rồi tải lại.",
-  invalid_test_group: 
+  invalid_test_group:
     "Bộ test không đúng cấu trúc hoặc vượt giới hạn; xem hướng dẫn về tệp zip rồi tải lại.",
   visibility_not_supported: "Hiện chỉ hỗ trợ nhóm test công khai.",
   invalid_mode: "Chế độ nộp bài không hợp lệ.",
@@ -54,6 +54,8 @@ export const API_ERROR_MESSAGES: Record<string, string> = {
   duplicate_file: "Có hai tệp trùng tên.",
   empty_file: "Có tệp rỗng.",
   self_check_not_configured: "Giảng viên chưa bật tự kiểm tra cho bài tập lớn này.",
+  starter_upload_conflict:
+    "Người khác vừa tải lên một bộ khởi đầu mới hơn nên tệp của bạn không được áp dụng; hãy kiểm tra bản đang dùng trước khi tải lại.",
   self_check_quota_exceeded:
     "Bạn đã dùng hết lượt tự kiểm tra của hôm nay; lượt mới lúc 00:00 giờ Việt Nam.",
 };

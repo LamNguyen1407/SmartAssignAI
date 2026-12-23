@@ -101,6 +101,7 @@ const M4_CODES = [
   "empty_file",
   "self_check_not_configured",
   "self_check_quota_exceeded",
+  "starter_upload_conflict",
 ];
 
 describe("getErrorMessage for the C10 codes", () => {
@@ -119,12 +120,30 @@ describe("getErrorMessage for the C10 codes", () => {
 
   it("names every accepted compile option (C7)", () => {
     for (const part of [
-      "g++", "-o <tên>", "đường dẫn tương đối", "-std=…", "-O…", "-g", "-W…", "-pedantic", "-pthread",
-      "-D…", "-I<thư mục tương đối>", "-l…", "-fno-elide-constructors", "-fno-exceptions",
+      "g++", "-o <tên>", "-std=c++NN", "-std=gnu++NN", "-O0 đến -O3", "-Os", "-Og", "-g", "-w",
+      "-W…", "-pedantic", "-pthread", "-D…", "-I<thư mục tương đối, viết liền>", "-l…",
+      "-fno-elide-constructors", "-fno-exceptions",
       "-fno-rtti", "-fpermissive",
     ]) {
       expect(API_ERROR_MESSAGES.invalid_compile_command).toContain(part);
     }
+  });
+
+  it("names the forms a lecturer is likely to try and the server refuses (C7)", () => {
+    const text = API_ERROR_MESSAGES.invalid_compile_command;
+    expect(text).toContain("tên không kèm thư mục"); // -o build/app
+    expect(text).toContain("không dùng *"); // *.cpp
+    expect(text).toContain("không có .."); // ../lib/x.cpp, -I../include
+    expect(text).toContain("không có dấu \\");
+    expect(text).toContain("không bắt đầu bằng /");
+    expect(text).toContain("-W… (không có dấu phẩy)"); // -Wl,…
+    expect(text).not.toContain("-O…"); // would allow -Ofast
+  });
+
+  it("tells whose starter kit is in use after a conflict", () => {
+    const msg = getErrorMessage(axiosError(409, { statusCode: 409, code: "starter_upload_conflict" }));
+    expect(msg).toContain("Người khác vừa tải lên");
+    expect(msg).toContain("kiểm tra");
   });
 
   // The server uses one code for a wrong layout and for a limit exceeded (C6).

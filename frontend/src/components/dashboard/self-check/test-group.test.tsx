@@ -285,12 +285,14 @@ describe("TestGroupFormModal", () => {
       "2.000 mục",
       "200 case",
       "50 nhóm",
+      "ngay ở gốc tệp zip",
+      "không có dấu \\",
     ]) {
       expect(guide).toContain(part);
     }
     await userEvent.click(within(dialog).getByRole("radio", { name: "Chương trình kiểm" }));
     const driverGuide = within(dialog).getByRole("list").textContent ?? "";
-    expect(driverGuide).toContain("src/");
+    expect(driverGuide).toMatch(/src\/: nằm ngay ở gốc tệp zip/);
     expect(driverGuide).toContain("input.txt");
     expect(driverGuide).not.toContain("16 đối số");
   });
