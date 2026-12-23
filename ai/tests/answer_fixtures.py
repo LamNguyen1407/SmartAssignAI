@@ -34,6 +34,11 @@ def sample_docx_pages() -> list[KbPage]:
     return _pages(read_docx(data, ReaderLimits()), DOCUMENT_ID, "run-1")
 
 
+def sample_txt_pages() -> list[KbPage]:
+    text = SAMPLE_SPEC.with_name("spec.txt").read_text("utf-8")
+    return _pages(split_markdown(text), DOCUMENT_ID, "run-1")
+
+
 def _pages(result: ReadResult, document_id: str, run_id: str) -> list[KbPage]:
     return [
         KbPage(

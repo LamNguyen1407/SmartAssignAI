@@ -56,14 +56,18 @@ Chỉ in đúng một object JSON, không viết gì khác, reason tối đa 200
 
 _TAGS = ("muc", "dinh_danh_bao_ve", "dinh_danh_cua_de", "cau_hoi", "khoi_code")
 _LANG = re.compile(r"[\w+#.-]{1,20}")
-# tên trong dấu `…`, hoặc tên có dáng code (snake_case, UPPER_CASE, camelCase, PascalCase) trong
-# văn bản thường: bản PDF, DOCX, TXT của đề không giữ dấu `…`
+# bản PDF, DOCX, TXT của đề không giữ dấu `…`, nên ngoài tên trong dấu đó còn nhận hai loại tên trong
+# văn bản thường: tên khai báo với kiểu cơ bản (`int count,`) và tên có dáng code (snake_case,
+# UPPER_CASE, camelCase, PascalCase; `pHead` có, `kWh` không)
 _SPEC_NAME = re.compile(
     r"`([A-Za-z_]\w{2,})`"
-    r"|(?<!\w)([A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+|[A-Za-z][a-z0-9]+[A-Z][A-Za-z0-9]*)(?!\w)"
+    r"|\b(?:int|long|short|double|float|bool|char|string|size_t)\b[\s&*]+"
+    r"([A-Za-z_][A-Za-z0-9_]{2,})(?=\s*[,;)=\[])"
+    r"|(?<!\w)([A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+"
+    r"|[A-Za-z][a-z0-9]+[A-Z][A-Za-z0-9]*|[a-z][A-Z][a-z]{2,}[A-Za-z0-9]*)(?!\w)"
 )
 
-# từ khoá C/C++ và tên chung: đề hay nhắc tới, nhưng có trong khối code không nói lên điều gì
+# từ khoá C/C++, tên thư viện chuẩn và tên chung: đề hay nhắc tới, nhưng có trong khối code không nói lên điều gì
 GENERIC_TERMS = frozenset(
     re.findall(
         r"\w+",
@@ -77,7 +81,19 @@ GENERIC_TERMS = frozenset(
     thread_local throw true try typedef typeid typename union unsigned using virtual void volatile
     wchar_t while xor xor_eq
     main round std string vector cout cin endl
-    size_t push_back pop_back emplace_back to_string is_open
+    size_t ptrdiff_t time_t int8_t int16_t int32_t int64_t uint8_t uint16_t uint32_t uint64_t
+    push_back pop_back emplace_back push_front pop_front emplace_front shrink_to_fit c_str is_open
+    find_first_of find_last_of find_first_not_of find_last_not_of to_string string_view
+    unordered_map unordered_set unordered_multimap unordered_multiset priority_queue forward_list
+    initializer_list numeric_limits make_pair make_tuple
+    shared_ptr unique_ptr weak_ptr make_shared make_unique
+    max_element min_element lower_bound upper_bound equal_range binary_search next_permutation
+    prev_permutation nth_element partial_sort stable_sort is_sorted find_if count_if copy_if
+    remove_if for_each all_of any_of none_of
+    runtime_error logic_error invalid_argument out_of_range length_error bad_alloc
+    ios_base sync_with_stdio random_device
+    INT_MAX INT_MIN UINT_MAX LONG_MAX LONG_MIN LLONG_MAX LLONG_MIN CHAR_BIT SIZE_MAX RAND_MAX
+    DBL_MAX DBL_MIN DBL_EPSILON FLT_MAX FLT_MIN FLT_EPSILON M_PI EXIT_SUCCESS EXIT_FAILURE
     """,
     )
 )
@@ -107,7 +123,7 @@ def parse_verdict(text: str) -> GrayVerdict | None:
 def spec_terms(pages: Sequence[KbPage], *, limit: int = 80) -> tuple[str, ...]:
     """Định danh có trong đề, theo thứ tự xuất hiện, không trùng; đọc được ở mọi định dạng đề."""
     names = dict.fromkeys(
-        quoted or plain for page in pages for quoted, plain in _SPEC_NAME.findall(page.text)
+        name for page in pages for found in _SPEC_NAME.findall(page.text) for name in found if name
     )
     return tuple(name for name in names if name not in GENERIC_TERMS)[:limit]
 

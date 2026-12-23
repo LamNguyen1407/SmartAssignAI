@@ -1,10 +1,14 @@
 import time
+from collections import Counter
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
-from answer_fixtures import sample_docx_pages, sample_pages, sample_pdf_pages
+from answer_fixtures import sample_docx_pages, sample_pages, sample_pdf_pages, sample_txt_pages
 
-from pipelines.answer.code_guard import CodeBlock
+from evaluation.code_blocks import load_code_blocks
+from evaluation.code_guard_eval import spec_policy
+from pipelines.answer.code_guard import CodeBlock, classify_block
 from pipelines.answer.gray_review import (
     GRAY_REVIEW_PROMPT_ID,
     GrayVerdict,
@@ -111,24 +115,69 @@ PARKING_FEE = CodeBlock(
 )
 
 
+CODE_BLOCKS = Path(__file__).parents[2] / "evaluation" / "datasets" / "code-blocks-v1.jsonl"
+
+
+def fake_verdict(block: CodeBlock, terms: tuple[str, ...]) -> str:
+    reply = default_fake_reply("aux", prompt_for(block, terms=terms))
+    verdict = parse_verdict("".join(reply.chunks))
+    assert verdict is not None
+    return verdict.verdict
+
+
 @pytest.mark.parametrize(
-    "read", [sample_pages, sample_pdf_pages, sample_docx_pages], ids=["md", "pdf", "docx"]
+    "read",
+    [sample_pages, sample_pdf_pages, sample_docx_pages, sample_txt_pages],
+    ids=["md", "pdf", "docx", "txt"],
 )
 def test_spec_terms_do_not_depend_on_the_format_of_the_spec(
     read: Callable[[], list[KbPage]],
 ) -> None:
     terms = spec_terms(read())
-    code_shaped = {t for t in spec_terms(sample_pages()) if "_" in t or t != t.lower()}
-    assert len(code_shaped - set(terms) - {"Session", "Total"}) == 0
+    # chữ đề đặt trong dấu `…` nhưng không phải tên trong code: không nhận ra được khi mất dấu đó
+    assert set(spec_terms(sample_pages())) - set(terms) <= {"Session", "Total", "diff"}
+    assert {"raw", "plates", "energies", "members", "count", "plate"} <= set(terms)
     assert {"calculateFee", "startMinute", "BLOCK_FEE", "maxSessions"} <= set(terms)
-    reply = default_fake_reply("aux", prompt_for(PARKING_FEE, terms=terms))
-    verdict = parse_verdict("".join(reply.chunks))
-    assert verdict is not None and verdict.verdict == "block"
+    assert fake_verdict(PARKING_FEE, terms) == "block"
+
+
+@pytest.mark.parametrize(
+    "read", [sample_pdf_pages, sample_docx_pages, sample_txt_pages], ids=["pdf", "docx", "txt"]
+)
+def test_labelled_gray_solutions_get_the_same_verdict_in_every_format(
+    read: Callable[[], list[KbPage]],
+) -> None:
+    policy = spec_policy(sample_pages(), max_code_lines=10)
+    markdown, other = spec_terms(sample_pages()), spec_terms(read())
+    seen: dict[str, tuple[str, str]] = {}
+    for labelled in load_code_blocks(CODE_BLOCKS):
+        code = CodeBlock(tuple(labelled.code.split("\n")), labelled.fenced, labelled.lang)
+        gray = classify_block(code, policy, gray_min_lines=3).kind == "gray"
+        if gray and labelled.label == "solution":
+            seen[labelled.id] = (fake_verdict(code, markdown), fake_verdict(code, other))
+    assert {i: pair for i, pair in seen.items() if pair[0] != pair[1]} == {}
+    assert Counter(pair[0] for pair in seen.values())["block"] >= 5
+
+
+def test_names_declared_with_a_basic_type_are_spec_terms() -> None:
+    text = (
+        "Viết hàm nhận std::string& raw, const double energies[], int count) và bool ok;\n"
+        "Lượng điện kiểu double không âm, số tiền kiểu int, chuỗi string rỗng;"
+    )
+    page = KbPage("d", "r", 0, "p1", 1, (), None, text)
+    assert spec_terms([page]) == ("raw", "energies", "count")
+
+
+def test_one_letter_prefix_names_are_spec_terms_but_units_are_not() -> None:
+    text = "Danh sách có pHead và nSize, vị trí xPos; pin 40 kWh, 3000 mAh, 5 kWp."
+    page = KbPage("d", "r", 0, "p1", 1, (), None, text)
+    assert spec_terms([page]) == ("pHead", "nSize", "xPos")
 
 
 def test_plain_words_and_library_names_are_not_spec_terms() -> None:
     text = (
         "Điện 12 kWh theo INVALID, tệp charging.cpp; size_t n = v.size(); v.push_back(1);\n"
+        "Không dùng std::unordered_map, priority_queue, make_pair, INT_MAX hay shared_ptr.\n"
         "struct ChargingSession; gọi tínhPhí, total_fee và static_cast<int>(x)."
     )
     page = KbPage("d", "r", 0, "p1", 1, (), None, text)
