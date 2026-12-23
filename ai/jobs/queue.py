@@ -250,14 +250,40 @@ class JobQueue:
         return [_to_job(raw) async for raw in self._jobs.find({"_id": {"$in": ids}})]
 
     async def cancel_for_document(self, document_id: str) -> None:
+        """Huỷ vĩnh viễn: job đã huỷ giữ khoá idempotent nên lần nạp tới muộn không chạy (K16)."""
+        now = self._clock()
+        error = {"code": "canceled", "message": "Tài liệu đã bị xoá"}
+        key = idempotency_key("ingestion", document_id)
+        placeholder = {
+            "type": "ingestion",
+            "status": "failed",
+            "stage": "queued",
+            "attempts": 0,
+            "documentId": document_id,
+            "payload": {},
+            "result": None,
+            "error": error,
+            "availableAt": now,
+            "createdAt": now,
+            "updatedAt": now,
+        }
+        # giữ khoá trước, huỷ sau: enqueue chen vào trước thì bị huỷ, chen vào sau thì trùng khoá
+        try:
+            await self._jobs.update_one(
+                {"idempotencyKey": key}, {"$setOnInsert": placeholder}, upsert=True
+            )
+        except DuplicateKeyError:
+            pass  # enqueue vừa tạo job: bước dưới huỷ nó
         await self._jobs.update_many(
-            {"documentId": document_id, "status": {"$in": ["queued", "running"]}},
             {
-                "$set": {
-                    "status": "failed",
-                    "error": {"code": "canceled", "message": "Tài liệu đã bị xoá"},
-                    "updatedAt": self._clock(),
-                },
+                "documentId": document_id,
+                "$or": [
+                    {"status": {"$in": ["queued", "running"]}},
+                    {"status": "failed", "error.code": {"$ne": "canceled"}},
+                ],
+            },
+            {
+                "$set": {"status": "failed", "error": error, "updatedAt": now},
                 "$unset": {"leaseToken": "", "lockedUntil": ""},
             },
         )

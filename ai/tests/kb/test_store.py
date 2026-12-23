@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from pipelines.kb.store import KbChunk, KbDocument, KbPage, KbStore
@@ -113,3 +115,67 @@ async def test_delete_document_is_idempotent(db) -> None:
     assert await kb.get_document(DOC) is None
     assert await db.kbpages.count_documents({}) == 0
     assert await db.kbchunks.count_documents({}) == 0
+
+
+ASSIGNMENT = "665f00000000000000000201"
+
+
+async def _seed_faq(
+    kb: KbStore, seq: int, version: int, assignment_id: str = ASSIGNMENT, *, page: bool = True
+) -> str:
+    document_id = f"{assignment_id[:-4]}{seq:04d}"
+    doc = replace(
+        _doc("F", version),
+        document_id=document_id,
+        assignment_id=assignment_id,
+        format="faq",
+        kind="faq",
+        unit_count=1,
+    )
+    if page:
+        faq_page = replace(
+            _page("F", 0, None),
+            document_id=document_id,
+            ref=f"f{seq}",
+            section_path=(f"FAQ {seq}",),
+        )
+        # lượt cũ chưa dọn: không được trả ra
+        await kb.insert_pages([faq_page, replace(faq_page, run_id="F-cu")])
+    assert await kb.activate(doc, expected_run_id=None)
+    return document_id
+
+
+async def test_document_kind_defaults_to_spec(db) -> None:
+    kb = KbStore(db)
+    await kb.activate(_doc("A"), expected_run_id=None)
+    raw = await db.kbdocuments.find_one({"_id": DOC})
+    assert raw is not None and raw["kind"] == "spec"
+    await db.kbdocuments.update_one({"_id": DOC}, {"$unset": {"kind": ""}})  # bản ghi của M1
+    doc = await kb.get_document(DOC)
+    assert doc is not None and doc.kind == "spec"
+
+
+async def test_load_active_faq_units_filters(db) -> None:
+    kb = KbStore(db)
+    await kb.ensure_indexes()
+    f1 = await _seed_faq(kb, 1, 1)
+    await _seed_faq(kb, 10, 1)
+    await _seed_faq(kb, 2, 2)
+    await _seed_faq(kb, 3, 1, page=False)
+    await _seed_faq(kb, 4, 1, "665f00000000000000009999")
+    await kb.insert_pages([_page("A", 1)])
+    await kb.activate(_doc("A"), expected_run_id=None)
+
+    units = await kb.load_active_faq_units(ASSIGNMENT, 1)
+    assert [u.page.ref for u in units] == ["f1", "f10"]
+    assert units[0].document == await kb.get_document(f1)
+    assert units[0].document.kind == "faq" and units[0].page.run_id == "F"
+    newer = await kb.load_active_faq_units(ASSIGNMENT, 2)
+    assert [u.page.ref for u in newer] == ["f1", "f2", "f10"]
+
+
+async def test_deleted_faq_not_loaded(db) -> None:
+    kb = KbStore(db)
+    document_id = await _seed_faq(kb, 1, 1)
+    await kb.delete_document(document_id)
+    assert await kb.load_active_faq_units(ASSIGNMENT, 1) == []

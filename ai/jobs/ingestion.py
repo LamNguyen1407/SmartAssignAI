@@ -16,7 +16,7 @@ from app.settings import Settings
 from jobs.queue import ClaimedJob, JobError, JobQueue
 from pipelines.kb.chunking import ChunkContext, build_chunks
 from pipelines.kb.identifiers import suggest_identifiers
-from pipelines.kb.store import KbChunk, KbDocument, KbPage, KbStore
+from pipelines.kb.store import KbChunk, KbDocument, KbPage, KbStore, faq_page_text
 from pipelines.kb.tokens import estimate_tokens
 from pipelines.llm.embedding import Embedder
 from pipelines.llm.errors import ProviderError
@@ -24,6 +24,7 @@ from pipelines.readers import (
     ReaderError,
     ReaderLimits,
     ReadResult,
+    Unit,
     read_document_isolated,
 )
 from pipelines.readers.headings import section_no
@@ -88,11 +89,20 @@ class _LeaseLost(Exception):
     """Worker mất lease (hết hạn, hoặc job bị huỷ): thoát im lặng, dọn phần của mình."""
 
 
+def _faq_result(faq: dict) -> ReadResult:
+    """Một mục FAQ là một đơn vị, đứng vào chỗ kết quả của bộ đọc (Q23)."""
+    seq = faq["seq"]
+    text = faq_page_text(faq["question"], faq["answer"])
+    unit = Unit(ref=f"f{seq}", page=None, section_path=(f"FAQ {seq}",), text=text)
+    return ReadResult(units=(unit,), warnings=())
+
+
 async def run_ingestion(claimed: ClaimedJob, deps: IngestionDeps) -> None:
     job = claimed.job
     document_id = job.document_id
     assert document_id is not None  # job ingestion luôn gắn tài liệu
     body = job.payload
+    kind = body.get("kind", "spec")
     settings = deps.settings
     run_id = str(ObjectId())
     prev = await deps.kb.get_document(document_id)
@@ -113,8 +123,13 @@ async def run_ingestion(claimed: ClaimedJob, deps: IngestionDeps) -> None:
     log_event(logger, "ingestion_started", jobId=job.job_id, documentId=document_id)
     try:
         await beat("reading")
-        data = await deps.files.read(body["storageId"], max_bytes=settings.spec_max_bytes)
-        result = await asyncio.to_thread(deps.read, body["format"], data, settings.reader_limits)
+        if kind == "faq":
+            result = _faq_result(body["faq"])
+        else:
+            data = await deps.files.read(body["storageId"], max_bytes=settings.spec_max_bytes)
+            result = await asyncio.to_thread(
+                deps.read, body["format"], data, settings.reader_limits
+            )
         units = result.units
 
         await beat("chunking")
@@ -122,7 +137,7 @@ async def run_ingestion(claimed: ClaimedJob, deps: IngestionDeps) -> None:
             "\n\n".join(u.text for u in units), settings.token_chars_per_token
         )
         warnings = [{"code": w.code, "count": w.count} for w in result.warnings]
-        if spec_tokens > settings.full_context_token_budget:
+        if kind == "spec" and spec_tokens > settings.full_context_token_budget:
             warnings.append({"code": "exceeds_full_context_budget", "count": spec_tokens})
         context = ChunkContext(
             course_name=body["context"]["courseName"],
@@ -166,7 +181,7 @@ async def run_ingestion(claimed: ClaimedJob, deps: IngestionDeps) -> None:
                     document_id=document_id,
                     assignment_id=body["assignmentId"],
                     course_id=body["courseId"],
-                    kind="spec",
+                    kind=kind,
                     version=body["version"],
                     ref=d.ref,
                     page=d.page,
@@ -187,10 +202,11 @@ async def run_ingestion(claimed: ClaimedJob, deps: IngestionDeps) -> None:
             assignment_id=body["assignmentId"],
             course_id=body["courseId"],
             version=body["version"],
-            format=body["format"],
+            format=body.get("format", "faq"),
             active_run_id=run_id,
             spec_tokens=spec_tokens,
             unit_count=len(units),
+            kind=kind,
         )
         expected = prev.active_run_id if prev else None
         if not await deps.kb.activate(document, expected_run_id=expected):
@@ -214,7 +230,9 @@ async def run_ingestion(claimed: ClaimedJob, deps: IngestionDeps) -> None:
                 for u in units
             ],
             "warnings": warnings,
-            "suggestions": {"protectedIdentifiers": suggest_identifiers(units)},
+            "suggestions": {
+                "protectedIdentifiers": suggest_identifiers(units) if kind == "spec" else []
+            },
             "embeddingModel": deps.embedder.model,
         }
         if not await deps.queue.complete(claimed, outcome):

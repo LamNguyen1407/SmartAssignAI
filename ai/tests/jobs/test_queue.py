@@ -243,3 +243,50 @@ async def test_cancel_for_document(db) -> None:
     assert final.error is not None and final.error.code == "canceled"
     assert await q.complete(claimed, {}) is False
     assert await q.heartbeat(claimed, "storing") is False
+
+
+async def test_enqueue_after_delete_stays_canceled(db) -> None:
+    q = _queue(db)
+    await q.ensure_indexes()
+    await q.cancel_for_document(DOC)
+    job, created = await q.enqueue_ingestion(DOC, {"a": 1})
+    assert created is False and job.status == "failed" and job.document_id == DOC
+    assert job.type == "ingestion" and job.payload == {}
+    assert job.error is not None and job.error.code == "canceled"
+    assert await q.claim(types=TYPES) is None
+
+
+async def test_delete_cancels_a_failed_job(db) -> None:
+    q = _queue(db)
+    await q.ensure_indexes()
+    await q.enqueue_ingestion(DOC, {})
+    claimed = await q.claim(types=TYPES)
+    assert claimed is not None
+    await q.fail(claimed, JobError("provider_unavailable", "x"), retryable=False)
+    await q.cancel_for_document(DOC)
+    job, created = await q.enqueue_ingestion(DOC, {})
+    assert created is False and job.job_id == claimed.job.job_id
+    assert job.status == "failed" and job.error is not None and job.error.code == "canceled"
+
+
+async def test_cancel_twice_is_idempotent(db) -> None:
+    q = _queue(db)
+    await q.ensure_indexes()
+    await q.cancel_for_document(DOC)
+    before = await db.jobs.find_one({})
+    await q.cancel_for_document(DOC)
+    assert await db.jobs.count_documents({}) == 1
+    assert await db.jobs.find_one({}) == before
+
+
+async def test_enqueue_races_cancel(db) -> None:
+    q = _queue(db)
+    await q.ensure_indexes()
+    ids = [f"665f0000000000000001{i:04d}" for i in range(20)]
+    for document_id in ids:
+        await asyncio.gather(
+            q.enqueue_ingestion(document_id, {}), q.cancel_for_document(document_id)
+        )
+    codes = [raw["error"]["code"] async for raw in db.jobs.find({"documentId": {"$in": ids}})]
+    assert codes == ["canceled"] * 20
+    assert await q.claim(types=TYPES) is None
