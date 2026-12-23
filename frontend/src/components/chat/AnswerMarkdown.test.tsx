@@ -79,4 +79,12 @@ describe("UserMarkdown", () => {
     expect(screen.getByText("không").tagName).toBe("STRONG");
     expect(container.querySelector("code")?.textContent).toBe("x < y");
   });
+
+  it("shows the description of an image instead of loading it", () => {
+    const { container } = render(
+      <UserMarkdown text="![sơ đồ](https://attacker.example/p.png) xem hình" />,
+    );
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("p")?.textContent).toBe("sơ đồ xem hình");
+  });
 });

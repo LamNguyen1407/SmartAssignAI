@@ -12,11 +12,16 @@ import { Textarea } from "@/components/ui/textarea";
 import type { ChatMessageDto } from "@/interface/chat.interface";
 import type { FeedbackRating, MessageFeedback } from "@/interface/lecturerLoop.interface";
 import { getErrorMessage } from "@/lib/api-error";
+import { charCount } from "@/lib/text-length";
 import { chatKeys } from "@/services/chat.keys";
 import { sendFeedback } from "@/services/message.service";
 
 const reasonSchema = z.object({
-  reason: z.string().trim().max(500, "Lý do dài tối đa 500 ký tự.").optional(),
+  reason: z
+    .string()
+    .trim()
+    .refine((v) => charCount(v) <= 500, "Lý do dài tối đa 500 ký tự.")
+    .optional(),
 });
 type ReasonForm = z.infer<typeof reasonSchema>;
 

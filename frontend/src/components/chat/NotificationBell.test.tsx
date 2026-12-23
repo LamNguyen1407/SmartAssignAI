@@ -98,6 +98,38 @@ describe("NotificationBell", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  // The app header is sticky at z-[1000]; below it the title and the close button are hidden.
+  it("opens the list above the app header", async () => {
+    serve([]);
+    renderBell();
+    const dialog = await openList("Thông báo");
+    expect(dialog).toHaveClass("z-[1001]");
+    expect(dialog).not.toHaveClass("z-50");
+  });
+
+  it("opens the conversation without waiting for the lists to load again", async () => {
+    const fetch = serve([answered]);
+    vi.spyOn(notifications, "markNotificationRead").mockImplementation(async () => {
+      fetch.mockImplementation(() => new Promise(() => {}));
+    });
+    renderBell();
+    const dialog = await openList("1 thông báo chưa đọc");
+    await userEvent.click(await within(dialog).findByRole("button", { name: /Giảng viên đã trả lời/ }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/chat/s1"));
+  });
+
+  it("opens the conversation when marking fails, and the notification stays unread", async () => {
+    serve([answered]);
+    vi.spyOn(notifications, "markNotificationRead").mockRejectedValue(
+      new AxiosError("SECRET", "ERR_NETWORK"),
+    );
+    renderBell();
+    const dialog = await openList("1 thông báo chưa đọc");
+    await userEvent.click(await within(dialog).findByRole("button", { name: /Giảng viên đã trả lời/ }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/chat/s1"));
+    expect(await screen.findByRole("button", { name: "1 thông báo chưa đọc" })).toBeInTheDocument();
+  });
+
   it("opens the conversation of a read notification without marking it again", async () => {
     serve([{ ...answered, readAt: "2026-12-11T09:00:00.000Z" }]);
     const read = vi.spyOn(notifications, "markNotificationRead");

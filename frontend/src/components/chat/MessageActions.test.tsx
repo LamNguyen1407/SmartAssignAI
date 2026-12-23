@@ -114,6 +114,29 @@ describe("Hỏi giảng viên (E1)", () => {
     await waitFor(() => expect(messages.fetchSessionEscalations).toHaveBeenCalledTimes(2));
   });
 
+  it("cannot be closed while the question is being sent", async () => {
+    let fail: (err: Error) => void = () => {};
+    vi.spyOn(messages, "escalateMessage").mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+    );
+    renderActions();
+    const dialog = await openDialog();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Gửi cho giảng viên" }));
+    const cancel = within(dialog).getByRole("button", { name: "Huỷ" });
+    await waitFor(() => expect(cancel).toBeDisabled());
+    await userEvent.keyboard("{Escape}");
+    fail(new AxiosError("SECRET", "ERR_NETWORK"));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      API_ERROR_MESSAGES.network_error,
+    );
+    expect(cancel).toBeEnabled();
+    await userEvent.click(cancel);
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  });
+
   it("keeps the dialog open with the reason when sending fails, and allows another try", async () => {
     const send = vi
       .spyOn(messages, "escalateMessage")
@@ -206,6 +229,19 @@ describe("Đúng / Sai (E2)", () => {
     expect(await screen.findByText("Lý do dài tối đa 500 ký tự.")).toBeInTheDocument();
     expect(box).toHaveAttribute("aria-invalid", "true");
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("counts the reason in characters as the server does, not in UTF-16 units", async () => {
+    const reason = "𝑛".repeat(500);
+    const send = vi.spyOn(messages, "sendFeedback").mockResolvedValue({
+      messageId: "m1",
+      feedback: { rating: "wrong", reason, updatedAt },
+    });
+    renderActions();
+    await userEvent.click(screen.getByRole("button", { name: "Sai" }));
+    fireEvent.change(screen.getByRole("textbox", { name: /Lý do/ }), { target: { value: reason } });
+    await userEvent.click(screen.getByRole("button", { name: "Gửi" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith("m1", { rating: "wrong", reason }));
   });
 
   it("explains a failed request with the shared sentence", async () => {

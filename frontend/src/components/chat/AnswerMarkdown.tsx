@@ -72,8 +72,10 @@ export function AnswerMarkdown({
             ? [rehypeSanitize, rehypeHighlight]
             : [rehypeSanitize, rehypeCitations(citations), rehypeHighlight]
         }
-        disallowedElements={["img"]} // the model could point an <img> at an outside host
+        // An <img> could point at an outside host: no image is ever loaded.
+        disallowedElements={userWritten ? [] : ["img"]}
         components={{
+          img: ({ alt }) => alt, // a person's text keeps the description
           a: ({ href, children }) =>
             href && /^https?:\/\//i.test(href) ? (
               <a href={href} target="_blank" rel="noopener noreferrer">

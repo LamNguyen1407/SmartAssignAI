@@ -52,6 +52,9 @@ describe("AssistantMessage", () => {
     await userEvent.click(screen.getAllByRole("button", { name: "[1]" })[0]);
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/trả về đúng chuỗi/)).toBeInTheDocument();
+    // Above the sticky app header (z-[1000]), which would hide the title.
+    expect(dialog).toHaveClass("z-[1001]");
+    expect(dialog).not.toHaveClass("z-50");
     expect(within(dialog).getByText(CITATION_GRANULARITY_NOTE)).toBeInTheDocument();
   });
 

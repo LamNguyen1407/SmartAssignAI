@@ -64,7 +64,8 @@ export function EscalateDialog({
   const invited = status === "not_in_spec" || status === "low_confidence";
 
   return (
-    <AlertDialog open={open} onOpenChange={setOpen}>
+    // Closing would not stop the request, and would hide its error.
+    <AlertDialog open={open} onOpenChange={(next) => !escalate.isPending && setOpen(next)}>
       <AlertDialogTrigger asChild>
         <Button
           type="button"
@@ -93,7 +94,7 @@ export function EscalateDialog({
           </Alert>
         )}
         <AlertDialogFooter>
-          <AlertDialogCancel>Huỷ</AlertDialogCancel>
+          <AlertDialogCancel disabled={escalate.isPending}>Huỷ</AlertDialogCancel>
           <AlertDialogAction
             disabled={escalate.isPending}
             onClick={(event) => {

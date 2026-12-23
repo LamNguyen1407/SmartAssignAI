@@ -87,7 +87,10 @@ export function NotificationBell() {
   const list = useQuery({ ...notificationsQueryOptions(false), enabled: open });
   const markRead = useMutation({
     mutationFn: (id: string) => markNotificationRead(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: notificationKeys.all }),
+    // Not returned: opening the conversation must not wait for the lists to load again.
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: notificationKeys.all });
+    },
   });
 
   const openSession = (n: NotificationView, sessionId: string) => {
@@ -121,7 +124,8 @@ export function NotificationBell() {
           )}
         </Button>
       </SheetTrigger>
-      <SheetContent side="right">
+      {/* above the app header, sticky at z-[1000] */}
+      <SheetContent side="right" className="z-[1001]">
         <SheetHeader>
           <SheetTitle>Thông báo</SheetTitle>
           <SheetDescription>Trả lời của giảng viên và cập nhật đề bài</SheetDescription>
