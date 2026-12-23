@@ -7,7 +7,11 @@ import { Test } from '@nestjs/testing';
 import * as cookieParser from 'cookie-parser';
 import { requestIdMiddleware } from 'src/common/request-id.middleware';
 import { AI_SERVICE_CONFIG, AiServiceConfig } from 'src/config/ai-service';
-import { ASSESSMENT_CONFIG } from 'src/config/assessment';
+import {
+  ASSESSMENT_CONFIG,
+  AssessmentConfig,
+  resolveAssessmentConfig,
+} from 'src/config/assessment';
 import {
   CHECK_CONFIG_LIMITS,
   resolveCheckConfigLimits,
@@ -29,6 +33,7 @@ import { AssessmentService } from 'src/modules/assessment/assessment.service';
 import { AssessmentSnapshotService } from 'src/modules/assessment/assessment-snapshot.service';
 import { AssessmentSubmissionService } from 'src/modules/assessment/assessment-submission.service';
 import { AssignmentAccess } from 'src/modules/assignment/assignment-access';
+import { BulkUploadService } from 'src/modules/bulk/bulk-upload.service';
 import { CheckConfigService } from 'src/modules/check-config/check-config.service';
 import { TestGroupService } from 'src/modules/check-config/test-group.service';
 import { CriterionService } from 'src/modules/criterion/criterion.service';
@@ -69,6 +74,7 @@ export async function bootSubmissionApp(
     dailyQuota?: number;
     maxSubmissions?: number;
     submissionViewMaxBytes?: number;
+    bulkLimits?: Partial<AssessmentConfig>;
     clock?: () => Date;
     models?: { submission: any; quota: any; assessment?: any };
   } = {},
@@ -128,6 +134,7 @@ export async function bootSubmissionApp(
       AssessmentSnapshotService,
       AssessmentService,
       AssessmentReviewService,
+      BulkUploadService,
       CriterionService,
       ConsentService,
       SelfCheckQuotaService,
@@ -150,8 +157,10 @@ export async function bootSubmissionApp(
       {
         provide: ASSESSMENT_CONFIG,
         useValue: {
+          ...resolveAssessmentConfig({}),
           submissionViewMaxBytes: opts.submissionViewMaxBytes ?? 1048576,
           maxSubmissions: opts.maxSubmissions ?? 5,
+          ...opts.bulkLimits,
         },
       },
       { provide: SELF_CHECK_CLOCK, useValue: opts.clock ?? (() => new Date()) },
