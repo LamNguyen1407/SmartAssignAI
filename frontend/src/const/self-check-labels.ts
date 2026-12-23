@@ -18,12 +18,16 @@ export const VERDICT_LABELS: Record<Verdict, string> = {
   not_run: "Chưa chạy (cả lượt đã hết giờ)",
 };
 
-// Keyed by string: later milestones add stages (contract C5).
+// Keyed by string: later milestones add stages (contract C5; `static` to `aggregate`
+// are of M5).
 export const STAGE_LABELS: Record<string, string> = {
   queued: "Đang chờ",
   rules: "Kiểm quy định",
   compile: "Biên dịch",
   tests: "Chạy test",
+  static: "Phân tích tĩnh",
+  review: "Đọc code",
+  aggregate: "Tổng hợp",
   done: "Xong",
 };
 
