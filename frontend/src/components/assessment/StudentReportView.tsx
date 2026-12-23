@@ -48,7 +48,8 @@ function OutcomeTable({ outcomes }: { outcomes: OutcomeRow[] }) {
       <table aria-label="Chuẩn đầu ra" className="w-full min-w-xl text-left text-sm">
         <thead className="text-muted-foreground">
           <tr>
-            {["Cấp", "Mã", "Mô tả", "Mức đạt", "Kết quả"].map((title) => (
+            {/* The description is last: on a phone the results must show without scrolling. */}
+            {["Cấp", "Mã", "Mức đạt", "Kết quả", "Mô tả"].map((title) => (
               <th key={title} scope="col" className="py-2 pr-4 font-medium whitespace-nowrap">
                 {title}
               </th>
@@ -60,13 +61,13 @@ function OutcomeTable({ outcomes }: { outcomes: OutcomeRow[] }) {
             <tr key={`${o.level}:${o.code}`} className="border-t align-top">
               <td className="py-2 pr-4">{o.label}</td>
               <td className="py-2 pr-4 font-medium whitespace-nowrap">{o.code}</td>
-              <td className="py-2 pr-4 break-words">{o.description}</td>
               <td className="py-2 pr-4 tabular-nums">
                 {o.attainment === null ? "—" : formatAttainment(o.attainment)}
               </td>
-              <td className="py-2">
+              <td className="py-2 pr-4">
                 <MetBadge met={o.met} />
               </td>
+              <td className="py-2 break-words">{o.description}</td>
             </tr>
           ))}
         </tbody>
@@ -91,7 +92,7 @@ function CriterionCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="min-w-0 break-words">
+        <CardTitle className="min-w-0 leading-snug break-words">
           <h3>{criterion.title}</h3>
         </CardTitle>
         <CardAction>
