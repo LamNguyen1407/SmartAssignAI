@@ -1,0 +1,217 @@
+import { Logger } from '@nestjs/common';
+import * as request from 'supertest';
+import { Role } from 'src/model/schemas/user.schema';
+import { authCookie } from '../../../test/helpers/auth';
+import { assignmentSeed } from '../../../test/helpers/check-config-app';
+import { readContractJson } from '../../../test/helpers/contract-fixtures';
+import { sendJson } from '../../../test/helpers/fake-ai-server';
+import { newId } from '../../../test/helpers/fake-model';
+import { bootSubmissionApp } from '../../../test/helpers/submission-app';
+
+const LIST = readContractJson('browser-contract/submission-list.json');
+const SUCCEEDED = readContractJson('ai-contract/job-assessment-succeeded.json');
+const FAILED = readContractJson('ai-contract/job-assessment-failed.json');
+const REQUEST = readContractJson('ai-contract/assessment-request.json');
+
+describe('GET /assignments/:id/submissions', () => {
+  let ctx: Awaited<ReturnType<typeof bootSubmissionApp>>;
+
+  const assignA = REQUEST.assignmentId;
+  const student = { userId: newId(), role: Role.USER };
+  const other = { userId: newId(), role: Role.USER };
+  const lecturer = { userId: newId(), role: Role.LECTURE };
+  const admin = { userId: newId(), role: Role.ADMIN };
+
+  const START = Date.parse('2026-12-11T08:00:00Z');
+  const submission = (fields: object = {}, minute = 0) => ({
+    _id: newId(),
+    assignmentId: assignA,
+    mode: 'self_check',
+    source: 'student',
+    studentRef: REQUEST.studentRef,
+    uploadedBy: student.userId,
+    files: REQUEST.files,
+    snapshot: {
+      mode: 'self_check',
+      compileCommand: REQUEST.compileCommand,
+      submitFiles: REQUEST.submitFiles,
+      rules: REQUEST.rules,
+      starter: null,
+      testGroups: [],
+    },
+    dedupeKey: null,
+    status: 'done',
+    stage: 'done',
+    checkResult: null,
+    error: null,
+    jobId: newId(),
+    createdAt: new Date(START + minute * 60_000),
+    ...fields,
+  });
+  const done = submission({
+    _id: LIST[1].id,
+    checkResult: SUCCEEDED.result,
+  });
+  const failed = submission(
+    {
+      _id: LIST[0].id,
+      status: 'failed',
+      stage: 'rules',
+      error: FAILED.error,
+    },
+    1,
+  );
+
+  const boot = async (submissions: object[], fields: object = {}) => {
+    ctx = await bootSubmissionApp({
+      assignments: [
+        assignmentSeed({
+          _id: assignA,
+          courseId: newId(),
+          lecturerIds: [lecturer.userId],
+          ...fields,
+        }),
+      ],
+      submissions,
+    });
+  };
+  const list = (
+    who: { userId: string; role: Role } = student,
+    query = 'mode=self_check',
+  ) =>
+    request(ctx.app.getHttpServer())
+      .get(`/assignments/${assignA}/submissions?${query}`)
+      .set('Cookie', authCookie(who));
+  const idsOf = async (
+    who: { userId: string; role: Role },
+    query?: string,
+  ): Promise<string[]> =>
+    (await list(who, query).expect(200)).body.map((item: any) => item.id);
+
+  beforeEach(() => {
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+  });
+  afterEach(async () => {
+    await ctx.close();
+    jest.restoreAllMocks();
+  });
+
+  it('matches browser-contract/submission-list.json', async () => {
+    await boot([done, failed]);
+    const res = await list().expect(200);
+    expect(res.body).toEqual(LIST);
+    expect(ctx.requestsTo('/v1/jobs/query')).toHaveLength(0);
+  });
+
+  it('shows students their own submissions and managers all of them', async () => {
+    const mine = submission();
+    const theirs = submission({ uploadedBy: other.userId }, 1);
+    const elsewhere = submission({ assignmentId: newId() }, 2);
+    const graded = submission({ mode: 'assessment' }, 3);
+    await boot([mine, theirs, elsewhere, graded]);
+    expect(await idsOf(student)).toEqual([mine._id]);
+    expect(await idsOf(other)).toEqual([theirs._id]);
+    for (const who of [lecturer, admin]) {
+      expect(await idsOf(who)).toEqual([theirs._id, mine._id]);
+    }
+  });
+
+  it('narrows to the own submissions with mine=true for every role', async () => {
+    const own = submission({ uploadedBy: lecturer.userId });
+    // 50 bài mới hơn của sinh viên: lọc sau giới hạn thì bài của giảng viên bị mất.
+    const theirs = Array.from({ length: 50 }, (_, i) => submission({}, i + 1));
+    await boot([own, ...theirs]);
+    const mine = 'mode=self_check&mine=true';
+    expect(await idsOf(lecturer, mine)).toEqual([own._id]);
+    expect(await idsOf(lecturer)).not.toContain(own._id);
+    expect(await idsOf(admin, mine)).toEqual([]);
+    expect(await idsOf(student, mine)).toEqual(await idsOf(student));
+  });
+
+  it.each(['false', '1', ''])('answers 400 for mine=%s', async (value) => {
+    await boot([]);
+    await list(student, `mode=self_check&mine=${value}`).expect(400);
+  });
+
+  it('returns the 50 newest', async () => {
+    const all = Array.from({ length: 51 }, (_, i) => submission({}, i));
+    await boot(all);
+    expect(await idsOf(student)).toEqual(
+      all
+        .slice(1)
+        .reverse()
+        .map((s) => s._id),
+    );
+  });
+
+  it('asks ai-api once for all waiting submissions', async () => {
+    const [first, second] = [0, 1].map((minute) =>
+      submission({ status: 'running', stage: 'rules' }, minute),
+    );
+    await boot([first, second, done]);
+    ctx.jobs.set(first.jobId, {
+      ...SUCCEEDED,
+      jobId: first.jobId,
+      submissionId: first._id,
+    });
+    ctx.jobs.set(second.jobId, {
+      ...FAILED,
+      jobId: second.jobId,
+      submissionId: second._id,
+    });
+    const res = await list().expect(200);
+    const byId = new Map<string, any>(res.body.map((s: any) => [s.id, s]));
+    expect(byId.get(first._id)).toMatchObject({
+      status: 'done',
+      summary: SUCCEEDED.result.summary,
+    });
+    expect(byId.get(second._id)).toMatchObject({
+      status: 'failed',
+      errorCode: 'invalid_test_group',
+    });
+    const queries = ctx.requestsTo('/v1/jobs/query');
+    expect(queries).toHaveLength(1);
+    expect(queries[0].json.ids.sort()).toEqual(
+      [first.jobId, second.jobId].sort(),
+    );
+  });
+
+  it('stops sending waiting submissions at the first sign that ai-api is down', async () => {
+    const waiting = () =>
+      submission({ status: 'queued', stage: null, jobId: null });
+    await boot([waiting(), waiting(), waiting()]);
+    ctx.ai.handler = (req, res) => sendJson(res, 503, {});
+    const res = await list().expect(200);
+    expect(res.body.map((s: any) => s.status)).toEqual(Array(3).fill('queued'));
+    expect(ctx.requestsTo('/v1/assessments')).toHaveLength(1);
+  });
+
+  it('shows the stored state when ai-api is down', async () => {
+    await boot([submission({ status: 'running', stage: 'rules' })]);
+    await ctx.stopAi();
+    const res = await list().expect(200);
+    expect(res.body[0].status).toBe('running');
+  });
+
+  it.each(['mode=x', 'mode=assessment', '', 'mode=self_check&mode=self_check'])(
+    'answers 400 invalid_mode for ?%s',
+    async (query) => {
+      await boot([]);
+      const res = await list(student, query).expect(400);
+      expect(res.body).toEqual({
+        statusCode: 400,
+        code: 'invalid_mode',
+        message: expect.any(String),
+      });
+    },
+  );
+
+  it('answers 404 for a draft assignment to a student and 401 without a cookie', async () => {
+    await boot([], { status: 'draft' });
+    await list().expect(404);
+    await list(lecturer).expect(200);
+    await request(ctx.app.getHttpServer())
+      .get(`/assignments/${assignA}/submissions?mode=self_check`)
+      .expect(401);
+  });
+});

@@ -4,6 +4,7 @@ import {
   Get,
   Param,
   Post,
+  Query,
   Req,
   Res,
   UploadedFiles,
@@ -13,6 +14,7 @@ import {
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
 import { RequestWithId } from 'src/common/request-id.middleware';
+import { ListSubmissionsQueryDto } from 'src/model/dtos/submission/listSubmissions.dto';
 import { AuthUser } from '../assignment/assignment-access';
 import { AuthJwtGuard } from '../guards/jwt.guard';
 import { MAX_SUBMISSION_FILES, SubmissionService } from './submission.service';
@@ -44,6 +46,22 @@ export class SubmissionController {
     );
     if (reused) res.status(200);
     return view;
+  }
+
+  @UseGuards(AuthJwtGuard)
+  @Get('assignments/:id/submissions')
+  list(
+    @Req() req: AuthedRequest,
+    @Param('id') id: string,
+    @Query() query: ListSubmissionsQueryDto,
+  ) {
+    return this.submissions.list(
+      req.user,
+      id,
+      query.mode,
+      req.requestId,
+      query.mine === 'true',
+    );
   }
 
   @UseGuards(AuthJwtGuard)

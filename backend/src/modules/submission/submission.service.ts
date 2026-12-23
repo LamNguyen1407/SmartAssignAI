@@ -24,6 +24,7 @@ import {
 import {
   AssessmentJobView,
   AssessmentResult,
+  AssessmentSummary,
   JobError,
 } from '../ai/ai-contract';
 import { logAiError } from '../ai/log-ai-error';
@@ -46,6 +47,7 @@ import { canonicalJson, sha256Hex } from './snapshot-hash';
 
 export const MAX_SUBMISSION_FILES = 10;
 
+const LIST_LIMIT = 50;
 const MONGO_DUPLICATE_KEY = 11000;
 
 export interface SubmissionView {
@@ -61,6 +63,18 @@ export interface SubmissionView {
   reused: boolean;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export interface SubmissionListItem {
+  id: string;
+  mode: SubmissionMode;
+  source: SubmissionSource;
+  status: SubmissionStatus;
+  stage: string | null;
+  files: { name: string }[];
+  summary: AssessmentSummary | null;
+  errorCode: string | null;
+  createdAt: Date;
 }
 
 interface UploadedSource {
@@ -198,6 +212,34 @@ export class SubmissionService {
     if (!(await this.sync([doc], requestId))) return toView(doc);
     const fresh = await this.submissionModel.findById(doc._id).exec();
     return toView(fresh ?? doc);
+  }
+
+  // Người quản lý bài thấy mọi bài nộp, trừ khi `mine`; người khác chỉ thấy bài của mình.
+  async list(
+    user: AuthUser,
+    assignmentId: string,
+    mode: unknown,
+    requestId: string,
+    mine = false,
+  ): Promise<SubmissionListItem[]> {
+    requireSelfCheckMode(mode);
+    const assignment = await this.access.findVisible(user, assignmentId);
+    const filter = {
+      assignmentId: String(assignment._id),
+      mode: 'self_check',
+      ...(mine || !this.access.canManage(user, assignment)
+        ? { uploadedBy: user.userId }
+        : {}),
+    };
+    const find = () =>
+      this.submissionModel
+        .find(filter)
+        .sort({ createdAt: -1 })
+        .limit(LIST_LIMIT)
+        .exec();
+    let docs = await find();
+    if (await this.sync(docs, requestId)) docs = await find();
+    return docs.map(toListItem);
   }
 
   private async canRead(user: AuthUser, doc: Submission): Promise<boolean> {
@@ -384,6 +426,20 @@ function requireSubmitFiles(
     sha256: sha256Hex(data),
     data,
   }));
+}
+
+function toListItem(doc: Submission): SubmissionListItem {
+  return {
+    id: String(doc._id),
+    mode: doc.mode,
+    source: doc.source,
+    status: doc.status,
+    stage: doc.stage,
+    files: doc.files.map(({ name }) => ({ name })),
+    summary: doc.checkResult?.summary ?? null,
+    errorCode: doc.error?.code ?? null,
+    createdAt: (doc as Submission & { createdAt: Date }).createdAt,
+  };
 }
 
 function toView(doc: Submission, reused = false): SubmissionView {
