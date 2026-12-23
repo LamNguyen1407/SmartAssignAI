@@ -50,6 +50,7 @@ describe("AssignmentDetailPage permissions", () => {
     expect(screen.getByRole("button", { name: "Lưu trữ" })).toBeInTheDocument();
     expect(screen.getByText("Tải đề lên")).toBeInTheDocument();
     expect(screen.getByText("Các phiên bản đề")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Bài nộp đánh giá" })).toBeInTheDocument();
   }
 
   it("gives a lecturer of the assignment the actions, the upload and the versions", async () => {
@@ -78,6 +79,9 @@ describe("AssignmentDetailPage permissions", () => {
     expect(screen.queryByRole("button", { name: "Lưu trữ" })).not.toBeInTheDocument();
     expect(screen.queryByText("Tải đề lên")).not.toBeInTheDocument();
     expect(screen.queryByText("Các phiên bản đề")).not.toBeInTheDocument();
+    for (const name of ["Chuẩn đầu ra", "Tiêu chí", "Bài nộp đánh giá"]) {
+      expect(screen.queryByRole("link", { name })).not.toBeInTheDocument();
+    }
     expect(list).not.toHaveBeenCalled();
   });
 });

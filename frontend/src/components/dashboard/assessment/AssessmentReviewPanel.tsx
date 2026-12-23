@@ -103,16 +103,21 @@ export function AssessmentReviewPanel({ view: opened }: { view: AssessmentView }
         .filter((s) => !(s.index in keptSuggestions))
         .map((s) => `gợi ý ${s.index + 1}`),
     ];
+    const unsavedInReleased =
+      latest.status === "released" &&
+      buildAssessmentPatch(latest, kept, keptSuggestions) !== null;
+    const description = [
+      lost.length > 0 &&
+        `Phần bạn đang sửa ở ${lost.join(", ")} đã bị bỏ vì giá trị ở đó vừa đổi. Các chỗ khác còn nguyên.`,
+      unsavedInReleased &&
+        "Phần bạn đang sửa chưa được lưu và không có trong báo cáo đã công bố.",
+    ]
+      .filter(Boolean)
+      .join(" ");
     setDrafts(kept);
     setSuggestionDrafts(keptSuggestions);
     show(latest);
-    setNotice({
-      title: reason,
-      description:
-        lost.length > 0
-          ? `Phần bạn đang sửa ở ${lost.join(", ")} đã bị bỏ vì giá trị ở đó vừa đổi. Các chỗ khác còn nguyên.`
-          : undefined,
-    });
+    setNotice({ title: reason, description: description || undefined });
   };
 
   const act = useMutation({

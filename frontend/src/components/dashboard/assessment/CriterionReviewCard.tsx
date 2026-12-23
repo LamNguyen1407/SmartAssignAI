@@ -142,6 +142,7 @@ export function CriterionReviewCard({
                 min={0}
                 max={1}
                 step={0.05}
+                decimalSeparator=","
                 placeholder="Để trống thì dùng điểm tự động"
                 disabled={disabled}
                 value={draft.lecturerScore}

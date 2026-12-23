@@ -48,8 +48,8 @@ function UploadResult({ result }: { result: BulkUploadResult }) {
       {result.skipped.length > 0 && (
         <Table
           size="small"
-          rowKey={(row) => `${row.label}:${row.reason}`}
-          dataSource={result.skipped}
+          // Long labels come shortened, so two folders can look the same.
+          dataSource={result.skipped.map((row, key) => ({ ...row, key }))}
           pagination={{ pageSize: 10, hideOnSinglePage: true }}
           columns={[
             { title: "Thư mục", dataIndex: "label", className: "break-all" },

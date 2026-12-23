@@ -6,7 +6,7 @@ import { reviewReasonText } from "@/lib/assessment";
 // What the lecturer has to know before reading the criteria.
 export function ReviewNotices({ view }: { view: AssessmentView }) {
   const { review, evidence, criteria } = view;
-  const unread = criteria.some((c) => c.evidence === "review")
+  const unread = criteria.some((c) => c.evidence === "review" && c.effectiveScore === null)
     ? " Các tiêu chí đọc code chưa có điểm."
     : "";
   const { violations } = evidence.rules;

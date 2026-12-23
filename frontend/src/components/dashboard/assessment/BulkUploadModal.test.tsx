@@ -72,6 +72,17 @@ describe("BulkUploadModal", () => {
     expect(vi.mocked(service.uploadClassZip).mock.calls[0][2]).toBe(true);
   });
 
+  it("lists two skipped folders whose shortened names are the same", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const twin = { label: "a".repeat(100), reason: "label_too_long" as const };
+    vi.mocked(service.uploadClassZip).mockResolvedValue({ ...result, skipped: [twin, twin] });
+    await choose();
+    await send();
+    expect(await screen.findAllByText(twin.label)).toHaveLength(2);
+    expect(logged.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+    logged.mockRestore();
+  });
+
   it("names its own limit on a 413", async () => {
     vi.mocked(service.uploadClassZip).mockRejectedValue(axiosError(413, { statusCode: 413 }));
     await choose();

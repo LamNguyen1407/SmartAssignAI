@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SubmissionListItem } from "@/interface/submission.interface";
@@ -22,7 +22,10 @@ beforeEach(() => {
   nav.search = "";
   vi.mocked(submissions.fetchAssessmentSubmissions).mockResolvedValue(list);
 });
-afterEach(() => vi.resetAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.resetAllMocks();
+});
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -66,6 +69,16 @@ describe("assessment queue page", () => {
     renderPage();
     await userEvent.click(screen.getByRole("checkbox", { name: "Chỉ bài được tính" }));
     expect(nav.replace).toHaveBeenCalledWith("?source=bulk&latestOnly=true", { scroll: false });
+  });
+
+  it("asks again by itself while a submission is being graded", async () => {
+    vi.useFakeTimers();
+    vi.mocked(submissions.fetchAssessmentSubmissions).mockResolvedValue([
+      { ...list[0], status: "running" },
+    ]);
+    renderPage();
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(vi.mocked(submissions.fetchAssessmentSubmissions).mock.calls.length).toBeGreaterThan(1);
   });
 
   it("shows the empty and the error state", async () => {

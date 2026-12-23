@@ -59,6 +59,21 @@ describe("criterionFormSchema", () => {
     expect(errorFields(values)).toEqual([field]);
   });
 
+  // The server counts code points too.
+  it("counts an emoji as one character", () => {
+    const text = (length: number) => "😀".repeat(length);
+    const values = (extra: number): CriterionFormValues => ({
+      ...review,
+      title: text(200 + extra),
+      description: text(2000 + extra),
+      levels: [text(300 + extra), "b", "c", "d"],
+    });
+    expect(errorFields(values(0))).toEqual([]);
+    expect(errorFields({ ...values(0), title: text(201) })).toEqual(["title"]);
+    expect(errorFields({ ...values(0), description: text(2001) })).toEqual(["description"]);
+    expect(errorFields({ ...values(0), levels: values(1).levels })).toEqual(["levels.0"]);
+  });
+
   it("ignores what belongs to the other kinds", () => {
     expect(errorFields({ ...tests, levels: ["", "", "", ""], maxCyclomatic: null })).toEqual([]);
     expect(errorFields({ ...staticRules, rules: ["sanitizer_clean"], maxCyclomatic: null })).toEqual([]);

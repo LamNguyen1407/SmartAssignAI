@@ -136,7 +136,7 @@ export function AssignmentOutcomesForm({
         extra="Từ 0 đến 1. Mức đạt từ ngưỡng này trở lên thì chuẩn đầu ra được tính là đạt."
         rules={[{ required: true, message: "Nhập ngưỡng từ 0 đến 1" }]}
       >
-        <InputNumber min={0} max={1} step={0.05} />
+        <InputNumber min={0} max={1} step={0.05} decimalSeparator="," />
       </Form.Item>
       {conflict && <EditConflictAlert loading={reload.isPending} onReload={() => reload.mutate()} />}
       <Button type="primary" htmlType="submit" loading={save.isPending} disabled={conflict}>

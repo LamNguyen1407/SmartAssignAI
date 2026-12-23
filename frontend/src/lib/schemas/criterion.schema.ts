@@ -16,6 +16,9 @@ const splitSections = (text: string) => [
   ),
 ];
 
+// In code points, as the server counts.
+const atMost = (max: number) => (text: string) => Array.from(text).length <= max;
+
 const WEIGHT_ERROR = "Trọng số lớn hơn 0, tối đa 100";
 const THRESHOLD_ERROR = "Ngưỡng từ 0 đến 1";
 
@@ -27,8 +30,12 @@ export const criterionFormSchema = z
       .string()
       .trim()
       .regex(/^[A-Za-z0-9._-]{1,20}$/, "Mã dài 1–20 ký tự, chỉ gồm chữ không dấu, số và . _ -"),
-    title: z.string().trim().min(1, "Nhập tên tiêu chí").max(200, "Tên dài tối đa 200 ký tự"),
-    description: z.string().trim().max(2000, "Mô tả dài tối đa 2.000 ký tự"),
+    title: z
+      .string()
+      .trim()
+      .min(1, "Nhập tên tiêu chí")
+      .refine(atMost(200), "Tên dài tối đa 200 ký tự"),
+    description: z.string().trim().refine(atMost(2000), "Mô tả dài tối đa 2.000 ký tự"),
     evidence: z.enum(["tests", "static", "review"]),
     levels: z.tuple([z.string().trim(), z.string().trim(), z.string().trim(), z.string().trim()]),
     outcomeCodes: z
@@ -68,7 +75,7 @@ export const criterionFormSchema = z
     }
     if (values.evidence === "review") {
       values.levels.forEach((level, i) => {
-        if (level.length < 1 || level.length > 300) {
+        if (level.length < 1 || !atMost(300)(level)) {
           fail(["levels", i], "Mỗi mức dài 1–300 ký tự");
         }
       });

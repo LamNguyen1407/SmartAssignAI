@@ -104,6 +104,26 @@ describe("criteria page", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  it("saves a weight and a threshold typed with a decimal comma", async () => {
+    vi.mocked(criteria.updateCriterion).mockResolvedValue({ ...r1, revision: 3 });
+    renderPage();
+    const dialog = await openEdit();
+    for (const [label, typed] of [
+      ["Trọng số", "1,5"],
+      ["Ngưỡng đạt (0–1)", "0,6"],
+    ]) {
+      const field = within(dialog).getByLabelText(label);
+      await userEvent.clear(field);
+      await userEvent.type(field, typed);
+    }
+    await userEvent.click(within(dialog).getByRole("button", { name: "Lưu" }));
+    await waitFor(() => expect(criteria.updateCriterion).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(criteria.updateCriterion).mock.calls[0][1]).toMatchObject({
+      weight: 1.5,
+      threshold: 0.6,
+    });
+  });
+
   it("keeps the typed text on a conflict until the new version is asked for", async () => {
     vi.mocked(criteria.updateCriterion).mockRejectedValue(
       axiosError(409, { statusCode: 409, code: "edit_conflict", message: "RAW" }),

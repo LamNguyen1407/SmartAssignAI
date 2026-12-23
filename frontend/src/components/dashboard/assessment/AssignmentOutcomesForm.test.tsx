@@ -68,6 +68,17 @@ describe("AssignmentOutcomesForm", () => {
     expect(vi.mocked(service.putAssignmentOutcomes).mock.calls[1][1].revision).toBe(4);
   });
 
+  it("saves a threshold typed with a decimal comma", async () => {
+    vi.mocked(service.putAssignmentOutcomes).mockResolvedValue({ ...view, revision: 4 });
+    renderForm(assignmentForm());
+    const field = screen.getByLabelText("Ngưỡng đạt");
+    await userEvent.clear(field);
+    await userEvent.type(field, "0,7");
+    await save();
+    await waitFor(() => expect(service.putAssignmentOutcomes).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(service.putAssignmentOutcomes).mock.calls[0][1].outcomeThreshold).toBe(0.7);
+  });
+
   it("keeps the typed text on a conflict and loads the new version only when asked", async () => {
     vi.mocked(service.putAssignmentOutcomes).mockRejectedValue(conflict);
     vi.mocked(service.fetchAssignmentOutcomes).mockResolvedValue({
@@ -80,6 +91,7 @@ describe("AssignmentOutcomesForm", () => {
     await save();
     expect(await screen.findByText(API_ERROR_MESSAGES.edit_conflict)).toBeInTheDocument();
     expect(descriptions()[0]).toHaveValue("Phân rã hàm đang gõ");
+    expect(screen.getByRole("button", { name: "Lưu" })).toBeDisabled();
     expect(service.putAssignmentOutcomes).toHaveBeenCalledTimes(1);
     expect(service.fetchAssignmentOutcomes).not.toHaveBeenCalled();
 

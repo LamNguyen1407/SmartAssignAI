@@ -88,6 +88,18 @@ describe("AssessmentReviewPanel saving", () => {
     await waitFor(() => expect(button("Công bố")).toBeEnabled());
   });
 
+  it.each(["0,8", "0.8"])("saves the score typed as %s", async (typed) => {
+    vi.mocked(assessments.patchAssessment).mockResolvedValue({ ...view, revision: 1 });
+    renderPanel();
+    await userEvent.type(screen.getByLabelText("Điểm của T1 (0–1)"), typed);
+    await userEvent.click(button("Lưu"));
+    await waitFor(() => expect(assessments.patchAssessment).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(assessments.patchAssessment).mock.calls[0][1]).toEqual({
+      revision: 0,
+      criteria: [{ code: "T1", lecturerScore: 0.8 }],
+    });
+  });
+
   it("keeps what was typed where the other lecturer changed nothing", async () => {
     vi.mocked(assessments.patchAssessment).mockRejectedValueOnce(conflict);
     vi.mocked(assessments.fetchAssessment).mockResolvedValue(
@@ -109,6 +121,26 @@ describe("AssessmentReviewPanel saving", () => {
       revision: 5,
       criteria: [{ code: "S1", lecturerComment: "Đang gõ" }],
     });
+  });
+
+  it("says that the kept edits are not in a report released meanwhile", async () => {
+    vi.mocked(assessments.patchAssessment).mockRejectedValue(
+      axiosError(409, { statusCode: 409, code: "assessment_released", message: "RAW" }),
+    );
+    vi.mocked(assessments.fetchAssessment).mockResolvedValue({
+      ...view,
+      status: "released",
+      revision: 5,
+    });
+    renderPanel();
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "Ẩn gợi ý này với sinh viên" }),
+    );
+    await userEvent.click(button("Lưu"));
+    expect(await screen.findByText(API_ERROR_MESSAGES.assessment_released)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Phần bạn đang sửa chưa được lưu và không có trong báo cáo đã công bố/),
+    ).toBeInTheDocument();
   });
 
   it("keeps the text when saving fails for another reason", async () => {
@@ -150,6 +182,13 @@ describe("AssessmentReviewPanel releasing", () => {
     expect(assessments.releaseAssessment).not.toHaveBeenCalled();
     await userEvent.click(Swal.getConfirmButton() as HTMLElement);
     await waitFor(() => expect(assessments.releaseAssessment).toHaveBeenCalledWith(view.id, 2));
+  });
+
+  it("does not release while there are unsaved changes", async () => {
+    renderPanel({ ...view, status: "reviewed" });
+    expect(button("Công bố")).toBeEnabled();
+    await userEvent.type(screen.getByLabelText("Nhận xét của S1"), "Đang gõ");
+    expect(button("Công bố")).toBeDisabled();
   });
 
   it("does not release when the lecturer cancels", async () => {
@@ -249,6 +288,17 @@ describe("AssessmentReviewPanel missing evidence", () => {
     expect(document.body.textContent).not.toContain("provider_unavailable");
   });
 
+  it("does not call the code criteria unscored once the lecturer scored them", () => {
+    renderPanel({
+      ...partly,
+      criteria: partly.criteria.map((c) =>
+        c.evidence === "review" ? { ...c, lecturerLevel: 3, effectiveScore: 1 } : c,
+      ),
+    });
+    expect(screen.getByText(/^Mô hình không đọc được bài này/)).toBeInTheDocument();
+    expect(screen.queryByText(/Các tiêu chí đọc code chưa có điểm/)).not.toBeInTheDocument();
+  });
+
   it("marks a criterion without a score, not as 0%", () => {
     renderPanel(partly);
     expect(within(card("R1")).getByText("Chưa đủ bằng chứng")).toBeInTheDocument();
@@ -273,6 +323,15 @@ describe("AssessmentReviewPanel missing evidence", () => {
     expect(text).toContain("R1");
     expect(text).toContain("S1");
     expect(Swal.getConfirmButton()).toBeEnabled();
+  });
+
+  it("shows titles as plain text in the release dialog", async () => {
+    const html = "<img src=x onerror=alert(1)>";
+    renderPanel({ ...partly, criteria: partly.criteria.map((c) => ({ ...c, title: html })) });
+    await userEvent.click(button("Công bố"));
+    const text = await screen.findByText(/Các tiêu chí sau chưa đủ bằng chứng:/);
+    expect(text).toHaveTextContent(html);
+    expect(document.querySelector('img[src="x"]')).toBeNull();
   });
 
   it("warns about code that tampers with the memory checker", () => {

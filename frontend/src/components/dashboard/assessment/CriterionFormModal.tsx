@@ -255,10 +255,16 @@ export function CriterionFormModal({
 
         <div className="grid gap-x-4 md:grid-cols-3">
           <Form.Item name="weight" label="Trọng số" required>
-            <InputNumber min={0} max={100} className="!w-full" />
+            <InputNumber min={0} max={100} decimalSeparator="," className="!w-full" />
           </Form.Item>
           <Form.Item name="threshold" label="Ngưỡng đạt (0–1)" required>
-            <InputNumber min={0} max={1} step={0.05} className="!w-full" />
+            <InputNumber
+              min={0}
+              max={1}
+              step={0.05}
+              decimalSeparator=","
+              className="!w-full"
+            />
           </Form.Item>
           <Form.Item name="specSections" label="Mục trong đề">
             <Input placeholder="Ví dụ: 3.2, 4" autoComplete="off" />
