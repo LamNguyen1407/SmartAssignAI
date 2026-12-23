@@ -14,7 +14,7 @@ import type { SubmissionView } from "@/interface/submission.interface";
 import { API_ERROR_MESSAGES, getErrorMessage } from "@/lib/api-error";
 import { submitErrorMessage, validateSubmitFiles } from "@/lib/self-check-files";
 import { checkConfigKeys } from "@/services/checkConfig.keys";
-import { selfCheckQuotaQueryOptions, submissionKeys } from "@/services/submission.keys";
+import { isWaiting, selfCheckQuotaQueryOptions, submissionKeys } from "@/services/submission.keys";
 import { submitSelfCheck } from "@/services/submission.service";
 
 interface SelfCheckFormProps {
@@ -160,7 +160,10 @@ function ReadyForm({ assignmentId, config, onSubmitted }: SelfCheckFormProps) {
       )}
       {submit.data?.reused && (
         <p role="status" className="text-sm">
-          Bài này giống lần trước nên dùng lại kết quả, không trừ lượt.
+          {/* The status at the time of the submit, so the wording holds after it finishes too. */}
+          {isWaiting(submit.data)
+            ? "Bài này giống lần trước, lúc nộp lại vẫn chưa chấm xong nên dùng chung lần đó, không trừ lượt."
+            : "Bài này giống lần trước nên dùng lại kết quả, không trừ lượt."}
         </p>
       )}
       <div className="flex flex-wrap items-center gap-4">

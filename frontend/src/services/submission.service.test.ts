@@ -84,10 +84,21 @@ describe("submissionRefetchInterval", () => {
     ["done", false],
     ["failed", false],
   ])("%s → %s", (status, expected) => {
-    expect(submissionRefetchInterval({ ...view, status })).toBe(expected);
+    expect(submissionRefetchInterval({ ...view, status }, 0)).toBe(expected);
+  });
+
+  it.each([
+    [59_999, 2_000],
+    [60_000, 5_000],
+    [299_999, 5_000],
+    [300_000, 15_000],
+    [86_400_000, 15_000],
+  ])("after %i ms asks every %i ms, and never once finished", (waitedMs, expected) => {
+    expect(submissionRefetchInterval({ ...view, status: "queued" }, waitedMs)).toBe(expected);
+    expect(submissionRefetchInterval({ ...view, status: "done" }, waitedMs)).toBe(false);
   });
 
   it("does not poll before the first answer", () => {
-    expect(submissionRefetchInterval(undefined)).toBe(false);
+    expect(submissionRefetchInterval(undefined, 0)).toBe(false);
   });
 });

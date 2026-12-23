@@ -28,6 +28,7 @@ import {
   questionForFinding,
   questionForViolation,
 } from "@/lib/self-check-question";
+import { isWaiting } from "@/services/submission.keys";
 
 type OnAsk = (question: string) => void;
 
@@ -86,6 +87,10 @@ function memoryText(clean: boolean | null): string {
 
 function SummaryCard({ result }: { result: CheckResult }) {
   const { summary, compile, tests } = result;
+  const { skippedReason } = tests.memory;
+  // Without a test group no test ran, so none was incomplete.
+  const memoryReason =
+    tests.groups.length === 0 && skippedReason === "run_incomplete" ? null : skippedReason;
   const allPassed = summary.testsPassed === summary.testsTotal;
   return (
     <Card>
@@ -121,9 +126,9 @@ function SummaryCard({ result }: { result: CheckResult }) {
             {memoryText(summary.memoryClean)}
           </Badge>
         </div>
-        {tests.memory.skippedReason && (
+        {memoryReason && (
           <p className="text-sm text-muted-foreground">
-            {MEMORY_REASON_LABELS[tests.memory.skippedReason]}
+            {MEMORY_REASON_LABELS[memoryReason]}
           </p>
         )}
       </CardContent>
@@ -201,7 +206,7 @@ function GroupCard({ group, onAsk }: { group: GroupResult; onAsk?: OnAsk }) {
     <Card>
       <CardHeader>
         <CardTitle>
-          <h3>{group.name}</h3>
+          <h3 className="wrap-anywhere">{group.name}</h3>
         </CardTitle>
         <CardDescription className="flex flex-wrap items-center gap-2">
           {group.status === "skipped" ? (
@@ -281,7 +286,7 @@ function FinishedResult({ result, onAsk }: { result: CheckResult; onAsk?: OnAsk 
             <ul className="flex flex-col gap-3 text-sm">
               {memory.findings.map((f, i) => (
                 <li key={i} className="flex flex-col items-start gap-1">
-                  <span>
+                  <span className="wrap-anywhere">
                     {FINDING_LABELS[f.code]} (test {f.case})
                   </span>
                   <Output>{f.summary}</Output>
@@ -298,24 +303,34 @@ function FinishedResult({ result, onAsk }: { result: CheckResult; onAsk?: OnAsk 
 
 export function SelfCheckResult({
   submission,
+  longWait = false,
   onAsk,
 }: {
   submission: SubmissionView;
+  longWait?: boolean;
   onAsk?: OnAsk;
 }) {
-  const pending = submission.status === "queued" || submission.status === "running";
+  const pending = isWaiting(submission);
   const result = submission.status === "done" ? submission.checkResult : null;
   return (
     <div className="flex flex-col gap-4">
       {/* One live region for the stages and the end, so the end is announced too. */}
       <div
         role="status"
-        className={pending ? "flex items-center gap-2 text-sm text-muted-foreground" : "sr-only"}
+        className={pending ? "flex flex-col gap-1 text-sm text-muted-foreground" : "sr-only"}
       >
         {pending && (
           <>
-            <Loader2Icon className="animate-spin" aria-hidden />
-            {STAGE_LABELS[submission.stage ?? "queued"] ?? "Đang chấm"}…
+            <div className="flex items-center gap-2">
+              <Loader2Icon className="animate-spin" aria-hidden />
+              {STAGE_LABELS[submission.stage ?? "queued"] ?? "Đang chấm"}…
+            </div>
+            {longWait && (
+              <p>
+                Lượt này chờ lâu hơn bình thường. Bạn có thể rời trang rồi quay lại sau; kết quả sẽ
+                nằm trong “Các lần kiểm tra trước”.
+              </p>
+            )}
           </>
         )}
         {result && "Đã có kết quả kiểm tra."}
