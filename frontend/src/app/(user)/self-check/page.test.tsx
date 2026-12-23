@@ -9,6 +9,7 @@ import * as assignments from "@/services/assignment.service";
 import * as checkConfig from "@/services/checkConfig.service";
 import * as submissions from "@/services/submission.service";
 import { useChatDraftStore } from "@/stores/useChatDraftStore";
+import { axiosError } from "@/test/axios-error";
 import { readJsonFixture } from "@/test/fixtures";
 import SelfCheckPage from "./page";
 
@@ -48,8 +49,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderPage(
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   render(
     <QueryClientProvider client={client}>
       <SelfCheckPage />
@@ -181,12 +183,54 @@ describe("SelfCheckPage", () => {
   });
 
   it("offers a retry when the submission cannot be loaded", async () => {
-    vi.mocked(submissions.fetchSubmission).mockRejectedValueOnce(new Error("down"));
+    vi.mocked(submissions.fetchSubmission).mockRejectedValueOnce(axiosError(404, {}));
     renderPage();
     await choose(f8.title);
     await userEvent.click(within(await history()).getAllByRole("button")[1]);
     await userEvent.click(await screen.findByRole("button", { name: "Thử lại" }));
     expect(await screen.findByText("Đạt 2/3 test")).toBeInTheDocument();
+  });
+
+  // Submits, so the page holds a running check, with the app's default QueryClient.
+  async function submitWithFakeTimers() {
+    vi.spyOn(submissions, "submitSelfCheck").mockResolvedValue(running);
+    renderPage(new QueryClient());
+    await choose(f8.title);
+    await history();
+    await upload();
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole("button", { name: "Kiểm tra bài" }));
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+  }
+
+  it("makes one request for a constant 404 and shows only the error", async () => {
+    vi.mocked(submissions.fetchSubmission).mockRejectedValue(axiosError(404, {}));
+    await submitWithFakeTimers();
+    await act(async () => vi.advanceTimersByTimeAsync(600_000));
+    expect(submissions.fetchSubmission).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("Không tìm thấy");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("backs off on server errors, gives up, and polls again after Thử lại", async () => {
+    vi.mocked(submissions.fetchSubmission).mockRejectedValue(axiosError(503, {}));
+    await submitWithFakeTimers();
+    expect(screen.getByRole("status")).toHaveTextContent("Chạy test");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await act(async () => vi.advanceTimersByTimeAsync(600_000));
+    expect(submissions.fetchSubmission).toHaveBeenCalledTimes(4);
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    vi.mocked(submissions.fetchSubmission).mockResolvedValue(running);
+    fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+    expect(screen.getByRole("status")).toHaveTextContent("Chạy test");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    vi.mocked(submissions.fetchSubmission).mockResolvedValue(done);
+    await act(async () => vi.advanceTimersByTimeAsync(2100));
+    expect(submissions.fetchSubmission).toHaveBeenCalledTimes(6);
+    expect(screen.getByText("Đạt 2/3 test")).toBeInTheDocument();
   });
 
   it("carries one failure into the chat", async () => {

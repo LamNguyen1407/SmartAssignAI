@@ -50,17 +50,17 @@ function SubmissionSection({ id, assignmentId }: { id: string; assignmentId: str
   const queryClient = useQueryClient();
   const submission = useQuery({
     ...submissionQueryOptions(id),
-    refetchInterval: (q) => submissionRefetchInterval(q.state.data),
+    // An error stops the polling; a successful "Thử lại" starts it again.
+    refetchInterval: (q) =>
+      q.state.status === "error" ? false : submissionRefetchInterval(q.state.data),
   });
   const list = useQuery(submissionListQueryOptions(assignmentId));
 
   // The history still shows the old status when the opened check finishes.
   const status = submission.data?.status;
   const listedStatus = list.data?.find((item) => item.id === id)?.status;
-  const listIsStale =
-    (status === "done" || status === "failed") &&
-    listedStatus !== undefined &&
-    listedStatus !== status;
+  const finished = status === "done" || status === "failed";
+  const listIsStale = finished && listedStatus !== undefined && listedStatus !== status;
   useEffect(() => {
     if (listIsStale) {
       void queryClient.invalidateQueries({ queryKey: submissionKeys.list(assignmentId) });
@@ -72,13 +72,18 @@ function SubmissionSection({ id, assignmentId }: { id: string; assignmentId: str
     router.push("/chat");
   };
 
+  // A finished result does not change, so a failed refresh does not matter then.
+  const showError = submission.isError && !finished;
+
   return (
     <section aria-label="Kết quả" className="flex flex-col gap-4">
       {submission.isPending && <Skeleton className="h-40 w-full" />}
-      {submission.isError && (
+      {showError && (
         <LoadError error={submission.error} onRetry={() => void submission.refetch()} />
       )}
-      {submission.data && <SelfCheckResult submission={submission.data} onAsk={askChatbot} />}
+      {submission.data && !showError && (
+        <SelfCheckResult submission={submission.data} onAsk={askChatbot} />
+      )}
     </section>
   );
 }
