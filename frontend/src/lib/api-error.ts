@@ -74,6 +74,39 @@ export const API_ERROR_MESSAGES: Record<string, string> = {
     "Người khác vừa tải lên một bộ khởi đầu mới hơn nên tệp của bạn không được áp dụng; hãy kiểm tra bản đang dùng trước khi tải lại.",
   self_check_quota_exceeded:
     "Bạn đã dùng hết lượt tự kiểm tra của hôm nay; lượt mới lúc 00:00 giờ Việt Nam.",
+  // H6 (M5)
+  duplicate_code: "Có hai chuẩn đầu ra trùng mã.",
+  unknown_course_outcome:
+    "Có mã chuẩn đầu ra môn không tồn tại; hãy lưu chuẩn đầu ra môn trước rồi chọn lại.",
+  unknown_outcome: "Có mã chuẩn đầu ra của đề không tồn tại; hãy tải lại trang rồi chọn lại.",
+  unknown_test_group: "Có nhóm test không còn tồn tại; hãy tải lại trang rồi chọn lại.",
+  invalid_levels: "Tiêu chí đọc code cần đúng 4 mức mô tả, mỗi mức 1–300 ký tự.",
+  invalid_config: "Phần cấu hình không hợp với loại bằng chứng của tiêu chí.",
+  too_many_criteria: "Bài tập lớn này đã có số tiêu chí tối đa.",
+  unknown_criterion: "Tiêu chí này không có trong bản đánh giá; hãy tải lại trang.",
+  unknown_suggestion: "Gợi ý này không có trong bản đánh giá; hãy tải lại trang.",
+  invalid_score: "Điểm phải nằm trong khoảng 0 đến 1.",
+  level_not_allowed: "Tiêu chí này không chấm theo mức; hãy nhập điểm từ 0 đến 1.",
+  zip_limits_exceeded: "Tệp zip vượt giới hạn về số tệp hoặc dung lượng sau khi giải nén.",
+  no_student_folders:
+    "Tệp zip không có thư mục bài nào; mỗi bài cần nằm trong một thư mục riêng ở gốc tệp zip.",
+  outcome_in_use: "Có chuẩn đầu ra đang được dùng nên không bỏ được.",
+  edit_conflict:
+    "Người khác vừa sửa mục này. Chép lại phần bạn đang gõ rồi tải bản mới.",
+  criterion_exists: "Đã có tiêu chí dùng mã này.",
+  test_group_in_use:
+    "Nhóm test đang được một tiêu chí dùng; hãy bỏ nhóm khỏi tiêu chí đó trước.",
+  assessment_not_ready:
+    "Bài tập lớn chưa đủ cấu hình để đánh giá; cần lệnh biên dịch, tệp phải nộp và tiêu chí.",
+  assessment_in_progress: "Bài nộp trước còn đang được xử lý. Hãy thử lại sau ít phút.",
+  assessment_limit_reached:
+    "Bạn đã dùng hết số lần nộp đánh giá của bài tập lớn này. Cần nộp thêm thì liên hệ giảng viên.",
+  assessment_released: "Bản đánh giá đã công bố nên không sửa được; hãy rút lại công bố trước.",
+  assessment_not_released: "Bản đánh giá này chưa được công bố nên không có gì để rút lại.",
+  assessment_conflict: "Bản đánh giá vừa được người khác sửa, trang đã tải lại bản mới",
+  assessment_not_reviewed: "Bản đánh giá cần được đánh dấu đã duyệt trước khi công bố.",
+  bulk_not_releasable: "Bài tải lên cả lớp chỉ dùng cho báo cáo lớp nên không công bố được.",
+  file_too_large: "Tệp quá lớn nên không xem được ở đây.",
 };
 
 const STATUS_MESSAGES: Record<number, string> = {
@@ -95,6 +128,14 @@ function describe(status: number | undefined, code: string | undefined): string 
   return STATUS_MESSAGES[status] ?? GENERIC_MESSAGE;
 }
 
+// `outcome_in_use` comes with the codes that are still used (H4).
+function usedCodes(data: unknown): string {
+  if (typeof data !== "object" || data === null) return "";
+  if (!("codes" in data) || !Array.isArray(data.codes)) return "";
+  const codes = data.codes.filter((c): c is string => typeof c === "string");
+  return codes.length > 0 ? ` Mã đang dùng: ${codes.join(", ")}.` : "";
+}
+
 // Never returns the server's raw `message`.
 export function getErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
@@ -109,7 +150,8 @@ export function getErrorMessage(err: unknown): string {
       typeof data === "object" && data !== null && "code" in data && typeof data.code === "string"
         ? data.code
         : undefined;
-    return describe(err.response.status, code);
+    const message = describe(err.response.status, code);
+    return code === "outcome_in_use" ? message + usedCodes(data) : message;
   }
   return GENERIC_MESSAGE;
 }

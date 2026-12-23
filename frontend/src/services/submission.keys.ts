@@ -2,13 +2,24 @@ import { queryOptions } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import type { SubmissionView } from "@/interface/submission.interface";
 import {
+  fetchAssessmentSubmissions,
+  fetchMyAssessments,
   fetchSelfCheckQuota,
   fetchSelfCheckSubmissions,
   fetchSubmission,
+  fetchSubmissionFile,
+  type AssessmentListFilters,
 } from "./submission.service";
 
+// One URL answers differently for the two roles, so their data never share a key (D57).
 export const submissionKeys = {
   list: (assignmentId: string) => ["submissions", "list", assignmentId] as const,
+  assessmentList: (assignmentId: string, filters: AssessmentListFilters) =>
+    [...submissionKeys.list(assignmentId), "assessment", "lecturer", filters] as const,
+  myAssessments: (assignmentId: string) =>
+    [...submissionKeys.list(assignmentId), "assessment", "mine"] as const,
+  file: (viewer: "lecturer" | "student", id: string, index: number) =>
+    ["submissions", "file", viewer, id, index] as const,
   detail: (id: string) => ["submissions", "detail", id] as const,
   quota: () => ["self-check", "quota"] as const,
 };
@@ -32,6 +43,32 @@ export const submissionListQueryOptions = (assignmentId: string) =>
   queryOptions({
     queryKey: submissionKeys.list(assignmentId),
     queryFn: () => fetchSelfCheckSubmissions(assignmentId),
+  });
+
+export const assessmentListQueryOptions = (
+  assignmentId: string,
+  filters: AssessmentListFilters,
+) =>
+  queryOptions({
+    queryKey: submissionKeys.assessmentList(assignmentId, filters),
+    queryFn: () => fetchAssessmentSubmissions(assignmentId, filters),
+  });
+
+export const myAssessmentsQueryOptions = (assignmentId: string) =>
+  queryOptions({
+    queryKey: submissionKeys.myAssessments(assignmentId),
+    queryFn: () => fetchMyAssessments(assignmentId),
+  });
+
+export const submissionFileQueryOptions = (
+  viewer: "lecturer" | "student",
+  id: string,
+  index: number,
+) =>
+  queryOptions({
+    queryKey: submissionKeys.file(viewer, id, index),
+    queryFn: () => fetchSubmissionFile(id, index),
+    retry: retrySubmission,
   });
 
 export const selfCheckQuotaQueryOptions = () =>

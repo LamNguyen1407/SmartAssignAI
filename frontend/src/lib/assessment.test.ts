@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import type { AssessmentView } from "@/interface/assessment.interface";
+import { submissionKeys } from "@/services/submission.keys";
+import { readJsonFixture } from "@/test/fixtures";
+import {
+  assessmentStatusLabel,
+  formatAttainment,
+  isPending,
+  reviewReasonText,
+} from "./assessment";
+
+describe("formatAttainment", () => {
+  it.each([
+    [null, "Chưa đủ bằng chứng"],
+    [0, "0%"],
+    [0.8, "80%"],
+    [2 / 3, "67%"],
+    [1, "100%"],
+  ])("%s → %s", (value, expected) => {
+    expect(formatAttainment(value)).toBe(expected);
+  });
+});
+
+describe("isPending", () => {
+  it.each([
+    ["queued", true],
+    ["running", true],
+    ["done", false],
+    ["failed", false],
+  ])("%s → %s", (status, expected) => {
+    expect(isPending(status)).toBe(expected);
+  });
+});
+
+describe("labels", () => {
+  it.each([
+    ["draft", "Bản nháp"],
+    ["reviewed", "Đã duyệt"],
+    ["released", "Đã công bố"],
+    ["pending", "Đã nhận"],
+  ] as const)("status %s → %s", (status, expected) => {
+    expect(assessmentStatusLabel(status)).toBe(expected);
+  });
+
+  it.each([
+    ["not_allowed", "Bài này không được phép gửi cho mô hình ngôn ngữ"],
+    ["disabled", "Bước đọc code đang tắt"],
+    ["no_targets", "Không có tiêu chí nào cần đọc code"],
+    ["invalid_output", "Mô hình trả kết quả sai định dạng"],
+    ["provider_unavailable", "Nhà cung cấp mô hình không phản hồi"],
+    ["interrupted", "Tiến trình chấm bị ngắt nhiều lần"],
+    ["something_new", "Không rõ lý do"],
+    ["toString", "Không rõ lý do"],
+    [null, "Không rõ lý do"],
+  ])("reason %s → %s", (reason, expected) => {
+    expect(reviewReasonText(reason)).toBe(expected);
+  });
+});
+
+// One URL answers differently for the two roles (D57).
+describe("submissionKeys of assessments", () => {
+  it("keeps lecturer and student data apart, under the list of the assignment", () => {
+    const lecturer = submissionKeys.assessmentList("a1", {});
+    const student = submissionKeys.myAssessments("a1");
+    expect(lecturer).not.toEqual(student);
+    const prefix = submissionKeys.list("a1");
+    expect(lecturer.slice(0, prefix.length)).toEqual(prefix);
+    expect(student.slice(0, prefix.length)).toEqual(prefix);
+    expect(submissionKeys.file("lecturer", "s1", 0)).not.toEqual(
+      submissionKeys.file("student", "s1", 0),
+    );
+  });
+});
+
+describe("F-M5-5", () => {
+  it("fits AssessmentView", () => {
+    const view = readJsonFixture<AssessmentView>("assessment-view-draft.json");
+    expect(view.criteria[0].effectiveScore).toBeCloseTo(2 / 3);
+    expect(view.evidence.tests.groups[1].cases[0].durationMs).toBeNull();
+    expect(view.suggestions[0].hidden).toBe(false);
+  });
+});

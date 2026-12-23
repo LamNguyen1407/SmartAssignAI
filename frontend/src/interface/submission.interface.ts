@@ -1,7 +1,12 @@
-// Types of the M4 contracts C3 (check result) and C9 (submission routes).
+// Types of the M4 contracts C3 (check result) and C9 (submission routes), with the
+// fields that M5 (H4) adds to submissions of mode `assessment`.
+
+import type { OutcomeRow, StudentReport } from "./assessment.interface";
 
 export type SubmissionStatus = "queued" | "running" | "done" | "failed";
 export type SubmissionMode = "self_check" | "assessment";
+// `pending`: all that the submitter sees before the release.
+export type SubmissionAssessmentStatus = "pending" | "draft" | "reviewed" | "released";
 
 export type Verdict =
   | "passed"
@@ -122,6 +127,11 @@ export interface SubmissionView {
   reused: boolean;
   createdAt: string;
   updatedAt: string;
+  // Only with mode `assessment`.
+  isLatest?: boolean;
+  assessmentId?: string | null;
+  assessmentStatus?: SubmissionAssessmentStatus | null;
+  report?: StudentReport | null;
 }
 
 export interface SubmissionListItem {
@@ -134,6 +144,12 @@ export interface SubmissionListItem {
   summary: ResultSummary | null;
   errorCode: string | null;
   createdAt: string;
+  // Only with mode `assessment`; the last three are null for the submitter.
+  isLatest?: boolean;
+  assessmentStatus?: SubmissionAssessmentStatus | null;
+  studentLabel?: string | null;
+  assessmentId?: string | null;
+  outcomeSummary?: Pick<OutcomeRow, "code" | "attainment" | "met">[] | null;
 }
 
 export interface QuotaStatus {

@@ -192,3 +192,66 @@ describe("getErrorMessage for the C10 codes", () => {
     expect(API_ERROR_MESSAGES[code]).toContain("hướng dẫn về tệp zip");
   });
 });
+
+// H6 (M5).
+const M5_CODES = [
+  "duplicate_code",
+  "unknown_course_outcome",
+  "unknown_outcome",
+  "unknown_test_group",
+  "invalid_levels",
+  "invalid_config",
+  "too_many_criteria",
+  "unknown_criterion",
+  "unknown_suggestion",
+  "invalid_score",
+  "level_not_allowed",
+  "zip_limits_exceeded",
+  "no_student_folders",
+  "outcome_in_use",
+  "edit_conflict",
+  "criterion_exists",
+  "test_group_in_use",
+  "assessment_not_ready",
+  "assessment_in_progress",
+  "assessment_limit_reached",
+  "assessment_released",
+  "assessment_not_released",
+  "assessment_conflict",
+  "assessment_not_reviewed",
+  "bulk_not_releasable",
+  "file_too_large",
+];
+
+describe("getErrorMessage for the H6 codes", () => {
+  it.each(M5_CODES)("has its own message for %s", (code) => {
+    const status = code === "file_too_large" ? 413 : 409;
+    const msg = getErrorMessage(axiosError(status, { statusCode: status, code, message: "RAW" }));
+    expect(msg).toBeTruthy();
+    expect(msg).not.toBe(getErrorMessage(axiosError(status, {})));
+    expect(msg).not.toContain(code);
+    expect(msg).not.toContain("RAW");
+  });
+
+  it("gives every code a different sentence", () => {
+    expect(new Set(M5_CODES.map((code) => API_ERROR_MESSAGES[code])).size).toBe(M5_CODES.length);
+  });
+
+  it("names the outcomes that are in use", () => {
+    const body = { statusCode: 409, code: "outcome_in_use", message: "RAW" };
+    expect(getErrorMessage(axiosError(409, { ...body, codes: ["L.O.2", "L.O.3"] }))).toContain(
+      "L.O.2, L.O.3",
+    );
+    for (const codes of [undefined, [], "L.O.2", [1]]) {
+      expect(getErrorMessage(axiosError(409, { ...body, codes }))).toBe(
+        API_ERROR_MESSAGES.outcome_in_use,
+      );
+    }
+  });
+
+  it("hides the server text of an unknown code", () => {
+    const msg = getErrorMessage(axiosError(409, { code: "weird", message: "raw server text" }));
+    expect(msg).toBeTruthy();
+    expect(msg).not.toContain("raw server text");
+  });
+});

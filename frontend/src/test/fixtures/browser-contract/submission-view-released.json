@@ -1,0 +1,105 @@
+{
+  "id": "65f0c0ffee000000000a0005",
+  "assignmentId": "65f0c0ffee000000000b0001",
+  "mode": "assessment",
+  "source": "student",
+  "status": "done",
+  "stage": null,
+  "files": [
+    {
+      "name": "charging.cpp",
+      "size": 4210,
+      "sha256": "619c0392faeb28b50d2f2054b34c6e3621596a50adae9e451e3514f96643c5f4"
+    }
+  ],
+  "checkResult": null,
+  "error": null,
+  "reused": false,
+  "createdAt": "2026-12-24T08:00:00.000Z",
+  "updatedAt": "2026-12-24T08:00:00.000Z",
+  "isLatest": true,
+  "assessmentId": null,
+  "assessmentStatus": "released",
+  "report": {
+    "releasedAt": "2026-12-24T09:00:00.000Z",
+    "compileOk": true,
+    "ruleViolations": [],
+    "outcomes": [
+      {
+        "level": "assignment",
+        "code": "CĐR1",
+        "description": "Phân rã một bài toán thành các hàm có nhiệm vụ rõ ràng; truyền tham số theo giá trị, theo tham chiếu và truyền mảng đúng cách.",
+        "attainment": 0.8333333333333333,
+        "met": true
+      },
+      {
+        "level": "assignment",
+        "code": "CĐR2",
+        "description": "Dùng mảng một chiều và chuỗi ký tự để lưu trữ, tìm kiếm và biến đổi dữ liệu.",
+        "attainment": 0.875,
+        "met": true
+      },
+      {
+        "level": "assignment",
+        "code": "CĐR3",
+        "description": "Đọc dữ liệu từ tệp văn bản, kiểm tra tính hợp lệ của dữ liệu đầu vào và xử lý đúng các trường hợp biên.",
+        "attainment": 0.875,
+        "met": true
+      },
+      {
+        "level": "course",
+        "code": "L.O.1",
+        "description": "Viết chương trình có cấu trúc bằng hàm.",
+        "attainment": 0.8333333333333333,
+        "met": true
+      },
+      {
+        "level": "course",
+        "code": "L.O.2",
+        "description": "Dùng kiểu dữ liệu có cấu trúc để giải bài toán.",
+        "attainment": 0.875,
+        "met": true
+      },
+      {
+        "level": "course",
+        "code": "L.O.3",
+        "description": "Đọc, kiểm tra và xử lý dữ liệu từ tệp.",
+        "attainment": 0.875,
+        "met": true
+      }
+    ],
+    "criteria": [
+      {
+        "code": "R1",
+        "title": "Phân rã hàm",
+        "score": 0.6666666666666666,
+        "passed": true,
+        "comment": "Nhận xét mẫu của bộ chấm giả.",
+        "evidence": [{"kind": "code", "file": "charging.cpp", "line": 3}]
+      },
+      {
+        "code": "S1",
+        "title": "Không lỗi phân tích tĩnh, hàm không quá phức tạp",
+        "score": 1.0,
+        "passed": true,
+        "comment": null,
+        "evidence": [
+          {"kind": "static_rule", "rule": "cppcheck_no_errors", "ok": true, "detail": "0 lỗi mức error"},
+          {"kind": "static_rule", "rule": "max_cyclomatic", "ok": true, "detail": ""}
+        ]
+      },
+      {
+        "code": "T1",
+        "title": "Chương trình chạy đúng các test",
+        "score": 0.875,
+        "passed": true,
+        "comment": null,
+        "evidence": [
+          {"kind": "test_group", "name": "public-io", "passed": 4, "total": 4},
+          {"kind": "test_group", "name": "Nhóm test ẩn", "passed": 3, "total": 4}
+        ]
+      }
+    ],
+    "suggestions": ["Tách phần đọc dữ liệu thành hàm riêng."]
+  }
+}
