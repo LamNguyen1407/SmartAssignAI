@@ -72,6 +72,26 @@ describe("AssignmentDetailPage permissions", () => {
   });
 });
 
+describe("AssignmentDetailPage links (M3)", () => {
+  const links = ["FAQ", "Thống kê câu hỏi"];
+
+  it("leads a lecturer of the assignment to its FAQ and its statistics", async () => {
+    vi.spyOn(assignments, "fetchSpecVersions").mockResolvedValue([]);
+    renderAs(LECTURER_OF_F8, "lecture");
+    await screen.findByText(f8.title);
+    expect(links.map((name) => screen.getByRole("link", { name }).getAttribute("href"))).toEqual([
+      "/dashboard/assignment/a1/faq",
+      "/dashboard/assignment/a1/reports",
+    ]);
+  });
+
+  it("does not show them to another lecturer", async () => {
+    renderAs("665f00000000000000000999", "lecture");
+    await screen.findByText(f8.title);
+    for (const name of links) expect(screen.queryByRole("link", { name })).not.toBeInTheDocument();
+  });
+});
+
 describe("AssignmentDetailPage versions table", () => {
   it("shows the table as loading, not empty, until the first list arrives", async () => {
     vi.spyOn(assignments, "fetchSpecVersions").mockReturnValue(

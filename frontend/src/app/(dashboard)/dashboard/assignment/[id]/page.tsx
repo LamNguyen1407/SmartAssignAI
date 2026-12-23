@@ -68,7 +68,13 @@ export default function AssignmentDetailPage() {
           </Descriptions.Item>
         </Descriptions>
         {canManage ? (
-          <AssignmentActions assignment={a} />
+          <>
+            <AssignmentActions assignment={a} />
+            <div className="mt-4 flex gap-4">
+              <Link href={`/dashboard/assignment/${id}/faq`}>FAQ</Link>
+              <Link href={`/dashboard/assignment/${id}/reports`}>Thống kê câu hỏi</Link>
+            </div>
+          </>
         ) : (
           <Alert
             type="info"
