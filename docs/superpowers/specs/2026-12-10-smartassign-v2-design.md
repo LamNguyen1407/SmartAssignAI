@@ -241,7 +241,41 @@ Collection, field, index và giá trị dưới đây có trong code M2 nhưng k
 | Cách đếm dòng của một khối code (sửa sau review toàn nhánh M2, M2-FR-1) | Số dòng của một khối là số dòng khác trống hoặc số câu lệnh, lấy số lớn hơn, để code dồn nhiều câu lệnh vào một dòng không lọt | `classify_block` trong `ai/pipelines/answer/code_guard.py` |
 | Cộng dồn mảnh code trên cả câu trả lời (M2-FR-1) | Khi bật xét vùng xám, các mảnh code C/C++ còn được cộng dồn trên cả câu trả lời: tổng quá ngưỡng thì mọi mảnh được model phụ xét chung một lần, và bị từ chối, lỗi hoặc quá giờ thì mọi mảnh bị thay; vì vậy phần chữ từ mảnh code đầu tiên chỉ hiện ra khi câu trả lời đã xong. Giới hạn đã biết (để M6): code viết từng câu lệnh trong dấu nháy ngược giữa câu văn hay ô bảng không được cộng vào tổng; câu lệnh có chữ giải thích theo sau trên cùng dòng, thẻ `<code>…</code><br>` từng dòng, và phần đuôi không quá 3 dòng sau một khối đã bị từ chối vẫn lọt; danh sách tiếng Việt có mục kết thúc bằng `;` bị coi nhầm là C++ | `CodeGuard` trong `ai/pipelines/answer/code_guard.py` |
 
-### 6.6 Bổ sung đã duyệt ở M4 (người điều phối duyệt 2026-12-23 theo uỷ quyền "auto approve" của chủ repo)
+### 6.6 Bổ sung đã duyệt ở M3 (người điều phối duyệt 2026-12-23 theo uỷ quyền "auto approve" của chủ repo)
+
+Collection, field, index và giá trị dưới đây có trong code M3 nhưng không nằm trong bảng 6.1, 6.2 (hợp đồng K16–K23 của [phụ lục M3](../plans/2026-12-11-m3-contracts.md), quyết định I14, I15 của [chỉ mục M3](../plans/2026-12-11-m3-index.md)). Mọi bổ sung chỉ thêm, không đổi field cũ. Số dòng đo tại commit `23cbe70`.
+
+| Bổ sung | Nội dung | Định nghĩa |
+|---|---|---|
+| Collection `notifications` (NestJS ghi) | Thông báo trong ứng dụng: `userId`, `kind` (`escalation_resolved`/`spec_updated`), `assignmentId`, `subjectId` (id câu chuyển hoặc phiên bản đề), `payload`, `readAt`. Unique `{userId, kind, subjectId}`: một việc chỉ báo một lần cho mỗi người | `backend/src/model/schemas/notification.schema.ts:15`, `:17`, `:20`, `:27`, `:30`, `:33`, `:36`, `:41` |
+| `Escalation` (collection `escalations`), thêm field | `sessionId` (đường tìm người hỏi, không lưu `userId`), `botAnswer`, `botStatus`, `answeredBy`, `resolution` (nội dung FAQ giảng viên đã gửi), `resolutionNote`, `resolvedAt`, `settledAt` (mọi bước sau khi giải quyết đã xong). `reason`: `not_in_spec`/`low_confidence`/`student_flagged`; `status`: `open`/`answered`/`closed`. Unique `messageId` | `backend/src/model/schemas/escalation.schema.ts:41`, `:47`, `:50`, `:59`, `:62`, `:68`, `:71`, `:75`; `:7`, `:13`, `:79` |
+| `FaqEntry` (collection `faqentries`), thêm field | `seq` (số mục trong bài, thành `f<seq>`), `revisionOf`, `sourceEscalationId`, `ingestJobId`, `ingestStatus`, `ingestError`, `retiredAt`, `retiredBy`, `removedAt` (AI service đã gỡ khỏi kho), `replacement` (nội dung bản thay, giữ để làm nốt khi lần sửa bị đứt), `replacedBy` | `backend/src/model/schemas/faqEntry.schema.ts:31`, `:49`, `:52`, `:55`, `:58`, `:61`, `:64`, `:67`, `:71`, `:74`, `:77` |
+| `Assignment.faqSeq` | Bộ đếm cấp `seq` của FAQ, tăng nguyên tử bằng `$inc` | `backend/src/model/schemas/assignment.schema.ts:49` |
+| `Message.feedback.updatedAt` | Lần đánh dấu gần nhất, cạnh `rating` và `reason` đã có ở bảng 6.1 | `backend/src/model/schemas/message.schema.ts:50` |
+| `Message.checks.faqUnits`, `faqUnitsOmitted` | Số mục FAQ nằm trong prompt và số mục bị bỏ vì ngân sách; tuỳ chọn, tin nhắn trước M3 không có | `backend/src/model/schemas/message.schema.ts:38`, `:39` |
+| `final.checks.faqUnits`, `faqUnitsOmitted` | Cùng hai số đó trong sự kiện `final` của stream; `0` khi bài không có FAQ | `ai/pipelines/answer/schemas.py:94`, `:95` |
+| `KbDocument.kind` | `spec` hoặc `faq`; bản ghi cũ không có thì đọc là `spec` | `ai/pipelines/kb/store.py:64`, `:97` |
+| `KbChunk.kind` nhận `faq` | Mỗi mục FAQ là một `KbPage` có `ref` là `f<seq>` và một hoặc nhiều `KbChunk` mang `kind` của tài liệu | `ai/jobs/ingestion.py:250`, `:275`; `ai/pipelines/kb/store.py:153` |
+| `DocumentFile.previousDocumentId` | Bản đang áp dụng lúc tải bản này lên | `backend/src/model/schemas/document.schema.ts:121` |
+| `DocumentFile.versionDiff` | Khác biệt so với bản trước, đúng dạng K18; chỉ giảng viên thấy | `backend/src/model/schemas/document.schema.ts:124` |
+| `DocumentFile.changeSummary` | Ở bảng 6.1 là một field; M3 định dạng thành `text`, `source` (`llm`/`lecturer`), `status` (`draft`/`confirmed`), `model`, `confirmedBy`, `confirmedAt` | `backend/src/model/schemas/document.schema.ts:50`, `:127` |
+| `DocumentFile.noticeDueSince` | Lúc bản này thay bản trước mà sinh viên chưa được báo; `null` khi đã báo xong | `backend/src/model/schemas/document.schema.ts:132` |
+| `Job.stage` thêm `comparing` | Bước so hai phiên bản đề, giữa `storing` và `done` | `ai/jobs/queue.py:15` |
+| Job giữ chỗ của tài liệu đã gỡ | `DELETE /v1/documents/{id}` để lại một job `failed` có `error.code` là `canceled`, kể cả khi job đã `succeeded`, để lần nạp tới muộn không chạy | `ai/jobs/queue.py:252`, `:255`, `:281` |
+| Request nạp | Loại `faq`; field tuỳ chọn `previousDocumentId` của loại `spec` | `ai/app/schemas.py:47`, `:38` |
+| `result` của job nạp | `versionDiff`, `changeSummaryDraft`; cảnh báo `previous_version_not_found`, `version_diff_failed`, `change_summary_failed` | `ai/app/schemas.py:123`, `:124`; `ai/jobs/ingestion.py:122`, `:138`, `:164` |
+| Route `POST /v1/feedback` | Nhận `traceId`, `rating` (đúng/sai), trả `scored`; không nhận chữ của sinh viên | `ai/app/routes/feedback.py:16`; `ai/app/schemas.py:148` |
+| Mã lỗi của NestJS | Mười mã K23, từ `message_not_found` tới `personal_data_found` | `backend/src/common/api-error.ts:21`, `:30` |
+| Index | `notifications {userId, createdAt: -1}`; sparse `notifications {payload.faq.id}`; `escalations {assignmentId, status, createdAt: -1}`, `{sessionId}`; unique `faqentries {assignmentId, seq}`; `faqentries {assignmentId, status}`; unique partial `faqentries {sourceEscalationId}` và `{revisionOf}` (chỉ bản ghi có field đó); `chatsessions {assignmentId}`; `kbdocuments {assignmentId, kind, version}` | `backend/src/model/schemas/notification.schema.ts:44`, `:46`; `backend/src/model/schemas/escalation.schema.ts:80`, `:81`; `backend/src/model/schemas/faqEntry.schema.ts:81`, `:82`, `:85`, `:92`; `backend/src/model/schemas/chatSession.schema.ts:37`; `ai/pipelines/kb/store.py:123` |
+
+Giảng viên sửa hoặc rút một mục FAQ thì mọi thông báo `escalation_resolved` đang mang mục đó được sửa theo và trở lại chưa đọc: `payload.faq` thành nội dung bản thay, hoặc `null` kèm ghi chú đã rút khi không có bản thay (`backend/src/modules/notification/notification.service.ts:108-120`, gọi từ `backend/src/modules/faq/faq.service.ts:173-186`).
+
+Hai giới hạn đã biết, để lại cho M6 (cách xử lý ở "Giới hạn đã biết" của [runbook M3](../../eval/runbook-m3.md)):
+
+- Bộ chặn code cũng ẩn code do giảng viên viết trong FAQ khi bot chép lại (`ai/pipelines/answer/code_guard.py:533-535`), trong khi trích dẫn của câu đó vẫn hiện nguyên đoạn code (`ai/pipelines/answer/citations.py:110`).
+- Nạp một mục FAQ cần nhà cung cấp embedding (`ai/jobs/ingestion.py:217-226`) dù không chỗ nào đọc embedding của FAQ (`ai/pipelines/answer/graph.py:138-139`); mục có job lỗi thì ở lại `failed`, không có nút thử lại, và cách ra là lưu lại mục đó với đúng nội dung cũ (`backend/src/modules/faq/faq.controller.ts:51`, `backend/src/modules/faq/faq.service.ts:155-167`).
+
+### 6.7 Bổ sung đã duyệt ở M4 (người điều phối duyệt 2026-12-23 theo uỷ quyền "auto approve" của chủ repo)
 
 Collection, field, index, route và biến dưới đây có trong code M4 nhưng không nằm trong bảng 6.1, 6.2 (đầu vào O2, O3, hợp đồng C1–C11 của [chỉ mục M4](../plans/2026-12-11-m4-index.md)). Mọi bổ sung chỉ thêm, không đổi field cũ. Số dòng đo tại commit `ec2cfcf`.
 

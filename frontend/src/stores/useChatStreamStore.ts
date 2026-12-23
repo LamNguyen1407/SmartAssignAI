@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { FinalEvent, ChatStreamEvent, StreamErrorEvent } from "@/interface/chat.interface";
-import { ApiError, getErrorMessage } from "@/lib/api-error";
+import { ApiError, getErrorMessage, getStreamErrorMessage } from "@/lib/api-error";
 import { streamMessage } from "@/services/chat.service";
 
 export type StreamPhase = "streaming" | "done" | "error" | "stopped";
@@ -32,7 +32,7 @@ export function reduceStream(state: StreamState, e: ChatStreamEvent): StreamStat
         error: {
           code: e.data.code,
           // Never show the server's raw message.
-          message: getErrorMessage(new ApiError(0, e.data.code)),
+          message: getStreamErrorMessage(e.data.code, e.data.retryable),
           retryable: e.data.retryable,
         },
       };

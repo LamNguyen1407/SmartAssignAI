@@ -46,6 +46,7 @@ cp deploy/.env.example deploy/.env
 
 - `AI_SERVICE_TOKEN` bắt buộc (>= 32 ký tự, sinh bằng `openssl rand -hex 32`), trùng `AI_SERVICE_TOKEN` của `backend/.env`.
 - `LLM_PROVIDER` trống thì compose dùng `fake` (không cần key). Chạy model thật phải đặt `LLM_PROVIDER=real` có chủ đích, kèm `GEMINI_API_KEY`; route phụ dự phòng mặc định là `groq`, nên cần thêm `GROQ_API_KEY` hoặc đổi `AUX_MODEL_PRIMARY`/`AUX_MODEL_FALLBACK`. Cả `ai-api` lẫn `ai-worker` dựng client LLM, nên hai service nhận cùng bộ biến.
+- E2E cần `FAKE_LLM_MIN_COVERAGE=0.6` và `FULL_CONTEXT_TOKEN_BUDGET=10000`, đặt trong shell theo `../e2e/README.md`; máy dev để trống cả hai.
 - Biến còn lại bỏ trống thì `ai` dùng mặc định trong `ai/app/settings.py`.
 - Biến đặt trong shell thắng giá trị trong `deploy/.env` (đã thử với Compose 5.2.0: `AI_SERVICE_TOKEN=x docker compose -f deploy/compose.dev.yml config --format json | jq -r '.services["ai-api"].environment.AI_SERVICE_TOKEN | length'` in `1` dù file có giá trị khác).
 - Thiếu biến bắt buộc thì `ai-api` dừng lúc khởi động, log nêu **tên** biến, và `up --wait` báo lỗi.

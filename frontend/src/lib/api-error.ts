@@ -49,11 +49,26 @@ export const API_ERROR_MESSAGES: Record<string, string> = {
   internal_error: "Hệ thống gặp lỗi khi trả lời; vui lòng thử lại.",
   retrieval_unavailable:
     "Chưa tìm được đoạn đề liên quan lúc này; vui lòng thử lại sau ít phút.",
+  // Client-side: `retrieval_unavailable` with `retryable: false`.
+  retrieval_unavailable_permanent:
+    "Hệ thống không tra cứu được đề của bài tập lớn này và hỏi lại cũng không khắc phục được; hãy báo cho giảng viên.",
   upstream_timeout: "Dịch vụ AI phản hồi quá chậm; vui lòng thử lại.",
   upstream_incomplete: "Câu trả lời bị ngắt giữa chừng; vui lòng thử lại.",
   daily_quota_exceeded: DAILY_QUOTA_FALLBACK,
   ip_rate_limited: IP_LIMIT_MESSAGE,
   network_error: "Không kết nối được tới máy chủ; hãy kiểm tra mạng rồi thử lại.",
+  // K23 (M3)
+  message_not_found: "Không tìm thấy tin nhắn",
+  message_not_rateable: "Câu trả lời này không hỗ trợ thao tác đó",
+  message_not_escalatable: "Câu trả lời này không hỗ trợ thao tác đó",
+  notification_not_found: "Không tìm thấy thông báo",
+  escalation_not_found: "Không tìm thấy câu hỏi được chuyển",
+  escalation_not_open: "Câu hỏi này đã được xử lý",
+  faq_not_found: "Không tìm thấy mục FAQ",
+  faq_retired: "Mục FAQ này đã được rút",
+  invalid_applies_from_version: "Phiên bản áp dụng không hợp lệ",
+  personal_data_found:
+    "Nội dung có vẻ chứa thông tin cá nhân; hãy kiểm tra lại trước khi lưu",
   // C10 (M4)
   invalid_compile_command: `Lệnh biên dịch không hợp lệ. ${COMPILE_COMMAND_HELP}`,
   invalid_submit_files:
@@ -112,4 +127,10 @@ export function getErrorMessage(err: unknown): string {
     return describe(err.response.status, code);
   }
   return GENERIC_MESSAGE;
+}
+
+// The message of an `error` event in the answer stream.
+export function getStreamErrorMessage(code: string, retryable: boolean): string {
+  const permanent = code === "retrieval_unavailable" && !retryable;
+  return getErrorMessage(new ApiError(0, permanent ? "retrieval_unavailable_permanent" : code));
 }

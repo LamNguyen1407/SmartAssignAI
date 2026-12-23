@@ -103,7 +103,7 @@ jobs:
         shell: bash  # có pipefail: script hỏng thì bước này đỏ
         run: PYTHONPATH=. python ../.github/scripts/sandbox_timings.py | tee -a "$GITHUB_STEP_SUMMARY"
 
-  # Ba luồng chính trên stack thật với model giả (spec mục 15): compose chạy mongo, ai-api, ai-worker, runner;
+  # Mọi spec của e2e/tests trên stack thật với model giả (spec mục 15): compose chạy mongo, ai-api, ai-worker, runner;
   # Playwright khởi động backend và frontend đã build. Không đọc secret của repo: token sinh tại chỗ và được mask.
   integration:
     needs: [backend, frontend, ai]
@@ -112,6 +112,9 @@ jobs:
     env:
       MONGODB_DB: smartassign_e2e
       LLM_PROVIDER: fake
+      # Câu đề không quy định phải ra `not_in_spec`; đề dài của m3-retrieval.spec.ts phải vượt ngân sách (e2e/README.md).
+      FAKE_LLM_MIN_COVERAGE: "0.6"
+      FULL_CONTEXT_TOKEN_BUDGET: "10000"
     steps:
       - uses: actions/checkout@v4
       - name: Generate test secrets

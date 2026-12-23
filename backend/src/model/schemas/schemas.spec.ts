@@ -2,7 +2,10 @@ import mongoose from 'mongoose';
 import { AssignmentSchema } from './assignment.schema';
 import { ChatSessionSchema } from './chatSession.schema';
 import { DocumentFileSchema } from './document.schema';
+import { EscalationSchema } from './escalation.schema';
+import { FaqEntrySchema } from './faqEntry.schema';
 import { MessageSchema } from './message.schema';
+import { NotificationSchema } from './notification.schema';
 
 const oid = () => new mongoose.Types.ObjectId();
 
@@ -10,6 +13,9 @@ const oid = () => new mongoose.Types.ObjectId();
 const AssignmentM = mongoose.model('T_Assignment', AssignmentSchema);
 const DocumentM = mongoose.model('T_DocumentFile', DocumentFileSchema);
 const MessageM = mongoose.model('T_Message', MessageSchema);
+const EscalationM = mongoose.model('T_Escalation', EscalationSchema);
+const FaqEntryM = mongoose.model('T_FaqEntry', FaqEntrySchema);
+const NotificationM = mongoose.model('T_Notification', NotificationSchema);
 
 const legacyDocument = () => ({
   courseId: oid(),
@@ -38,11 +44,12 @@ describe('Assignment schema', () => {
     expect(doc.validateSync()?.errors.title).toBeDefined();
   });
 
-  it('defaults status to draft and specVersionSeq to 0', () => {
+  it('defaults status to draft, specVersionSeq and faqSeq to 0', () => {
     const doc = new AssignmentM(valid());
     expect(doc.validateSync()).toBeUndefined();
     expect(doc.status).toBe('draft');
     expect(doc.specVersionSeq).toBe(0);
+    expect(doc.faqSeq).toBe(0);
   });
 
   it('rejects an unknown status', () => {
@@ -79,6 +86,31 @@ describe('DocumentFile schema', () => {
     });
     expect(doc.validateSync()).toBeUndefined();
     expect(doc.language).toBe('vi');
+  });
+
+  it('accepts the version diff fields and checks the summary status', () => {
+    const legacy = new DocumentM(legacyDocument()).toObject();
+    expect(legacy).not.toHaveProperty('previousDocumentId');
+    expect(legacy).not.toHaveProperty('versionDiff');
+    expect(legacy.changeSummary).toBeNull();
+
+    const withStatus = (status: string) =>
+      new DocumentM({
+        ...legacyDocument(),
+        previousDocumentId: oid(),
+        versionDiff: { sections: [] },
+        changeSummary: { text: 'x', source: 'llm', status, model: 'fake-aux' },
+      });
+    expect(withStatus('draft').validateSync()).toBeUndefined();
+    expect(withStatus('draft').toObject().changeSummary).toEqual({
+      text: 'x',
+      source: 'llm',
+      status: 'draft',
+      model: 'fake-aux',
+    });
+    expect(withStatus('x').validateSync()?.errors).toHaveProperty([
+      'changeSummary.status',
+    ]);
   });
 
   it('keeps a warning count of null', () => {
@@ -147,6 +179,162 @@ describe('Message schema', () => {
     ).toBe(1);
     expect(checksOf(base)).not.toHaveProperty('codeBlocksReviewed');
   });
+
+  it('keeps the FAQ counts only when given', () => {
+    const checksOf = (checks: object) =>
+      new MessageM({ ...legacyMessage(), checks }).toObject().checks;
+    const base = { citationsDropped: 0, codeBlocksReplaced: 0 };
+    expect(checksOf({ ...base, faqUnits: 1 }).faqUnits).toBe(1);
+    expect(checksOf(base)).toEqual(base);
+  });
+
+  it('accepts feedback correct or wrong only', () => {
+    const withFeedback = (rating: string) =>
+      new MessageM({
+        ...legacyMessage(),
+        feedback: { rating, updatedAt: new Date() },
+      });
+    expect(new MessageM(legacyMessage()).toObject()).not.toHaveProperty(
+      'feedback',
+    );
+    expect(withFeedback('up').validateSync()?.errors).toHaveProperty([
+      'feedback.rating',
+    ]);
+    const wrong = withFeedback('wrong');
+    expect(wrong.validateSync()).toBeUndefined();
+    expect(wrong.toObject().feedback.reason).toBeNull();
+  });
+});
+
+describe('Escalation schema', () => {
+  const valid = () => ({
+    assignmentId: oid(),
+    messageId: oid(),
+    sessionId: oid(),
+    question: 'Có được phúc khảo không?',
+    botAnswer: 'Đề không quy định.',
+    botStatus: 'not_in_spec',
+    reason: 'not_in_spec',
+  });
+
+  it('requires messageId and defaults status to open', () => {
+    const doc = new EscalationM(valid());
+    expect(doc.validateSync()).toBeUndefined();
+    expect(doc.status).toBe('open');
+    expect(
+      new EscalationM({ ...valid(), messageId: undefined }).validateSync()
+        ?.errors.messageId,
+    ).toBeDefined();
+  });
+
+  it('rejects an unknown reason', () => {
+    const doc = new EscalationM({ ...valid(), reason: 'x' });
+    expect(doc.validateSync()?.errors.reason).toBeDefined();
+  });
+
+  it('leaves the resolution fields absent until they are written', () => {
+    const plain = new EscalationM(valid()).toObject();
+    for (const field of ['resolution', 'faqEntryId', 'settledAt']) {
+      expect(plain).not.toHaveProperty(field);
+    }
+  });
+
+  it('allows one escalation per message', () => {
+    expect(EscalationSchema.indexes()).toContainEqual([
+      { messageId: 1 },
+      expect.objectContaining({ unique: true }),
+    ]);
+  });
+});
+
+describe('FaqEntry schema', () => {
+  const valid = () => ({
+    assignmentId: oid(),
+    seq: 1,
+    question: 'Có được phúc khảo không?',
+    answer: 'Có.',
+    appliesFromVersion: 1,
+    authorId: oid(),
+  });
+
+  it('rejects seq below 1', () => {
+    const doc = new FaqEntryM({ ...valid(), seq: 0 });
+    expect(doc.validateSync()?.errors.seq).toBeDefined();
+  });
+
+  it('defaults to published and queued, other fields absent', () => {
+    const doc = new FaqEntryM(valid());
+    expect(doc.validateSync()).toBeUndefined();
+    const plain = doc.toObject();
+    expect(plain).toMatchObject({
+      status: 'published',
+      ingestStatus: 'queued',
+    });
+    for (const field of [
+      'revisionOf',
+      'sourceEscalationId',
+      'ingestJobId',
+      'ingestError',
+      'retiredAt',
+      'removedAt',
+      'replacement',
+      'replacedBy',
+    ]) {
+      expect(plain).not.toHaveProperty(field);
+    }
+  });
+
+  // Mongoose đếm maxlength theo UTF-16, nên schema không đặt giới hạn (C14).
+  it('accepts a question of 2000 emoji', () => {
+    const doc = new FaqEntryM({ ...valid(), question: '😀'.repeat(2000) });
+    expect(doc.validateSync()).toBeUndefined();
+  });
+
+  it('allows one entry per escalation and per revised entry', () => {
+    for (const field of ['sourceEscalationId', 'revisionOf']) {
+      expect(FaqEntrySchema.indexes()).toContainEqual([
+        { [field]: 1 },
+        expect.objectContaining({
+          unique: true,
+          partialFilterExpression: { [field]: { $exists: true } },
+        }),
+      ]);
+    }
+    expect(FaqEntrySchema.indexes()).toContainEqual([
+      { assignmentId: 1, seq: 1 },
+      expect.objectContaining({ unique: true }),
+    ]);
+  });
+});
+
+describe('Notification schema', () => {
+  const valid = () => ({
+    userId: oid(),
+    kind: 'spec_updated',
+    assignmentId: oid(),
+    subjectId: oid(),
+    payload: { version: 2 },
+  });
+
+  it('rejects an unknown kind', () => {
+    expect(new NotificationM(valid()).validateSync()).toBeUndefined();
+    const doc = new NotificationM({ ...valid(), kind: 'x' });
+    expect(doc.validateSync()?.errors.kind).toBeDefined();
+  });
+
+  it('allows one notification per user, kind and subject', () => {
+    expect(NotificationSchema.indexes()).toContainEqual([
+      { userId: 1, kind: 1, subjectId: 1 },
+      expect.objectContaining({ unique: true }),
+    ]);
+  });
+
+  it('finds the notices that carry a FAQ entry through a sparse index', () => {
+    expect(NotificationSchema.indexes()).toContainEqual([
+      { 'payload.faq.id': 1 },
+      expect.objectContaining({ sparse: true }),
+    ]);
+  });
 });
 
 // Khoá so theo JSON để giữ thứ tự: index ghép phụ thuộc thứ tự khoá.
@@ -157,6 +345,12 @@ describe('chat indexes', () => {
   it('indexes messages by session in the order history and get-messages sort', () => {
     expect(indexKeys(MessageSchema)).toContain(
       JSON.stringify({ sessionId: 1, createdAt: -1, _id: -1 }),
+    );
+  });
+
+  it('indexes sessions by assignment', () => {
+    expect(indexKeys(ChatSessionSchema)).toContain(
+      JSON.stringify({ assignmentId: 1 }),
     );
   });
 

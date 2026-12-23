@@ -6,6 +6,10 @@ import {
   Assignment,
   AssignmentSchema,
 } from 'src/model/schemas/assignment.schema';
+import {
+  ChatSession,
+  ChatSessionSchema,
+} from 'src/model/schemas/chatSession.schema';
 import { Course, CourseSchema } from 'src/model/schemas/course.schema';
 import {
   DocumentFile,
@@ -14,6 +18,7 @@ import {
 import { User, UserSchema } from 'src/model/schemas/user.schema';
 import { AiModule } from '../ai/ai.module';
 import { MeModule } from '../me/me.module';
+import { NotificationModule } from '../notification/notification.module';
 import { StorageModule } from '../storage/storage.module';
 import { AssignmentAccess, AssignmentManageGuard } from './assignment-access';
 import { AssignmentController } from './assignment.controller';
@@ -27,6 +32,7 @@ import { SpecVersionService, specUploadLimits } from './spec-version.service';
       { name: Course.name, schema: CourseSchema },
       { name: User.name, schema: UserSchema },
       { name: DocumentFile.name, schema: DocumentFileSchema },
+      { name: ChatSession.name, schema: ChatSessionSchema },
     ]),
     // FileInterceptor trộn tuỳ chọn của module này (giới hạn kích thước, số file, số field).
     MulterModule.registerAsync({
@@ -38,6 +44,7 @@ import { SpecVersionService, specUploadLimits } from './spec-version.service';
     }),
     AiModule,
     MeModule,
+    NotificationModule,
     StorageModule,
   ],
   controllers: [AssignmentController],

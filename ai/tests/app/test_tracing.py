@@ -10,6 +10,7 @@ def test_noop_tracer_has_no_trace_id_and_accepts_every_call() -> None:
             handle.generation("answer", "m", Usage(llm_calls=1))
             handle.event("code_block_replaced", {"lines": 3})
         assert handle.trace_id is None
+    assert NoopTracer().score_feedback("0" * 32, True) is False
     NoopTracer().flush()
 
 
@@ -31,4 +32,5 @@ def test_disabled_langfuse_runs_every_call_without_error_and_has_no_trace_id() -
             )
             handle.event("code_block_replaced", {"reason": "too_long", "lines": 12})
         assert handle.trace_id is None
+    assert tracer.score_feedback("0af7651916cd43dd8448eb211c80319c", False) is True
     tracer.flush()

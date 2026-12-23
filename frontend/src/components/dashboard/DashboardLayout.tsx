@@ -11,13 +11,14 @@ import {
     ReadOutlined,
     TeamOutlined,
     FileTextOutlined,
+    QuestionCircleOutlined,
 } from '@ant-design/icons';
 import { Layout, Menu, Button, Dropdown, Avatar, Space, theme } from 'antd';
 import type { MenuProps } from 'antd';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { LogoutUser } from '@/services/auth.service';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { cn } from "@/lib/utils";
 
@@ -27,6 +28,7 @@ export default function SilderLayout({ children }: { children: React.ReactNode }
     const [collapsed, setCollapsed] = useState(false);
     const { name, role } = useAuthStore();
     const router = useRouter();
+    const queryClient = useQueryClient();
 
     const {
         token: { colorBgContainer, borderRadiusLG },
@@ -35,6 +37,7 @@ export default function SilderLayout({ children }: { children: React.ReactNode }
     const { mutate: LogoutMutation, isPending: isLogoutPending } = useMutation({
         mutationFn: async () => {
             await LogoutUser();
+            queryClient.clear(); // the next account in this tab must not see this data
             router.push("/login")
         },
         onSuccess: () => toast.success("Logout successfully"),
@@ -55,6 +58,7 @@ export default function SilderLayout({ children }: { children: React.ReactNode }
 
     return (
         <Layout className="min-h-screen bg-[#F0F2F5]">
+            {/* sidebar and header stay below antd modals and drawers (z-index 1000) */}
             <Sider
                 trigger={null}
                 collapsible
@@ -63,7 +67,7 @@ export default function SilderLayout({ children }: { children: React.ReactNode }
                 width={260}
                 collapsedWidth={80}
                 onBreakpoint={(broken) => setCollapsed(broken)}
-                className="!sticky !top-0 !left-0 !h-screen !bg-[#1E293B] shadow-xl z-[1000]"
+                className="!sticky !top-0 !left-0 !h-screen !bg-[#1E293B] shadow-xl z-[101]"
             >
                 <div className="flex h-16 items-center px-6 my-4">
                     <div className="flex h-9 w-9 min-w-[36px] items-center justify-center rounded-xl bg-slate-900 font-bold text-white shadow-lg">
@@ -86,13 +90,14 @@ export default function SilderLayout({ children }: { children: React.ReactNode }
                         ...(role === 'admin' ? [{ key: '/dashboard/user', icon: <TeamOutlined />, label: 'Quản lý người dùng' }] : []),
                         { key: '/dashboard/course', icon: <ReadOutlined />, label: 'Quản lý môn học' },
                         { key: '/dashboard/assignment', icon: <FileTextOutlined />, label: 'Bài tập lớn' },
+                        ...(role === 'lecture' || role === 'admin' ? [{ key: '/dashboard/escalations', icon: <QuestionCircleOutlined />, label: 'Câu hỏi chuyển tới' }] : []),
                     ]}
                 />
             </Sider>
 
             <Layout className="bg-transparent flex flex-col">
                 <Header
-                    className="!bg-slate-800/95 backdrop-blur-md !rounded-[1.5rem] shadow-sm border border-gray-100 !mx-5 !mt-4 !px-6 !h-16 sticky top-4 z-[1000] transition-all flex items-center justify-between"
+                    className="!bg-slate-800/95 backdrop-blur-md !rounded-[1.5rem] shadow-sm border border-gray-100 !mx-5 !mt-4 !px-6 !h-16 sticky top-4 z-[100] transition-all flex items-center justify-between"
                     style={{ lineHeight: 'normal' }}
                 >
                     <div className="flex items-center gap-3">

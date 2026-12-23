@@ -49,6 +49,8 @@ const F5 = readContractFixture('ai-contract/answer-stream.sse');
 const F6 = readContractFixture('browser-contract/chat-stream.sse');
 const F9 = readContractFixture('ai-contract/answer-stream-retrieval.sse');
 const F10 = readContractFixture('browser-contract/chat-stream-retrieval.sse');
+const F18 = readContractFixture('ai-contract/answer-stream-faq.sse');
+const F19 = readContractFixture('browser-contract/chat-stream-faq.sse');
 const QUESTION = 'Hàm normalizePlate trả về gì khi biển số không hợp lệ?';
 
 interface Frame {
@@ -399,6 +401,33 @@ describe('POST /chat/sessions/:id/messages/stream', () => {
         '"userMessageId":"665f00000000000000000705"',
       );
     expect(normalized).toBe(F10);
+  });
+
+  it('browser stream matches the FAQ fixture and the FAQ citation is stored', async () => {
+    aiHandler = async (_req, res) => {
+      sseHeaders(res);
+      await writeChunks(res, F18, { chunkBytes: 7 });
+      res.end();
+    };
+    await boot();
+    const r = await ask();
+    const normalized = r.text
+      .replace(
+        /"messageId":"[0-9a-f]{24}"/,
+        '"messageId":"665f00000000000000000704"',
+      )
+      .replace(
+        /"userMessageId":"[0-9a-f]{24}"/,
+        '"userMessageId":"665f00000000000000000703"',
+      );
+    expect(normalized).toBe(F19);
+    const answer = stored()[1];
+    expect(answer.citations[0]).toMatchObject({
+      kind: 'faq',
+      page: null,
+      sectionNo: null,
+    });
+    expect(answer.checks.faqUnits).toBe(1);
   });
 
   it('stores codeBlocksReviewed but not retrieval', async () => {

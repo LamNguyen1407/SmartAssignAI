@@ -15,7 +15,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Home, FileText, MessageSquare, User, Sparkles, Menu, LogOut } from "lucide-react"
 import Link from "next/link"
-import { useMutation } from "@tanstack/react-query"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "react-toastify"
 import { LogoutUser } from "@/services/auth.service"
 import { useRouter } from "next/navigation"
@@ -30,10 +30,12 @@ const navigation = [
 export function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const router = useRouter();
+  const queryClient = useQueryClient();
 
   const {mutate: LogoutMutation, isPending: isLogoutPending} = useMutation({
     mutationFn: async () => {
       await LogoutUser();
+      queryClient.clear(); // the next account in this tab must not see this data
       router.push("/login")
     },
     onSuccess: () => {

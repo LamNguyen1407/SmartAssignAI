@@ -10,6 +10,7 @@ import {
   fetchAssignments,
   fetchOpenAssignments,
   fetchSpecVersion,
+  fetchSpecVersionDiff,
   fetchSpecVersions,
   retrySpecVersion,
   updateAssignment,
@@ -59,6 +60,8 @@ describe("assignment.service (K7)", () => {
     expect(get).toHaveBeenLastCalledWith("/assignments/a1/spec-versions");
     await fetchSpecVersion("a1", "d1");
     expect(get).toHaveBeenLastCalledWith("/assignments/a1/spec-versions/d1");
+    await fetchSpecVersionDiff("a1", "d1");
+    expect(get).toHaveBeenLastCalledWith("/assignments/a1/spec-versions/d1/diff");
   });
 
   it("uploadSpecVersion sends multipart with file and language", async () => {
@@ -79,6 +82,11 @@ describe("assignment.service (K7)", () => {
     await confirmSpecVersion("a1", "d1", ["f"]);
     expect(post).toHaveBeenLastCalledWith("/assignments/a1/spec-versions/d1/confirm", {
       protectedIdentifiers: ["f"],
+    });
+    await confirmSpecVersion("a1", "d1", ["f"], "Đổi mục 3.2");
+    expect(post).toHaveBeenLastCalledWith("/assignments/a1/spec-versions/d1/confirm", {
+      protectedIdentifiers: ["f"],
+      changeSummary: "Đổi mục 3.2",
     });
     await retrySpecVersion("a1", "d1");
     expect(post).toHaveBeenLastCalledWith("/assignments/a1/spec-versions/d1/retry");

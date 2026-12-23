@@ -9,8 +9,10 @@ import * as request from 'supertest';
 import { requestIdMiddleware } from 'src/common/request-id.middleware';
 import { AI_SERVICE_CONFIG, AiServiceConfig } from 'src/config/ai-service';
 import { Assignment } from 'src/model/schemas/assignment.schema';
+import { ChatSession } from 'src/model/schemas/chatSession.schema';
 import { Course } from 'src/model/schemas/course.schema';
 import { DocumentFile } from 'src/model/schemas/document.schema';
+import { Notification } from 'src/model/schemas/notification.schema';
 import { Role, User } from 'src/model/schemas/user.schema';
 import {
   authCookie,
@@ -29,6 +31,8 @@ import { AiClientService } from '../ai/ai-client.service';
 import { JobView } from '../ai/ai-contract';
 import { FileStorage } from '../storage/file-storage';
 import { ConsentService, LLM_CONSENT_VERSION } from '../me/consent.service';
+import { NotificationController } from '../notification/notification.controller';
+import { NotificationService } from '../notification/notification.service';
 import { JwtStrategy } from '../strategies/jwt.strategy';
 import { AssignmentAccess, AssignmentManageGuard } from './assignment-access';
 import { AssignmentController } from './assignment.controller';
@@ -42,12 +46,25 @@ import {
 
 const TOKEN = 'T'.repeat(40);
 const REQUEST_ID = 'test-req-0001';
+// Phiên chat mở từ trước khi đề đổi.
+const SESSION_START = new Date('2026-12-01T08:00:00.000Z');
 
 const err = (statusCode: number, code: string) => ({
   statusCode,
   code,
   message: expect.any(String),
 });
+
+const shapeOf = (value: unknown): unknown => {
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return 'array';
+  if (typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as object).map(([k, v]) => [k, shapeOf(v)]),
+    );
+  }
+  return typeof value;
+};
 
 describe('Spec versions (HTTP)', () => {
   let app: INestApplication;
@@ -56,6 +73,8 @@ describe('Spec versions (HTTP)', () => {
   let storage: FakeFileStorage;
   let assignmentModel: any;
   let documentModel: any;
+  let sessionModel: any;
+  let notificationModel: any;
   let logged: unknown[][];
   let errorSpy: jest.SpyInstance;
   const jobViews = new Map<string, JobView>();
@@ -118,6 +137,8 @@ describe('Spec versions (HTTP)', () => {
     storage = new FakeFileStorage();
     assignmentModel = fakeModel(assignments as any[]);
     documentModel = fakeModel(documents as any[]);
+    sessionModel = fakeModel();
+    notificationModel = fakeModel();
     const config: AiServiceConfig = {
       baseUrl: ai.url,
       token: TOKEN,
@@ -134,13 +155,14 @@ describe('Spec versions (HTTP)', () => {
         HttpModule,
         MulterModule.register({ limits: specUploadLimits(config) }),
       ],
-      controllers: [AssignmentController],
+      controllers: [AssignmentController, NotificationController],
       providers: [
         AssignmentService,
         AssignmentAccess,
         AssignmentManageGuard,
         SpecVersionService,
         AiClientService,
+        NotificationService,
         ConsentService,
         JwtStrategy,
         { provide: AI_SERVICE_CONFIG, useValue: config },
@@ -162,6 +184,11 @@ describe('Spec versions (HTTP)', () => {
           ),
         },
         { provide: getModelToken(DocumentFile.name), useValue: documentModel },
+        { provide: getModelToken(ChatSession.name), useValue: sessionModel },
+        {
+          provide: getModelToken(Notification.name),
+          useValue: notificationModel,
+        },
       ],
     }).compile();
     app = moduleRef.createNestApplication();
@@ -746,6 +773,350 @@ describe('Spec versions (HTTP)', () => {
     });
   });
 
+  describe('confirm notifies students', () => {
+    const student2 = { userId: newId(), role: Role.USER };
+    const elsewhere = { userId: newId(), role: Role.USER };
+    let v1: any;
+    let v2: any;
+
+    async function bootWithSessions(currentSpecId: string | null) {
+      await boot(
+        [v1, v2],
+        [assignmentSeed(assignA, lecturerA.userId, { currentSpecId })],
+      );
+      const session = (userId: string, assignmentId: string) => ({
+        _id: newId(),
+        userId,
+        assignmentId,
+        createdAt: SESSION_START,
+      });
+      sessionModel.docs.push(
+        session(student.userId, assignA),
+        session(student.userId, assignA),
+        session(student2.userId, assignA),
+        session(elsewhere.userId, assignB),
+      );
+    }
+    beforeEach(() => {
+      v1 = readyDoc({ version: 1 });
+      v2 = readyDoc({ version: 2 });
+    });
+
+    const confirm = (doc: any) =>
+      http()
+        .post(`${base()}/${doc._id}/confirm`)
+        .set('Cookie', as(lecturerA))
+        .set('X-Request-Id', REQUEST_ID)
+        .send({ protectedIdentifiers: [] });
+    const recipients = () =>
+      notificationModel.docs.map((n: any) => n.userId).sort();
+    const everyone = [student.userId, student2.userId].sort();
+
+    it('tells every student with a session once', async () => {
+      await bootWithSessions(v1._id);
+      await confirm(v2).expect(200);
+      expect(recipients()).toEqual(everyone);
+      for (const n of notificationModel.docs) {
+        expect(n).toMatchObject({
+          kind: 'spec_updated',
+          assignmentId: assignA,
+          subjectId: v2._id,
+          payload: { documentId: v2._id, version: 2, changeSummary: null },
+        });
+      }
+      const ids = notificationModel.docs.map((n: any) => n._id);
+      await confirm(v2).expect(200);
+      expect(notificationModel.docs.map((n: any) => n._id)).toEqual(ids);
+    });
+
+    it('stays quiet for the first confirmed version, also when it is confirmed again', async () => {
+      await bootWithSessions(null);
+      await confirm(v1).expect(200);
+      await confirm(v1).expect(200);
+      expect(notificationModel.docs).toHaveLength(0);
+    });
+
+    it('stays quiet when the first confirmed version is not the first upload, also when it is confirmed again', async () => {
+      await bootWithSessions(null);
+      await confirm(v2).expect(200);
+      expect(notificationModel.docs).toHaveLength(0);
+      await confirm(v2).expect(200);
+      expect(notificationModel.docs).toHaveLength(0);
+    });
+
+    it('sends the lost notices of a rollback to the lowest version on a second confirm', async () => {
+      await bootWithSessions(v2._id);
+      jest
+        .spyOn(app.get(NotificationService), 'notifyMany')
+        .mockRejectedValueOnce(new Error('crash'));
+      await confirm(v1).expect(200);
+      expect(notificationModel.docs).toHaveLength(0);
+      await confirm(v1).expect(200);
+      expect(recipients()).toEqual(everyone);
+    });
+
+    it('does not walk the class again once everyone was told', async () => {
+      await bootWithSessions(v1._id);
+      const notifyMany = jest.spyOn(app.get(NotificationService), 'notifyMany');
+      await confirm(v2).expect(200);
+      await confirm(v2).expect(200);
+      expect(notifyMany).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['archived', 'draft'])(
+      'tells nobody while the assignment is %s; a confirm after reopening tells those who chatted before the change',
+      async (status) => {
+        await bootWithSessions(v1._id);
+        assignmentModel.docs[0].status = status;
+        await confirm(v2).expect(200);
+        expect(assignmentModel.docs[0].currentSpecId).toBe(v2._id);
+        expect(notificationModel.docs).toHaveLength(0);
+
+        // Người này chỉ từng thấy v2.
+        sessionModel.docs.push({
+          _id: newId(),
+          userId: elsewhere.userId,
+          assignmentId: assignA,
+          createdAt: new Date(Date.now() + 1000),
+        });
+        assignmentModel.docs[0].status = 'open';
+        await confirm(v2).expect(200);
+        expect(recipients()).toEqual(everyone);
+      },
+    );
+
+    it('confirms even when notifying fails, and a second confirm notifies', async () => {
+      await bootWithSessions(v1._id);
+      jest
+        .spyOn(app.get(NotificationService), 'notifyMany')
+        .mockRejectedValueOnce(new Error('crash'));
+      await confirm(v2).expect(200);
+      expect(assignmentModel.docs[0].currentSpecId).toBe(v2._id);
+      expect(notificationModel.docs).toHaveLength(0);
+      const log = JSON.stringify(logged);
+      expect(log).toContain('spec_update_notify_failed');
+      expect(log).toContain(REQUEST_ID);
+
+      await confirm(v2).expect(200);
+      expect(recipients()).toEqual(everyone);
+    });
+  });
+
+  describe('version diff and change summary', () => {
+    const F15 = readContractJson<JobView>(
+      'ai-contract/job-succeeded-with-diff.json',
+    );
+    const DRAFT = F15.result.changeSummaryDraft.text;
+    const EDITED = 'Kết quả ví dụ 2 đổi thành 91.000.';
+    let v1: any;
+    let v2: any;
+
+    // v1 đang áp dụng, v2 đang chờ job; sinh viên có một phiên chat của bài.
+    async function bootPair(v2Extra: object = {}) {
+      v1 = readyDoc();
+      v2 = queuedDoc({ version: 2, previousDocumentId: v1._id, ...v2Extra });
+      await boot(
+        [v1, v2],
+        [assignmentSeed(assignA, lecturerA.userId, { currentSpecId: v1._id })],
+      );
+      sessionModel.docs.push({
+        _id: newId(),
+        userId: student.userId,
+        assignmentId: assignA,
+        createdAt: SESSION_START,
+      });
+    }
+    const finishJob = async () => {
+      jobViews.set(v2.ingestJobId, jobFor(v2, { result: F15.result }));
+      return diff(v2).expect(200);
+    };
+    const diff = (doc: any, who = lecturerA) =>
+      http().get(`${base()}/${doc._id}/diff`).set('Cookie', as(who));
+    const confirm = (body: object = {}) =>
+      http()
+        .post(`${base()}/${v2._id}/confirm`)
+        .set('Cookie', as(lecturerA))
+        .send({ protectedIdentifiers: [], ...body });
+    const seenByStudent = async () => {
+      const assignment = await http()
+        .get(`/assignments/${assignA}`)
+        .set('Cookie', as(student))
+        .expect(200);
+      const notifications = await http()
+        .get('/notifications')
+        .set('Cookie', as(student))
+        .expect(200);
+      return {
+        currentSpec: assignment.body.currentSpec,
+        notifications: notifications.body,
+        text: assignment.text + notifications.text,
+      };
+    };
+
+    it('sends previousDocumentId only when the assignment has a current spec', async () => {
+      await boot();
+      await upload(lecturerA).expect(201);
+      expect(shapeOf(ingestionRequests()[0].json)).toEqual(
+        shapeOf(readContractJson('ai-contract/ingestion-request.json')),
+      );
+      const first = documentModel.docs[0];
+      expect(first.previousDocumentId).toBeUndefined();
+
+      assignmentModel.docs[0].currentSpecId = first._id;
+      await upload(lecturerA).expect(201);
+      const sent = ingestionRequests()[1].json;
+      expect(shapeOf(sent)).toEqual(
+        shapeOf(
+          readContractJson('ai-contract/ingestion-request-with-previous.json'),
+        ),
+      );
+      expect(sent.previousDocumentId).toBe(first._id);
+      expect(documentModel.docs[1].previousDocumentId).toBe(first._id);
+    });
+
+    it('keeps previousDocumentId when a rejected version is retried', async () => {
+      await boot(
+        [readyDoc({ _id: docB })],
+        [assignmentSeed(assignA, lecturerA.userId, { currentSpecId: docB })],
+      );
+      aiHandler = (_req, res) =>
+        sendJson(res, 422, { code: 'invalid_request', message: 'x' });
+      const res = await upload(lecturerA).expect(201);
+      expect(res.body.ingestStatus).toBe('failed');
+      aiHandler = defaultAi;
+      await http()
+        .post(`${base()}/${res.body.documentId}/retry`)
+        .set('Cookie', as(lecturerA))
+        .expect(200);
+      expect(ingestionRequests()[1].json.previousDocumentId).toBe(docB);
+    });
+
+    it('shows the diff and the draft to the lecturer once the job succeeds', async () => {
+      await bootPair();
+      const pending = await diff(v2).expect(200);
+      expect(pending.body).toEqual({
+        documentId: v2._id,
+        version: 2,
+        previous: { documentId: v1._id, version: 1 },
+        state: 'pending',
+        sections: [],
+        unchangedCount: 0,
+        truncated: false,
+        changeSummary: null,
+      });
+      expect((await finishJob()).body).toEqual({
+        documentId: v2._id,
+        version: 2,
+        previous: { documentId: v1._id, version: 1 },
+        state: 'ready',
+        sections: F15.result.versionDiff.sections,
+        unchangedCount: 25,
+        truncated: false,
+        changeSummary: { text: DRAFT, source: 'llm', status: 'draft' },
+      });
+    });
+
+    it('keeps the number of a previous version that was deleted', async () => {
+      await bootPair();
+      const diffed = (await finishJob()).body;
+      documentModel.docs.splice(documentModel.docs.indexOf(v1), 1);
+      const { body } = await diff(v2).expect(200);
+      expect(body.state).toBe('ready');
+      expect(body.previous).toEqual({
+        documentId: v1._id,
+        version: F15.result.versionDiff.previousVersion,
+      });
+      expect(body.sections).toEqual(diffed.sections);
+    });
+
+    it('answers none for a first version and unavailable without a diff', async () => {
+      await bootPair();
+      expect((await diff(v1).expect(200)).body).toMatchObject({
+        previous: null,
+        state: 'none',
+      });
+      jobViews.set(v2.ingestJobId, jobFor(v2));
+      expect((await diff(v2).expect(200)).body).toMatchObject({
+        state: 'unavailable',
+        sections: [],
+        changeSummary: null,
+      });
+      await diff({ _id: newId() }).expect(404);
+    });
+
+    it('never shows the draft to a student, before or after a confirm without a summary', async () => {
+      await bootPair();
+      await finishJob();
+      expect((await seenByStudent()).text).not.toContain(DRAFT);
+      await confirm().expect(200);
+      const seen = await seenByStudent();
+      expect(seen.currentSpec.documentId).toBe(v2._id);
+      expect(seen.currentSpec).not.toHaveProperty('changeSummary');
+      expect(seen.notifications[0].payload.changeSummary).toBeNull();
+      expect(JSON.stringify(seen)).not.toContain(
+        F15.result.changeSummaryDraft.model,
+      );
+      expect(seen.text).not.toContain('ví dụ 2');
+      expect((await diff(v2)).body.changeSummary.status).toBe('draft');
+    });
+
+    it('publishes a summary edited by the lecturer', async () => {
+      await bootPair();
+      await finishJob();
+      await confirm({ changeSummary: `  ${EDITED}\n` }).expect(200);
+      expect(v2.changeSummary).toMatchObject({
+        text: EDITED,
+        source: 'lecturer',
+        status: 'confirmed',
+        confirmedBy: lecturerA.userId,
+        confirmedAt: expect.any(Date),
+      });
+      const seen = await seenByStudent();
+      expect(seen.currentSpec.changeSummary).toBe(EDITED);
+      expect(seen.notifications[0].payload).toEqual({
+        documentId: v2._id,
+        version: 2,
+        changeSummary: EDITED,
+      });
+    });
+
+    it('keeps source llm when the draft is confirmed as written', async () => {
+      await bootPair();
+      await finishJob();
+      await confirm({ changeSummary: DRAFT }).expect(200);
+      expect(v2.changeSummary).toMatchObject({
+        source: 'llm',
+        status: 'confirmed',
+        model: 'fake-aux',
+      });
+    });
+
+    it('validates the summary length', async () => {
+      await bootPair({ ingestStatus: 'ready' });
+      await confirm({ changeSummary: 'a'.repeat(4001) }).expect(400);
+      await confirm({ changeSummary: '  ' }).expect(400);
+      expect(assignmentModel.docs[0].currentSpecId).toBe(v1._id);
+      await confirm({ changeSummary: '😀'.repeat(4000) }).expect(200);
+    });
+
+    it('stores the summary before switching the spec, and a second confirm finishes the rest', async () => {
+      await bootPair();
+      await finishJob();
+      assignmentModel.findByIdAndUpdate.mockImplementationOnce(() => {
+        throw new Error('crash');
+      });
+      await confirm({ changeSummary: EDITED }).expect(500);
+      expect(v2.changeSummary.status).toBe('confirmed');
+      expect(assignmentModel.docs[0].currentSpecId).toBe(v1._id);
+      expect(notificationModel.docs).toHaveLength(0);
+
+      await confirm({ changeSummary: EDITED }).expect(200);
+      const seen = await seenByStudent();
+      expect(seen.currentSpec.changeSummary).toBe(EDITED);
+      expect(seen.notifications).toHaveLength(1);
+    });
+  });
+
   describe('IDOR through documentId', () => {
     it('returns 404 for GET, confirm, retry and DELETE with a version of another assignment', async () => {
       const other = failedDoc('provider_unavailable', {
@@ -842,6 +1213,7 @@ describe('Spec versions (HTTP)', () => {
       const routes: [string, string][] = [
         ['get', base()],
         ['get', `${base()}/${doc._id}`],
+        ['get', `${base()}/${doc._id}/diff`],
         ['post', `${base()}/${doc._id}/confirm`],
         ['post', `${base()}/${doc._id}/retry`],
         ['delete', `${base()}/${doc._id}`],

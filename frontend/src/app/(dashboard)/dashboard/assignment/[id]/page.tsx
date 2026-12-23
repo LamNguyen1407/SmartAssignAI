@@ -24,6 +24,7 @@ import { useAuthStore } from "@/stores/useAuthStore";
 export default function AssignmentDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const [noticeWaits, setNoticeWaits] = useState(false);
   const userId: unknown = useAuthStore((s) => s.user);
   const role = useAuthStore((s) => s.role);
 
@@ -95,7 +96,13 @@ export default function AssignmentDetailPage() {
           </Descriptions.Item>
         </Descriptions>
         {canManage ? (
-          <AssignmentActions assignment={a} />
+          <>
+            <AssignmentActions assignment={a} />
+            <div className="mt-4 flex gap-4">
+              <Link href={`/dashboard/assignment/${id}/faq`}>FAQ</Link>
+              <Link href={`/dashboard/assignment/${id}/reports`}>Thống kê câu hỏi</Link>
+            </div>
+          </>
         ) : (
           <Alert
             type="info"
@@ -112,6 +119,14 @@ export default function AssignmentDetailPage() {
           </Card>
 
           <Card title="Các phiên bản đề">
+            {noticeWaits && a.status !== "open" && (
+              <Alert
+                className="!mb-4"
+                type="warning"
+                showIcon
+                title="Bài tập đang không mở nên sinh viên chưa được báo về bản đề này. Sau khi mở bài tập, hãy xác nhận lại tóm tắt để gửi thông báo."
+              />
+            )}
             {versions.isError ? (
               <Alert
                 type="error"
@@ -135,7 +150,9 @@ export default function AssignmentDetailPage() {
 
           <SpecPreviewDrawer
             assignmentId={id}
+            currentSpecId={a.currentSpecId}
             documentId={previewId}
+            onConfirmed={setNoticeWaits}
             onClose={() => setPreviewId(null)}
           />
 

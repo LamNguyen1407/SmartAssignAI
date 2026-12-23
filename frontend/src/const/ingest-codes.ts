@@ -1,4 +1,4 @@
-// Codes of contract K3. Adding a code is a contract change (rule I3).
+// Codes of contracts K3 and K18. Adding a code is a contract change (rule I3).
 export type IngestErrorCode =
   | "no_text_layer"
   | "encrypted"
@@ -16,7 +16,10 @@ export type IngestWarningCode =
   | "images_skipped"
   | "tables"
   | "empty_pages"
-  | "exceeds_full_context_budget";
+  | "exceeds_full_context_budget"
+  | "previous_version_not_found"
+  | "version_diff_failed"
+  | "change_summary_failed";
 
 export const INGEST_ERROR_TEXT: Record<IngestErrorCode, string> = {
   no_text_layer:
@@ -39,6 +42,10 @@ export const INGEST_WARNING_TEXT: Record<IngestWarningCode, string> = {
   empty_pages: "Một số trang không có chữ (có thể là trang scan hoặc trang trắng).",
   exceeds_full_context_budget:
     "Đề dài hơn ngân sách đưa cả đề vào một lần hỏi; M1 vẫn trả lời nhưng chi phí cao hơn.",
+  previous_version_not_found:
+    "Không tìm thấy phiên bản trước trong kho nên chưa so được thay đổi.",
+  version_diff_failed: "Không so được với phiên bản trước; hãy tự viết tóm tắt thay đổi.",
+  change_summary_failed: "Chưa tạo được bản nháp tóm tắt; hãy tự viết tóm tắt thay đổi.",
 };
 
 // Exactly the set of the `retry` route in K7.

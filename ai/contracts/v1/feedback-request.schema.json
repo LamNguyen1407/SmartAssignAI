@@ -1,0 +1,25 @@
+{
+  "additionalProperties": false,
+  "description": "Không có chỗ cho chữ của sinh viên: lý do đánh giá ở lại phía NestJS (K19).",
+  "properties": {
+    "rating": {
+      "enum": [
+        "correct",
+        "wrong"
+      ],
+      "title": "Rating",
+      "type": "string"
+    },
+    "traceId": {
+      "pattern": "^[0-9a-f]{32}$",
+      "title": "Traceid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "traceId",
+    "rating"
+  ],
+  "title": "FeedbackRequest",
+  "type": "object"
+}

@@ -110,10 +110,36 @@ describe('fakeModel', () => {
         { upsert: true },
       );
     await upsert();
-    expect(Model.docs).toEqual([{ k: 1, count: 0 }]);
+    expect(Model.docs).toMatchObject([{ k: 1, count: 0 }]);
     Model.docs[0].count = 5;
     await upsert();
-    expect(Model.docs).toEqual([{ k: 1, count: 5 }]);
+    expect(Model.docs).toMatchObject([{ k: 1, count: 5 }]);
+  });
+
+  it('create and upsert give the doc an _id and timestamps, keeping given values', async () => {
+    const Model = fakeModel();
+    const stamped = {
+      _id: expect.any(String),
+      createdAt: expect.any(Date),
+      updatedAt: expect.any(Date),
+    };
+    expect(await Model.create({ n: 1 })).toMatchObject({ n: 1, ...stamped });
+    await Model.updateOne(
+      { n: 2 },
+      { $setOnInsert: { tag: 'x' } },
+      { upsert: true },
+    );
+    expect(Model.docs[1]).toEqual({ n: 2, tag: 'x', ...stamped });
+
+    const createdAt = new Date('2026-12-11T08:00:00.000Z');
+    const given = { _id: newId(), createdAt, updatedAt: createdAt };
+    expect(await Model.create({ ...given })).toMatchObject(given);
+    await Model.updateOne(
+      { n: 3 },
+      { $setOnInsert: { createdAt } },
+      { upsert: true },
+    );
+    expect(Model.docs[3].createdAt).toBe(createdAt);
   });
 
   it('matches $or and array fields by element', async () => {
@@ -124,5 +150,29 @@ describe('fakeModel', () => {
     ]);
     const found = await Model.find({ $or: [{ s: 'open' }, { ids: 'c' }] });
     expect(found).toHaveLength(2);
+  });
+
+  it('updateMany changes every match, through dotted paths and $unset', async () => {
+    const Model = fakeModel([
+      { p: { f: { id: 'a' } }, readAt: 1 },
+      { p: { f: { id: 'a' } } },
+      { p: { f: { id: 'b' } }, readAt: 1 },
+      { p: { f: null }, readAt: 1 },
+      { readAt: 1 },
+    ]);
+    const amend = () =>
+      Model.updateMany(
+        { 'p.f.id': 'a' },
+        { $set: { 'p.f': null, 'p.note': 'x' }, $unset: { readAt: 1 } },
+      );
+    expect(await amend()).toMatchObject({ matchedCount: 2 });
+    expect(Model.docs).toEqual([
+      { p: { f: null, note: 'x' } },
+      { p: { f: null, note: 'x' } },
+      { p: { f: { id: 'b' } }, readAt: 1 },
+      { p: { f: null }, readAt: 1 },
+      { readAt: 1 },
+    ]);
+    expect(await amend()).toMatchObject({ matchedCount: 0 });
   });
 });

@@ -1,7 +1,7 @@
 """Trace của lượt trả lời: Langfuse (SDK 5.3.0) hoặc không làm gì (spike ai-llm L1-L8).
 
 Không đưa văn bản câu hỏi, câu trả lời hay đề vào trace: chỉ `userRef`, `requestId`, tên bước,
-model và số token.
+model, số token và điểm đúng/sai của người dùng.
 """
 
 from collections.abc import Iterator
@@ -29,6 +29,8 @@ class Tracer(Protocol):
         self, request_id: str, user_ref: str
     ) -> AbstractContextManager[TraceHandle]: ...
 
+    def score_feedback(self, trace_id: str, correct: bool) -> bool: ...
+
     def flush(self) -> None: ...
 
 
@@ -50,6 +52,9 @@ class NoopTracer:
     @contextmanager
     def answer_trace(self, request_id: str, user_ref: str) -> Iterator[TraceHandle]:
         yield _NoopHandle()
+
+    def score_feedback(self, trace_id: str, correct: bool) -> bool:
+        return False
 
     def flush(self) -> None:
         return None
@@ -84,8 +89,10 @@ class _LangfuseHandle:
 
 
 class LangfuseTracer:
-    def __init__(self, settings: Settings, *, tracing_enabled: bool = True) -> None:
-        self._client = Langfuse(
+    def __init__(
+        self, settings: Settings, *, tracing_enabled: bool = True, client: Langfuse | None = None
+    ) -> None:
+        self._client = client or Langfuse(
             public_key=settings.langfuse_public_key,
             secret_key=settings.langfuse_secret_key,
             base_url=settings.langfuse_base_url,
@@ -101,6 +108,17 @@ class LangfuseTracer:
             ),
         ):
             yield _LangfuseHandle(self._client)
+
+    def score_feedback(self, trace_id: str, correct: bool) -> bool:
+        """`True`: đã xếp hàng; SDK gửi nền và tự ghi log lỗi. Chấm lại thì ghi đè (`score_id`)."""
+        self._client.create_score(
+            name="user-feedback",
+            value=1.0 if correct else 0.0,
+            trace_id=trace_id,
+            score_id=f"{trace_id}-user-feedback",
+            data_type="BOOLEAN",
+        )
+        return True
 
     def flush(self) -> None:
         self._client.flush()

@@ -8,6 +8,18 @@ from typing import Any
 from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import DuplicateKeyError
 
+FAQ_ANSWER_MARK = "\n\nĐáp: "
+
+
+def faq_page_text(question: str, answer: str) -> str:
+    """Văn bản một mục FAQ (K16). Câu hỏi thành một dòng nên không giả được dấu phần đáp."""
+    return "Hỏi: " + " ".join(question.split()) + FAQ_ANSWER_MARK + answer.strip()
+
+
+def faq_answer_text(page_text: str) -> str:
+    """Phần lời của giảng viên trong trang do `faq_page_text` dựng."""
+    return page_text.partition(FAQ_ANSWER_MARK)[2]
+
 
 @dataclass(frozen=True)
 class KbPage:
@@ -49,6 +61,13 @@ class KbDocument:
     active_run_id: str
     spec_tokens: int
     unit_count: int
+    kind: str = "spec"
+
+
+@dataclass(frozen=True)
+class FaqUnit:
+    document: KbDocument
+    page: KbPage
 
 
 def _doc_fields(doc: KbDocument) -> dict[str, Any]:
@@ -60,8 +79,36 @@ def _doc_fields(doc: KbDocument) -> dict[str, Any]:
         "activeRunId": doc.active_run_id,
         "specTokens": doc.spec_tokens,
         "unitCount": doc.unit_count,
+        "kind": doc.kind,
         "updatedAt": datetime.now(UTC),
     }
+
+
+def _to_document(raw: dict[str, Any]) -> KbDocument:
+    return KbDocument(
+        document_id=raw["_id"],
+        assignment_id=raw["assignmentId"],
+        course_id=raw["courseId"],
+        version=raw["version"],
+        format=raw["format"],
+        active_run_id=raw["activeRunId"],
+        spec_tokens=raw["specTokens"],
+        unit_count=raw["unitCount"],
+        kind=raw.get("kind", "spec"),  # bản ghi của M1 chưa có `kind`
+    )
+
+
+def _to_page(raw: dict[str, Any]) -> KbPage:
+    return KbPage(
+        document_id=raw["documentId"],
+        run_id=raw["ingestRunId"],
+        order=raw["order"],
+        ref=raw["ref"],
+        page=raw["page"],
+        section_path=tuple(raw["sectionPath"]),
+        section_no=raw["sectionNo"],
+        text=raw["text"],
+    )
 
 
 class KbStore:
@@ -73,6 +120,7 @@ class KbStore:
     async def ensure_indexes(self) -> None:
         await self._pages.create_index([("documentId", 1), ("ingestRunId", 1), ("order", 1)])
         await self._chunks.create_index([("documentId", 1), ("ingestRunId", 1)])
+        await self._docs.create_index([("assignmentId", 1), ("kind", 1), ("version", 1)])
 
     async def insert_pages(self, pages: Sequence[KbPage]) -> None:
         if not pages:
@@ -147,18 +195,7 @@ class KbStore:
 
     async def get_document(self, document_id: str) -> KbDocument | None:
         raw = await self._docs.find_one({"_id": document_id})
-        if raw is None:
-            return None
-        return KbDocument(
-            document_id=raw["_id"],
-            assignment_id=raw["assignmentId"],
-            course_id=raw["courseId"],
-            version=raw["version"],
-            format=raw["format"],
-            active_run_id=raw["activeRunId"],
-            spec_tokens=raw["specTokens"],
-            unit_count=raw["unitCount"],
-        )
+        return _to_document(raw) if raw else None
 
     async def load_active_pages(self, document_id: str) -> list[KbPage]:
         doc = await self._docs.find_one({"_id": document_id}, {"activeRunId": 1})
@@ -167,19 +204,18 @@ class KbStore:
         cursor = self._pages.find(
             {"documentId": document_id, "ingestRunId": doc["activeRunId"]}
         ).sort("order", 1)
-        return [
-            KbPage(
-                document_id=raw["documentId"],
-                run_id=raw["ingestRunId"],
-                order=raw["order"],
-                ref=raw["ref"],
-                page=raw["page"],
-                section_path=tuple(raw["sectionPath"]),
-                section_no=raw["sectionNo"],
-                text=raw["text"],
-            )
-            async for raw in cursor
-        ]
+        return [_to_page(raw) async for raw in cursor]
+
+    async def load_active_faq_units(self, assignment_id: str, max_version: int) -> list[FaqUnit]:
+        """FAQ của bài áp dụng cho phiên bản đề `max_version`, xếp theo số thứ tự mục."""
+        flt = {"assignmentId": assignment_id, "kind": "faq", "version": {"$lte": max_version}}
+        docs = {raw["_id"]: _to_document(raw) async for raw in self._docs.find(flt)}
+        if not docs:
+            return []
+        cursor = self._pages.find({"documentId": {"$in": list(docs)}})
+        units = [FaqUnit(docs[raw["documentId"]], _to_page(raw)) async for raw in cursor]
+        active = [u for u in units if u.page.run_id == u.document.active_run_id]
+        return sorted(active, key=lambda u: int(u.page.ref.removeprefix("f")))
 
     async def delete_document(self, document_id: str) -> None:
         await self._docs.delete_one({"_id": document_id})

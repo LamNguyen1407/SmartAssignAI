@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +7,7 @@ import axiosClient from "@/config/axios.config";
 import type { AssignmentView } from "@/interface/assignment.interface";
 import * as assignments from "@/services/assignment.service";
 import * as chat from "@/services/chat.service";
+import * as notifications from "@/services/notification.service";
 import { useChatDraftStore } from "@/stores/useChatDraftStore";
 import { readJsonFixture } from "@/test/fixtures";
 import ChatPage from "./page";
@@ -24,6 +25,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  vi.spyOn(notifications, "fetchNotifications").mockResolvedValue([]);
   // ChatPanel reads the LLM consent.
   vi.spyOn(axiosClient, "get").mockResolvedValue({
     data: { consentedAt: "2026-12-11T00:00:00Z", version: 1 },
@@ -76,6 +78,24 @@ describe("ChatPage sending", () => {
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     await waitFor(() => expect(box).toBeEnabled());
     expect(box).toHaveValue("Đề yêu cầu gì?");
+  });
+});
+
+// Students on a phone must find the bell: it may not sit inside a part that is
+// hidden below some width.
+function expectVisibleBell(bell: HTMLElement) {
+  const main = screen.getByRole("main");
+  for (let el: HTMLElement | null = bell; el && el !== main; el = el.parentElement) {
+    expect(el.className).not.toMatch(/(^|\s)(\S+:)?hidden(\s|$)/);
+  }
+}
+
+describe("ChatPage notifications", () => {
+  it("has the bell in the header at every width", async () => {
+    vi.spyOn(assignments, "fetchOpenAssignments").mockResolvedValue([f8]);
+    renderPage();
+    const header = within(screen.getByRole("main")).getByRole("heading", { level: 2 }).parentElement!;
+    expectVisibleBell(within(header).getByRole("button", { name: "Thông báo" }));
   });
 });
 

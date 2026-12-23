@@ -1,7 +1,8 @@
 import type { Citation } from "@/interface/chat.interface";
 
-// K10: "trang 3 · 3.2. Tính tiền", "trang 2", "đoạn 4" or the bare ref.
+// K10: "trang 3 · 3.2. Tính tiền", "trang 2", "đoạn 4" or the bare ref; a FAQ (K22): "FAQ của giảng viên (FAQ 1)".
 export function citationLabel(c: Citation): string {
+  if (c.kind === "faq") return `FAQ của giảng viên (${c.section || c.ref})`;
   if (c.page != null) {
     return c.section ? `trang ${c.page} · ${c.section}` : `trang ${c.page}`;
   }

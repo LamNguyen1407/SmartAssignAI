@@ -8,7 +8,7 @@ from difflib import SequenceMatcher
 
 from pipelines.answer.final_block import SourceLine
 from pipelines.answer.schemas import MODEL_STATUSES, Citation
-from pipelines.kb.store import KbDocument, KbPage
+from pipelines.kb.store import FaqUnit, KbDocument, KbPage, faq_answer_text
 
 _MARKUP = re.compile(r"[`*_#|>\"“”]")
 _SPACES = re.compile(r"\s+")
@@ -42,6 +42,12 @@ def match_score(quote: str, text: str) -> float:
     return _score_normalized(normalize_for_match(quote), normalize_for_match(text))
 
 
+def _is_whole_answer(quote: str, answer: str) -> bool:
+    """Câu đáp FAQ có thể chỉ là "Có": trích trọn nó là hợp lệ dù ngắn hay khác dấu cuối câu."""
+    bare = quote.rstrip(" .!")
+    return bool(bare) and bare == answer.rstrip(" .!")
+
+
 @dataclass(frozen=True)
 class CitationCheck:
     kept: tuple[Citation, ...]
@@ -62,19 +68,31 @@ def verify_citations(
     min_ratio: float,
     min_quote_chars: int = 8,
     max_citations: int = 5,
+    faq_units: Sequence[FaqUnit] = (),
 ) -> CitationCheck:
-    by_ref = {page.ref: (page, normalize_for_match(page.text)) for page in pages}
+    """`ref` của FAQ chỉ đối chiếu với phần đáp: câu hỏi là chữ của sinh viên (K20)."""
+    by_ref = {
+        page.ref: (page, doc, normalize_for_match(page.text))
+        for page in pages
+        if not page.ref.startswith("f")
+    }
+    for unit in faq_units:
+        answer = normalize_for_match(faq_answer_text(unit.page.text))
+        by_ref[unit.page.ref] = (unit.page, unit.document, answer)
     kept: list[Citation] = []
     seen: set[tuple[str, str]] = set()
     dropped = 0
     for source in sources:
         quote = normalize_for_match(source.quote)
         found = by_ref.get(source.ref)
-        if len(quote) < min_quote_chars or found is None:
+        if found is None:
             dropped += 1
             continue
-        page, text = found
-        if _score_normalized(quote, text) < min_ratio:
+        page, source_doc, text = found
+        whole_faq_answer = source.ref.startswith("f") and _is_whole_answer(quote, text)
+        if not whole_faq_answer and (
+            len(quote) < min_quote_chars or _score_normalized(quote, text) < min_ratio
+        ):
             dropped += 1
             continue
         key = (source.ref, quote)
@@ -83,14 +101,14 @@ def verify_citations(
         seen.add(key)
         kept.append(
             Citation(
-                document_id=doc.document_id,
-                version=doc.version,
+                document_id=source_doc.document_id,
+                version=source_doc.version,
                 ref=source.ref,
                 page=page.page,
                 section=_section(page),
                 section_no=page.section_no,
                 quote=source.quote,
-                kind="spec",
+                kind="faq" if source.ref.startswith("f") else "spec",
             )
         )
     return CitationCheck(kept=tuple(kept), dropped=dropped)

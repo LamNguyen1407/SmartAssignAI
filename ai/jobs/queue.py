@@ -12,7 +12,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import DuplicateKeyError
 
 JOB_STATUSES = ("queued", "running", "succeeded", "failed")
-INGESTION_STAGES = ("queued", "reading", "chunking", "embedding", "storing", "done")
+INGESTION_STAGES = ("queued", "reading", "chunking", "embedding", "storing", "comparing", "done")
 ASSESSMENT_STAGES = ("queued", "rules", "compile", "tests", "done")
 BACKOFF_S = 30
 
@@ -287,14 +287,40 @@ class JobQueue:
         ]
 
     async def cancel_for_document(self, document_id: str) -> None:
+        """Huỷ vĩnh viễn: job đã huỷ giữ khoá idempotent nên lần nạp tới muộn không chạy (K16)."""
+        now = self._clock()
+        error = {"code": "canceled", "message": "Tài liệu đã bị xoá"}
+        key = idempotency_key("ingestion", document_id)
+        placeholder = {
+            "type": "ingestion",
+            "status": "failed",
+            "stage": "queued",
+            "attempts": 0,
+            "documentId": document_id,
+            "payload": {},
+            "result": None,
+            "error": error,
+            "availableAt": now,
+            "createdAt": now,
+            "updatedAt": now,
+        }
+        # giữ khoá trước, huỷ sau: enqueue chen vào trước thì bị huỷ, chen vào sau thì trùng khoá
+        try:
+            await self._jobs.update_one(
+                {"idempotencyKey": key}, {"$setOnInsert": placeholder}, upsert=True
+            )
+        except DuplicateKeyError:
+            pass  # enqueue vừa tạo job: bước dưới huỷ nó
         await self._jobs.update_many(
-            {"documentId": document_id, "status": {"$in": ["queued", "running"]}},
             {
-                "$set": {
-                    "status": "failed",
-                    "error": {"code": "canceled", "message": "Tài liệu đã bị xoá"},
-                    "updatedAt": self._clock(),
-                },
+                "documentId": document_id,
+                "$or": [
+                    {"status": {"$in": ["queued", "running", "succeeded"]}},
+                    {"status": "failed", "error.code": {"$ne": "canceled"}},
+                ],
+            },
+            {
+                "$set": {"status": "failed", "result": None, "error": error, "updatedAt": now},
                 "$unset": {"leaseToken": "", "lockedUntil": ""},
             },
         )

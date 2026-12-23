@@ -19,6 +19,7 @@ from app.settings import Settings
 from app.tracing import TraceHandle, Tracer
 from pipelines.answer.citations import resolve_status, verify_citations
 from pipelines.answer.code_guard import CodeBlock, CodeGuard
+from pipelines.answer.faq import FaqBlock, render_faq_block
 from pipelines.answer.final_block import FinalBlockSplitter, parse_final_block
 from pipelines.answer.gray_review import GrayZoneReviewer, ReviewOutcome, spec_terms
 from pipelines.answer.memory import plan_summary, summarize
@@ -38,6 +39,7 @@ from pipelines.answer.schemas import (
     usage_view,
 )
 from pipelines.kb.store import KbDocument, KbPage, KbStore
+from pipelines.kb.tokens import estimate_tokens
 from pipelines.llm.embedding import Embedder
 from pipelines.llm.factory import LlmClients
 from pipelines.llm.types import (
@@ -83,6 +85,7 @@ class AnswerState(TypedDict, total=False):
     handle: TraceHandle
     doc: KbDocument
     pages: list[KbPage]
+    faq: FaqBlock
     deadline: float
     mode: Mode
     query: str
@@ -127,17 +130,34 @@ def build_answer_graph(deps: AnswerDeps) -> Any:
         deadline = deps.clock() + settings.answer_deadline_s
         with handle.span("load_scope"):
             doc = await deps.kb.get_document(req.spec_document_id)
-            if doc is None or doc.assignment_id != req.assignment_id:
+            if doc is None or doc.kind != "spec" or doc.assignment_id != req.assignment_id:
                 raise SpecNotFound
             pages = await deps.kb.load_active_pages(doc.document_id)
             if not pages:
                 raise SpecNotFound
+            faq = render_faq_block(
+                await deps.kb.load_active_faq_units(doc.assignment_id, doc.version),
+                max_tokens=settings.faq_prompt_max_tokens,
+                chars_per_token=settings.token_chars_per_token,
+            )
+        if faq.omitted:
+            log_event(
+                logger,
+                "faq_units_omitted",
+                assignmentId=doc.assignment_id,
+                omitted=faq.omitted,
+                included=len(faq.included),
+            )
+        faq_tokens = estimate_tokens(faq.text, settings.token_chars_per_token)
         return {
             "doc": doc,
             "pages": pages,
+            "faq": faq,
             "deadline": deadline,
             "mode": select_mode(
-                doc, req.mode_override, budget_tokens=settings.full_context_token_budget
+                doc,
+                req.mode_override,
+                budget_tokens=settings.full_context_token_budget - faq_tokens,
             ),
             "query": req.question,
             "retrieval": None,
@@ -196,6 +216,7 @@ def build_answer_graph(deps: AnswerDeps) -> Any:
                 state["pages"],
                 change_log_max_tokens=settings.retrieval_change_log_max_tokens,
                 chars_per_token=settings.token_chars_per_token,
+                faq_text=state["faq"].text,
             )
             fields: dict[str, object] = {
                 "vectorHits": result.vector_hits,
@@ -265,7 +286,9 @@ def build_answer_graph(deps: AnswerDeps) -> Any:
             if state["mode"] == "retrieval":
                 prompt = state["prompt"]
             else:
-                prompt = build_answer_prompt(req, state["pages"], state["doc"])
+                prompt = build_answer_prompt(
+                    req, state["pages"], state["doc"], faq_text=state["faq"].text
+                )
             splitter = FinalBlockSplitter()
             guard = CodeGuard(
                 req.policy,
@@ -308,7 +331,7 @@ def build_answer_graph(deps: AnswerDeps) -> Any:
     async def verify(state: AnswerState) -> AnswerState:
         write = get_stream_writer()
         write(("step", StepEvent(name="verify_citations")))
-        req, handle = state["req"], state["handle"]
+        req, handle, faq = state["req"], state["handle"], state["faq"]
         with handle.span("verify_citations"):
             block = parse_final_block(state["raw_block"])
             check = verify_citations(
@@ -316,6 +339,7 @@ def build_answer_graph(deps: AnswerDeps) -> Any:
                 state["allowed_pages"],
                 state["doc"],
                 min_ratio=settings.citation_min_ratio,
+                faq_units=faq.included,
             )
             status = resolve_status(block.status, len(check.kept))
             if state["empty"]:
@@ -333,6 +357,8 @@ def build_answer_graph(deps: AnswerDeps) -> Any:
                     citations_dropped=check.dropped,
                     code_blocks_replaced=state["replaced"],
                     code_blocks_reviewed=state["reviewed"],
+                    faq_units=len(faq.included),
+                    faq_units_omitted=faq.omitted,
                 ),
                 retrieval=None
                 if result is None

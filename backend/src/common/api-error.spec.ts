@@ -20,6 +20,20 @@ const CODES: Record<string, number> = {
   upstream_unavailable: 503,
 };
 
+// Mã của K23 (phụ lục hợp đồng M3).
+const K23: Record<string, number> = {
+  message_not_found: 404,
+  message_not_rateable: 409,
+  message_not_escalatable: 409,
+  notification_not_found: 404,
+  escalation_not_found: 404,
+  escalation_not_open: 409,
+  faq_not_found: 404,
+  faq_retired: 409,
+  invalid_applies_from_version: 400,
+  personal_data_found: 400,
+};
+
 // Các mã của C10 trong hợp đồng M4.
 const C10: Record<string, number> = {
   invalid_compile_command: 400,
@@ -39,8 +53,8 @@ const C10: Record<string, number> = {
 };
 
 describe('api-error', () => {
-  it('lists exactly the K8, K13 and C10 codes with their HTTP status', () => {
-    const all = { ...CODES, ...C10 };
+  it('lists exactly the K8, K13, K23 and C10 codes with their HTTP status', () => {
+    const all = { ...CODES, ...K23, ...C10 };
     expect(Object.keys(ERROR_CODES).sort()).toEqual(Object.keys(all).sort());
     expect(Object.keys(CODES)).toHaveLength(15);
     for (const [code, status] of Object.entries(all)) {

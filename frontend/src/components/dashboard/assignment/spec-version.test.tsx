@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import axiosClient from "@/config/axios.config";
 import type {
   AssignmentView,
@@ -203,9 +203,35 @@ describe("SpecUpload", () => {
 });
 
 describe("SpecPreviewDrawer", () => {
+  // A first version: nothing to compare with (spec-diff.test.tsx has the other cases).
+  beforeEach(() => {
+    vi.spyOn(assignments, "fetchSpecVersionDiff").mockResolvedValue({
+      documentId: f7.documentId,
+      version: 1,
+      previous: null,
+      state: "none",
+      sections: [],
+      unchangedCount: 0,
+      truncated: false,
+      changeSummary: null,
+    });
+  });
+
+  function renderDrawer() {
+    renderWith(
+      <SpecPreviewDrawer
+        assignmentId="a1"
+        currentSpecId={f8.currentSpecId}
+        documentId={f7.documentId}
+        onConfirmed={() => {}}
+        onClose={() => {}}
+      />,
+    );
+  }
+
   it("shows the outline, token estimate and pre-fills the protected identifiers of F7", async () => {
     vi.spyOn(assignments, "fetchSpecVersion").mockResolvedValue(f7);
-    renderWith(<SpecPreviewDrawer assignmentId="a1" documentId={f7.documentId} onClose={() => {}} />);
+    renderDrawer();
     expect(await screen.findByText("p2")).toBeInTheDocument();
     expect(screen.getByText(/3\.1\. Nhiệm vụ 1: Chuẩn hoá biển số xe/)).toBeInTheDocument();
     expect(screen.getByText(/2950/)).toBeInTheDocument();
@@ -216,7 +242,7 @@ describe("SpecPreviewDrawer", () => {
 
   it("falls back to the three suggestions when protectedIdentifiers is empty", async () => {
     vi.spyOn(assignments, "fetchSpecVersion").mockResolvedValue({ ...f7, protectedIdentifiers: [] });
-    renderWith(<SpecPreviewDrawer assignmentId="a1" documentId={f7.documentId} onClose={() => {}} />);
+    renderDrawer();
     expect(await screen.findByText("totalFeeByPlate")).toBeInTheDocument();
     expect(screen.getByText("normalizePlate")).toBeInTheDocument();
     expect(screen.getByText("calculateFee")).toBeInTheDocument();
@@ -225,7 +251,7 @@ describe("SpecPreviewDrawer", () => {
   it("confirms with the identifiers currently in the box", async () => {
     vi.spyOn(assignments, "fetchSpecVersion").mockResolvedValue(f7);
     const confirm = vi.spyOn(assignments, "confirmSpecVersion").mockResolvedValue(f8);
-    renderWith(<SpecPreviewDrawer assignmentId="a1" documentId={f7.documentId} onClose={() => {}} />);
+    renderDrawer();
     await screen.findByText("normalizePlate");
     await userEvent.click(screen.getByRole("button", { name: "Xác nhận phiên bản này" }));
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));

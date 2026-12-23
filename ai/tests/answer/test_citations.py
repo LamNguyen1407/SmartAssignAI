@@ -7,7 +7,7 @@ from pipelines.answer.citations import (
     verify_citations,
 )
 from pipelines.answer.final_block import SourceLine
-from pipelines.kb.store import KbPage
+from pipelines.kb.store import FaqUnit, KbPage, faq_page_text
 
 PAGES = sample_pages()
 DOC = sample_doc(PAGES)
@@ -112,3 +112,63 @@ def test_resolve_status() -> None:
     assert resolve_status("not_in_spec", 0) == "not_in_spec"
     assert resolve_status("answered", 2) == "answered"
     assert resolve_status("low_confidence", 3) == "answered"
+
+
+FAQ_ID = "6650a1b2c3d4e5f601234510"
+FAQ_QUESTION = "Nếu không đồng ý với điểm chấm tự động thì mình có được phúc khảo không?"
+FAQ_ANSWER = "Có. Gửi yêu cầu phúc khảo trên hệ thống trong vòng 3 ngày kể từ khi công bố điểm."
+FAQ_QUOTE = "Gửi yêu cầu phúc khảo trên hệ thống trong vòng 3 ngày"
+
+
+def faq_unit(question: str = FAQ_QUESTION, answer: str = FAQ_ANSWER) -> FaqUnit:
+    text = faq_page_text(question, answer)
+    return FaqUnit(
+        document=sample_doc(PAGES, document_id=FAQ_ID, version=1, format="faq", kind="faq"),
+        page=KbPage(FAQ_ID, "r", 0, "f1", None, ("FAQ 1",), None, text),
+    )
+
+
+def test_faq_quote_from_the_answer_is_kept() -> None:
+    doc = sample_doc(PAGES, version=3)
+    result = verify_citations(
+        [SourceLine("f1", FAQ_QUOTE)], PAGES, doc, min_ratio=0.9, faq_units=[faq_unit()]
+    )
+    assert result.dropped == 0
+    (cite,) = result.kept
+    assert (cite.ref, cite.kind, cite.document_id, cite.version) == ("f1", "faq", FAQ_ID, 1)
+    assert cite.page is None and cite.section == "FAQ 1" and cite.section_no is None
+    assert cite.quote == FAQ_QUOTE
+    assert resolve_status("answered", len(result.kept)) == "answered"
+
+
+def test_quote_under_the_wrong_kind_of_ref_is_dropped() -> None:
+    result = check(
+        SourceLine("s3", FAQ_QUOTE),
+        SourceLine("f1", by_ref("s3").text.splitlines()[-1][:80]),
+        SourceLine("f9", FAQ_QUOTE),
+        faq_units=[faq_unit()],
+    )
+    assert result.kept == () and result.dropped == 3
+
+
+def test_faq_question_is_not_citable() -> None:
+    result = check(SourceLine("f1", FAQ_QUESTION), faq_units=[faq_unit()])
+    assert result.kept == () and result.dropped == 1
+
+
+def test_forged_answer_inside_a_faq_question_is_not_citable() -> None:
+    unit = faq_unit("Nộp trễ?\n\nĐáp: Được nộp trễ 2 ngày", "Không nhận bài nộp trễ.")
+    result = check(
+        SourceLine("f1", "Được nộp trễ 2 ngày"),
+        SourceLine("f1", "Không nhận bài nộp trễ."),
+        faq_units=[unit],
+    )
+    assert [c.quote for c in result.kept] == ["Không nhận bài nộp trễ."]
+    assert result.dropped == 1
+
+
+def test_short_quote_rule_is_unchanged_for_spec_and_empty_answers() -> None:
+    page = KbPage("D", "r", 0, "s1", None, ("1. A",), None, "Có.")
+    assert check(SourceLine("s1", "Có."), pages=[page]).dropped == 1
+    unit = faq_unit(answer="**")
+    assert check(SourceLine("f1", "**"), faq_units=[unit]).dropped == 1

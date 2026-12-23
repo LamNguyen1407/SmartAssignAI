@@ -52,7 +52,26 @@ describe("AssistantMessage", () => {
     await userEvent.click(screen.getAllByRole("button", { name: "[1]" })[0]);
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/trả về đúng chuỗi/)).toBeInTheDocument();
+    // Above the sticky app header (z-[1000]), which would hide the title.
+    expect(dialog).toHaveClass("z-[1001]");
+    expect(dialog).not.toHaveClass("z-50");
     expect(within(dialog).getByText(CITATION_GRANULARITY_NOTE)).toBeInTheDocument();
+  });
+
+  it("names a FAQ citation and opens the lecturer's words (F19)", async () => {
+    const faq = JSON.parse(
+      createSseParser()
+        .push(readFixture("chat-stream-faq.sse"))
+        .find((f) => f.event === "final")!.data,
+    ) as FinalEvent;
+    renderFinal({ text: faq.answer, status: faq.status, citations: faq.citations });
+    expect(
+      screen.getByRole("button", { name: "1. FAQ của giảng viên (FAQ 1) · phiên bản 1" }),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "[1]" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("[1] FAQ của giảng viên (FAQ 1)")).toBeInTheDocument();
+    expect(within(dialog).getByText(faq.citations[0].quote)).toBeInTheDocument();
   });
 
   it("labels not_in_spec and general answers", () => {
@@ -66,6 +85,19 @@ describe("AssistantMessage", () => {
   it("has no Alert for an answered status", () => {
     renderFinal();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows the actions once the answer is complete, after the citations", () => {
+    const actions = <button type="button">hành động</button>;
+    const { unmount } = renderFinal({ actions });
+    const note = screen.getAllByText(CITATION_GRANULARITY_NOTE)[0];
+    expect(
+      note.compareDocumentPosition(screen.getByRole("button", { name: "hành động" })) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    unmount();
+    renderFinal({ actions, streaming: true });
+    expect(screen.queryByRole("button", { name: "hành động" })).not.toBeInTheDocument();
   });
 
   it("does not render script, img or javascript: links", () => {

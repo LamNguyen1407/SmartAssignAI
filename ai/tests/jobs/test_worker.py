@@ -2,11 +2,13 @@ import asyncio
 import json
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from bson import ObjectId
 from conftest import make_settings
 
+import jobs.worker
 from jobs.ingestion import IngestionDeps
 from jobs.queue import JobQueue
 from jobs.worker import WORKER_JOB_TYPES, run_forever, run_once
@@ -103,3 +105,30 @@ async def test_run_forever_survives_an_exception_from_run_once(db) -> None:
     stop.set()
     await asyncio.wait_for(task, timeout=2)
     assert time.monotonic() - started < 2
+
+
+async def test_main_passes_the_aux_client_as_summarizer(monkeypatch: pytest.MonkeyPatch) -> None:
+    aux = object()
+    built = SimpleNamespace(
+        kb=object(), queue=object(), files=object(), embedder=object(),
+        llm=SimpleNamespace(answer=object(), aux=aux),
+    )  # fmt: skip
+    seen: list[IngestionDeps] = []
+
+    async def fake_build(settings, *, create_indexes: bool):
+        return built
+
+    async def fake_forever(deps: IngestionDeps, stop: asyncio.Event) -> None:
+        seen.append(deps)
+
+    async def fake_close(deps) -> None:
+        assert deps is built
+
+    monkeypatch.setattr(jobs.worker, "load_settings", make_settings)
+    monkeypatch.setattr(jobs.worker, "configure_logging", lambda level: None)
+    monkeypatch.setattr(jobs.worker, "build_deps", fake_build)
+    monkeypatch.setattr(jobs.worker, "run_forever", fake_forever)
+    monkeypatch.setattr(jobs.worker, "close_deps", fake_close)
+    await jobs.worker._main()
+    (deps,) = seen
+    assert deps.summarizer is aux

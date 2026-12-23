@@ -22,6 +22,7 @@ EXAMPLES = Path(__file__).parents[2] / "contracts" / "v1" / "examples"
 F4 = json.loads((EXAMPLES / "answer-request.json").read_text("utf-8"))
 F5 = parse_sse((EXAMPLES / "answer-stream.sse").read_text("utf-8"))
 F9 = parse_sse((EXAMPLES / "answer-stream-retrieval.sse").read_text("utf-8"))
+FAQ_KEYS = {"checks.faqUnits", "checks.faqUnitsOmitted"}
 HEADERS = {"Authorization": f"Bearer {TOKEN}", "X-Request-Id": F4["requestId"]}
 
 
@@ -111,8 +112,8 @@ async def test_final_and_memory_frames_have_the_keys_of_fixture_f5(rig: Deps) ->
     async with client_for(rig) as c:
         frames = frames_of(await c.post("/v1/answers/stream", json=body))
     by_name = {name: data for name, data in frames}
-    m2_keys = {"retrieval", "checks.codeBlocksReviewed"}
-    assert key_paths(by_name["final"]) == key_paths(dict(F5)["final"]) | m2_keys
+    later_keys = {"retrieval", "checks.codeBlocksReviewed"} | FAQ_KEYS
+    assert key_paths(by_name["final"]) == key_paths(dict(F5)["final"]) | later_keys
     assert key_paths(by_name["memory"]) == key_paths(dict(F5)["memory"])
     names = [name for name, _ in frames]
     assert names[-2:] == ["final", "memory"] and "step" not in names[names.index("final") :]
@@ -138,7 +139,7 @@ async def test_retrieval_mode_streams_the_frames_of_fixture_f9(
     steps = [d["name"] for n, d in frames if n == "step"]
     assert steps == [d["name"] for n, d in F9 if n == "step"]
     final = dict(frames)["final"]
-    assert key_paths(final) == key_paths(dict(F9)["final"])
+    assert key_paths(final) == key_paths(dict(F9)["final"]) | FAQ_KEYS
     assert final["mode"] == "retrieval" and final["usage"]["llmCalls"] == 2
 
 

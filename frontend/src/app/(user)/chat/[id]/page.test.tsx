@@ -1,15 +1,20 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatStreamEvent } from "@/interface/chat.interface";
 import { createSseParser } from "@/lib/sse";
 import * as chat from "@/services/chat.service";
+import * as messageService from "@/services/message.service";
+import * as notifications from "@/services/notification.service";
 import { useChatStreamStore } from "@/stores/useChatStreamStore";
 import { readFixture } from "@/test/fixtures";
 import ChatDetailPage from "./page";
 
-vi.mock("next/navigation", () => ({ useParams: () => ({ id: "s1" }) }));
+vi.mock("next/navigation", () => ({
+  useParams: () => ({ id: "s1" }),
+  useRouter: () => ({ push: vi.fn() }),
+}));
 vi.mock("@/components/chat/ChatSidebar", () => ({ default: () => null }));
 vi.mock("@/components/chat/ChatPanel", () => ({
   ChatPanel: ({
@@ -39,6 +44,8 @@ const f6Events: ChatStreamEvent[] = createSseParser()
 beforeEach(() => {
   useChatStreamStore.getState().stop("s1");
   useChatStreamStore.setState({ streams: {}, inFlight: {} });
+  vi.spyOn(messageService, "fetchSessionEscalations").mockResolvedValue([]);
+  vi.spyOn(notifications, "fetchNotifications").mockResolvedValue([]);
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -151,5 +158,63 @@ describe("ChatDetailPage after final", () => {
 
     await act(async () => finish());
     await waitFor(() => expect(panel).toHaveAttribute("data-saving", "false"));
+  });
+});
+
+describe("ChatDetailPage answer actions", () => {
+  it("offers feedback and Hỏi giảng viên on a stored answer of this session", async () => {
+    vi.spyOn(chat, "fetchChatSessionById").mockResolvedValue({ data: session } as never);
+    vi.spyOn(chat, "getMessagesBySession").mockResolvedValue({
+      data: [
+        { _id: "m1", type: "user", content: "hỏi", createdAt: "" },
+        { _id: "m2", type: "assistant", content: "đáp", createdAt: "", status: "not_in_spec" },
+        { _id: "m3", type: "assistant", content: "đáp cũ", createdAt: "" },
+      ],
+    } as never);
+    renderPage();
+    expect(await screen.findAllByRole("button", { name: "Hỏi giảng viên" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Đúng" })).toHaveLength(1);
+    expect(messageService.fetchSessionEscalations).toHaveBeenCalledWith("s1");
+  });
+});
+
+// Students on a phone must find the bell: it may not sit inside a part that is
+// hidden below some width.
+function expectVisibleBell(bell: HTMLElement) {
+  const main = screen.getByRole("main");
+  for (let el: HTMLElement | null = bell; el && el !== main; el = el.parentElement) {
+    expect(el.className).not.toMatch(/(^|\s)(\S+:)?hidden(\s|$)/);
+  }
+}
+
+describe("ChatDetailPage notifications", () => {
+  it("has the bell in the header at every width", async () => {
+    vi.spyOn(chat, "fetchChatSessionById").mockResolvedValue({ data: session } as never);
+    vi.spyOn(chat, "getMessagesBySession").mockResolvedValue({ data: [] } as never);
+    renderPage();
+    const header = within(screen.getByRole("main")).getByRole("heading", { level: 2 }).parentElement!;
+    expectVisibleBell(within(header).getByRole("button", { name: "Thông báo" }));
+  });
+
+  it("announces a spec update of the session's assignment only", async () => {
+    const update = (id: string, assignmentId: string, version: number) => ({
+      id,
+      kind: "spec_updated" as const,
+      assignmentId,
+      createdAt: "2026-12-11T07:00:00.000Z",
+      readAt: null,
+      payload: { documentId: "d", version, changeSummary: null },
+    });
+    vi.mocked(notifications.fetchNotifications).mockResolvedValue([
+      update("n1", "other", 9),
+      update("n2", "a1", 2),
+    ]);
+    vi.spyOn(chat, "fetchChatSessionById").mockResolvedValue({
+      data: { ...session, assignmentId: { _id: "a1", title: "Bài 1", status: "open" } },
+    } as never);
+    vi.spyOn(chat, "getMessagesBySession").mockResolvedValue({ data: [] } as never);
+    renderPage();
+    expect(await screen.findByText("Đề đã cập nhật lên phiên bản 2")).toBeInTheDocument();
+    expect(screen.queryByText("Đề đã cập nhật lên phiên bản 9")).not.toBeInTheDocument();
   });
 });
