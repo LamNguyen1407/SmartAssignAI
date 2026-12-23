@@ -80,7 +80,8 @@ function findEndRecord(data: Buffer): number {
 export function listZip(
   data: Buffer,
   limits: ZipLimits,
-  opts: { unicodeNames?: boolean } = {},
+  // `directories`: trả cả mục thư mục (tên kết thúc bằng `/`).
+  opts: { unicodeNames?: boolean; directories?: boolean } = {},
 ): ZipEntry[] {
   const end = findEndRecord(data);
   const count = data.readUInt16LE(end + 10);
@@ -136,12 +137,22 @@ export function listZip(
       throw new ZipError('zip64');
     }
     if ((unixMode & 0o170000) === 0o120000) throw new ZipError('symlink');
-    if (name.endsWith('/')) continue;
+    const entry: ZipEntry = {
+      name,
+      method,
+      compressedSize,
+      size,
+      localHeaderOffset,
+    };
+    if (name.endsWith('/')) {
+      if (opts.directories) entries.push(entry);
+      continue;
+    }
     if (seen.has(name)) throw new ZipError('duplicate_path');
     seen.add(name);
     total += size;
     if (total > limits.maxUncompressedBytes) throw new ZipError('too_large');
-    entries.push({ name, method, compressedSize, size, localHeaderOffset });
+    entries.push(entry);
   }
   // Còn byte thừa: mục lục có mục không được đếm.
   if (at !== end) throw new ZipError('not_a_zip');

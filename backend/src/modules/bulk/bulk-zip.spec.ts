@@ -84,6 +84,24 @@ describe('readClassZip', () => {
     ]);
   });
 
+  it('names the folders that hold nothing or only hidden files', () => {
+    const zip = makeZip({
+      'sv-01/': '',
+      'sv-01/charging.cpp': 'int a;',
+      'sv-02/': '',
+      'sv-03/.git/config': 'x',
+      'sv-04/src/': '',
+      '.hidden/': '',
+      '__MACOSX/': '',
+    });
+    expect(read(zip).map(show)).toEqual([
+      { label: 'sv-01', files: [[FILE, 'int a;']], skipReason: null },
+      skipped('sv-02', 'no_files'),
+      skipped('sv-03', 'no_files'),
+      skipped('sv-04', 'no_files'),
+    ]);
+  });
+
   it('needs every file of the submission', () => {
     const zip = makeZip({
       'sv-01/a.h': 'h1',

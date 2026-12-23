@@ -58,7 +58,9 @@ function readFolders(
   submitFiles: string[],
   limits: BulkZipLimits,
 ): StudentFolder[] {
-  const folders = groupByFolder(listZip(zip, limits, { unicodeNames: true }));
+  const folders = groupByFolder(
+    listZip(zip, limits, { unicodeNames: true, directories: true }),
+  );
   if (folders.length === 0) {
     throw new BulkZipError(
       'no_student_folders',
@@ -107,11 +109,11 @@ function groupByFolder(entries: ZipEntry[]): [string, ZipEntry[]][] {
   const folders = new Map<string, ZipEntry[]>();
   for (const entry of entries) {
     const parts = entry.name.split('/');
-    if (parts.length < 2 || parts.some((part) => part.startsWith('.'))) {
-      continue;
-    }
+    if (parts.length < 2 || parts[0].startsWith('.')) continue;
     const label = parts[0].normalize('NFC').trim();
     if (!folders.has(label)) folders.set(label, []);
+    // Thư mục rỗng hoặc chỉ có file ẩn vẫn được nêu tên, với lý do `no_files`.
+    if (parts.some((part) => part.startsWith('.'))) continue;
     folders.get(label).push(entry);
   }
   return [...folders].sort(([a], [b]) => (a < b ? -1 : 1));
