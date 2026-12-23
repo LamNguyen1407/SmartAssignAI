@@ -341,6 +341,12 @@ describe('chat indexes', () => {
     );
   });
 
+  it('indexes sessions by assignment', () => {
+    expect(indexKeys(ChatSessionSchema)).toContain(
+      JSON.stringify({ assignmentId: 1 }),
+    );
+  });
+
   it('indexes sessions by user, newest first', () => {
     expect(indexKeys(ChatSessionSchema)).toContain(
       JSON.stringify({ userId: 1, createdAt: -1 }),

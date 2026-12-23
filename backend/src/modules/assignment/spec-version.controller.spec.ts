@@ -1016,6 +1016,19 @@ describe('Spec versions (HTTP)', () => {
       });
     });
 
+    it('keeps the number of a previous version that was deleted', async () => {
+      await bootPair();
+      const diffed = (await finishJob()).body;
+      documentModel.docs.splice(documentModel.docs.indexOf(v1), 1);
+      const { body } = await diff(v2).expect(200);
+      expect(body.state).toBe('ready');
+      expect(body.previous).toEqual({
+        documentId: v1._id,
+        version: F15.result.versionDiff.previousVersion,
+      });
+      expect(body.sections).toEqual(diffed.sections);
+    });
+
     it('answers none for a first version and unavailable without a diff', async () => {
       await bootPair();
       expect((await diff(v1).expect(200)).body).toMatchObject({

@@ -105,6 +105,32 @@ describeMongo('Confirming a new spec version (MongoDB)', (uri) => {
       .map((n: any) => String(n.userId))
       .sort();
 
+  it('shows the stored diff, and lists versions, from real documents', async () => {
+    const list = await loop.call(seed.lecturer, 'GET', specs());
+    expect(list.json.map((v: any) => v.version)).toEqual([3, 2]);
+    const diff = await loop.call(
+      seed.lecturer,
+      'GET',
+      `${specs()}/${next}/diff`,
+    );
+    expect(diff.json).toMatchObject({
+      previous: { documentId: seed.specA, version: 2 },
+      state: 'ready',
+      unchangedCount: 4,
+      changeSummary: { text: 'Nháp', source: 'llm', status: 'draft' },
+    });
+    await confirm('Đổi ví dụ 2.');
+    const seen = await loop.call(
+      seed.student,
+      'GET',
+      `/assignments/${seed.assignmentA}`,
+    );
+    expect(seen.json.currentSpec).toMatchObject({
+      documentId: next,
+      changeSummary: 'Đổi ví dụ 2.',
+    });
+  });
+
   it('tells the whole class once, also when confirms race', async () => {
     await Promise.all([confirm('Đổi ví dụ 2.'), confirm('Đổi ví dụ 2.')]);
     await confirm();

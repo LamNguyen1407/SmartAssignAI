@@ -42,7 +42,10 @@ export class ReportService {
         type: 'assistant',
         status: { $exists: true },
       })
-      .select('status citations feedback')
+      .select(
+        'status citations.kind citations.section citations.sectionNo feedback.rating',
+      )
+      .lean()
       .exec();
     const escalations = await this.escalationModel
       .find({ assignmentId: id })

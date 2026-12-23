@@ -23,7 +23,7 @@ function stateOf(doc: DocumentFile): SpecVersionDiffView['state'] {
     : 'unavailable';
 }
 
-// `previous` là null khi bài chưa có bản trước, hoặc bản trước đã bị xoá.
+// Bản trước đã bị xoá thì lấy số phiên bản từ diff đã lưu; chưa có diff thì `previous` là null.
 export function toSpecVersionDiffView(
   doc: DocumentFile,
   previous: DocumentFile | null,
@@ -31,11 +31,15 @@ export function toSpecVersionDiffView(
   const state = stateOf(doc);
   const diff = state === 'ready' ? doc.versionDiff : null;
   const summary = doc.changeSummary;
+  const previousVersion = previous?.version ?? diff?.previousVersion;
   return {
     documentId: String(doc._id),
     version: doc.version,
-    previous: previous
-      ? { documentId: String(previous._id), version: previous.version }
+    previous: previousVersion
+      ? {
+          documentId: String(doc.previousDocumentId),
+          version: previousVersion,
+        }
       : null,
     state,
     sections: diff?.sections ?? [],

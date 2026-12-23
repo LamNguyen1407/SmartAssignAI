@@ -250,6 +250,7 @@ export class SpecVersionService {
     const find = () =>
       this.fileModel
         .find({ assignmentId: String(assignment._id), kind: 'spec' })
+        .select('-versionDiff') // có thể tới hàng trăm KB, danh sách không dùng
         .sort({ version: -1 })
         .exec();
     let docs = await find();

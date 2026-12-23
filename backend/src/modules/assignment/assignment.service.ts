@@ -184,7 +184,10 @@ export class AssignmentService {
 
   private async currentSpec(assignment: Assignment) {
     if (!assignment.currentSpecId) return null;
-    const file = await this.fileModel.findById(assignment.currentSpecId).exec();
+    const file = await this.fileModel
+      .findById(assignment.currentSpecId)
+      .select('-versionDiff') // có thể tới hàng trăm KB, ở đây không dùng
+      .exec();
     if (!file) return null;
     return {
       documentId: String(file._id),
