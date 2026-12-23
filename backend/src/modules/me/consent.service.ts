@@ -3,10 +3,9 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { User } from 'src/model/schemas/user.schema';
 
-// Phiên bản câu chữ đồng ý hiện hành (F12); chủ repo duyệt câu chữ bản 2 ngày
-// 2026-12-13. Frontend giữ hằng cùng giá trị ở `LLM_CONSENT_VI.version`; M5 thêm
-// ý về đánh giá bài thì tăng cả hai lên 3.
-export const LLM_CONSENT_VERSION = 2;
+// Phiên bản câu chữ đồng ý hiện hành (F12). Bản 3 thêm ý về đánh giá bài; câu chữ
+// chỉ nằm ở `frontend/src/const/llmConsent.ts`, tăng cùng `LLM_CONSENT_VI.version`.
+export const LLM_CONSENT_VERSION = 3;
 
 @Injectable()
 export class ConsentService {

@@ -70,8 +70,8 @@ describe('Consent to send data to the LLM provider (HTTP)', () => {
 
   it('starts with consentedAt null and the current version', async () => {
     const res = await get(fresh).expect(200);
-    expect(res.body).toEqual({ consentedAt: null, version: 2 });
-    expect(LLM_CONSENT_VERSION).toBe(2);
+    expect(res.body).toEqual({ consentedAt: null, version: 3 });
+    expect(LLM_CONSENT_VERSION).toBe(3);
   });
 
   it('POST records consent with an ISO timestamp and the version, answering 200', async () => {
