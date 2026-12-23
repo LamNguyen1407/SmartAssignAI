@@ -238,6 +238,8 @@ Collection, field, index và giá trị dưới đây có trong code M2 nhưng k
 | `step.name` | Thêm `rewrite_query`, `retrieve`, `review_code` | `ai/pipelines/answer/schemas.py:61` |
 | `error.code` của stream | Thêm `retrieval_unavailable` | `ai/pipelines/answer/schemas.py:130` |
 | Mã lỗi 429 của route hỏi đáp | `daily_quota_exceeded` (thân thêm `limit`, `resetAt`), `ip_rate_limited` (kèm header `Retry-After`) | `backend/src/common/api-error.ts:18`, `:19` |
+| Cách đếm dòng của một khối code (sửa sau review toàn nhánh M2, M2-FR-1) | Số dòng của một khối là số dòng khác trống hoặc số câu lệnh, lấy số lớn hơn, để code dồn nhiều câu lệnh vào một dòng không lọt | `classify_block` trong `ai/pipelines/answer/code_guard.py` |
+| Cộng dồn mảnh code trên cả câu trả lời (M2-FR-1) | Khi bật xét vùng xám, các mảnh code C/C++ còn được cộng dồn trên cả câu trả lời: tổng quá ngưỡng thì mọi mảnh được model phụ xét chung một lần, và bị từ chối, lỗi hoặc quá giờ thì mọi mảnh bị thay; vì vậy phần chữ từ mảnh code đầu tiên chỉ hiện ra khi câu trả lời đã xong. Giới hạn đã biết (để M6): code viết từng câu lệnh trong dấu nháy ngược giữa câu văn hay ô bảng không được cộng vào tổng; câu lệnh có chữ giải thích theo sau trên cùng dòng, thẻ `<code>…</code><br>` từng dòng, và phần đuôi không quá 3 dòng sau một khối đã bị từ chối vẫn lọt; danh sách tiếng Việt có mục kết thúc bằng `;` bị coi nhầm là C++ | `CodeGuard` trong `ai/pipelines/answer/code_guard.py` |
 
 ## 7. Hợp đồng
 

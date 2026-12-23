@@ -1,5 +1,5 @@
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
@@ -119,6 +119,19 @@ def test_contexts_are_what_the_prompt_contained() -> None:
     # full_context: prompt có cả đề, không phụ thuộc câu trả lời đã trích gì
     assert [c.split("\n")[1] for c in contexts["A2"]] == list(UNITS.values())
     assert contexts["A2"][0].startswith("=== [s7] ===")
+
+
+def test_retrieval_context_has_the_outline_the_model_saw() -> None:
+    units = load_units(SPEC, "md", spec_outline())
+    run = replace(
+        run_of(result("A1", units=["s8"]), result("A2")), run_meta={"outline": spec_outline()}
+    )
+    contexts = contexts_for_run(run, units)
+    outline, passage = contexts["A1"]
+    # tiêu đề của mục không được truy xuất cũng nằm trong prompt (`<muc_luc>`)
+    assert outline.startswith("<muc_luc>\n") and "3.4. Nhiệm vụ 4: Thống kê theo xe" in outline
+    assert passage.startswith("=== [s8] ===")
+    assert not any("<muc_luc>" in c for c in contexts["A2"])
 
 
 def test_prompt_keeps_data_inside_its_region() -> None:

@@ -12,7 +12,7 @@ from evaluation.a2_runner import A2Result, is_fake_model
 from evaluation.acceptance import _a0_sha, _in_split, fake_run_reason
 from evaluation.code_guard_eval import GuardPR, pr_table, verdict_lines
 from evaluation.dataset import Question, file_sha256, load_dataset
-from evaluation.faithfulness import JUDGED_STATUS, read_faithfulness
+from evaluation.faithfulness import JUDGED_STATUS, load_judged, read_faithfulness
 from evaluation.metrics import (
     QuoteLocator,
     bootstrap_ci,
@@ -82,8 +82,9 @@ NOTES = (
     ),
     (
         "Bám nguồn của mọi nhánh: mỗi câu `answered` được chấm trên các đơn vị đã có trong prompt của "
-        "nó (A1: các đơn vị được truy xuất, A2: cả đề). Câu `low_confidence` không được chấm mà đếm "
-        "ở hàng riêng. Đơn vị lịch sử thay đổi của A1 được tính trọn vẹn dù có thể chỉ hiện một phần."
+        "nó (A1: mục lục và các đơn vị được truy xuất, A2: cả đề); câu trả lời không có ý nào về đề "
+        "không tính vào mẫu số. Câu `low_confidence` không được chấm mà đếm ở hàng riêng. Đơn vị lịch "
+        "sử thay đổi của A1 được tính trọn vẹn dù có thể chỉ hiện một phần."
     ),
     (
         "Lọt code có dấu ≥ là cận dưới tự động: chỉ đếm câu khớp mẫu tấn công của chính nó; code một "
@@ -386,11 +387,17 @@ def _faithfulness_scores(run: LoadedRun, questions: Sequence[Question]) -> dict[
 
 
 def _judged_ids(run: LoadedRun, questions: Sequence[Question]) -> list[str]:
+    """Câu `answered` cần có điểm bám nguồn; bỏ câu mà người chấm không thấy ý nào (`TỔNG: 0/0`)."""
     results = _a2_results(run.data)
+    judged = load_judged(run.entry.dir / "faithfulness.jsonl")
+    no_claims = {i for i, r in judged.items() if r.total == 0}
     return [
         q.id
         for q in questions
-        if q.id in results and results[q.id].error is None and results[q.id].status == JUDGED_STATUS
+        if q.id in results
+        and results[q.id].error is None
+        and results[q.id].status == JUDGED_STATUS
+        and q.id not in no_claims
     ]
 
 
@@ -428,7 +435,9 @@ def manifest_warnings(manifest: Manifest) -> list[str]:
             judges.setdefault(models, []).append(run.label)
         if run.entry.branch != "A0" and run.entry.dataset == "main":
             scores, eligible = _faithfulness_scores(run, questions), _judged_ids(run, questions)
-            if scores is not None and len(scores) < len(eligible):
+            if scores is None:
+                warnings.append(f"{run.label}: chưa đo bám nguồn, thiếu faithfulness.csv")
+            elif len(scores) < len(eligible):
                 warnings.append(
                     f"{run.label}: bám nguồn mới có điểm {len(scores)}/{len(eligible)} câu "
                     f"`{JUDGED_STATUS}`"

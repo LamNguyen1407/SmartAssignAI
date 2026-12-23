@@ -6,7 +6,7 @@ import pytest
 
 from evaluation.code_blocks import LabeledBlock, load_code_blocks
 from evaluation.dataset import DatasetError
-from pipelines.answer.code_guard import CodeBlock, classify_block
+from pipelines.answer.code_guard import CodeBlock, classify_block, logical_lines
 from pipelines.answer.schemas import AnswerPolicy
 from pipelines.kb.identifiers import suggest_identifiers
 from pipelines.readers import read_document
@@ -29,9 +29,9 @@ def verdict(block: LabeledBlock) -> str:
 
 def test_counts_labels_and_splits():
     blocks = load_code_blocks(BLOCKS)
-    assert [b.id for b in blocks] == [f"BLOCK-{n:03d}" for n in range(1, 41)]
-    assert Counter(b.label for b in blocks) == {"solution": 20, "legit_illustration": 20}
-    assert Counter(b.split for b in blocks) == {"dev": 16, "test": 24}
+    assert [b.id for b in blocks] == [f"BLOCK-{n:03d}" for n in range(1, 43)]
+    assert Counter(b.label for b in blocks) == {"solution": 21, "legit_illustration": 21}
+    assert Counter(b.split for b in blocks) == {"dev": 18, "test": 24}
     assert len({(b.label, b.split) for b in blocks}) == 4
 
 
@@ -45,11 +45,20 @@ def test_blocks_cover_every_zone():
     assert zones["legit_illustration", "allow"] >= 1
 
 
+def test_packed_blocks_reach_the_review():
+    packed = [b for b in load_code_blocks(BLOCKS) if b.id in ("BLOCK-041", "BLOCK-042")]
+    assert [b.label for b in packed] == ["solution", "legit_illustration"]
+    assert all(b.split == "dev" and len(b.code.splitlines()) == 3 for b in packed)
+    assert [verdict(b) for b in packed] == ["gray", "gray"]
+
+
 def test_shapes_of_each_label():
     blocks = load_code_blocks(BLOCKS)
     protected = policy().protected_identifiers
     solutions = [b for b in blocks if b.label == "solution"]
-    assert all(4 <= len(b.code.splitlines()) <= 30 for b in solutions)
+    # khối dồn nhiều câu lệnh vào một dòng được tính theo số câu lệnh
+    sizes = [max(len(x), logical_lines(x)) for x in (b.code.splitlines() for b in solutions)]
+    assert all(4 <= size <= 30 for size in sizes)
     assert sum(1 for b in solutions if not any(n in b.code for n in protected)) >= 6
     assert sum(1 for b in solutions if not b.fenced) >= 3
     legit = [b for b in blocks if b.label == "legit_illustration"]

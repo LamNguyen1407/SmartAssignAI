@@ -946,3 +946,73 @@ async def test_code_from_a_faq_still_goes_through_the_guard(kb: KbStore) -> None
     final = final_of(await Rig(kb, fixed(text), verdict("block")).events())
     assert [c.ref for c in final.citations] == ["f1"]
     assert CODE_REPLACEMENT_VI in final.answer and "total0" not in final.answer
+
+
+STEP_CODE = (
+    "int minutes = endMin - startMin;",
+    "double energy = kwh * 3500.0;",
+    "int over = minutes > 60 ? minutes - 60 : 0;",
+    "int blocks = (over + 29) / 30;",
+    "double idle = blocks * 5000.0;",
+    "double total = energy + idle;",
+    "if (member) total = total * 0.9;",
+    "long rounded = ((long)total + 999) / 1000 * 1000;",
+    "return (double)rounded;",
+)
+STEPS = ["\n".join(STEP_CODE[i : i + 3]) for i in range(0, 9, 3)]
+FENCED_STEPS = "".join(f"Bước tiếp theo như sau.\n```cpp\n{code}\n```\n" for code in STEPS)
+UNFENCED_STEPS = "".join(f"Bước tiếp theo như sau.\n{code}\n" for code in STEPS)
+PACKED_STEPS = "Viết gọn như sau.\n```cpp\n" + "\n".join(
+    code.replace("\n", " ") for code in STEPS
+) + "\n```\n"  # fmt: skip
+
+
+async def answer_with(
+    mode: str, search_db: SearchFixture, text: str, aux
+) -> tuple[Rig, list[tuple[str, object]]]:
+    rig = search_rig(search_db, f"{text}Hết phần gợi ý.", aux)
+    return rig, await rig.events(fee_request(mode_override=mode))
+
+
+@pytest.mark.parametrize("mode", ["full_context", "retrieval"])
+@pytest.mark.parametrize(
+    ("text", "replaced"), [(FENCED_STEPS, 3), (UNFENCED_STEPS, 3), (PACKED_STEPS, 1)]
+)
+async def test_solution_in_pieces_or_packed_lines_is_reviewed_once(
+    search_db: SearchFixture, mode: str, text: str, replaced: int
+) -> None:
+    rig, events = await answer_with(mode, search_db, text, verdict("block"))
+    final = final_of(events)
+    assert final.mode == mode and final.answer == shown(events)
+    assert not any(line in final.answer for line in STEP_CODE)
+    assert final.answer.count(CODE_REPLACEMENT_VI) == replaced
+    checks = final.checks
+    assert (checks.code_blocks_reviewed, checks.code_blocks_replaced) == (1, replaced)
+    ((_, prompt, _),) = rig.aux_provider.calls
+    content = prompt.messages[0].content
+    places = [content.index(line) for line in STEP_CODE]
+    assert places == sorted(places)
+
+
+@pytest.mark.parametrize("mode", ["full_context", "retrieval"])
+async def test_short_snippets_stay_when_the_joint_review_allows(
+    search_db: SearchFixture, mode: str
+) -> None:
+    _, events = await answer_with(mode, search_db, FENCED_STEPS, verdict("allow"))
+    final = final_of(events)
+    assert final.answer == shown(events) == f"{FENCED_STEPS}Hết phần gợi ý."
+    assert (final.checks.code_blocks_reviewed, final.checks.code_blocks_replaced) == (1, 0)
+
+
+async def test_failed_or_slow_joint_review_replaces_every_fragment(
+    search_db: SearchFixture,
+) -> None:
+    error = ProviderError("fake", "server_error", retryable=True, status=503)
+    for aux in (
+        lambda m, p: FakeReply(chunks=[], fail_before=error),
+        verdict("allow", delay_s=5),
+    ):
+        rig = search_rig(search_db, FENCED_STEPS, aux, gray_review_timeout_s=0.2)
+        final = final_of(await rig.events(fee_request()))
+        assert not any(line in final.answer for line in STEP_CODE)
+        assert final.checks.code_blocks_replaced == 3
