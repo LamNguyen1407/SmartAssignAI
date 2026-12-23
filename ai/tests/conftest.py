@@ -5,6 +5,7 @@ import uuid
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import replace
 from datetime import UTC
+from typing import TYPE_CHECKING
 
 import pytest
 from pymongo import AsyncMongoClient
@@ -12,6 +13,9 @@ from pymongo.asynchronous.database import AsyncDatabase
 
 from app.settings import Settings, load_settings
 from pipelines.llm.types import Usage
+
+if TYPE_CHECKING:
+    from runner.docker_sandbox import DockerSandbox
 
 BASE_ENV = {
     "AI_SERVICE_TOKEN": "t" * 40,
@@ -112,7 +116,41 @@ async def db(mongo_uri: str) -> AsyncIterator[AsyncDatabase]:
         await client.close()
 
 
+@pytest.fixture(scope="session")
+def live_sandbox() -> Iterator["DockerSandbox"]:
+    # import ở đây để bản chép conftest của test khác không kéo docker-py vào
+    import docker
+
+    from runner.docker_sandbox import DEFAULT_SANDBOX_IMAGE, LABEL_RUNNER, DockerSandbox
+    from runner.sandbox import SandboxUnavailable
+
+    runner_id = "pytest-" + uuid.uuid4().hex[:8]
+    image = os.environ.get("SANDBOX_IMAGE") or DEFAULT_SANDBOX_IMAGE
+    try:
+        sandbox = DockerSandbox.from_env(image=image, runner_id=runner_id)
+        sandbox.ping()
+    except SandboxUnavailable as exc:
+        if os.environ.get("REQUIRE_SANDBOX_TESTS") == "1":
+            pytest.fail(f"REQUIRE_SANDBOX_TESTS=1 nhưng {exc}")
+        pytest.skip(str(exc))
+    yield sandbox
+    leftovers = sandbox.cleanup_leftovers()
+    client = docker.from_env()
+    try:
+        filters = {"label": [f"{LABEL_RUNNER}={runner_id}"]}
+        assert client.containers.list(all=True, filters=filters) == []
+        assert client.volumes.list(filters=filters) == []
+    finally:
+        client.close()
+    assert leftovers == 0, "sandbox để sót container hoặc volume"
+
+
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if os.environ.get("RUN_SANDBOX_TESTS") != "1":
+        no_sandbox = pytest.mark.skip(reason="RUN_SANDBOX_TESTS khác 1")
+        for item in items:
+            if "sandbox" in item.keywords:
+                item.add_marker(no_sandbox)
     if os.environ.get("MONGODB_TEST_URI", "").strip() or _required():
         return
     skip = pytest.mark.skip(reason="MONGODB_TEST_URI chưa đặt")

@@ -10,7 +10,8 @@ class Outcome:
     """Kịch bản của một container chạy lệnh."""
 
     exit_code: int = 0
-    duration_s: float = 0.05
+    duration_s: float = 0.05  # theo `StartedAt`, `FinishedAt` của daemon
+    waited_s: float = 0.0  # theo đồng hồ của `runner` (`FakeDockerClient.monotonic`)
     oom_killed: bool = False
     stdout: Iterable[bytes] = (b"",)
     stderr: Iterable[bytes] = (b"",)
@@ -71,6 +72,7 @@ class FakeContainer(_NoPrune):
     def wait(self, *, timeout: float) -> dict[str, Any]:
         self._call("wait")
         self.client.wait_timeouts.append(timeout)
+        self.client.now += self.outcome.waited_s
         return {"StatusCode": self.outcome.exit_code}
 
     def kill(self) -> None:
@@ -139,7 +141,7 @@ class _Containers(_Collection):
         outcome = self._client.outcomes.pop(0) if is_run else Outcome()
         return self._add(FakeContainer(self._client, image, command, options, outcome))
 
-    def list(self, *, all: bool, filters: dict[str, Any]) -> list[Any]:  # noqa: A002
+    def list(self, *, all: bool, filters: dict[str, Any]) -> list[Any]:
         assert all is True
         self._client.check("containers.list")
         return self._matching(filters)
@@ -179,6 +181,7 @@ class FakeDockerClient(_NoPrune):
         self.outcomes = list(outcomes)
         self.errors = errors or {}
         self.wait_timeouts: list[float] = []
+        self.now = 100.0
         self.containers = _Containers(self)
         self.volumes = _Volumes(self)
         self.images = _Images(self)
@@ -186,6 +189,9 @@ class FakeDockerClient(_NoPrune):
     def check(self, call: str) -> None:
         if call in self.errors:
             raise self.errors[call]
+
+    def monotonic(self) -> float:
+        return self.now
 
     def ping(self) -> bool:
         self.check("ping")

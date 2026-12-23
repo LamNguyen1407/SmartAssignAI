@@ -11,6 +11,7 @@ import uuid
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from datetime import datetime
+from time import monotonic
 from typing import Any, Protocol, Self
 
 import docker
@@ -183,10 +184,12 @@ class DockerSandbox:
                 **_lockdown(limits),
             )
         with _removing(container, "xoá container"), _docker_call("chạy container"):
+            started = monotonic()
             container.start()
             killed = _wait(container, limits.wall_s + self._backstop_s)
+            waited_s = monotonic() - started
             container.reload()
-            return _result(container, limits, killed=killed)
+            return _result(container, limits, killed=killed, waited_s=waited_s)
 
 
 class _DockerWorkspace:
@@ -271,7 +274,9 @@ def _wait(container: Any, timeout_s: float) -> bool:
     return False
 
 
-def _result(container: Any, limits: SandboxLimits, *, killed: bool) -> SandboxResult:
+def _result(
+    container: Any, limits: SandboxLimits, *, killed: bool, waited_s: float
+) -> SandboxResult:
     state = container.attrs["State"]
     exit_code = state["ExitCode"]
     started, finished = (datetime.fromisoformat(state[key]) for key in ("StartedAt", "FinishedAt"))
@@ -279,10 +284,12 @@ def _result(container: Any, limits: SandboxLimits, *, killed: bool) -> SandboxRe
     cap = limits.output_bytes + 1
     stdout = _read_log(container, cap, stdout=True)
     stderr = _read_log(container, cap, stdout=False)
+    # Giờ của daemon có lúc ngắn hơn thật (đo được 0,92 s cho `timeout 1`); `waited_s` thì không
+    # bao giờ ngắn hơn, nên lượt hết giờ không bị đọc nhầm thành mã thoát của chương trình.
     timed_out = killed or (
         exit_code in (_EXIT_TIMEOUT, _EXIT_KILLED)
         and not state["OOMKilled"]
-        and duration_ms >= limits.wall_s * 1000
+        and max(duration_ms / 1000, waited_s) >= limits.wall_s
     )
     return SandboxResult(
         exit_code=exit_code,

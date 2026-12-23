@@ -163,9 +163,8 @@ def test_unknown_cwd_or_stdin_rejected(bad: dict[str, str]) -> None:
 
 def test_bad_workspace_path_rejected() -> None:
     client = FakeDockerClient()
-    with pytest.raises(ValueError):
-        with make(client).workspace({"../x": b""}):
-            pass
+    with pytest.raises(ValueError), make(client).workspace({"../x": b""}):
+        pass
     assert client.volumes.created == []
 
 
@@ -191,10 +190,9 @@ def test_runner_env_never_forwarded(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_stage_tar_layout() -> None:
     client = FakeDockerClient()
-    with pytest.raises(RuntimeError):
-        with make(client).workspace(FILES):
-            [volume] = client.volumes.items
-            raise RuntimeError("test")
+    with pytest.raises(RuntimeError), make(client).workspace(FILES):
+        [volume] = client.volumes.items
+        raise RuntimeError("test")
     [stager] = client.containers.stagers
     assert stager.events == ["put_archive", "remove"]
     assert stager.options["volumes"] == {volume.name: {"bind": "/work", "mode": "rw"}}
@@ -298,3 +296,10 @@ def test_exit_classification(outcome: Outcome, flags: set[str]) -> None:
     assert result.exit_code == outcome.exit_code
     assert result.duration_ms == round(outcome.duration_s * 1000)
     assert len(result.stdout) <= OUTPUT_BYTES and len(result.stderr) <= OUTPUT_BYTES
+
+
+def test_timeout_is_seen_when_daemon_clock_reads_short(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Đo trên Colima: khoảng 1/30 lượt hết giờ có FinishedAt - StartedAt ngắn hơn `wall_s`."""
+    client = FakeDockerClient(Outcome(exit_code=124, duration_s=0.922, waited_s=1.1))
+    monkeypatch.setattr("runner.docker_sandbox.monotonic", client.monotonic)
+    assert run_once(client).timed_out is True
