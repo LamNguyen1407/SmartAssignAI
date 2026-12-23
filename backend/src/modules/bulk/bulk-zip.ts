@@ -69,14 +69,18 @@ function readFolders(
   }
 
   let total = 0;
-  return folders.map(([label, entries], i) => {
+  let students = 0;
+  return folders.map(([label, entries]) => {
     const skip = (skipReason: SkipReason) => ({
       label: shorten(label),
       files: [],
       skipReason,
     });
+    // Thư mục không có file nào không phải bài của ai, nên không chiếm chỗ trong giới hạn.
+    if (entries.some(isFile)) students += 1;
     if ([...label].length > MAX_LABEL_LENGTH) return skip('label_too_long');
-    if (i >= limits.maxStudents) return skip('too_many_students');
+    if (!entries.some(isFile)) return skip('no_files');
+    if (students > limits.maxStudents) return skip('too_many_students');
 
     const wanted = entries.filter((entry) =>
       submitFiles.includes(baseName(entry)),
@@ -102,6 +106,7 @@ function readFolders(
   });
 }
 
+const isFile = (entry: ZipEntry) => !entry.name.endsWith('/');
 const baseName = (entry: ZipEntry) => entry.name.split('/').pop();
 
 // Chỉ gộp khi trùng trọn tên: cắt rồi gộp có thể trộn bài của hai sinh viên.

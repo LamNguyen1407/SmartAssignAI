@@ -418,6 +418,45 @@ describe('POST /assignments/:id/submissions, mode=assessment', () => {
       await submit(CODE_B).expect(200);
     });
 
+    // Một đáp án đổi theo tiến độ là đồng hồ đo thời gian chạy test ẩn (D54).
+    it('answers the same at every step of the last submission', async () => {
+      await boot({}, { maxSubmissions: 2 });
+      await submit(CODE_A).expect(201);
+      reportJob(0, {});
+      await submit(CODE_B).expect(201);
+      const answers = [];
+      for (const fields of [null, running, {}]) {
+        if (fields) reportJob(1, fields);
+        answers.push((await submit(CODE_C).expect(409)).body);
+      }
+      expect(answers[0].code).toBe('assessment_limit_reached');
+      expect(answers).toEqual(Array(3).fill(answers[0]));
+      expect(docs()).toHaveLength(2);
+    });
+
+    it('gives the last submission back when its job failed', async () => {
+      await boot({}, { maxSubmissions: 1 });
+      await submit(CODE_A).expect(201);
+      reportJob(0, failed);
+      await submit(CODE_B).expect(201);
+    });
+
+    it('counts an id written in upper case as the same assignment', async () => {
+      await boot({}, { maxSubmissions: 1 });
+      await submit(CODE_A).expect(201);
+      // MongoDB nhận id viết hoa, model giả thì so từng ký tự.
+      const { findById } = ctx.assignmentModel;
+      const original = findById.getMockImplementation();
+      findById.mockImplementation((id: unknown) =>
+        original(String(id).toLowerCase()),
+      );
+      const id = assignA.toUpperCase();
+      expect(id).not.toBe(assignA);
+      const res = await submit(CODE_B, { id }).expect(409);
+      expect(res.body.code).toBe('assessment_limit_reached');
+      expect((await submit(CODE_A, { id }).expect(200)).body.reused).toBe(true);
+    });
+
     it('counts per student and per assignment', async () => {
       const second = {
         ...assessmentSeed({ _id: newId() }).assignments[0],

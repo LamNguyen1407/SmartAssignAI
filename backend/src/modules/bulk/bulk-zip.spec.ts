@@ -230,6 +230,35 @@ describe('readClassZip', () => {
     expect(codeOf(zip)).toBe('invalid_zip');
   });
 
+  it('gives no place of the class to an empty folder', () => {
+    const zip = makeZip({
+      'sv-00/': '',
+      'sv-01/charging.cpp': 'int a;',
+      'sv-02/.git/config': 'x',
+      'sv-03/src/': '',
+      'sv-04/main.cpp': 'x',
+      'sv-05/charging.cpp': 'int b;',
+      'sv-06/': '',
+    });
+    const reasons = (maxStudents: number) =>
+      read(zip, { maxStudents }).map(({ label, skipReason }) => [
+        label,
+        skipReason,
+      ]);
+    const upTo = (last: string | null) => [
+      ['sv-00', 'no_files'],
+      ['sv-01', null],
+      ['sv-02', 'no_files'],
+      ['sv-03', 'no_files'],
+      ['sv-04', 'no_files'],
+      ['sv-05', last],
+      ['sv-06', 'no_files'],
+    ];
+    // sv-04 có file nên vẫn tính là một sinh viên.
+    expect(reasons(3)).toEqual(upTo(null));
+    expect(reasons(2)).toEqual(upTo('too_many_students'));
+  });
+
   it('answers no_student_folders when every file is at the root', () => {
     expect(codeOf(makeZip({ 'charging.cpp': 'int a;' }))).toBe(
       'no_student_folders',

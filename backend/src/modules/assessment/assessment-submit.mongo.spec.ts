@@ -16,6 +16,7 @@ import { sendJson } from '../../../test/helpers/fake-ai-server';
 import { fakeModel, newId } from '../../../test/helpers/fake-model';
 import { describeMongo, randomDbName } from '../../../test/helpers/mongo-test';
 import { bootSubmissionApp } from '../../../test/helpers/submission-app';
+import { SubmissionService } from '../submission/submission.service';
 
 const SUCCEEDED = readContractJson(
   'ai-contract/job-assessment-mode-succeeded.json',
@@ -95,6 +96,26 @@ describeMongo('Assessment submissions on MongoDB', (uri) => {
       'assessment_in_progress',
     );
     await expectOneOfEach();
+  });
+
+  it('submits again when the parallel winner failed meanwhile', async () => {
+    const service = ctx.app.get(SubmissionService);
+    const store = service.store.bind(service);
+    jest.spyOn(service, 'store').mockImplementationOnce(async (...args) => {
+      await store(...args); // request kia thắng
+      return store(...args).catch(async (error) => {
+        await submissions.updateMany(
+          { uploadedBy: student.userId },
+          { $set: { status: 'failed', dedupeKey: null } },
+        );
+        throw error;
+      });
+    });
+    const { status, body } = await submit('int a;');
+    expect([status, body.reused]).toEqual([201, false]);
+    const docs = await stored();
+    expect(docs.map((doc) => doc.status)).toEqual(['failed', 'queued']);
+    expect(body.id).toBe(String(docs[1]._id));
   });
 
   it('sends the stored request again unchanged', async () => {

@@ -76,8 +76,10 @@ export class AssessmentSubmissionService {
     if (latest?.contentKey === contentKey && latest.status !== 'failed') {
       return this.reuse(latest);
     }
-    if (latest) await this.requireFinished(latest, requestId);
+    // Xét số lần nộp trước: đã hết lượt thì câu trả lời không được đổi theo tiến độ của bài cuối (D54).
+    const finished = !latest || (await this.isFinished(latest, requestId));
     await this.requireBelowLimit(owner);
+    if (!finished) throw inProgress();
 
     // Khoá của "bài kế tiếp sau bài mới nhất": hai lần nộp song song tranh cùng một khoá, kể cả
     // khi khác nội dung, nên không vượt được hai luật ở trên.
@@ -151,15 +153,13 @@ export class AssessmentSubmissionService {
   }
 
   // Trạng thái chỉ đổi khi có người đọc, nên hỏi ai-api trước khi kết luận bài cũ chưa xong.
-  private async requireFinished(
+  private async isFinished(
     latest: Submission,
     requestId: string,
-  ): Promise<void> {
-    if (!(await this.submissions.sync([latest], requestId))) return;
+  ): Promise<boolean> {
+    if (!(await this.submissions.sync([latest], requestId))) return true;
     const fresh = await this.submissionModel.findById(latest._id).exec();
-    const finished =
-      !fresh || fresh.status === 'done' || fresh.status === 'failed';
-    if (!finished) throw inProgress();
+    return !fresh || fresh.status === 'done' || fresh.status === 'failed';
   }
 
   // Bài hỏng không tính: lỗi là của hệ thống.
