@@ -243,7 +243,7 @@ Collection, field, index và giá trị dưới đây có trong code M2 nhưng k
 
 ### 6.6 Bổ sung đã duyệt ở M3 (người điều phối duyệt 2026-12-23 theo uỷ quyền "auto approve" của chủ repo)
 
-Collection, field, index và giá trị dưới đây có trong code M3 nhưng không nằm trong bảng 6.1, 6.2 (hợp đồng K16–K23 của [phụ lục M3](../plans/2026-12-11-m3-contracts.md), quyết định I14, I15 của [chỉ mục M3](../plans/2026-12-11-m3-index.md)). Mọi bổ sung chỉ thêm, không đổi field cũ. Số dòng đo tại commit `c9198ae`.
+Collection, field, index và giá trị dưới đây có trong code M3 nhưng không nằm trong bảng 6.1, 6.2 (hợp đồng K16–K23 của [phụ lục M3](../plans/2026-12-11-m3-contracts.md), quyết định I14, I15 của [chỉ mục M3](../plans/2026-12-11-m3-index.md)). Mọi bổ sung chỉ thêm, không đổi field cũ. Số dòng đo tại commit `23cbe70`.
 
 | Bổ sung | Nội dung | Định nghĩa |
 |---|---|---|
@@ -266,7 +266,9 @@ Collection, field, index và giá trị dưới đây có trong code M3 nhưng k
 | `result` của job nạp | `versionDiff`, `changeSummaryDraft`; cảnh báo `previous_version_not_found`, `version_diff_failed`, `change_summary_failed` | `ai/app/schemas.py:123`, `:124`; `ai/jobs/ingestion.py:122`, `:138`, `:164` |
 | Route `POST /v1/feedback` | Nhận `traceId`, `rating` (đúng/sai), trả `scored`; không nhận chữ của sinh viên | `ai/app/routes/feedback.py:16`; `ai/app/schemas.py:148` |
 | Mã lỗi của NestJS | Mười mã K23, từ `message_not_found` tới `personal_data_found` | `backend/src/common/api-error.ts:21`, `:30` |
-| Index | `notifications {userId, createdAt: -1}`; `escalations {assignmentId, status, createdAt: -1}`, `{sessionId}`; unique `faqentries {assignmentId, seq}`; `faqentries {assignmentId, status}`; unique partial `faqentries {sourceEscalationId}` và `{revisionOf}` (chỉ bản ghi có field đó); `chatsessions {assignmentId}`; `kbdocuments {assignmentId, kind, version}` | `backend/src/model/schemas/notification.schema.ts:44`; `backend/src/model/schemas/escalation.schema.ts:80`, `:81`; `backend/src/model/schemas/faqEntry.schema.ts:81`, `:82`, `:85`, `:92`; `backend/src/model/schemas/chatSession.schema.ts:37`; `ai/pipelines/kb/store.py:123` |
+| Index | `notifications {userId, createdAt: -1}`; sparse `notifications {payload.faq.id}`; `escalations {assignmentId, status, createdAt: -1}`, `{sessionId}`; unique `faqentries {assignmentId, seq}`; `faqentries {assignmentId, status}`; unique partial `faqentries {sourceEscalationId}` và `{revisionOf}` (chỉ bản ghi có field đó); `chatsessions {assignmentId}`; `kbdocuments {assignmentId, kind, version}` | `backend/src/model/schemas/notification.schema.ts:44`, `:46`; `backend/src/model/schemas/escalation.schema.ts:80`, `:81`; `backend/src/model/schemas/faqEntry.schema.ts:81`, `:82`, `:85`, `:92`; `backend/src/model/schemas/chatSession.schema.ts:37`; `ai/pipelines/kb/store.py:123` |
+
+Giảng viên sửa hoặc rút một mục FAQ thì mọi thông báo `escalation_resolved` đang mang mục đó được sửa theo và trở lại chưa đọc: `payload.faq` thành nội dung bản thay, hoặc `null` kèm ghi chú đã rút khi không có bản thay (`backend/src/modules/notification/notification.service.ts:108-120`, gọi từ `backend/src/modules/faq/faq.service.ts:173-186`).
 
 Hai giới hạn đã biết, để lại cho M6 (cách xử lý ở "Giới hạn đã biết" của [runbook M3](../../eval/runbook-m3.md)):
 
