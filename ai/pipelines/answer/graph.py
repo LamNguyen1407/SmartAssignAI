@@ -54,7 +54,7 @@ from pipelines.retrieval.retrieve import (
     retrieval_settings,
     retrieve,
 )
-from pipelines.retrieval.search import ChunkSearch
+from pipelines.retrieval.search import ChunkSearch, SearchUnavailable
 
 logger = logging.getLogger("ai.answer")
 
@@ -153,12 +153,12 @@ def build_answer_graph(deps: AnswerDeps) -> Any:
                 deadline=min(state["deadline"], deps.clock() + settings.rewrite_deadline_s),
                 keep_turns=settings.rewrite_keep_turns,
             )
-            spent = [result.usage] if result.usage.llm_calls else []
-            for usage in spent:
-                handle.generation("rewrite_query", usage.model, usage)
+            # lời gọi lỗi vẫn tính số lần thử, nhưng không có model nào để ghi vào trace
+            if result.usage.model:
+                handle.generation("rewrite_query", result.usage.model, result.usage)
         if result.failure is not None:
             log_event(logger, "rewrite_failed", failure=result.failure)
-        return {"query": result.query, "extra_usage": [*state["extra_usage"], *spent]}
+        return {"query": result.query, "extra_usage": [*state["extra_usage"], result.usage]}
 
     async def retrieve_passages(state: AnswerState) -> AnswerState:
         write = get_stream_writer()
@@ -347,6 +347,18 @@ def _to_usage(event: Any) -> Usage:
     )
 
 
+def _cause_fields(error: RetrievalUnavailable) -> dict[str, object]:
+    """Loại và mã của lỗi gốc; không ghi message vì có thể chứa host hay văn bản."""
+    cause = error.__cause__
+    if isinstance(cause, SearchUnavailable):
+        cause = cause.__cause__
+    return {
+        "causeType": type(cause).__name__ if cause else None,
+        "causeCode": getattr(cause, "code", None),
+        "causeStatus": getattr(cause, "status", None),
+    }
+
+
 def _error_event(error: Exception) -> ErrorEvent:
     if isinstance(error, SpecNotFound):
         return ErrorEvent(
@@ -362,7 +374,13 @@ def _error_event(error: Exception) -> ErrorEvent:
             retryable=True,
         )
     if isinstance(error, RetrievalUnavailable):
-        log_event(logger, "retrieval_unavailable", reason=error.reason, retryable=error.retryable)
+        log_event(
+            logger,
+            "retrieval_unavailable",
+            reason=error.reason,
+            retryable=error.retryable,
+            **_cause_fields(error),
+        )
         return ErrorEvent(
             code="retrieval_unavailable",
             message="Chưa tìm được đoạn đề liên quan, vui lòng thử lại.",

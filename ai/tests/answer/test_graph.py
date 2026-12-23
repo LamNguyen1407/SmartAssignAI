@@ -8,6 +8,7 @@ import anyio
 import pytest
 from answer_fixtures import make_request, sample_doc, sample_pages
 from conftest import RecordingTracer, SearchFixture, make_settings
+from pymongo.errors import OperationFailure
 
 from app.logging import JsonFormatter
 from pipelines.answer.code_guard import CODE_REPLACEMENT_VI
@@ -20,7 +21,7 @@ from pipelines.llm.errors import ProviderError
 from pipelines.llm.factory import LlmClients
 from pipelines.llm.fake import FakeProvider, FakeReply
 from pipelines.llm.types import ModelRoute, Prompt, Usage
-from pipelines.retrieval.search import AtlasChunkSearch, ChunkSearch
+from pipelines.retrieval.search import AtlasChunkSearch, ChunkSearch, SearchUnavailable
 
 pytestmark = [pytest.mark.mongo, pytest.mark.anyio]
 
@@ -465,7 +466,9 @@ async def test_rewrite_failure_still_answers(
     rig = search_rig(search_db, aux=lambda m, p: FakeReply(chunks=[], fail_before=error))
     with caplog.at_level(logging.INFO):
         final = final_of(await rig.events(follow_up_request()))
-    assert final.usage.llm_calls == 1
+    assert len(rig.aux_provider.calls) == 2
+    assert final.usage.llm_calls == 3 and final.usage.model == "fake-1"
+    assert [name for name, _, _ in rig.tracer.traces[0]["generations"]] == ["answer"]
     assert FOLLOW_UP in rig.embedder.inputs[0]
     (line,) = logged(caplog, "rewrite_failed")
     assert line["failure"] == "unavailable"
@@ -478,7 +481,7 @@ async def test_slow_rewrite_is_cut_and_empty_rewrite_is_counted(
     slow = search_rig(search_db, aux=fixed(REWRITTEN, delay_s=1.0), rewrite_deadline_s=0.05)
     empty = search_rig(search_db, aux=lambda m, p: FakeReply(chunks=['""\n']))
     with caplog.at_level(logging.INFO):
-        assert final_of(await slow.events(follow_up_request())).usage.llm_calls == 1
+        assert final_of(await slow.events(follow_up_request())).usage.llm_calls == 2
         assert final_of(await empty.events(follow_up_request())).usage.llm_calls == 2
     assert [line["failure"] for line in logged(caplog, "rewrite_failed")] == ["timeout", "empty"]
 
@@ -520,6 +523,41 @@ async def test_retrieval_unavailable_without_index(
     assert rig.answer_provider.calls == []
     (line,) = logged(caplog, "retrieval_unavailable")
     assert line["reason"] == "index_not_ready"
+    assert (line["causeType"], line["causeCode"], line["causeStatus"]) == (None, None, None)
+
+
+class RejectingEmbedder(RecordingEmbedder):
+    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        raise ProviderError("gemini", "request_rejected", retryable=False, status=400)
+
+
+class FailingSearch(AtlasChunkSearch):
+    async def embedding_model(self, flt) -> str | None:
+        raise SearchUnavailable("search_failed") from OperationFailure("chi-tiet-rieng", 8000)
+
+
+@pytest.mark.parametrize(
+    ("part", "expected"),
+    [
+        ("embedder", ("embedding_failed", "ProviderError", "request_rejected", 400)),
+        ("search", ("search_failed", "OperationFailure", 8000, None)),
+    ],
+)
+async def test_cause_of_retrieval_unavailable_is_logged(
+    search_db: SearchFixture,
+    caplog: pytest.LogCaptureFixture,
+    part: str,
+    expected: tuple[object, ...],
+) -> None:
+    kw: dict[str, object] = {"embedder": RejectingEmbedder()}
+    if part == "search":
+        kw = {"search": FailingSearch(search_db.db["kbchunks"], num_candidates=100)}
+    with caplog.at_level(logging.INFO):
+        await search_rig(search_db, **kw).events(fee_request())
+    (line,) = logged(caplog, "retrieval_unavailable")
+    fields = ("reason", "causeType", "causeCode", "causeStatus")
+    assert tuple(line[name] for name in fields) == expected
+    assert "chi-tiet-rieng" not in json.dumps(line)
 
 
 async def test_chunks_of_another_embedding_model_are_not_retryable(
@@ -550,6 +588,15 @@ async def test_total_deadline_covers_retrieval(search_db: SearchFixture, slow_pa
     assert time.monotonic() - started < 2
     assert events[-1][0] == "error" and "delta" not in names(events)
     assert events[-1][1].code == "deadline_exceeded" and events[-1][1].retryable is True  # type: ignore[attr-defined]
+    assert rig.answer_provider.calls == []
+
+
+async def test_total_deadline_covers_rewrite(search_db: SearchFixture) -> None:
+    rig = search_rig(search_db, aux=fixed(REWRITTEN, delay_s=5), answer_deadline_s=0.3)
+    started = time.monotonic()
+    events = await rig.events(follow_up_request())
+    assert time.monotonic() - started < 2
+    assert events[-1][1].code == "deadline_exceeded" and "delta" not in names(events)  # type: ignore[attr-defined]
     assert rig.answer_provider.calls == []
 
 

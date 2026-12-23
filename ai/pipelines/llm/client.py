@@ -13,6 +13,7 @@ from pipelines.llm.types import (
     Completion,
     DeadlineExceeded,
     GenerationOptions,
+    LlmError,
     LlmProvider,
     LlmUnavailable,
     ModelRoute,
@@ -76,6 +77,9 @@ class LlmClient:
         stream = self.stream(prompt, options, deadline=deadline)
         try:
             text = "".join([chunk async for chunk in stream])
+        except LlmError as error:
+            error.usage = stream.usage
+            raise
         finally:
             await stream.aclose()
         return text, stream.usage

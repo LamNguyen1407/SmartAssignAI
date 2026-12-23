@@ -82,13 +82,19 @@ class LlmProvider(Protocol):
     ) -> AsyncIterator[TextDelta | Completion]: ...
 
 
-class LlmUnavailable(Exception):
+class LlmError(Exception):
+    """Lời gọi LLM không trọn vẹn; `complete` gắn `usage` (số lần thử, token chưa biết nên là 0)."""
+
+    usage: Usage = Usage()
+
+
+class LlmUnavailable(LlmError):
     """Mọi route đều lỗi hoặc bị bỏ trước chữ đầu tiên."""
 
 
-class StreamInterrupted(Exception):
+class StreamInterrupted(LlmError):
     """Nhà cung cấp lỗi sau khi đã có chữ; không chuyển model để khỏi trùng chữ."""
 
 
-class DeadlineExceeded(Exception):
+class DeadlineExceeded(LlmError):
     """Hết ngân sách thời gian của câu."""

@@ -89,10 +89,10 @@ async def rewrite_question(
     )
     try:
         text, usage = await client.complete(prompt, options, deadline=deadline)
-    except DeadlineExceeded:
-        return RewriteResult(original, False, Usage(), "timeout")
-    except (LlmUnavailable, StreamInterrupted):
-        return RewriteResult(original, False, Usage(), "unavailable")
+    except DeadlineExceeded as error:
+        return RewriteResult(original, False, error.usage, "timeout")
+    except (LlmUnavailable, StreamInterrupted) as error:
+        return RewriteResult(original, False, error.usage, "unavailable")
     query = clean_rewrite(text)
     if not query:
         return RewriteResult(original, False, usage, "empty")

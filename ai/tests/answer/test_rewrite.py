@@ -108,16 +108,16 @@ async def test_rewrite_failures_fall_back() -> None:
     error = ProviderError("fake", "server_error", retryable=True, status=503)
 
     down = await rewrite(client_for(FakeReply(chunks=[], fail_before=error)), question=question)
-    assert down == RewriteResult(original, False, Usage(), "unavailable")
+    assert down == RewriteResult(original, False, Usage(llm_calls=4), "unavailable")
 
     cut = FakeReply(chunks=["Phiên ", "95"], fail_after_chunks=1)
     interrupted = await rewrite(client_for(cut), question=question)
-    assert interrupted == RewriteResult(original, False, Usage(), "unavailable")
+    assert interrupted == RewriteResult(original, False, Usage(llm_calls=1), "unavailable")
 
     slow = await rewrite(
         client_for(FakeReply(chunks=["muộn"], delay_s=1.0)), question=question, seconds=0.05
     )
-    assert slow == RewriteResult(original, False, Usage(), "timeout")
+    assert slow == RewriteResult(original, False, Usage(llm_calls=1), "timeout")
 
     empty = await rewrite(client_for(FakeReply(chunks=["\n"])), question=question)
     assert (empty.query, empty.rewritten, empty.failure) == (original, False, "empty")
