@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { getModelToken } from '@nestjs/mongoose';
 import * as request from 'supertest';
+import { ChatSession } from 'src/model/schemas/chatSession.schema';
 import { Course } from 'src/model/schemas/course.schema';
 import { Role } from 'src/model/schemas/user.schema';
 import { authCookie } from '../../../test/helpers/auth';
@@ -15,6 +16,7 @@ import { AssignmentController } from '../assignment/assignment.controller';
 import { AssignmentService } from '../assignment/assignment.service';
 import { SpecVersionService } from '../assignment/spec-version.service';
 import { ConsentService } from '../me/consent.service';
+import { NotificationService } from '../notification/notification.service';
 
 const err = (statusCode: number, code: string) => ({
   statusCode,
@@ -100,6 +102,8 @@ describe('Starter kit (HTTP)', () => {
       kind: 'starter',
       version: 1,
       storageId: expect.any(String),
+      createdAt: expect.any(Date),
+      updatedAt: expect.any(Date),
     });
     expect(ctx.storage.files.get(doc.storageId)).toEqual(goodZip);
     expect(ctx.storage.metadata.get(doc.storageId)).toEqual({
@@ -287,6 +291,8 @@ describe('Starter kit (HTTP)', () => {
           { provide: AssignmentService, useValue: {} },
           { provide: AiClientService, useValue: {} },
           { provide: ConsentService, useValue: {} },
+          { provide: NotificationService, useValue: {} },
+          { provide: getModelToken(ChatSession.name), useValue: {} },
           { provide: getModelToken(Course.name), useValue: {} },
         ],
       },

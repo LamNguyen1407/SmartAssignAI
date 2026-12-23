@@ -124,7 +124,12 @@ async def test_ingestion_job_view_has_null_submission(deps: Deps) -> None:
         assert claimed is not None and await deps.queue.complete(claimed, INGESTION_RESULT)
         body = (await c.get(f"/v1/jobs/{job_id}")).json()
     assert body["submissionId"] is None and body["documentId"] == INGESTION["documentId"]
-    assert body["result"] == INGESTION_RESULT
+    # hai khoá của M3 luôn có mặt, null khi không so phiên bản
+    assert body["result"] == {
+        **INGESTION_RESULT,
+        "versionDiff": None,
+        "changeSummaryDraft": None,
+    }
     IngestionResultView.model_validate(body["result"])
 
 
