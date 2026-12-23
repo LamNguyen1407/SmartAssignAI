@@ -2,10 +2,14 @@ import { randomBytes } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { getConnectionToken } from '@nestjs/mongoose';
 import type { Connection } from 'mongoose';
+import * as request from 'supertest';
+import { listenLocal } from '../test/helpers/auth';
 import { describeMongo, randomDbName } from '../test/helpers/mongo-test';
+import { configureApp } from './app.setup';
 
 const ENV_EXAMPLE = path.join(__dirname, '..', '.env.example');
 
@@ -78,6 +82,37 @@ describeMongo('AppModule without the legacy LLM variables', (uri) => {
       await connection.dropDatabase();
     } finally {
       await moduleRef.close();
+    }
+  });
+
+  it('applies CHAT_IP_LIMIT_PER_MINUTE to the chat stream route, per minute', async () => {
+    process.env.CHAT_IP_LIMIT_PER_MINUTE = '2';
+    const { AppModule } = await import('./app.module');
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+    const app = moduleRef.createNestApplication<NestExpressApplication>();
+    const connection = moduleRef.get<Connection>(getConnectionToken());
+    try {
+      configureApp(app);
+      await listenLocal(app);
+      const ask = () =>
+        request(app.getHttpServer())
+          .post('/chat/sessions/665f00000000000000000001/messages/stream')
+          .send({ question: 'a' });
+      await ask().expect(401);
+      await ask().expect(401);
+      const limited = await ask().expect(429);
+      expect(limited.body.code).toBe('ip_rate_limited');
+      // Giây còn lại của cửa sổ 60 giây: bắt cả nhầm đơn vị `ttl`.
+      const retryAfter = Number(limited.headers['retry-after']);
+      expect(retryAfter).toBeGreaterThan(50);
+      expect(retryAfter).toBeLessThanOrEqual(60);
+    } finally {
+      // Đợi dựng index xong, nếu không index tạo sau khi drop làm database sống lại.
+      await Promise.all(Object.values(connection.models).map((m) => m.init()));
+      await connection.dropDatabase();
+      await app.close();
     }
   });
 });
