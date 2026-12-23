@@ -80,6 +80,57 @@ def test_identifier_rule() -> None:
     assert check(b"// goto_label_x\n", rules).violations == []
 
 
+@pytest.mark.parametrize("word", ["goto", "new", "delete", "size_t", "NULL"])
+def test_banned_word_matches_keywords_and_type_names(word: str) -> None:
+    source = b"void f(){ size_t n; goto end; end: delete new int; p = NULL; }\n// " + word.encode()
+    rules = CheckRules(banned_patterns=[word])
+    assert check(source, rules).violations == [banned(word, 1)]
+
+
+def test_output_inside_macro_body() -> None:
+    result = check(b"#define OUT std::cout\n#define LOG(x) printf(x)\n")
+    assert result.violations == [banned("rule:no_output", 1), banned("rule:no_output", 2)]
+
+
+@pytest.mark.parametrize("unit", [b"[[a", b"#include<"])
+def test_hostile_file_is_reported_and_blocks_build(unit: bytes) -> None:
+    result = check(unit * (LIMIT // len(unit)))
+    assert result.violations == [timed_out("charging.cpp")]
+    assert blocks_build(result) is True
+
+
+def timed_out(name: str) -> RuleViolation:
+    return RuleViolation(code="analysis_timeout", file=name, line=None, detail=name)
+
+
+def test_files_after_the_job_deadline_are_not_analysed() -> None:
+    result = check_rules(
+        {"a.cpp": b"int x;\n"},
+        ["a.cpp"],
+        SAMPLE_RULES,
+        max_file_bytes=LIMIT,
+        deadline=10.0,
+        clock=lambda: 10.0,
+    )
+    assert result.violations == [timed_out("a.cpp")]
+
+
+def test_violations_are_capped_but_blocking_ones_kept() -> None:
+    submitted = {"a.cpp": b"cout;\n" * 500, "c.cpp": b"#include <map>\n"}
+    result = check_rules(submitted, ["a.cpp", "b.cpp", "c.cpp"], SAMPLE_RULES, max_file_bytes=LIMIT)
+    assert len(result.violations) == 100
+    assert [(v.file, v.line) for v in result.violations[:99]] == [
+        ("a.cpp", line) for line in range(1, 100)
+    ]
+    assert (result.violations[99].code, result.violations[99].file) == ("missing_file", "b.cpp")
+    assert blocks_build(result) is True
+
+
+def test_long_detail_is_cut() -> None:
+    [violation] = check(b"#include <" + b"x" * 5000 + b">\n").violations
+    assert violation.detail == "<" + "x" * 199
+
+
 def test_missing_and_too_large() -> None:
     def codes(submitted: dict[str, bytes], oversized: tuple[str, ...] = ()) -> list[RuleViolation]:
         result = check_rules(

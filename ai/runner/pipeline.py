@@ -42,10 +42,12 @@ from runner.sandbox import (
 )
 from runner.sanitizer import leak_check_failed, parse_sanitizer_findings
 
+# `exitcode` trong LSAN_OPTIONS: có rò rỉ.
+_EXIT_LEAK = 23
 # https://github.com/google/sanitizers/wiki/AddressSanitizerLeakSanitizer
 SANITIZER_ENV: Mapping[str, str] = {
     "ASAN_OPTIONS": "detect_leaks=1:abort_on_error=0:allocator_may_return_null=1",
-    "LSAN_OPTIONS": "exitcode=23",
+    "LSAN_OPTIONS": f"exitcode={_EXIT_LEAK}",
     "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=0",
 }
 
@@ -139,15 +141,23 @@ class _MemoryEvidence:
     finished_runs: int = 0
     leak_check_unavailable: bool = False
 
-    def add(self, group_id: str, case_name: str, result: SandboxResult) -> None:
-        self.findings += [
+    def add(
+        self, group_id: str, case_name: str, result: SandboxResult, *, normal_exit: int | None
+    ) -> None:
+        findings = [
             MemoryFinding(code=code, group_id=group_id, case=case_name, summary=summary)
             for code, summary in parse_sanitizer_findings(result.stderr)
         ]
-        if _limit_verdict(result) is None and not _died_by_signal(result):
-            self.finished_runs += 1
-            if leak_check_failed(result.stderr):
-                self.leak_check_unavailable = True
+        self.findings += findings
+        if _limit_verdict(result) is not None or _died_by_signal(result):
+            return
+        check_failed = leak_check_failed(result.stderr)
+        # Mã thoát báo rò rỉ mà mất báo cáo (chương trình đã đóng stderr): chưa kiểm xong.
+        report_lost = result.exit_code == _EXIT_LEAK != normal_exit and not findings
+        if report_lost and not check_failed:
+            return
+        self.finished_runs += 1
+        self.leak_check_unavailable |= check_failed
 
     def result(self, builds: Sequence[_Build], total_cases: int) -> MemoryResult:
         return MemoryResult(
@@ -186,6 +196,8 @@ def run_self_check(
         inp.request.rules,
         max_file_bytes=cfg.max_submit_file_bytes,
         oversized=inp.oversized,
+        deadline=deadline,
+        clock=clock,
     )
     if blocks_build(rules):
         compiled = CompileResult(**dict(_SKIPPED_BUILD), sanitizer=_SKIPPED_BUILD)
@@ -360,7 +372,12 @@ def _run_case(
             limits=session.cfg.sanitizer_limits,
             env=SANITIZER_ENV,
         )
-        evidence.add(snapshot.group_id, case.name, session.run("tests", sanitizer_run))
+        evidence.add(
+            snapshot.group_id,
+            case.name,
+            session.run("tests", sanitizer_run),
+            normal_exit=result.exit_code,
+        )
 
     show = with_details and verdict != "passed"
     return CaseResult(

@@ -624,7 +624,8 @@
             "missing_file",
             "file_too_large",
             "banned_include",
-            "banned_pattern"
+            "banned_pattern",
+            "analysis_timeout"
           ],
           "title": "Code",
           "type": "string"

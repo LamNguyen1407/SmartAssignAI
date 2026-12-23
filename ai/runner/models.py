@@ -16,7 +16,9 @@ from cpp.compile_command import parse_compile_command
 
 SOURCE_SUFFIXES = (".cpp", ".cc", ".cxx", ".h", ".hpp")
 
-ViolationCode = Literal["missing_file", "file_too_large", "banned_include", "banned_pattern"]
+ViolationCode = Literal[
+    "missing_file", "file_too_large", "banned_include", "banned_pattern", "analysis_timeout"
+]
 BuildStatus = Literal["ok", "failed", "time_limit", "memory_limit", "output_limit", "skipped"]
 # Thứ tự ưu tiên khi nhiều điều cùng đúng; `not_run` là case chưa chạy vì cả lượt hết giờ.
 Verdict = Literal[

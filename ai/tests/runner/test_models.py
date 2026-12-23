@@ -100,6 +100,7 @@ def test_constants_match_literals() -> None:
         "file_too_large",
         "banned_include",
         "banned_pattern",
+        "analysis_timeout",
     )
     assert models.BUILD_STATUSES == (
         "ok",

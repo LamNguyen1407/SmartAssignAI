@@ -199,6 +199,19 @@ def test_deadline_stops_group_builds() -> None:
     assert (group.total, group.cases, group.build) == (2, [], None)
 
 
+def test_rules_respect_the_job_deadline() -> None:
+    clock = FakeClock()
+    sandbox = scripted({})
+
+    def slow_start(stage: str) -> None:
+        clock.now += CONFIG.job_timeout_s
+
+    result = run_self_check(make_input(), sandbox, CONFIG, slow_start, clock=clock)
+    assert [item.code for item in result.rules.violations] == ["analysis_timeout"]
+    assert result.tests.groups[0].skipped_reason == "rules_blocked"
+    assert sandbox.staged == []
+
+
 def test_no_starter() -> None:
     sandbox = scripted({})
     run_self_check(make_input(starter={}), sandbox, CONFIG, ignore_progress)

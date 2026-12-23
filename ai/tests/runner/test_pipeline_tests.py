@@ -238,6 +238,26 @@ def test_lsan_fatal_error_is_not_clean() -> None:
     assert (memory.detected, result.summary.memory_clean) == (False, None)
 
 
+def test_leak_exit_code_without_report_is_not_clean() -> None:
+    result, _ = check([io_group(case("a"))], {"g0/a": on_sanitizer(fake_result(23))})
+    memory = result.tests.memory
+    assert (memory.checked, memory.skipped_reason) == (False, "run_incomplete")
+    assert (memory.detected, result.summary.memory_clean) == (False, None)
+
+
+def test_program_that_exits_23_itself_can_be_clean() -> None:
+    own_exit = fake_result(23, stdout=OK_OUTPUT)
+    result, _ = check([io_group(case("a", exit_code=23))], {"g0/a": lambda run: own_exit})
+    assert result.summary.tests_passed == 1
+    assert (result.tests.memory.checked, result.summary.memory_clean) == (True, True)
+
+
+def test_lsan_fatal_error_with_leak_exit_code() -> None:
+    fatal = on_sanitizer(fake_result(23, stderr=LSAN_FATAL))
+    result, _ = check([io_group(case("a"))], {"g0/a": fatal})
+    assert result.tests.memory.skipped_reason == "leak_check_unavailable"
+
+
 def test_all_clean_runs() -> None:
     result, _ = check([io_group(), driver_group()], {})
     memory = result.tests.memory
