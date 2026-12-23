@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from pipelines.answer.prompt import fence_safe
-from pipelines.kb.version_diff import SectionChange, VersionDiff
+from pipelines.kb.version_diff import SectionChange, VersionDiff, shorten
 from pipelines.llm.client import LlmClient
 from pipelines.llm.types import ChatMessage, GenerationOptions, Prompt
 
@@ -56,13 +56,15 @@ def build_change_summary_prompt(diff: VersionDiff, *, old_version: int, new_vers
         lines.append(_heading(section))
         details = _details(section)
         size = sum(len(line) + 1 for line in details)
-        if omitted or size > left:
+        if size > left:
             omitted += 1
             continue
         lines += details
         left -= size
     if omitted:
         lines.append(f"(Đã lược nội dung của {omitted} mục vì quá dài; chỉ nêu tên các mục đó.)")
+    if diff.truncated:
+        lines.append("(Danh sách này chưa đủ: hai bản khác nhau nhiều hơn phần nêu ở trên.)")
     body = fence_safe("\n".join(lines), "khac_biet")
     return Prompt(
         system=(
@@ -88,5 +90,6 @@ async def summarize_changes(
         return None
     prompt = build_change_summary_prompt(diff, old_version=old_version, new_version=new_version)
     text, usage = await client.complete(prompt, options, deadline=deadline)
-    text = text.strip()[:max_chars]
+    text = text.strip()
+    text = shorten(text, max_chars) or text[:max_chars]
     return ChangeSummaryDraft(text=text, model=usage.model) if text else None

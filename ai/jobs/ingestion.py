@@ -104,7 +104,7 @@ def _faq_result(faq: dict) -> ReadResult:
 
 
 async def _compare_with_previous(
-    deps: IngestionDeps, job_id: str, previous_id: str, pages: list[KbPage], version: int
+    deps: IngestionDeps, job_id: str, previous_id: str, pages: list[KbPage], document: KbDocument
 ) -> tuple[dict, list[dict]]:
     """Khác biệt và nháp tóm tắt cho `result`, kèm cảnh báo.
 
@@ -115,13 +115,18 @@ async def _compare_with_previous(
     try:
         previous = await deps.kb.get_document(previous_id)
         old_pages = await deps.kb.load_active_pages(previous_id)
-        if previous is None or not old_pages:
+        same_source = previous is not None and (
+            (previous.assignment_id, previous.kind) == (document.assignment_id, document.kind)
+        )
+        if previous is None or not same_source or not old_pages:
             return found, [{"code": "previous_version_not_found", "count": 1}]
-        # difflib chạy bậc hai: để ngoài event loop như bước đọc tệp (B8)
+        # so từng từ tốn CPU: để ngoài event loop như bước đọc tệp (B8)
         diff = await asyncio.to_thread(
             diff_versions,
             old_pages,
             pages,
+            old_format=previous.format,
+            new_format=document.format,
             limits=settings.reader_limits,
             title_cutoff=settings.diff_title_cutoff,
             max_sections=settings.diff_max_sections,
@@ -139,7 +144,7 @@ async def _compare_with_previous(
             diff,
             deps.summarizer,
             old_version=previous.version,
-            new_version=version,
+            new_version=document.version,
             options=GenerationOptions(
                 max_output_tokens=1024,
                 temperature=settings.llm_temperature,
@@ -280,7 +285,7 @@ async def run_ingestion(claimed: ClaimedJob, deps: IngestionDeps) -> None:
         if previous_id is not None:
             await beat("comparing")
             compared, more_warnings = await _compare_with_previous(
-                deps, job.job_id, previous_id, pages, body["version"]
+                deps, job.job_id, previous_id, pages, document
             )
             warnings += more_warnings
 

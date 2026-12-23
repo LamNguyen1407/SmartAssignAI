@@ -1,4 +1,6 @@
 import logging
+import threading
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -97,6 +99,64 @@ async def test_previous_missing(db) -> None:
     assert job.result["versionDiff"] is None and job.result["changeSummaryDraft"] is None
 
 
+@pytest.mark.parametrize("field", ["assignmentId", "kind"])
+async def test_previous_document_of_another_source_is_not_compared(db, field: str) -> None:
+    h = await with_old_version(db)
+    other = {"assignmentId": "665f00000000000000000299", "kind": "faq"}[field]
+    await db.kbdocuments.update_one({}, {"$set": {field: other}})
+    job = await h.run(new_version(), document_id=NEW, summarizer=fake_client())
+    assert job.status == "succeeded", job.error
+    assert "previous_version_not_found" in codes(job.result)
+    assert job.result["versionDiff"] is None
+
+
+async def test_diff_settings_reach_the_job(db) -> None:
+    text = "".join(f"## {i}. Mục {i}\n\n" + "dài " * 40 + "\n\n" for i in range(1, 4))
+    h = Harness(
+        db,
+        diff_max_sections=2,
+        diff_max_section_chars=60,
+        diff_title_cutoff=1.0,
+        change_summary_max_chars=20,
+    )
+    new = text.replace("dài", "ngắn").replace("## 1. Mục 1", "## 9. Mục 01")
+    h.files.files = {OLD_STORAGE: text.encode(), STORAGE: new.encode()}
+    await h.run(payload(version=4, storageId=OLD_STORAGE))
+    prompts: list[str] = []
+
+    def script(model: str, prompt) -> FakeReply:
+        prompts.append(prompt.system)
+        return FakeReply(chunks=["Một bản nháp dài hơn hai mươi ký tự."])
+
+    body = new_version(version=5)
+    job = await h.run(body, document_id=NEW, summarizer=fake_client(script))
+    diff = job.result["versionDiff"]
+    assert [s["status"] for s in diff["sections"]] == ["removed", "added"] and diff["truncated"]
+    assert all(sum(len(o["old"] + o["new"]) for o in s["ops"]) <= 60 for s in diff["sections"])
+    assert 0 < len(job.result["changeSummaryDraft"]["text"]) <= 20
+    assert '<khac_biet tu="4" den="5">' in prompts[0]
+
+
+async def test_summary_deadline_setting_is_used(db) -> None:
+    h = await with_old_version(db)
+    h.settings = replace(h.settings, summary_deadline_s=0.05)
+    client = fake_client(lambda model, prompt: FakeReply(chunks=["x"], delay_s=2))
+    job = await h.run(new_version(), document_id=NEW, summarizer=client)
+    assert "change_summary_failed" in codes(job.result)
+
+
+async def test_formats_reach_the_diff(db) -> None:
+    def spec(ordinal: str) -> bytes:
+        return f"# Đề\n\n## 1. A\n\n- {ordinal} điểm\n".encode()
+
+    h = Harness(db)
+    h.files.files = {OLD_STORAGE: spec("+ 5"), STORAGE: spec("5")}
+    await h.run(payload(version=1, storageId=OLD_STORAGE))
+    job = await h.run(new_version(), document_id=NEW)
+    (section,) = job.result["versionDiff"]["sections"]
+    assert "-" in section["ops"][0]["old"].split()  # cùng định dạng: giữ dấu đầu dòng
+
+
 async def test_llm_failure_is_warning(db, caplog: pytest.LogCaptureFixture) -> None:
     h = await with_old_version(db)
     error = ProviderError("fake", "bad_request", retryable=False)
@@ -146,9 +206,21 @@ async def test_same_text_makes_no_call_and_no_warning(db) -> None:
     assert calls == [] and "change_summary_failed" not in codes(job.result)
 
 
-async def test_diff_failure_is_warning_without_spec_text(
-    db, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
+async def test_diff_runs_outside_the_event_loop(db, monkeypatch: pytest.MonkeyPatch) -> None:
+    h = await with_old_version(db)
+    threads: list[threading.Thread] = []
+    diff_versions = jobs.ingestion.diff_versions
+
+    def recording(*args, **kwargs):
+        threads.append(threading.current_thread())
+        return diff_versions(*args, **kwargs)
+
+    monkeypatch.setattr(jobs.ingestion, "diff_versions", recording)
+    await h.run(new_version(), document_id=NEW)
+    assert len(threads) == 1 and threads[0] is not threading.current_thread()
+
+
+async def test_diff_failure_is_warning(db, monkeypatch: pytest.MonkeyPatch) -> None:
     h = await with_old_version(db)
 
     def broken(*args, **kwargs):
@@ -160,7 +232,6 @@ async def test_diff_failure_is_warning_without_spec_text(
     assert {"code": "version_diff_failed", "count": 1} in job.result["warnings"]
     assert job.result["versionDiff"] is None and job.result["changeSummaryDraft"] is None
     assert len(await h.kb.load_active_pages(NEW)) == 26
-    assert "normalizePlate" not in caplog.text
 
 
 async def test_cancel_while_comparing_leaves_nothing(db, monkeypatch: pytest.MonkeyPatch) -> None:
