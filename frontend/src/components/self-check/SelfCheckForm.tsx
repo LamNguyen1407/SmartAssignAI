@@ -13,6 +13,7 @@ import type { CheckConfigView, CheckRules } from "@/interface/checkConfig.interf
 import type { SubmissionView } from "@/interface/submission.interface";
 import { API_ERROR_MESSAGES, getErrorMessage } from "@/lib/api-error";
 import { submitErrorMessage, validateSubmitFiles } from "@/lib/self-check-files";
+import { checkConfigKeys } from "@/services/checkConfig.keys";
 import { selfCheckQuotaQueryOptions, submissionKeys } from "@/services/submission.keys";
 import { submitSelfCheck } from "@/services/submission.service";
 
@@ -87,11 +88,14 @@ function ReadyForm({ assignmentId, config, onSubmitted }: SelfCheckFormProps) {
 
   const submit = useMutation({
     mutationFn: (chosen: File[]) => submitSelfCheck(assignmentId, chosen),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: submissionKeys.list(assignmentId) });
+    // The lecturer may have changed the required files since the page loaded.
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: checkConfigKeys.detail(assignmentId) });
     },
+    // The list too: after a timeout the submission may exist.
     onSettled: () => {
       busy.current = false;
+      void queryClient.invalidateQueries({ queryKey: submissionKeys.list(assignmentId) });
       void queryClient.invalidateQueries({ queryKey: submissionKeys.quota() });
     },
   });

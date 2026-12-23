@@ -1,5 +1,5 @@
-import { AxiosError, AxiosHeaders } from "axios";
 import { describe, expect, it } from "vitest";
+import { axiosError } from "@/test/axios-error";
 import { API_ERROR_MESSAGES } from "./api-error";
 import {
   SUBMIT_FILE_MAX_BYTES,
@@ -9,16 +9,6 @@ import {
 
 function file(name: string, size = 1): File {
   return new File([new Uint8Array(size)], name);
-}
-
-function axiosError(status: number, data: unknown): AxiosError {
-  return new AxiosError("Request failed", "ERR_BAD_REQUEST", undefined, undefined, {
-    status,
-    statusText: "",
-    data,
-    headers: {},
-    config: { headers: new AxiosHeaders() },
-  });
 }
 
 describe("validateSubmitFiles", () => {

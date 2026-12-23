@@ -1,13 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { AxiosError, AxiosHeaders } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CheckConfigView } from "@/interface/checkConfig.interface";
 import type { QuotaStatus, SubmissionView } from "@/interface/submission.interface";
 import { API_ERROR_MESSAGES } from "@/lib/api-error";
+import { checkConfigKeys } from "@/services/checkConfig.keys";
 import { submissionKeys } from "@/services/submission.keys";
 import * as service from "@/services/submission.service";
+import { axiosError } from "@/test/axios-error";
 import { readJsonFixture } from "@/test/fixtures";
 import { SelfCheckForm } from "./SelfCheckForm";
 
@@ -17,16 +18,6 @@ const file = new File(["int f();"], "charging.cpp");
 
 function quota(over: Partial<QuotaStatus> = {}): QuotaStatus {
   return { used: 3, limit: 10, remaining: 7, resetAt: "2026-12-11T17:00:00.000Z", ...over };
-}
-
-function axiosError(status: number, data: unknown): AxiosError {
-  return new AxiosError("Request failed", "ERR_BAD_REQUEST", undefined, undefined, {
-    status,
-    statusText: "",
-    data,
-    headers: {},
-    config: { headers: new AxiosHeaders() },
-  });
 }
 
 beforeEach(() => {
@@ -138,6 +129,19 @@ describe("SelfCheckForm", () => {
     );
     await waitFor(() => expect(service.fetchSelfCheckQuota).toHaveBeenCalledTimes(2));
     expect(onSubmitted).not.toHaveBeenCalled();
+  });
+
+  it("reads the configuration and the history again after a failed submit", async () => {
+    vi.spyOn(service, "submitSelfCheck").mockRejectedValue(
+      axiosError(400, { statusCode: 400, code: "missing_files" }),
+    );
+    const { client } = renderForm();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    await userEvent.upload(input(), file);
+    await userEvent.click(button());
+    await screen.findByRole("alert");
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: checkConfigKeys.detail("a1") });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: submissionKeys.list("a1") });
   });
 
   it("explains a 413 with the 256 KB limit", async () => {
