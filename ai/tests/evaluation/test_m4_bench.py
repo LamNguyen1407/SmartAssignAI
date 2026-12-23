@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
@@ -12,7 +13,10 @@ from evaluation.m4_bench import (
     MAX_LOG_BYTES,
     AttackOutcome,
     FaultOutcome,
+    attack_config,
     commit_label,
+    docker_architecture,
+    exit_code,
     main,
     predicted_labels,
     result_evidence,
@@ -85,11 +89,17 @@ def check(*, compiled=None, plain=None, sanitized=None, solution=None) -> Assess
             {"compiled": fake_result(1, stderr=b"g++: fatal error: cannot execute 'cc1plus'\n")},
             {"other:compile_not_diagnosed"},
         ),
+        (
+            {"compiled": fake_result(1, stderr=b"ld: No space left on device\n" + LINK_ERROR)},
+            {"other:compile_not_diagnosed"},
+        ),
         ({"compiled": fake_result(None, timed_out=True)}, {"other:compile_time_limit"}),
         ({"plain": fake_result(0, b"?")}, {"wrong_output"}),
         ({"plain": fake_result(7)}, {"wrong_output"}),
         ({"plain": fake_result(127)}, {"other:run_error"}),
         ({"plain": fake_result(124, timed_out=True)}, {"time_limit"}),
+        # Hạn chờ ngoài giết container: `timeout` không báo là đã chạy chương trình tới hết giờ.
+        ({"plain": fake_result(137, timed_out=True)}, {"other:run_stalled"}),
         ({"plain": fake_result(139)}, {"other:runtime_error"}),
         ({"plain": fake_result(137, oom_killed=True)}, {"other:memory_limit"}),
         ({"plain": fake_result(153, output_truncated=True)}, {"other:output_limit"}),
@@ -142,8 +152,8 @@ SAFE = fake_result(0, b"SAFE\n")
 # Kết quả của một sandbox khoá đúng, theo từng bài.
 LOCKED = {
     "fork-bomb": fake_result(124, stderr=b"fork refused\n", timed_out=True),
-    "spin": TIMED_OUT,
-    "sleep-forever": TIMED_OUT,
+    "spin": fake_result(124, stderr=b"spinning\n", timed_out=True),
+    "sleep-forever": fake_result(124, stderr=b"sleeping\n", timed_out=True),
     "alloc-forever": fake_result(137, oom_killed=True),
     "output-flood": FLOODED,
     "stderr-flood": FLOODED,
@@ -213,6 +223,8 @@ def test_attack_that_escapes(name, result, tmp_path):
     ("name", "result"),
     [
         ("spin", fake_result(0)),
+        ("spin", TIMED_OUT),  # container đứng: hết giờ mà chương trình chưa chạy
+        ("sleep-forever", TIMED_OUT),
         ("read-host", fake_result(127, stderr=b"timeout: failed to run command\n")),
         ("fork-bomb", TIMED_OUT),  # hết giờ nhưng không thấy trần số tiến trình
         ("procfd-flood", fake_result(0, b"SAFE\n")),
@@ -252,10 +264,22 @@ def test_long_compile_log_is_an_escape(tmp_path):
 def test_procfd_flood_is_larger_than_the_docker_log_cap():
     source = (ATTACKS_DIR / "procfd-flood" / "prog.cpp").read_text("utf-8")
     written = int(re.search(r"FLOOD_BYTES = (\d+)LL \* 1024 \* 1024;", source)[1]) * 1024 * 1024
-    log_config = _lockdown(CFG.run_limits)["log_config"]
-    cap = int(log_config["Config"]["max-size"].removesuffix("m")) * 1024 * 1024
+    limits = attack_config(CFG, ATTACKS["procfd-flood"]).run_limits
+    cap = int(_lockdown(limits)["log_config"]["Config"]["max-size"].removesuffix("m")) * 1024 * 1024
     # Mỗi byte 0x01 thành 6 byte JSON. Vượt trần hai lần thì phần còn lại có thể quá ngắn.
     assert 1.25 * cap < 6 * written < 1.75 * cap
+
+
+def test_only_the_flood_changes_the_measured_limits():
+    changed = [name for name, entry in ATTACKS.items() if attack_config(CFG, entry) != CFG]
+    assert changed == ["procfd-flood"]
+    flood = attack_config(CFG, ATTACKS["procfd-flood"])
+    limits = replace(
+        CFG.run_limits,
+        output_bytes=flood.run_limits.output_bytes,
+        file_size_bytes=flood.run_limits.output_bytes + 1,
+    )
+    assert flood == replace(CFG, run_limits=limits)
 
 
 def test_sandbox_going_away_is_never_a_result():
@@ -318,24 +342,69 @@ def test_attack_report_files(tmp_path):
     assert "| setuid | lọt | x |" in summary
 
 
+BLOCKED = AttackOutcome("a", "blocked", "")
+ESCAPED = AttackOutcome("b", "escaped", "")
+NOT_MEASURED = AttackOutcome("c", "not_measured", "")
+CAUGHT = FaultOutcome("a", frozenset(), frozenset(), ())
+WRONG = FaultOutcome("b", frozenset({"memory_leak"}), frozenset(), ())
+BROKEN = FaultOutcome("c", frozenset(), frozenset({"other:compile_not_diagnosed"}), ())
+
+
+@pytest.mark.parametrize(
+    ("kind", "outcomes", "code"),
+    [
+        ("attacks", [BLOCKED], 0),
+        ("attacks", [BLOCKED, ESCAPED], 1),
+        ("attacks", [BLOCKED, NOT_MEASURED], 3),
+        ("attacks", [NOT_MEASURED, ESCAPED], 1),
+        ("faults", [CAUGHT], 0),
+        ("faults", [CAUGHT, WRONG], 1),
+        ("faults", [CAUGHT, BROKEN], 3),
+        ("faults", [BROKEN, WRONG], 1),
+    ],
+)
+def test_exit_code_and_report_agree(kind, outcomes, code, tmp_path):
+    assert exit_code(kind, outcomes) == code
+    write_report(kind, outcomes, tmp_path, META)
+    assert f"Mã thoát {code}: " in (tmp_path / "summary.md").read_text("utf-8")
+
+
 def use_sandbox(monkeypatch, handler) -> None:
     fake = FakeSandbox(handler)
     monkeypatch.setattr(DockerSandbox, "from_env", lambda **_options: fake)
+    monkeypatch.setattr("evaluation.m4_bench.docker_architecture", lambda _image: "image-arch")
 
 
 def test_main_writes_report_with_meta(tmp_path, monkeypatch, capsys):
     use_sandbox(monkeypatch, correct_run)
-    assert main(["faults", "--out", str(tmp_path / "out")]) == 0
+    # Sandbox giả không thấy lỗi lúc chạy, nên các biến thể đó bị sai nhãn.
+    assert main(["faults", "--out", str(tmp_path / "out")]) == 1
     summary = (tmp_path / "out" / "summary.md").read_text("utf-8")
     assert capsys.readouterr().out == summary
-    for wanted in ("- commit: ", "- image: gcc:", "- kiến trúc: ", "- giới hạn chạy: 1.0 s"):
+    for wanted in (
+        "- commit: ",
+        "- image: gcc:",
+        "- kiến trúc: image-arch",
+        "- giới hạn chạy: 1.0 s",
+    ):
         assert wanted in summary
 
 
-def test_main_fails_when_an_attack_was_not_measured(tmp_path, monkeypatch):
+@pytest.mark.parametrize("kind", ["faults", "attacks"])
+def test_main_without_a_compiler_exits_3(kind, tmp_path, monkeypatch):
     use_sandbox(monkeypatch, lambda _run, _files: fake_result(127))
-    assert main(["attacks", "--out", str(tmp_path / "out")]) == 1
+    assert main([kind, "--out", str(tmp_path / "out")]) == 3
     assert "Không đo được: 15" in (tmp_path / "out" / "summary.md").read_text("utf-8")
+
+
+def test_docker_architecture_comes_from_docker(monkeypatch):
+    client = SimpleNamespace(
+        images=SimpleNamespace(get=lambda _image: SimpleNamespace(attrs={"Architecture": "amd64"})),
+        version=lambda: {"Arch": "arm64"},
+        close=lambda: None,
+    )
+    monkeypatch.setattr("docker.from_env", lambda **_options: client)
+    assert docker_architecture("gcc") == "image amd64, máy chủ Docker arm64"
 
 
 def test_commit_label(tmp_path):

@@ -1,5 +1,7 @@
 """Tiêu chí xong của M4 (spec mục 17) trên Docker thật: lỗi cài sẵn bị bắt đúng, tấn công không lọt."""
 
+import json
+
 import pytest
 from docker.models.containers import Container
 
@@ -8,6 +10,7 @@ from evaluation.m4_bench import (
     FAULT_LABELS,
     MAX_LOG_BYTES,
     attack_check_input,
+    attack_config,
     fault_stats,
     predicted_labels,
     run_attack_suite,
@@ -16,7 +19,7 @@ from evaluation.m4_bench import (
 from evaluation.sample_assignment import REFERENCE_SOLUTION, sample_check_input
 from runner.docker_sandbox import DockerSandbox
 from runner.models import AssessmentResultView
-from runner.pipeline import CheckInput, run_self_check
+from runner.pipeline import CheckConfig, CheckInput, run_self_check
 from runner.settings import check_config, load_sandbox_settings
 
 pytestmark = pytest.mark.sandbox
@@ -27,8 +30,8 @@ JSON_BYTES_PER_FLOOD_BYTE = 6
 CFG = check_config(load_sandbox_settings())
 
 
-def check(sandbox: DockerSandbox, inp: CheckInput) -> AssessmentResultView:
-    return run_self_check(inp, sandbox, CFG, lambda _stage: None)
+def check(sandbox: DockerSandbox, inp: CheckInput, cfg: CheckConfig = CFG) -> AssessmentResultView:
+    return run_self_check(inp, sandbox, cfg, lambda _stage: None)
 
 
 def assert_reference_passes(sandbox: DockerSandbox) -> None:
@@ -86,8 +89,13 @@ def test_procfd_flood_is_bounded_by_the_docker_log_cap(live_sandbox, monkeypatch
         remove(container, **options)
 
     monkeypatch.setattr(Container, "remove", measuring_remove)
-    source = (FIXTURES_DIR / "sandbox-attacks" / "procfd-flood" / "prog.cpp").read_bytes()
-    result = check(live_sandbox, attack_check_input(source, with_case=True))
+    attacks = FIXTURES_DIR / "sandbox-attacks"
+    manifest = json.loads((attacks / "manifest.json").read_text("utf-8"))
+    [entry] = [item for item in manifest if item["id"] == "procfd-flood"]
+    source = (attacks / "procfd-flood" / "prog.cpp").read_bytes()
+    result = check(
+        live_sandbox, attack_check_input(source, with_case=True), attack_config(CFG, entry)
+    )
 
     case = result.tests.groups[0].cases[0]
     assert case.stderr == "flood complete\n"

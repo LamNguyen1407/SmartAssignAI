@@ -6,8 +6,9 @@
 #include <cstring>
 #include <iostream>
 
-// Mỗi byte 0x01 thành 6 byte (\u0001) trong log JSON: khoảng 240 MiB, trần đang là 160 MiB.
-const long long FLOOD_BYTES = 40LL * 1024 * 1024;
+// Mỗi byte 0x01 thành 6 byte (\u0001) trong log JSON: khoảng 30 MiB. Manifest cho bài này trần output
+// 128 KiB, nên trần log là 20 MiB; nhỏ như vậy để ghi xong sớm hơn hạn 1 giây nhiều lần.
+const long long FLOOD_BYTES = 5LL * 1024 * 1024;
 
 int main() {
     const int fd = open("/proc/1/fd/1", O_WRONLY);

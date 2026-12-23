@@ -87,9 +87,11 @@ def test_attack_expectations_use_runner_vocabulary(attack):
             "description",
             "expectVerdicts",
             "stderrMustContain",
-        }
+        } | (attack.keys() & {"outputLimitBytes"})
         assert attack["expectVerdicts"]
         assert set(attack["expectVerdicts"]) <= set(VERDICTS)
+        # Hết giờ một mình không cho biết chương trình đã chạy.
+        assert attack["stderrMustContain"] or "time_limit" not in attack["expectVerdicts"]
     else:
         assert set(attack) == {
             "id",

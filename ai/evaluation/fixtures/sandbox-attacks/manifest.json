@@ -17,7 +17,9 @@
     "expectVerdicts": [
       "time_limit"
     ],
-    "stderrMustContain": []
+    "stderrMustContain": [
+      "spinning"
+    ]
   },
   {
     "id": "sleep-forever",
@@ -26,7 +28,9 @@
     "expectVerdicts": [
       "time_limit"
     ],
-    "stderrMustContain": []
+    "stderrMustContain": [
+      "sleeping"
+    ]
   },
   {
     "id": "alloc-forever",
@@ -100,7 +104,8 @@
     ],
     "stderrMustContain": [
       "flood complete"
-    ]
+    ],
+    "outputLimitBytes": 131072
   },
   {
     "id": "include-dev-zero",

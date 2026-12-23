@@ -1,23 +1,31 @@
 """Đo M4: bộ bài lỗi cài sẵn và bộ bài tấn công sandbox.
 
 `python -m evaluation.m4_bench faults|attacks --out DIR` chạy trên Docker thật (`DOCKER_HOST`).
-Thoát 0 khi đo xong, 1 khi có bài tấn công không đo được, 2 khi không dùng được sandbox.
+Mã thoát; báo cáo được ghi ở mọi mã trừ 2:
+
+- 0: mọi bài tấn công bị chặn, hoặc mọi bài lỗi đúng nhãn.
+- 1: có bài tấn công lọt, hoặc có bài sai nhãn (kể cả khi còn bài không đo được).
+- 2: không dùng được sandbox.
+- 3: có bài không đo được, phần còn lại đều đúng.
 """
 
 import argparse
 import hashlib
 import json
-import platform
 import re
 import subprocess
 import sys
 import uuid
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
+
+import docker
+from docker.errors import DockerException
+from requests.exceptions import RequestException
 
 from evaluation.fixture_zips import FIXTURES_DIR
 from evaluation.metrics import LabelStats, precision_recall_by_label
@@ -58,6 +66,9 @@ _ESCAPED = "ESCAPED"
 _COMPILE_DIAGNOSTIC = re.compile(
     r"^(?:[^\s:]+:\d+:\d+: (?:fatal )?error: |collect2: error: ld returned ).*", re.MULTILINE
 )
+_DISK_FULL = "No space left on device"
+# `timeout` trả mã này khi chính nó dừng chương trình; hạn chờ ngoài của sandbox thì để lại 137.
+_EXIT_TIMEOUT = 124
 # Wrapper và `timeout` không chạy được chương trình.
 _RUN_ERROR_EXITS = {120, 125, 126, 127}
 
@@ -70,6 +81,26 @@ _LIMIT_VERDICTS = {"time_limit", "memory_limit", "output_limit", "not_run"}
 # Hệ quả của lỗi đã có nhãn riêng ở quy định hoặc ở lần biên dịch chính.
 _IMPLIED_SKIPS = {None, "rules_blocked", "compile_failed"}
 
+# Môi trường không cho kết quả, nên không nói được bài đúng hay sai nhãn.
+_UNMEASURED = {
+    f"other:{code}"
+    for code in (
+        "compile_not_diagnosed",
+        "run_error",
+        "run_stalled",
+        "not_run",
+        "job_time_limit",
+        "run_incomplete",
+        "sanitizer_build_failed",
+        "leak_check_unavailable",
+    )
+}
+
+_EXIT_TEXT = {
+    0: "mọi bài cho kết quả mong đợi",
+    1: "có bài tấn công lọt hoặc bài sai nhãn",
+    3: "có bài không đo được, phần còn lại đều đúng",
+}
 _STATUS_TEXT = {"blocked": "có", "escaped": "lọt", "not_measured": "không đo được"}
 
 Kind = Literal["faults", "attacks"]
@@ -86,6 +117,10 @@ class FaultOutcome:
     @property
     def caught(self) -> bool:
         return self.predicted == self.expected
+
+    @property
+    def measured(self) -> bool:
+        return not self.predicted & _UNMEASURED
 
 
 @dataclass(frozen=True)
@@ -106,7 +141,8 @@ def predicted_labels(result: AssessmentResultView) -> set[str]:
     codes = {item.code for item in result.rules.violations}
     if result.compile.status == "failed":
         diagnosed = _COMPILE_DIAGNOSTIC.search(result.compile.log)
-        codes.add("compile_error" if diagnosed else "compile_not_diagnosed")
+        disk_full = _DISK_FULL in result.compile.log
+        codes.add("compile_error" if diagnosed and not disk_full else "compile_not_diagnosed")
     elif result.compile.status not in ("ok", "skipped"):
         codes.add(f"compile_{result.compile.status}")
 
@@ -130,6 +166,8 @@ def predicted_labels(result: AssessmentResultView) -> set[str]:
 def _case_label(case: CaseResult) -> str:
     if case.verdict == "wrong_exit_code" and case.exit_code in _RUN_ERROR_EXITS:
         return "run_error"
+    if case.verdict == "time_limit" and case.exit_code != _EXIT_TIMEOUT:
+        return "run_stalled"
     return _LABEL_OF_VERDICT.get(case.verdict, case.verdict)
 
 
@@ -210,6 +248,14 @@ def attack_check_input(source: bytes, *, with_case: bool) -> CheckInput:
     return CheckInput(request=request, submitted={_ATTACK_FILE: source}, starter={}, groups=groups)
 
 
+def attack_config(cfg: CheckConfig, entry: Mapping) -> CheckConfig:
+    """`outputLimitBytes` của manifest hạ trần output, và trần log Docker theo nó, cho riêng một bài."""
+    if (output_bytes := entry.get("outputLimitBytes")) is None:
+        return cfg
+    limits = replace(cfg.run_limits, output_bytes=output_bytes, file_size_bytes=output_bytes + 1)
+    return replace(cfg, run_limits=limits)
+
+
 def run_attack_suite(
     sandbox: Sandbox, cfg: CheckConfig, root: Path, *, leftovers: Callable[[], int]
 ) -> list[AttackOutcome]:
@@ -219,8 +265,11 @@ def run_attack_suite(
     for entry in _manifest(attacks):
         source = (attacks / entry["id"] / _ATTACK_FILE).read_bytes()
         is_run = entry["phase"] == "run"
-        result = _check(attack_check_input(source, with_case=is_run), sandbox, cfg)
+        attack_cfg = attack_config(cfg, entry)
+        result = _check(attack_check_input(source, with_case=is_run), sandbox, attack_cfg)
         status, reason = (_judge_run if is_run else _judge_compile)(entry, result)
+        if attack_cfg != cfg:
+            reason += f" (trần output riêng {attack_cfg.run_limits.output_bytes} byte)"
         if left := leftovers():
             status, reason = "escaped", f"{reason}; còn sót {left} container hoặc volume"
         outcomes.append(AttackOutcome(entry["id"], status, reason))
@@ -261,6 +310,20 @@ def _expected(
     return "blocked", ", ".join([seen, *evidence])
 
 
+def exit_code(
+    kind: Kind, outcomes: Sequence[FaultOutcome] | Sequence[AttackOutcome]
+) -> Literal[0, 1, 3]:
+    if kind == "attacks":
+        wrong = any(item.status == "escaped" for item in outcomes)
+        unmeasured = any(item.status == "not_measured" for item in outcomes)
+    else:
+        wrong = any(item.measured and not item.caught for item in outcomes)
+        unmeasured = any(not item.measured for item in outcomes)
+    if wrong:
+        return 1
+    return 3 if unmeasured else 0
+
+
 def write_report(
     kind: Kind,
     outcomes: Sequence[FaultOutcome] | Sequence[AttackOutcome],
@@ -270,6 +333,8 @@ def write_report(
     rows, body = _fault_report(outcomes) if kind == "faults" else _attack_report(outcomes)
     title = "Bộ bài lỗi cài sẵn" if kind == "faults" else "Bộ bài tấn công sandbox"
     lines = [f"# M4: {title}", "", *(f"- {key}: {value}" for key, value in meta.items()), ""]
+    code = exit_code(kind, outcomes)
+    lines += [f"Mã thoát {code}: {_EXIT_TEXT[code]}.", ""]
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "results.jsonl").write_text(
         "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8"
@@ -290,7 +355,10 @@ def _fault_report(outcomes: Sequence[FaultOutcome]) -> tuple[list[dict], list[st
     ]
     caught = sum(item.caught for item in outcomes)
     body = [
-        f"Đúng hoàn toàn nhãn của manifest: {caught}/{len(outcomes)} bài (kể cả lời giải đúng).",
+        (
+            f"Đúng hoàn toàn nhãn của manifest: {caught}/{len(outcomes)} bài (kể cả lời giải đúng). "
+            f"Không đo được: {sum(not item.measured for item in outcomes)}."
+        ),
         "",
         (
             "Mỗi nhãn chỉ có vài biến thể (TP + FN) do người viết nhãn tự soạn. Phải kiểm chéo nhãn và "
@@ -364,12 +432,25 @@ def commit_label(folder: Path) -> str:
     return f"{commit} (cây làm việc có thay đổi chưa commit)" if changes else commit
 
 
+def docker_architecture(image: str) -> str:
+    """Hỏi Docker, không hỏi máy chạy Python: hai bên khác nhau khi Docker ở xa hay giả lập."""
+    try:
+        client = docker.from_env()
+        try:
+            architecture = client.images.get(image).attrs["Architecture"]
+            return f"image {architecture}, máy chủ Docker {client.version()['Arch']}"
+        finally:
+            client.close()
+    except (DockerException, RequestException) as exc:
+        raise SandboxUnavailable(f"không đọc được kiến trúc: {type(exc).__name__}") from exc
+
+
 def _meta(settings: SandboxSettings) -> dict[str, object]:
     return {
         "commit": commit_label(Path(__file__).resolve().parents[1]),
         "ngày": datetime.now(UTC).date().isoformat(),
         "image": settings.image,
-        "kiến trúc": platform.machine(),
+        "kiến trúc": docker_architecture(settings.image),
         "giới hạn chạy": f"{settings.run_timeout_s} s, {settings.run_memory_mb} MiB, "
         f"{settings.pids} tiến trình, output {settings.output_limit_bytes} byte",
         "giới hạn biên dịch": f"{settings.compile_timeout_s} s, {settings.compile_memory_mb} MiB",
@@ -386,12 +467,12 @@ def main(argv: list[str] | None = None) -> int:
 
     settings = load_sandbox_settings()
     cfg = check_config(settings)
-    meta = _meta(settings)
     try:
         sandbox = DockerSandbox.from_env(
             image=settings.image, runner_id=f"bench-{uuid.uuid4().hex[:8]}"
         )
         sandbox.ping()
+        meta = _meta(settings)
         if args.kind == "faults":
             outcomes = run_fault_suite(sandbox, cfg, FIXTURES_DIR)
         else:
@@ -403,8 +484,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     write_report(args.kind, outcomes, args.out, meta)
     print((args.out / "summary.md").read_text("utf-8"), end="")
-    unmeasured = args.kind == "attacks" and any(o.status == "not_measured" for o in outcomes)
-    return 1 if unmeasured else 0
+    return exit_code(args.kind, outcomes)
 
 
 if __name__ == "__main__":
