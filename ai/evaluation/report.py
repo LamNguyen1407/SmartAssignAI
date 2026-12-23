@@ -24,13 +24,13 @@ def percentile(values: Sequence[float], p: float) -> float:
     return ordered[low] + (ordered[high] - ordered[low]) * (position - low)
 
 
-def _read_sheet(path: Path) -> list[dict[str, str]]:
+def _read_sheet(path: Path, required: Sequence[str] = ("id", "score")) -> list[dict[str, str]]:
     text = path.read_text(encoding="utf-8-sig")
     header = text.split("\n", 1)[0]
     # Excel ở vùng dùng dấu phẩy thập phân lưu CSV bằng dấu ';'.
     delimiter = ";" if ";" in header and "," not in header else ","
     reader = csv.DictReader(io.StringIO(text, newline=""), delimiter=delimiter)
-    missing = [c for c in ("id", "score") if c not in (reader.fieldnames or [])]
+    missing = [c for c in required if c not in (reader.fieldnames or [])]
     if missing:
         raise ValueError(
             f"{path}: thiếu cột {', '.join(missing)}; "
