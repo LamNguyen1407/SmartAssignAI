@@ -185,6 +185,10 @@ describe('Starter kit (HTTP)', () => {
     ['an unsafe path', makeZip({ '../x': 'x' })],
     ['a file that is not a zip', Buffer.from('hello')],
     [
+      'a path that is both a file and a folder',
+      makeZip({ a: 'x', 'a/b': 'x' }),
+    ],
+    [
       '201 files',
       makeZip(
         Object.fromEntries(
