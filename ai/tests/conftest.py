@@ -67,6 +67,7 @@ class RecordingTracer:
 
     def __init__(self) -> None:
         self.traces: list[dict] = []
+        self.scores: list[tuple[str, bool]] = []
 
     @contextlib.contextmanager
     def answer_trace(self, request_id: str, user_ref: str) -> Iterator[_RecordingHandle]:
@@ -79,6 +80,10 @@ class RecordingTracer:
         }
         self.traces.append(trace)
         yield _RecordingHandle(trace)
+
+    def score_feedback(self, trace_id: str, correct: bool) -> bool:
+        self.scores.append((trace_id, correct))
+        return True
 
     def flush(self) -> None:
         return None

@@ -114,6 +114,17 @@ class JobQueryResult(_Model):
     jobs: list[JobView]
 
 
+class FeedbackRequest(_Request):
+    """Không có chỗ cho chữ của sinh viên: lý do đánh giá ở lại phía NestJS (K19)."""
+
+    trace_id: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]
+    rating: Literal["correct", "wrong"]
+
+
+class FeedbackAccepted(_Model):
+    scored: bool
+
+
 def job_view(job: Job) -> JobView:
     return JobView(
         job_id=job.job_id,
