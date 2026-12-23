@@ -223,6 +223,22 @@ Collection, field và index dưới đây có trong code M1 nhưng không nằm 
 | Index | unique `jobs {idempotencyKey}`; `jobs {type, status, availableAt}`; `kbpages {documentId, ingestRunId, order}`; `kbchunks {documentId, ingestRunId}`; `messages {sessionId, createdAt: -1, _id: -1}`; `chatsessions {userId, createdAt: -1}`; unique partial `documentfiles {assignmentId, kind, version}` (chỉ tài liệu có `assignmentId`); unique `assignments {courseId, semester, index}` | `ai/jobs/queue.py:87-88`; `ai/pipelines/kb/store.py:74-75`; `backend/src/model/schemas/message.schema.ts:80`; `backend/src/model/schemas/chatSession.schema.ts:35`; `backend/src/model/schemas/document.schema.ts:107-113`; `backend/src/model/schemas/assignment.schema.ts:49-52` |
 | Cảnh báo nạp `exceeds_full_context_budget` | `count` là số token ước lượng của cả đề (`specTokens`), không phải số lần | `ai/jobs/ingestion.py:124-125` |
 
+### 6.5 Bổ sung đã duyệt ở M2 (người điều phối duyệt 2026-12-23 theo uỷ quyền "auto approve" của chủ repo)
+
+Collection, field, index và giá trị dưới đây có trong code M2 nhưng không nằm trong bảng 6.1, 6.2 (đầu vào O9, hợp đồng K11–K15 của [chỉ mục M2](../plans/2026-12-11-m2-index.md)). Mọi bổ sung chỉ thêm, không đổi field cũ. Số dòng đo tại commit `8fe6a42`.
+
+| Bổ sung | Nội dung | Định nghĩa |
+|---|---|---|
+| Collection `chatquotas` (NestJS ghi) | Số câu đã hỏi của một người trong một ngày giờ Việt Nam: `userId`, `day` (`YYYY-MM-DD`), `count`, `createdAt`. Unique `{userId, day}`; TTL trên `createdAt` 259.200 giây (3 ngày) | `backend/src/model/schemas/chatQuota.schema.ts:7`, `:10`, `:13`, `:16`, `:19`, `:23`, `:24` |
+| `Message.checks.codeBlocksReviewed` | Số lời xét khối code vùng xám của câu trả lời; tuỳ chọn, không có mặc định, nên tin nhắn trước M2 không có field này | `backend/src/model/schemas/message.schema.ts:36` |
+| `final.checks.codeBlocksReviewed` | Cùng số đó trong sự kiện `final` của stream; `0` khi không có lời xét | `ai/pipelines/answer/schemas.py:93` |
+| `final.retrieval` | `null` ở `full_context`; ở `retrieval` là `chunkRefs`, `unitRefs`, `identifierRefs`, chỉ chứa `ref`. Chỉ phục vụ đánh giá, **không lưu vào `Message`** | `ai/pipelines/answer/schemas.py:99`, `:100`, `:101`, `:115` |
+| Search index `kb_chunk_vector` trên `kbchunks` | `vectorSearch`: `embedding` 768 chiều, `cosine`; lọc theo `documentId`, `ingestRunId`, `assignmentId`, `kind`. `ai-api` tạo khi thiếu, không xoá, không sửa | `ai/pipelines/retrieval/indexes.py:11`, `:13`, `:14` |
+| Search index `kb_chunk_text` trên `kbchunks` | `search`, `dynamic: false`: `text`, `contextNote` kiểu `string`, bốn field lọc trên kiểu `token` | `ai/pipelines/retrieval/indexes.py:12`, `:13` |
+| `step.name` | Thêm `rewrite_query`, `retrieve`, `review_code` | `ai/pipelines/answer/schemas.py:61` |
+| `error.code` của stream | Thêm `retrieval_unavailable` | `ai/pipelines/answer/schemas.py:130` |
+| Mã lỗi 429 của route hỏi đáp | `daily_quota_exceeded` (thân thêm `limit`, `resetAt`), `ip_rate_limited` (kèm header `Retry-After`) | `backend/src/common/api-error.ts:18`, `:19` |
+
 ## 7. Hợp đồng
 
 ### 7.1 API nội bộ của AI service
