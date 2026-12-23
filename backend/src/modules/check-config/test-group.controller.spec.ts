@@ -212,12 +212,6 @@ describe('Test groups (HTTP)', () => {
 
     it.each<[string, Record<string, string>, Buffer, string]>([
       [
-        'a hidden group',
-        { visibility: 'hidden' },
-        casesZip(['one']),
-        'visibility_not_supported',
-      ],
-      [
         'a driver group without a command',
         { kind: 'driver' },
         makeZip({ 'src/d.cpp': '', 'cases/a/expected': '' }),

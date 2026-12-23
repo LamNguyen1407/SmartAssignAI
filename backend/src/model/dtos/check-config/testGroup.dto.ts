@@ -1,4 +1,5 @@
 import {
+  Equals,
   IsIn,
   IsOptional,
   IsString,
@@ -53,4 +54,8 @@ export class UpdateTestGroupDto {
   @IsString()
   @MaxLength(COMPILE_COMMAND_MAX_LENGTH)
   compileCommand?: string | null;
+
+  // Nhóm ẩn không thành công khai được: muốn đổi thì tạo nhóm mới.
+  @Equals(undefined, { message: 'visibility không đổi được' })
+  visibility?: never;
 }

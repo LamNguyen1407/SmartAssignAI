@@ -10,6 +10,7 @@ import {
   Assignment,
   AssignmentSchema,
 } from 'src/model/schemas/assignment.schema';
+import { Criterion, CriterionSchema } from 'src/model/schemas/criterion.schema';
 import {
   DocumentFile,
   DocumentFileSchema,
@@ -28,6 +29,7 @@ import { TestGroupService } from './test-group.service';
       { name: Assignment.name, schema: AssignmentSchema },
       { name: DocumentFile.name, schema: DocumentFileSchema },
       { name: TestGroup.name, schema: TestGroupSchema },
+      { name: Criterion.name, schema: CriterionSchema },
     ]),
     // FileInterceptor trộn tuỳ chọn của module này (giới hạn kích thước, số file, số field).
     MulterModule.registerAsync({

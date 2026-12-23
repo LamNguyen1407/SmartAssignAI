@@ -18,6 +18,7 @@ import {
   Assignment,
   AssignmentSchema,
 } from 'src/model/schemas/assignment.schema';
+import { Criterion } from 'src/model/schemas/criterion.schema';
 import { DocumentFile } from 'src/model/schemas/document.schema';
 import { TestGroup } from 'src/model/schemas/testGroup.schema';
 import {
@@ -52,6 +53,7 @@ export async function bootCheckConfigApp(
     assignments?: object[];
     documents?: object[];
     groups?: object[];
+    criteria?: object[];
   } = {},
   opts: {
     testZipMaxBytes?: number;
@@ -65,6 +67,7 @@ export async function bootCheckConfigApp(
   const assignmentModel = fakeModel((seed.assignments ?? []) as any[]);
   const documentModel = fakeModel((seed.documents ?? []) as any[]);
   const groupModel = fakeModel((seed.groups ?? []) as any[]);
+  const criterionModel = fakeModel((seed.criteria ?? []) as any[]);
   const moduleRef = await Test.createTestingModule({
     imports: [
       ConfigModule.forRoot({ ignoreEnvFile: true }),
@@ -81,6 +84,7 @@ export async function bootCheckConfigApp(
       { provide: getModelToken(Assignment.name), useValue: assignmentModel },
       { provide: getModelToken(DocumentFile.name), useValue: documentModel },
       { provide: getModelToken(TestGroup.name), useValue: groupModel },
+      { provide: getModelToken(Criterion.name), useValue: criterionModel },
       { provide: CHECK_CONFIG_LIMITS, useValue: limits },
       { provide: FileStorage, useValue: storage },
       ...(opts.extra?.providers ?? []),
@@ -90,5 +94,12 @@ export async function bootCheckConfigApp(
   app.use(cookieParser());
   app.useGlobalPipes(new ValidationPipe());
   await listenLocal(app);
-  return { app, assignmentModel, documentModel, groupModel, storage };
+  return {
+    app,
+    assignmentModel,
+    documentModel,
+    groupModel,
+    criterionModel,
+    storage,
+  };
 }

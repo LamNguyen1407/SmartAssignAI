@@ -15,6 +15,7 @@ import {
   Assignment,
   AssignmentDocument,
 } from 'src/model/schemas/assignment.schema';
+import { Criterion } from 'src/model/schemas/criterion.schema';
 import {
   TestGroup,
   TestGroupCompare,
@@ -56,6 +57,8 @@ export class TestGroupService {
   constructor(
     @InjectModel(TestGroup.name)
     private readonly groupModel: Model<TestGroup>,
+    @InjectModel(Criterion.name)
+    private readonly criterionModel: Model<Criterion>,
     private readonly access: AssignmentAccess,
     private readonly storage: FileStorage,
     @Inject(CHECK_CONFIG_LIMITS) private readonly limits: CheckConfigLimits,
@@ -86,12 +89,6 @@ export class TestGroupService {
     file: Express.Multer.File | undefined,
     dto: CreateTestGroupDto,
   ): Promise<TestGroupView> {
-    if (dto.visibility === 'hidden') {
-      throw apiError(
-        'visibility_not_supported',
-        'Chưa hỗ trợ nhóm test ẩn, hãy tạo nhóm công khai',
-      );
-    }
     const compileCommand = this.resolveCommand(dto.kind, dto.compileCommand);
     const assignmentId = String(assignment._id);
     const others = await this.groupModel.find({ assignmentId }).exec();
@@ -110,7 +107,7 @@ export class TestGroupService {
         this.groupModel.create({
           assignmentId,
           name: dto.name,
-          visibility: 'public',
+          visibility: dto.visibility ?? 'public',
           kind: dto.kind,
           compileCommand,
           compare: dto.compare,
@@ -164,6 +161,18 @@ export class TestGroupService {
 
   async remove(assignment: AssignmentDocument, groupId: string): Promise<void> {
     const group = await this.findGroup(assignment, groupId);
+    const criteria = await this.criterionModel
+      .find({ assignmentId: String(assignment._id), evidence: 'tests' })
+      .exec();
+    const users = criteria.filter((criterion) =>
+      (criterion.config.groups as string[]).includes(String(group._id)),
+    );
+    if (users.length > 0) {
+      throw apiError(
+        'test_group_in_use',
+        `Có tiêu chí đang dùng nhóm test này: ${users.map((c) => c.code).join(', ')}`,
+      );
+    }
     await this.groupModel.findByIdAndDelete(group._id).exec();
   }
 

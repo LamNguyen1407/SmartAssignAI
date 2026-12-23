@@ -13,6 +13,7 @@ import {
 } from 'src/config/check-config';
 import { SELF_CHECK_CONFIG, SelfCheckConfig } from 'src/config/self-check';
 import { Assignment } from 'src/model/schemas/assignment.schema';
+import { Criterion } from 'src/model/schemas/criterion.schema';
 import { DocumentFile } from 'src/model/schemas/document.schema';
 import { SelfCheckQuota } from 'src/model/schemas/selfCheckQuota.schema';
 import { Submission } from 'src/model/schemas/submission.schema';
@@ -108,6 +109,7 @@ export async function bootSubmissionApp(
       { provide: getModelToken(Assignment.name), useValue: assignmentModel },
       { provide: getModelToken(DocumentFile.name), useValue: documentModel },
       { provide: getModelToken(TestGroup.name), useValue: groupModel },
+      { provide: getModelToken(Criterion.name), useValue: fakeModel() },
       { provide: getModelToken(Submission.name), useValue: submissionModel },
       { provide: getModelToken(SelfCheckQuota.name), useValue: quotaModel },
       { provide: AI_SERVICE_CONFIG, useValue: aiConfig },
