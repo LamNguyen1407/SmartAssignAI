@@ -104,6 +104,7 @@ Trước khi chạy A0 cần xoá semantic cache của bản cũ hoặc dùng m�
 - Mỗi lần chạy ghi: commit, ID model sinh và model chấm, model embedding, ngày, tham số (nhiệt độ 0).
 - Tập `test` chạy 3 lần mỗi nhánh nếu quota cho phép; báo trung bình và khoảng tin cậy bootstrap 95%.
 - Kết quả (JSON từng câu + bảng tổng hợp Markdown) commit vào `docs/eval/results/<ngày>-<nhánh>/`.
+- Kho FAQ rỗng: mỗi lần chạy A2 dùng một `assignmentId` mới, nên câu trả lời chỉ dựa trên đề. Kết quả từng câu giữ `checks.faqUnits` để kiểm điều đó (phải là 0). Lần chạy có FAQ phải liệt kê các mục FAQ đã dùng, không gộp số với lần chạy không có FAQ.
 - CI chạy một tập rút gọn khoảng 15 câu với model giả để kiểm tra bộ đánh giá không hỏng; chạy với nhà cung cấp thật là thao tác tay.
 
 ## 6. Giai đoạn 2
