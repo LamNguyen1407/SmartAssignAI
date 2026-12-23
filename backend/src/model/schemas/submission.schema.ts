@@ -113,6 +113,7 @@ SubmissionSchema.index({
   mode: 1,
   uploadedBy: 1,
   createdAt: -1,
+  _id: -1,
 });
 // Bài đánh giá mới nhất và số bài đã nộp của một sinh viên.
 SubmissionSchema.index({

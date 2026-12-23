@@ -72,6 +72,8 @@ const assessmentSeed = (fields: object = {}) => ({
   ],
   evidence: { summary: null },
   review: { status: 'done' },
+  lastEditedBy: null,
+  lastEditedAt: null,
   reviewedBy: null,
   reviewedAt: null,
   releasedBy: null,
@@ -102,11 +104,20 @@ describe('Reviewing assessments', () => {
   const patch = (body: object, who: Who = ctx.lecturer) =>
     ctx.patch(url, { revision: stored().revision, ...body }, who);
   const act = (
-    action: 'review' | 'release',
+    action: 'review' | 'release' | 'withdraw',
     revision = stored().revision,
     who: Who = ctx.lecturer,
   ) => ctx.post(`${url}/${action}`, { revision }, who);
   const stored = () => ctx.assessmentModel.docs[0];
+  // Bản ghi đổi ngay trước lần ghi sắp tới: người gọi đã đọc bản cũ.
+  const changeBeforeWrite = (change: object) => {
+    const write = ctx.assessmentModel.findOneAndUpdate;
+    const original = write.getMockImplementation();
+    write.mockImplementationOnce((...args: unknown[]) => {
+      ctx.assessmentModel.docs[0] = { ...stored(), ...change };
+      return original(...args);
+    });
+  };
   const find = (body: any, code: string) =>
     body.criteria.find((c: any) => c.code === code);
   const expectRefused = async (
@@ -291,13 +302,7 @@ describe('Reviewing assessments', () => {
       'answers %s when the record changes between read and write',
       async (code, change) => {
         await boot();
-        const write = ctx.assessmentModel.findOneAndUpdate;
-        const original = write.getMockImplementation();
-        write.mockImplementationOnce((...args: unknown[]) => {
-          // Bản mới thay bản đang giữ: người đọc trước không thấy thay đổi.
-          ctx.assessmentModel.docs[0] = { ...stored(), ...change };
-          return original(...args);
-        });
+        changeBeforeWrite(change);
         const { body } = await patch({
           revision: 0,
           criteria: [{ code: 'B', lecturerScore: 1 }],
@@ -306,6 +311,63 @@ describe('Reviewing assessments', () => {
         expect(find(stored(), 'B').lecturerScore).toBeNull();
       },
     );
+
+    it('checks the revision before the content of the edit', async () => {
+      await boot({ revision: 1 });
+      for (const edit of [
+        { criteria: [{ code: 'X', lecturerScore: 1 }] },
+        { suggestions: [{ index: 9, hidden: true }] },
+        {},
+      ]) {
+        await expectRefused(
+          patch({ revision: 0, ...edit }),
+          409,
+          'assessment_conflict',
+        );
+      }
+    });
+
+    it.each<[string, object]>([
+      ['nothing', {}],
+      ['empty lists', { criteria: [], suggestions: [] }],
+      [
+        'the values it already has',
+        {
+          criteria: [{ code: 'B', lecturerScore: 0.3, lecturerComment: null }],
+          suggestions: [{ index: 0, hidden: false }],
+        },
+      ],
+    ])('leaves a reviewed assessment as it is for %s', async (_, body) => {
+      await boot();
+      await patch({ criteria: [{ code: 'B', lecturerScore: 0.3 }] });
+      const reviewed = await act('review').expect(200);
+      const before = JSON.stringify(stored());
+      expect((await patch(body).expect(200)).body).toEqual(reviewed.body);
+      expect(JSON.stringify(stored())).toBe(before);
+    });
+
+    it('records who edited last and when, also after another lecturer reviews', async () => {
+      await boot();
+      const edited = await patch({
+        criteria: [{ code: 'B', lecturerScore: 0.1 }],
+      }).expect(200);
+      expect(edited.body).toMatchObject({
+        lastEditedBy: ctx.lecturer.userId,
+        lastEditedAt: expect.stringMatching(/^\d{4}-.*Z$/),
+      });
+      const { lastEditedBy, lastEditedAt } = edited.body;
+      const reviewed = await act('review', 1, ctx.admin).expect(200);
+      expect(reviewed.body).toMatchObject({ lastEditedBy, lastEditedAt });
+      expect(stored()).toMatchObject({
+        lastEditedBy: ctx.lecturer.userId,
+        reviewedBy: ctx.admin.userId,
+      });
+      const again = await patch(
+        { criteria: [{ code: 'B', lecturerScore: 0.2 }] },
+        ctx.admin,
+      ).expect(200);
+      expect(again.body.lastEditedBy).toBe(ctx.admin.userId);
+    });
 
     it('sends a reviewed assessment back to draft', async () => {
       await boot();
@@ -350,6 +412,7 @@ describe('Reviewing assessments', () => {
           revision: 1,
           releasedAt: new Date(releasedAt),
           releasedBy: ctx.lecturer.userId,
+          reviewedBy: ctx.lecturer.userId,
           withdrawnAt: null,
           withdrawnBy: null,
           criteria: stored().criteria,
@@ -379,6 +442,45 @@ describe('Reviewing assessments', () => {
         for (const action of ['review', 'release']) {
           await ctx.post(`${url}/${action}`, body, ctx.lecturer).expect(400);
         }
+      },
+    );
+
+    // `revision` giữ nguyên: chỉ điều kiện `status` của lần ghi chặn được.
+    it.each([
+      ['review', 'draft', 'released'],
+      ['release', 'reviewed', 'draft'],
+      ['withdraw', 'released', 'reviewed'],
+    ] as const)(
+      '%s writes nothing when a %s record is %s by then',
+      async (action, status, changed) => {
+        await boot({ status, releases: [{ number: 1, withdrawnAt: null }] });
+        changeBeforeWrite({ status: changed });
+        const res = await act(action, 0).expect(409);
+        expect(res.body.code).toBe('assessment_conflict');
+        expect(stored()).toMatchObject({
+          status: changed,
+          revision: 0,
+          releases: [{ number: 1, withdrawnAt: null }],
+        });
+      },
+    );
+
+    it.each([
+      ['review', 'draft', 'reviewed'],
+      ['release', 'reviewed', 'released'],
+    ] as const)(
+      '%s answers the record that a parallel call just moved on',
+      async (action, status, moved) => {
+        await boot({ status });
+        changeBeforeWrite({ status: moved, revision: 1 });
+        const { body } = await act(action, 0).expect(200);
+        expect(body).toMatchObject({ status: moved, revision: 1 });
+
+        // Đã đi xa hơn một bước: không còn là bản người gọi thấy.
+        ctx.assessmentModel.docs[0] = { ...stored(), status, revision: 1 };
+        changeBeforeWrite({ status: moved, revision: 4 });
+        const late = await act(action, 1).expect(409);
+        expect(late.body.code).toBe('assessment_conflict');
       },
     );
 

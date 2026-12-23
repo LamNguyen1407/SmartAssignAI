@@ -124,6 +124,8 @@ export interface AssessmentView {
     model: string | null;
     traceId: string | null;
   };
+  lastEditedBy: string | null; // a user id
+  lastEditedAt: string | null;
   reviewedAt: string | null;
   releasedAt: string | null;
   releases: { number: number; releasedAt: string; withdrawnAt: string | null }[];

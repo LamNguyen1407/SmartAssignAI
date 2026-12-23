@@ -42,6 +42,9 @@ export class AssessmentRelease {
   @Prop({ required: true }) revision: number;
   @Prop({ required: true }) releasedAt: Date;
   @Prop({ type: ObjectId, required: true, ref: 'User' }) releasedBy: string;
+  // Người duyệt bản được công bố; null ở các lần công bố trước khi có field này.
+  @Prop({ type: ObjectId, default: null, ref: 'User' })
+  reviewedBy: string | null;
   @Prop({ type: Date, default: null }) withdrawnAt: Date | null;
   @Prop({ type: ObjectId, default: null, ref: 'User' })
   withdrawnBy: string | null;
@@ -96,6 +99,13 @@ export class Assessment extends Document {
 
   @Prop({ required: true })
   snapshotHash: string;
+
+  // Lần sửa gần nhất; duyệt, công bố, rút lại không đổi hai field này.
+  @Prop({ type: ObjectId, default: null, ref: 'User' })
+  lastEditedBy: string | null;
+
+  @Prop({ type: Date, default: null })
+  lastEditedAt: Date | null;
 
   @Prop({ type: ObjectId, default: null, ref: 'User' })
   reviewedBy: string | null;

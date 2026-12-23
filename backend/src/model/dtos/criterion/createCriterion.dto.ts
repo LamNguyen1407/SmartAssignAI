@@ -16,6 +16,7 @@ import { CodePointLength } from 'src/common/max-code-points';
 import {
   EVIDENCE_TYPES,
   EvidenceType,
+  MAX_CRITERION_CODE_LENGTH,
 } from 'src/model/schemas/criterion.schema';
 import { normalizeOutcomeCodes, OUTCOME_CODE_PATTERN } from '../outcome-code';
 
@@ -24,7 +25,7 @@ const IfSent = () => ValidateIf((_, value) => value !== undefined);
 
 // CriterionInput của H4. `levels` và `config` phụ thuộc `evidence`: kiểm ở validateCriterionShape.
 export class CreateCriterionDto {
-  @Matches(/^[A-Za-z0-9._-]{1,20}$/)
+  @Matches(new RegExp(`^[A-Za-z0-9._-]{1,${MAX_CRITERION_CODE_LENGTH}}$`))
   code: string;
 
   @CodePointLength(1, 200)

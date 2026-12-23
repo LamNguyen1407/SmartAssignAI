@@ -599,11 +599,21 @@ export class SubmissionService {
 const invalidMode = () =>
   apiError('invalid_mode', 'mode phải là self_check hoặc assessment');
 
+// Đủ những gì `ensureFromJob` đọc, để một kết quả hỏng không ném lỗi giữa chừng.
 const isOutcomeResult = (
   result: AssessmentJobView['result'],
 ): result is OutcomeJobResult => {
-  const { criteria, outcomes, suggestions } = result as OutcomeJobResult;
-  return [criteria, outcomes, suggestions].every(Array.isArray);
+  const { criteria, outcomes, outcomeDefs, suggestions } =
+    result as OutcomeJobResult;
+  return (
+    [criteria, outcomes, outcomeDefs].every(
+      (items) =>
+        Array.isArray(items) &&
+        items.every((item) => typeof item?.code === 'string'),
+    ) &&
+    outcomes.every(({ level }) => ['assignment', 'course'].includes(level)) &&
+    Array.isArray(suggestions)
+  );
 };
 
 const isPending = (doc: Submission) =>

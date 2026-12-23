@@ -238,7 +238,20 @@ describe('GET /assignments/:id/submissions', () => {
     expect(askedIds()[2]).toEqual(jobIds.slice(50).sort());
   });
 
-  it('updates the others when one job result cannot be used', async () => {
+  it.each<[string, object]>([
+    ['nothing', {}],
+    ['no outcomeDefs', { ...ASSESSED.result, outcomeDefs: undefined }],
+    ['outcomes: [null]', { ...ASSESSED.result, outcomes: [null] }],
+    [
+      'an unknown level',
+      {
+        ...ASSESSED.result,
+        outcomes: [{ ...ASSESSED.result.outcomes[0], level: 'program' }],
+      },
+    ],
+    ['criteria: [null]', { ...ASSESSED.result, criteria: [null] }],
+    ['outcomeDefs: [null]', { ...ASSESSED.result, outcomeDefs: [null] }],
+  ])('updates the others when one job result has %s', async (_, result) => {
     const error = jest.spyOn(Logger.prototype, 'error').mockImplementation();
     const all = classOf(3, () => ({ jobId: newId() }));
     await boot(all);
@@ -247,7 +260,7 @@ describe('GET /assignments/:id/submissions', () => {
         ...ASSESSED,
         jobId,
         submissionId: _id,
-        ...(i === 0 ? { result: {} } : {}),
+        ...(i === 0 ? { result } : {}),
       }),
     );
     const { body } = await readClass();
@@ -258,6 +271,7 @@ describe('GET /assignments/:id/submissions', () => {
     ]);
     expect(error).toHaveBeenCalledTimes(1);
     expect(error.mock.calls[0][0]).toContain(`submissionId=${all[0]._id}`);
+    expect(ctx.assessmentModel.docs).toHaveLength(2);
   });
 
   it('shows finished results while ai-api takes no new jobs', async () => {

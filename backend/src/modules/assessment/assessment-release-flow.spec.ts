@@ -88,7 +88,12 @@ describe('From a submission to a released report', () => {
     await act('review', 1);
     await act('release', 2);
 
-    const { report } = await read();
+    const view = await read();
+    const { report } = view;
+    const { body: list } = await ctx.list(ctx.student).expect(200);
+    for (const seen of [view, list]) {
+      expect(JSON.stringify(seen)).not.toMatch(/lastEdited|reviewed/);
+    }
     expect(report.outcomes).toEqual(edited.outcomes);
     expect(
       report.criteria.map(({ code, score, passed, comment }) => [

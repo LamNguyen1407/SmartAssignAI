@@ -1,8 +1,9 @@
 import { ValidationPipe } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import * as cookieParser from 'cookie-parser';
-import { json, urlencoded } from 'express';
+import { json, NextFunction, Request, Response, urlencoded } from 'express';
 import { requestIdMiddleware } from './common/request-id.middleware';
+import { MAX_PATCH_BYTES } from './model/dtos/assessment/patchAssessment.dto';
 
 function resolveTrustProxyHops(env: NodeJS.ProcessEnv): number {
   const raw = env.TRUST_PROXY_HOPS?.trim();
@@ -26,6 +27,11 @@ export function configureApp(
   app.use(requestIdMiddleware);
   app.use(cookieParser());
   app.useGlobalPipes(new ValidationPipe());
+  // Bản sửa đánh giá dài hơn giới hạn chung; body đã đọc ở đây thì `json` bên dưới bỏ qua.
+  const patchBody = json({ limit: MAX_PATCH_BYTES });
+  app.use('/assessments', (req: Request, res: Response, next: NextFunction) =>
+    req.method === 'PATCH' ? patchBody(req, res, next) : next(),
+  );
   // File đi qua multipart nên không bị giới hạn này.
   app.use(json({ limit: '100kb' }));
   app.use(urlencoded({ limit: '100kb', extended: true }));

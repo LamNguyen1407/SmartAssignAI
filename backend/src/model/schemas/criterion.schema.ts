@@ -9,6 +9,7 @@ export const STATIC_RULE_KINDS = [
 ] as const;
 export const REVIEW_LEVEL_COUNT = 4;
 export const MAX_CRITERIA_PER_ASSIGNMENT = 50;
+export const MAX_CRITERION_CODE_LENGTH = 20;
 
 export type EvidenceType = (typeof EVIDENCE_TYPES)[number];
 

@@ -79,6 +79,8 @@ export class AssessmentService {
               },
               review: result.review,
               snapshotHash: submission.snapshotHash,
+              lastEditedBy: null,
+              lastEditedAt: null,
               reviewedBy: null,
               reviewedAt: null,
               releasedBy: null,

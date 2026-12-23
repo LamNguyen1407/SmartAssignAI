@@ -266,6 +266,8 @@
     }
   },
   "review": {"status": "done", "reason": null, "droppedComments": 0, "model": "fake-review", "traceId": null},
+  "lastEditedBy": null,
+  "lastEditedAt": null,
   "reviewedAt": null,
   "releasedAt": null,
   "releases": [],

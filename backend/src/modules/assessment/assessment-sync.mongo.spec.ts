@@ -136,7 +136,9 @@ describeMongo('Assessments on MongoDB', (uri) => {
           { revision, criteria: [{ code: 'T1', lecturerScore }] },
           ctx.lecturer,
         );
-      const answers = await Promise.all([edit(0.2), edit(0.9)]);
+      // Điểm khác nhau ở mỗi vòng: gửi lại đúng điểm đang có thì không phải là sửa.
+      const step = revision / 100;
+      const answers = await Promise.all([edit(0.2 + step), edit(0.9 + step)]);
       expect(answers.map((r) => r.status).sort()).toEqual([200, 409]);
       expect(answers.find((r) => r.status === 409).body.code).toBe(
         'assessment_conflict',
@@ -150,22 +152,63 @@ describeMongo('Assessments on MongoDB', (uri) => {
     }
   });
 
-  it('releases once when two requests arrive together', async () => {
+  it('reviews and releases once when two requests arrive together, and answers both', async () => {
     await ensure();
     const target = await url();
-    await ctx
-      .post(`${target}/review`, { revision: 0 }, ctx.lecturer)
-      .expect(200);
-    const release = () =>
-      ctx.post(`${target}/release`, { revision: 1 }, ctx.lecturer);
-    await Promise.all([release(), release()]);
+    for (const [revision, action] of ['review', 'release'].entries()) {
+      const call = () =>
+        ctx.post(`${target}/${action}`, { revision }, ctx.lecturer).expect(200);
+      const [one, other] = await Promise.all([call(), call()]);
+      expect(one.body.revision).toBe(revision + 1);
+      expect(other.body).toEqual(one.body);
+    }
     const doc = await stored();
     expect(doc.status).toBe('released');
     expect(doc.revision).toBe(2);
     expect(doc.releases).toHaveLength(1);
     expect(doc.releases[0]).toMatchObject({ number: 1, withdrawnAt: null });
     expect(String(doc.releases[0].releasedBy)).toBe(ctx.lecturer.userId);
+    expect(String(doc.releases[0].reviewedBy)).toBe(ctx.lecturer.userId);
     expect(doc.releases[0].criteria).toEqual(doc.criteria);
+  });
+
+  it('keeps a reviewed record for an edit that changes nothing', async () => {
+    await ensure();
+    const target = await url();
+    const { body } = await ctx
+      .post(`${target}/review`, { revision: 0 }, ctx.lecturer)
+      .expect(200);
+    for (const edit of [
+      {},
+      { criteria: [{ code: 'T1', lecturerScore: null }] },
+    ]) {
+      const res = await ctx
+        .patch(target, { revision: 1, ...edit }, ctx.lecturer)
+        .expect(200);
+      expect(res.body).toEqual(body);
+    }
+  });
+
+  it('keeps who reviewed each release after later edits', async () => {
+    await ensure();
+    const target = await url();
+    const act = (action: string, revision: number, who = ctx.lecturer) =>
+      ctx.post(`${target}/${action}`, { revision }, who).expect(200);
+    await act('review', 0, ctx.admin);
+    await act('release', 1);
+    await act('withdraw', 2);
+    await ctx
+      .patch(
+        target,
+        { revision: 3, criteria: [{ code: 'T1', lecturerScore: 0.5 }] },
+        ctx.lecturer,
+      )
+      .expect(200);
+    const doc = await stored();
+    expect(doc.reviewedBy).toBeNull();
+    expect(String(doc.lastEditedBy)).toBe(ctx.lecturer.userId);
+    expect(doc.lastEditedAt).toBeInstanceOf(Date);
+    expect(String(doc.releases[0].reviewedBy)).toBe(ctx.admin.userId);
   });
 
   it('stores the withdrawal inside the last release only', async () => {

@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Patch, Post, Req } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import * as request from 'supertest';
 import { configureApp } from './app.setup';
+import { PatchAssessmentDto } from './model/dtos/assessment/patchAssessment.dto';
 import { listenLocal } from '../test/helpers/auth';
 
 @Controller('probe')
@@ -18,9 +19,23 @@ class ProbeController {
   }
 }
 
+// Cùng đường dẫn và DTO với AssessmentController.
+@Controller('assessments')
+class AssessmentProbeController {
+  @Patch(':id')
+  patch(@Body() dto: PatchAssessmentDto) {
+    return { criteria: dto.criteria.length };
+  }
+
+  @Post(':id/review')
+  review() {
+    return {};
+  }
+}
+
 async function makeApp(env: NodeJS.ProcessEnv = {}) {
   const moduleRef = await Test.createTestingModule({
-    controllers: [ProbeController],
+    controllers: [ProbeController, AssessmentProbeController],
   }).compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>();
   configureApp(app, env);
@@ -43,6 +58,34 @@ describe('configureApp', () => {
       .post('/probe')
       .send({ text: 'ok' })
       .expect(201);
+  });
+
+  it('accepts the largest patch of an assessment, and only there', async () => {
+    app = await makeApp();
+    // Mức tối đa của H4; ký tự điều khiển dài nhất trong JSON: 6 byte.
+    const largest = {
+      revision: 0,
+      criteria: Array.from({ length: 50 }, (_, i) => ({
+        code: `${i}`.padStart(20, 'C'),
+        lecturerScore: 0.12345678901234567,
+        lecturerComment: '\u0001'.repeat(2000),
+        aiCommentFlag: 'wrong',
+      })),
+      suggestions: Array.from({ length: 5 }, (_, index) => ({
+        index,
+        lecturerText: '\u0001'.repeat(1000),
+        hidden: false,
+      })),
+    };
+    const http = () => request(app.getHttpServer());
+    const res = await http().patch('/assessments/1').send(largest).expect(200);
+    expect(res.body).toEqual({ criteria: 50 });
+    await http()
+      .patch('/assessments/1')
+      .send({ ...largest, more: 'a'.repeat(200 * 1024) })
+      .expect(413);
+    await http().post('/assessments/1/review').send(largest).expect(413);
+    await http().post('/probe').send(largest).expect(413);
   });
 
   it('generates a 36 character request id when none is sent', async () => {

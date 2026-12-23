@@ -142,6 +142,31 @@ describeMongo('Submissions on MongoDB', (uri) => {
     expect(plan).not.toContain('COLLSCAN');
   });
 
+  it('sorts the own list of self checks through an index', async () => {
+    await boot(10);
+    const userId = newId();
+    await submit(userId, 'int sorted;');
+    const [doc] = await submissions.find({ uploadedBy: userId }).lean().exec();
+    await submissions.insertMany(
+      Array.from({ length: 20 }, () => ({
+        ...doc,
+        _id: newId(),
+        assignmentId: newId(),
+        dedupeKey: null,
+      })) as any[],
+    );
+    const find = jest.spyOn(submissions, 'find');
+    await request(ctx.app.getHttpServer())
+      .get(`/assignments/${assignA}/submissions?mode=self_check`)
+      .set('Cookie', authCookie({ userId, role: Role.USER }))
+      .expect(200);
+    const query = find.mock.results[0].value.clone();
+    const { queryPlanner } = await query.explain('queryPlanner');
+    const plan = JSON.stringify(queryPlanner.winningPlan);
+    expect(plan).toContain('"stage":"IXSCAN","keyPattern":{"assignmentId":1');
+    expect(plan).not.toContain('"SORT"');
+  });
+
   it('keeps a finished submission when an older running answer arrives late', async () => {
     await boot(10);
     const userId = newId();

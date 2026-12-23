@@ -33,6 +33,8 @@ export interface AssessmentView {
   suggestions: AssessmentSuggestion[];
   evidence: AssessmentEvidence;
   review: ReviewOutcome;
+  lastEditedBy: string | null; // id người dùng
+  lastEditedAt: Date | null;
   reviewedAt: Date | null;
   releasedAt: Date | null;
   releases: { number: number; releasedAt: Date; withdrawnAt: Date | null }[];
@@ -71,6 +73,8 @@ export function toAssessmentView(
     suggestions: doc.suggestions,
     evidence: doc.evidence,
     review: doc.review,
+    lastEditedBy: doc.lastEditedBy ? String(doc.lastEditedBy) : null,
+    lastEditedAt: doc.lastEditedAt ?? null,
     reviewedAt: doc.reviewedAt,
     releasedAt: doc.releasedAt,
     releases: doc.releases.map(({ number, releasedAt, withdrawnAt }) => ({

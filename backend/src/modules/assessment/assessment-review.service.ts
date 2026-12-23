@@ -11,6 +11,7 @@ import {
   Assessment,
   AssessmentCriterion,
   AssessmentRelease,
+  AssessmentStatus,
   AssessmentSuggestion,
 } from 'src/model/schemas/assessment.schema';
 import { AuthUser } from '../assignment/assignment-access';
@@ -33,7 +34,7 @@ export class AssessmentReviewService {
     private readonly assessments: AssessmentService,
   ) {}
 
-  // Sửa bản đã duyệt đưa nó về `draft`: chỉ bản đã duyệt mới được công bố.
+  // Sửa bản đã duyệt đưa nó về `draft`: chỉ bản đã duyệt mới được công bố. Không đổi gì thì không ghi.
   async patch(
     user: AuthUser,
     id: string,
@@ -43,6 +44,13 @@ export class AssessmentReviewService {
     if (doc.status === 'released') throw released();
     if (doc.revision !== dto.revision) throw conflict();
     const criteria = editCriteria(doc.criteria, dto.criteria ?? []);
+    const suggestions = editSuggestions(doc.suggestions, dto.suggestions ?? []);
+    if (
+      JSON.stringify([criteria, suggestions]) ===
+      JSON.stringify([doc.criteria, doc.suggestions])
+    ) {
+      return this.assessments.view(doc);
+    }
     const updated = await this.assessmentModel
       .findOneAndUpdate(
         {
@@ -53,12 +61,11 @@ export class AssessmentReviewService {
         {
           $set: {
             criteria,
-            suggestions: editSuggestions(
-              doc.suggestions,
-              dto.suggestions ?? [],
-            ),
+            suggestions,
             outcomes: recompute(doc, criteria),
             status: 'draft',
+            lastEditedBy: user.userId,
+            lastEditedAt: new Date(),
             reviewedBy: null,
             reviewedAt: null,
           },
@@ -94,8 +101,9 @@ export class AssessmentReviewService {
         { new: true },
       )
       .exec();
-    if (!updated) throw conflict();
-    return this.assessments.view(updated);
+    return this.assessments.view(
+      updated ?? (await this.movedOn(doc, 'reviewed', revision)),
+    );
   }
 
   // Mỗi lần công bố giữ một bản chụp nội dung. Điều kiện `revision` bảo đảm bản chụp (lấy từ bản vừa
@@ -125,6 +133,7 @@ export class AssessmentReviewService {
       revision,
       releasedAt,
       releasedBy: user.userId,
+      reviewedBy: doc.reviewedBy,
       withdrawnAt: null,
       withdrawnBy: null,
       criteria: doc.criteria,
@@ -142,8 +151,23 @@ export class AssessmentReviewService {
         { new: true },
       )
       .exec();
-    if (!updated) throw conflict();
-    return this.assessments.view(updated);
+    return this.assessments.view(
+      updated ?? (await this.movedOn(doc, 'released', revision)),
+    );
+  }
+
+  // Thua một lệnh giống hệt chạy song song (bấm hai lần) thì trả bản ghi như khi gọi lặp (H4). Lệnh
+  // kia tăng `revision` đúng 1; khác thế là bản ghi đã đổi theo cách người gọi chưa thấy.
+  private async movedOn(
+    { _id }: Assessment,
+    status: AssessmentStatus,
+    revision: number,
+  ): Promise<Assessment> {
+    const fresh = await this.assessmentModel.findById(_id).exec();
+    if (fresh?.status !== status || fresh.revision !== revision + 1) {
+      throw conflict();
+    }
+    return fresh;
   }
 
   // Báo cáo ẩn khỏi sinh viên ngay; muốn sửa thì sửa, duyệt và công bố lại như thường (D11).
