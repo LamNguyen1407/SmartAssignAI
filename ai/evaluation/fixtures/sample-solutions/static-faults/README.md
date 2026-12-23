@@ -8,4 +8,4 @@ Tự viết từ lời giải đúng [`../reference/charging.cpp`](../reference/
 | `cppcheck-error` | `calculateFee` ghi ra ngoài mảng trong nhánh không bao giờ chạy, output vẫn đúng | cppcheck báo `arrayIndexOutOfBounds` mức `error` |
 | `syntax-error` | Thiếu `}` cuối file | cppcheck không đọc được bài (`unreadable`), nên không luật nào kết luận được là vi phạm |
 
-Kỳ vọng của cppcheck được `tests/runner/test_static_live.py` (marker `sandbox`) kiểm trên cppcheck thật; của lizard ở `tests/runner/test_metrics.py`.
+Kỳ vọng của cppcheck được `tests/runner/test_static_live.py` (marker `sandbox`) kiểm trên cppcheck thật; của lizard ở `tests/runner/test_function_metrics.py`.
