@@ -84,7 +84,8 @@ def fake_client(replies: list[str]) -> tuple[LlmClient, FakeProvider]:
         ("- a | CÓ\n- b | KHÔNG", (1, 2)),
         ("- a | có\n**TỔNG: 1 / 1**", (1, 1)),
         ("TỔNG: 0/0", (0, 0)),
-        # tổng vô lý thì đếm dòng
+        # dòng tổng trái với các dòng ý: tin từng dòng
+        ("- a | KHÔNG\n- b | KHÔNG\nTỔNG: 2/2", (0, 2)),
         ("- a | CÓ\nTỔNG: 3/1", (1, 1)),
         ("TỔNG: 3/1", None),
         ("không biết", None),
@@ -110,12 +111,13 @@ def test_load_units_stops_on_another_outline() -> None:
         load_units(SPEC, "md", moved)
 
 
-def test_contexts_follow_what_the_answer_used() -> None:
+def test_contexts_are_what_the_prompt_contained() -> None:
     run = run_of(result("A1", cited=("s7",), units=["s8", "s26"]), result("A2", cited=("s7", "s7")))
     contexts = contexts_for_run(run, UNITS)
     assert [UNITS["s8"] in c for c in contexts["A1"]] == [True, False]
     assert len(contexts["A1"]) == 2 and UNITS["s26"] in contexts["A1"][1]
-    assert len(contexts["A2"]) == 1 and UNITS["s7"] in contexts["A2"][0]
+    # full_context: prompt có cả đề, không phụ thuộc câu trả lời đã trích gì
+    assert [c.split("\n")[1] for c in contexts["A2"]] == list(UNITS.values())
     assert contexts["A2"][0].startswith("=== [s7] ===")
 
 
@@ -126,20 +128,20 @@ def test_prompt_keeps_data_inside_its_region() -> None:
     assert body.count("</ngu_canh>") == 1 and body.count("</cau_tra_loi>") == 1
 
 
-async def test_judges_only_answers_about_the_spec_and_resumes(tmp_path: Path) -> None:
+async def test_judges_only_answered_and_resumes(tmp_path: Path) -> None:
     run = run_of(
         result("A", cited=("s7",)),
         result("B", "declined_code"),
-        result("C", "low_confidence", cited=("s8",)),
+        result("C", "low_confidence"),
         result("D", error="no_final", cited=("s8",)),
         result("E", cited=("s8",)),
     )
     qs = [question(i) for i in "ABCDEF"]
     out = tmp_path / "faithfulness.jsonl"
-    client, provider = fake_client(["- a | CÓ\n- b | KHÔNG\nTỔNG: 1/2", "TỔNG: 1/1", "TỔNG: 0/0"])
+    client, provider = fake_client(["- a | CÓ\n- b | KHÔNG\nTỔNG: 1/2", "TỔNG: 0/0"])
     scores = await judge_faithfulness(qs, run, UNITS, client, out)
-    assert scores == {"A": 0.5, "C": 1.0, "E": None}
-    assert len(provider.calls) == 3
+    assert scores == {"A": 0.5, "E": None}
+    assert len(provider.calls) == 2
     again, idle = fake_client([])
     assert await judge_faithfulness(qs, run, UNITS, again, out) == scores
     assert idle.calls == []

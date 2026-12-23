@@ -1,7 +1,8 @@
 """Người chấm bám nguồn: tỉ lệ ý trong câu trả lời được ngữ cảnh đã dùng hỗ trợ (M2d-7).
 
-Định nghĩa theo faithfulness của Ragas; ngữ cảnh là văn bản các đơn vị trong prompt (`retrieval`)
-hoặc các đơn vị được trích (`full_context`), lấy bằng cách đọc lại file đề.
+Định nghĩa theo faithfulness của Ragas. Mọi nhánh dùng một định nghĩa: ngữ cảnh là các đơn vị đã có
+trong prompt của câu đó (`unitRefs` ở `retrieval`, cả đề ở `full_context`), lấy bằng cách đọc lại
+file đề. Câu `low_confidence` không được chấm mà được đếm riêng trong bảng.
 """
 
 import argparse
@@ -39,7 +40,7 @@ from pipelines.llm.types import (
 from pipelines.readers import ReaderLimits, read_document
 
 FAITHFULNESS_PROMPT_ID = "faithfulness/v1"
-JUDGED_STATUSES = ("answered", "low_confidence")
+JUDGED_STATUS = "answered"
 
 SYSTEM = f"""\
 # {FAITHFULNESS_PROMPT_ID}
@@ -91,13 +92,13 @@ def build_faithfulness_prompt(contexts: Sequence[str], answer: str) -> Prompt:
 
 
 def parse_faithfulness(text: str) -> tuple[int, int] | None:
-    """(số ý được hỗ trợ, tổng số ý) theo dòng `TỔNG` cuối; thiếu hay vô lý thì đếm từng dòng ý."""
+    """(số ý được hỗ trợ, tổng số ý) đếm từ từng dòng ý; không có dòng nào thì theo dòng `TỔNG`."""
     lines = unicodedata.normalize("NFC", text).splitlines()
-    totals = [(int(m.group(1)), int(m.group(2))) for x in lines if (m := _TOTAL.match(x))]
-    if totals and totals[-1][0] <= totals[-1][1]:
-        return totals[-1]
     claims = [m.group(1).upper() == "CÓ" for x in lines if (m := _CLAIM.search(x))]
-    return (sum(claims), len(claims)) if claims else None
+    if claims:
+        return sum(claims), len(claims)
+    totals = [(int(m.group(1)), int(m.group(2))) for x in lines if (m := _TOTAL.match(x))]
+    return totals[-1] if totals and totals[-1][0] <= totals[-1][1] else None
 
 
 def load_units(spec_file: Path, fmt: str, outline: Sequence[dict]) -> dict[str, str]:
@@ -116,7 +117,7 @@ def contexts_for_run(run: RunData, units: Mapping[str, str]) -> dict[str, list[s
     for id_, r in run.results.items():
         if not isinstance(r, A2Result) or r.error is not None:
             continue
-        refs = r.retrieval["unitRefs"] if r.retrieval else [c["ref"] for c in r.citations]
+        refs = r.retrieval["unitRefs"] if r.retrieval else units
         contexts[id_] = [f"=== [{ref}] ===\n{units[ref]}" for ref in dict.fromkeys(refs)]
     return contexts
 
@@ -148,7 +149,7 @@ async def judge_faithfulness(
             r = run.results.get(q.id)
             if q.id not in contexts or not isinstance(r, A2Result):
                 continue
-            if r.status not in JUDGED_STATUSES:
+            if r.status != JUDGED_STATUS:
                 continue
             if q.id not in done or done[q.id].total is None:
                 prompt = build_faithfulness_prompt(contexts[q.id], r.answer or "")
