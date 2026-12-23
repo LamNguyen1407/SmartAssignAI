@@ -30,7 +30,8 @@ def group(**changes: Any) -> dict[str, Any]:
 
 def test_request_example_round_trips() -> None:
     raw = read_example("assessment-request.json")
-    assert AssessmentRequest.model_validate(raw).model_dump(by_alias=True, mode="json") == raw
+    request = AssessmentRequest.model_validate(raw)
+    assert request.model_dump(by_alias=True, mode="json", exclude_unset=True) == raw
 
 
 def test_result_example_round_trips() -> None:

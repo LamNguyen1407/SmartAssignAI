@@ -142,8 +142,15 @@
           "default": null
         },
         "durationMs": {
-          "title": "Durationms",
-          "type": "integer"
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Durationms"
         },
         "exitCode": {
           "anyOf": [
@@ -157,8 +164,15 @@
           "title": "Exitcode"
         },
         "expectedExitCode": {
-          "title": "Expectedexitcode",
-          "type": "integer"
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expectedexitcode"
         },
         "name": {
           "title": "Name",
@@ -234,6 +248,30 @@
       "title": "CheckEnvironment",
       "type": "object"
     },
+    "CodeRef": {
+      "properties": {
+        "file": {
+          "title": "File",
+          "type": "string"
+        },
+        "kind": {
+          "const": "code",
+          "default": "code",
+          "title": "Kind",
+          "type": "string"
+        },
+        "line": {
+          "title": "Line",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "file",
+        "line"
+      ],
+      "title": "CodeRef",
+      "type": "object"
+    },
     "CompileResult": {
       "properties": {
         "exitCode": {
@@ -284,6 +322,257 @@
         "sanitizer"
       ],
       "title": "CompileResult",
+      "type": "object"
+    },
+    "CppcheckFinding": {
+      "properties": {
+        "file": {
+          "title": "File",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "line": {
+          "title": "Line",
+          "type": "integer"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "severity": {
+          "title": "Severity",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "severity",
+        "file",
+        "line",
+        "message"
+      ],
+      "title": "CppcheckFinding",
+      "type": "object"
+    },
+    "CppcheckResult": {
+      "properties": {
+        "errorCount": {
+          "title": "Errorcount",
+          "type": "integer"
+        },
+        "findings": {
+          "items": {
+            "$ref": "#/$defs/CppcheckFinding"
+          },
+          "title": "Findings",
+          "type": "array"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "image_missing",
+                "tool_failed",
+                "unreadable"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "tool_error"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "warningCount": {
+          "title": "Warningcount",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "status",
+        "reason",
+        "errorCount",
+        "warningCount",
+        "findings"
+      ],
+      "title": "CppcheckResult",
+      "type": "object"
+    },
+    "CriterionResult": {
+      "properties": {
+        "aiComment": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Aicomment"
+        },
+        "aiLevel": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ailevel"
+        },
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "evidence": {
+          "enum": [
+            "tests",
+            "static",
+            "review"
+          ],
+          "title": "Evidence",
+          "type": "string"
+        },
+        "evidenceRefs": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "code": "#/$defs/CodeRef",
+                "static_rule": "#/$defs/StaticRuleRef",
+                "test_group": "#/$defs/TestGroupRef"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TestGroupRef"
+              },
+              {
+                "$ref": "#/$defs/StaticRuleRef"
+              },
+              {
+                "$ref": "#/$defs/CodeRef"
+              }
+            ]
+          },
+          "title": "Evidencerefs",
+          "type": "array"
+        },
+        "levels": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Levels",
+          "type": "array"
+        },
+        "outcomeCodes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Outcomecodes",
+          "type": "array"
+        },
+        "passed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Passed"
+        },
+        "score": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Score"
+        },
+        "threshold": {
+          "title": "Threshold",
+          "type": "number"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "weight": {
+          "title": "Weight",
+          "type": "number"
+        }
+      },
+      "required": [
+        "code",
+        "title",
+        "evidence",
+        "weight",
+        "threshold",
+        "outcomeCodes",
+        "levels",
+        "score",
+        "passed",
+        "aiLevel",
+        "aiComment",
+        "evidenceRefs"
+      ],
+      "title": "CriterionResult",
+      "type": "object"
+    },
+    "FunctionMetric": {
+      "properties": {
+        "ccn": {
+          "title": "Ccn",
+          "type": "integer"
+        },
+        "endLine": {
+          "title": "Endline",
+          "type": "integer"
+        },
+        "file": {
+          "title": "File",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "nloc": {
+          "title": "Nloc",
+          "type": "integer"
+        },
+        "startLine": {
+          "title": "Startline",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "file",
+        "name",
+        "startLine",
+        "endLine",
+        "ccn",
+        "nloc"
+      ],
+      "title": "FunctionMetric",
       "type": "object"
     },
     "GroupResult": {
@@ -532,6 +821,189 @@
       "title": "MemoryResult",
       "type": "object"
     },
+    "OutcomeResultView": {
+      "description": "Kết quả của `mode = \"assessment\"`; lúc chuyển sang `ai-worker` chỉ mới có `static`.",
+      "properties": {
+        "compile": {
+          "$ref": "#/$defs/CompileResult"
+        },
+        "criteria": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/CriterionResult"
+          },
+          "title": "Criteria",
+          "type": "array"
+        },
+        "environment": {
+          "$ref": "#/$defs/CheckEnvironment"
+        },
+        "mode": {
+          "const": "assessment",
+          "title": "Mode",
+          "type": "string"
+        },
+        "outcomeDefs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/OutcomeSnapshot"
+          },
+          "title": "Outcomedefs",
+          "type": "array"
+        },
+        "outcomeThreshold": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Outcomethreshold"
+        },
+        "outcomes": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/OutcomeRow"
+          },
+          "title": "Outcomes",
+          "type": "array"
+        },
+        "review": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewSummary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "rules": {
+          "$ref": "#/$defs/RulesResult"
+        },
+        "schemaVersion": {
+          "const": 1,
+          "default": 1,
+          "title": "Schemaversion",
+          "type": "integer"
+        },
+        "static": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StaticResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "suggestions": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Suggestions",
+          "type": "array"
+        },
+        "summary": {
+          "$ref": "#/$defs/ResultSummary"
+        },
+        "tests": {
+          "$ref": "#/$defs/TestsResult"
+        }
+      },
+      "required": [
+        "mode",
+        "summary",
+        "rules",
+        "compile",
+        "tests",
+        "environment"
+      ],
+      "title": "OutcomeResultView",
+      "type": "object"
+    },
+    "OutcomeRow": {
+      "properties": {
+        "attainment": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Attainment"
+        },
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "level": {
+          "enum": [
+            "assignment",
+            "course"
+          ],
+          "title": "Level",
+          "type": "string"
+        },
+        "met": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Met"
+        }
+      },
+      "required": [
+        "level",
+        "code",
+        "attainment",
+        "met"
+      ],
+      "title": "OutcomeRow",
+      "type": "object"
+    },
+    "OutcomeSnapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "courseOutcomeCodes": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Courseoutcomecodes",
+          "type": "array"
+        },
+        "description": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "description",
+        "courseOutcomeCodes"
+      ],
+      "title": "OutcomeSnapshot",
+      "type": "object"
+    },
     "OutlineItem": {
       "properties": {
         "page": {
@@ -617,6 +1089,73 @@
       "title": "ResultSummary",
       "type": "object"
     },
+    "ReviewSummary": {
+      "properties": {
+        "droppedComments": {
+          "title": "Droppedcomments",
+          "type": "integer"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "not_allowed",
+                "disabled",
+                "no_targets",
+                "invalid_output",
+                "provider_unavailable",
+                "interrupted"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "status": {
+          "enum": [
+            "done",
+            "skipped",
+            "failed"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "traceId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Traceid"
+        }
+      },
+      "required": [
+        "status",
+        "reason",
+        "droppedComments",
+        "model",
+        "traceId"
+      ],
+      "title": "ReviewSummary",
+      "type": "object"
+    },
     "RuleViolation": {
       "properties": {
         "code": {
@@ -680,6 +1219,81 @@
       "title": "RulesResult",
       "type": "object"
     },
+    "StaticResult": {
+      "properties": {
+        "cppcheck": {
+          "$ref": "#/$defs/CppcheckResult"
+        },
+        "functions": {
+          "items": {
+            "$ref": "#/$defs/FunctionMetric"
+          },
+          "title": "Functions",
+          "type": "array"
+        },
+        "image": {
+          "title": "Image",
+          "type": "string"
+        },
+        "lizardStatus": {
+          "enum": [
+            "ok",
+            "tool_error"
+          ],
+          "title": "Lizardstatus",
+          "type": "string"
+        }
+      },
+      "required": [
+        "image",
+        "cppcheck",
+        "lizardStatus",
+        "functions"
+      ],
+      "title": "StaticResult",
+      "type": "object"
+    },
+    "StaticRuleRef": {
+      "properties": {
+        "detail": {
+          "title": "Detail",
+          "type": "string"
+        },
+        "kind": {
+          "const": "static_rule",
+          "default": "static_rule",
+          "title": "Kind",
+          "type": "string"
+        },
+        "ok": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ok"
+        },
+        "rule": {
+          "enum": [
+            "sanitizer_clean",
+            "cppcheck_no_errors",
+            "max_cyclomatic"
+          ],
+          "title": "Rule",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rule",
+        "ok",
+        "detail"
+      ],
+      "title": "StaticRuleRef",
+      "type": "object"
+    },
     "SuggestionsView": {
       "properties": {
         "protectedIdentifiers": {
@@ -694,6 +1308,50 @@
         "protectedIdentifiers"
       ],
       "title": "SuggestionsView",
+      "type": "object"
+    },
+    "TestGroupRef": {
+      "properties": {
+        "groupId": {
+          "pattern": "^[0-9a-f]{24}$",
+          "title": "Groupid",
+          "type": "string"
+        },
+        "kind": {
+          "const": "test_group",
+          "default": "test_group",
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "passed": {
+          "title": "Passed",
+          "type": "integer"
+        },
+        "total": {
+          "title": "Total",
+          "type": "integer"
+        },
+        "visibility": {
+          "enum": [
+            "public",
+            "hidden"
+          ],
+          "title": "Visibility",
+          "type": "string"
+        }
+      },
+      "required": [
+        "groupId",
+        "name",
+        "visibility",
+        "passed",
+        "total"
+      ],
+      "title": "TestGroupRef",
       "type": "object"
     },
     "TestsResult": {
@@ -781,6 +1439,9 @@
       "anyOf": [
         {
           "$ref": "#/$defs/IngestionResultView"
+        },
+        {
+          "$ref": "#/$defs/OutcomeResultView"
         },
         {
           "$ref": "#/$defs/AssessmentResultView"

@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from pydantic.alias_generators import to_camel
 
 from jobs.queue import Job
-from runner.models import AssessmentResultView
+from runner.models import AssessmentResultView, OutcomeResultView
 
 ObjectIdStr = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{24}$")]
 
@@ -88,7 +88,7 @@ class JobView(_Model):
     document_id: str | None
     submission_id: str | None = None
     error: JobErrorView | None
-    result: IngestionResultView | AssessmentResultView | None
+    result: IngestionResultView | OutcomeResultView | AssessmentResultView | None
     created_at: datetime
     updated_at: datetime
 
@@ -112,8 +112,22 @@ class JobStatsView(_Model):
     counts: list[JobStatsItem]
 
 
+def _result_view(
+    job: Job,
+) -> IngestionResultView | OutcomeResultView | AssessmentResultView | None:
+    if not job.result:
+        return None
+    if job.type != "assessment":
+        return IngestionResultView.model_validate(job.result)
+    # job đang chờ bước sau giữ kết quả trung gian, chưa phải kết quả của bài
+    if job.status != "succeeded":
+        return None
+    if job.result["mode"] == "assessment":
+        return OutcomeResultView.model_validate(job.result)
+    return AssessmentResultView.model_validate(job.result)
+
+
 def job_view(job: Job) -> JobView:
-    result_model = AssessmentResultView if job.type == "assessment" else IngestionResultView
     return JobView(
         job_id=job.job_id,
         type=job.type,
@@ -123,7 +137,7 @@ def job_view(job: Job) -> JobView:
         document_id=job.document_id,
         submission_id=job.submission_id,
         error=JobErrorView(code=job.error.code, message=job.error.message) if job.error else None,
-        result=result_model.model_validate(job.result) if job.result else None,
+        result=_result_view(job),
         created_at=job.created_at,
         updated_at=job.updated_at,
     )

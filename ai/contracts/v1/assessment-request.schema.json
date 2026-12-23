@@ -27,6 +27,208 @@
       "title": "CheckRules",
       "type": "object"
     },
+    "CppcheckNoErrorsRule": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "cppcheck_no_errors",
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "CppcheckNoErrorsRule",
+      "type": "object"
+    },
+    "CriterionSnapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "pattern": "^[A-Za-z0-9._-]{1,20}$",
+          "title": "Code",
+          "type": "string"
+        },
+        "config": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TestsConfig"
+            },
+            {
+              "$ref": "#/$defs/StaticConfig"
+            },
+            {
+              "$ref": "#/$defs/ReviewConfig"
+            }
+          ],
+          "title": "Config"
+        },
+        "description": {
+          "default": "",
+          "maxLength": 2000,
+          "title": "Description",
+          "type": "string"
+        },
+        "evidence": {
+          "enum": [
+            "tests",
+            "static",
+            "review"
+          ],
+          "title": "Evidence",
+          "type": "string"
+        },
+        "levels": {
+          "items": {
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Levels",
+          "type": "array"
+        },
+        "outcomeCodes": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 30,
+          "minItems": 1,
+          "title": "Outcomecodes",
+          "type": "array"
+        },
+        "threshold": {
+          "default": 0.5,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Threshold",
+          "type": "number"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "weight": {
+          "exclusiveMinimum": 0,
+          "maximum": 100,
+          "title": "Weight",
+          "type": "number"
+        }
+      },
+      "required": [
+        "code",
+        "title",
+        "evidence",
+        "levels",
+        "outcomeCodes",
+        "config",
+        "weight"
+      ],
+      "title": "CriterionSnapshot",
+      "type": "object"
+    },
+    "MaxCyclomaticRule": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "max_cyclomatic",
+          "title": "Kind",
+          "type": "string"
+        },
+        "max": {
+          "maximum": 100,
+          "minimum": 1,
+          "title": "Max",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "max"
+      ],
+      "title": "MaxCyclomaticRule",
+      "type": "object"
+    },
+    "OutcomeSnapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "courseOutcomeCodes": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Courseoutcomecodes",
+          "type": "array"
+        },
+        "description": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "description",
+        "courseOutcomeCodes"
+      ],
+      "title": "OutcomeSnapshot",
+      "type": "object"
+    },
+    "ReviewConfig": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "ReviewConfig",
+      "type": "object"
+    },
+    "ReviewPolicy": {
+      "additionalProperties": false,
+      "description": "Cùng field và ràng buộc với `AnswerPolicy`; import thẳng thì thành vòng qua `app.schemas`.",
+      "properties": {
+        "maxCodeLines": {
+          "maximum": 200,
+          "minimum": 1,
+          "title": "Maxcodelines",
+          "type": "integer"
+        },
+        "protectedIdentifiers": {
+          "items": {
+            "pattern": "^[A-Za-z_]\\w{0,63}$",
+            "type": "string"
+          },
+          "maxItems": 200,
+          "title": "Protectedidentifiers",
+          "type": "array"
+        }
+      },
+      "required": [
+        "protectedIdentifiers",
+        "maxCodeLines"
+      ],
+      "title": "ReviewPolicy",
+      "type": "object"
+    },
+    "SanitizerCleanRule": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "sanitizer_clean",
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "SanitizerCleanRule",
+      "type": "object"
+    },
     "StarterRef": {
       "additionalProperties": false,
       "properties": {
@@ -47,6 +249,42 @@
         "filename"
       ],
       "title": "StarterRef",
+      "type": "object"
+    },
+    "StaticConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "rules": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "cppcheck_no_errors": "#/$defs/CppcheckNoErrorsRule",
+                "max_cyclomatic": "#/$defs/MaxCyclomaticRule",
+                "sanitizer_clean": "#/$defs/SanitizerCleanRule"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/SanitizerCleanRule"
+              },
+              {
+                "$ref": "#/$defs/CppcheckNoErrorsRule"
+              },
+              {
+                "$ref": "#/$defs/MaxCyclomaticRule"
+              }
+            ]
+          },
+          "minItems": 1,
+          "title": "Rules",
+          "type": "array"
+        }
+      },
+      "required": [
+        "rules"
+      ],
+      "title": "StaticConfig",
       "type": "object"
     },
     "SubmittedFile": {
@@ -142,6 +380,25 @@
       ],
       "title": "TestGroupSnapshot",
       "type": "object"
+    },
+    "TestsConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "groups": {
+          "items": {
+            "pattern": "^[0-9a-f]{24}$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Groups",
+          "type": "array"
+        }
+      },
+      "required": [
+        "groups"
+      ],
+      "title": "TestsConfig",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -155,6 +412,15 @@
       "title": "Compilecommand",
       "type": "string"
     },
+    "criteria": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/CriterionSnapshot"
+      },
+      "maxItems": 50,
+      "title": "Criteria",
+      "type": "array"
+    },
     "files": {
       "items": {
         "$ref": "#/$defs/SubmittedFile"
@@ -164,6 +430,11 @@
       "title": "Files",
       "type": "array"
     },
+    "llmReviewAllowed": {
+      "default": false,
+      "title": "Llmreviewallowed",
+      "type": "boolean"
+    },
     "mode": {
       "enum": [
         "self_check",
@@ -171,6 +442,41 @@
       ],
       "title": "Mode",
       "type": "string"
+    },
+    "outcomeThreshold": {
+      "default": 0.6,
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Outcomethreshold",
+      "type": "number"
+    },
+    "outcomes": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/OutcomeSnapshot"
+      },
+      "maxItems": 30,
+      "title": "Outcomes",
+      "type": "array"
+    },
+    "policy": {
+      "$ref": "#/$defs/ReviewPolicy",
+      "default": {
+        "maxCodeLines": 10,
+        "protectedIdentifiers": []
+      }
+    },
+    "redactedLines": {
+      "additionalProperties": {
+        "items": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "type": "array"
+      },
+      "default": {},
+      "title": "Redactedlines",
+      "type": "object"
     },
     "rules": {
       "$ref": "#/$defs/CheckRules",

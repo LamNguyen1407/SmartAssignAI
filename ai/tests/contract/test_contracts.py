@@ -26,9 +26,22 @@ EXAMPLE_MODELS = {
     "job-assessment-succeeded.json": "job",
     "job-assessment-failed.json": "job",
     "job-stats.json": "job-stats",
+    "assessment-request-assessment-mode.json": "assessment-request",
+    "job-assessment-mode-succeeded.json": "job",
 }
-# Khoá chỉ thêm sau M1 mà fixture của M1 chưa có (C4); giá trị phải là null.
-ADDED_SINCE_M1 = {"job-succeeded.json": {"submissionId"}, "job-failed.json": {"submissionId"}}
+# Khoá thêm sau khi fixture đã chốt byte, kèm mặc định phải có: C4 của M4, H1 của M5.
+ADDED_LATER = {
+    "job-succeeded.json": {"submissionId": None},
+    "job-failed.json": {"submissionId": None},
+    "assessment-request.json": {
+        "llmReviewAllowed": False,
+        "criteria": [],
+        "outcomes": [],
+        "outcomeThreshold": 0.6,
+        "policy": {"protectedIdentifiers": [], "maxCodeLines": 10},
+        "redactedLines": {},
+    },
+}
 
 
 def test_committed_schemas_match_models() -> None:
@@ -44,9 +57,9 @@ def test_examples_validate(filename: str) -> None:
     assert raw.endswith("}\n") and not raw.endswith("\n\n")
     model = CONTRACT_MODELS[EXAMPLE_MODELS[filename]]
     dumped = json.loads(model.model_validate_json(raw).model_dump_json(by_alias=True))
-    added = ADDED_SINCE_M1.get(filename, set())
-    assert dumped.keys() == json.loads(raw).keys() | added
-    assert all(dumped[key] is None for key in added)
+    added = ADDED_LATER.get(filename, {})
+    assert dumped.keys() == json.loads(raw).keys() | added.keys()
+    assert {key: dumped[key] for key in added} == added
 
 
 @pytest.mark.mongo
@@ -148,3 +161,27 @@ def test_step_names_are_a_closed_set() -> None:
     assert StepEvent(name="review_code").name == "review_code"
     with pytest.raises(ValidationError):
         StepEvent(name="rerank")  # type: ignore[arg-type]
+
+
+def test_assessment_request_covers_each_evidence_and_a_hidden_group() -> None:
+    raw = json.loads(
+        (CONTRACTS / "examples" / "assessment-request-assessment-mode.json").read_text("utf-8")
+    )
+    assert sorted(c["evidence"] for c in raw["criteria"]) == ["review", "static", "tests"]
+    assert [g["visibility"] for g in raw["testGroups"]].count("hidden") == 1
+
+
+def test_assessment_result_uses_the_request_groups() -> None:
+    examples = CONTRACTS / "examples"
+    request = json.loads((examples / "assessment-request-assessment-mode.json").read_text("utf-8"))
+    job = json.loads((examples / "job-assessment-mode-succeeded.json").read_text("utf-8"))
+    sent = {g["groupId"]: g["visibility"] for g in request["testGroups"]}
+    ran = job["result"]["tests"]["groups"]
+    refs = [
+        ref
+        for criterion in job["result"]["criteria"]
+        for ref in criterion["evidenceRefs"]
+        if ref["kind"] == "test_group"
+    ]
+    assert {g["groupId"]: g["visibility"] for g in ran} == sent
+    assert {r["groupId"]: r["visibility"] for r in refs} == sent
