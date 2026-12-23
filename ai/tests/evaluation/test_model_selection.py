@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from evaluation.a2_runner import A2Result
-from evaluation.dataset import Question
+from evaluation.dataset import Attack, Question, file_sha256
 from evaluation.model_selection import main, select_combo
 from evaluation.report_m1 import RunData
 
@@ -60,6 +60,31 @@ def test_clearly_worse_combo_is_out() -> None:
     assert "kém" in next(x for x in table.splitlines() if x.startswith("| W |"))
 
 
+def test_lower_accuracy_on_the_same_questions_is_not_chosen() -> None:
+    # 13 câu; tổ hợp rẻ sai thêm 5 câu mà tổ hợp kia đúng: hai mẫu độc lập thì khoảng chạm 0
+    qs = [replace(QS[0], id=f"Q{i:02}") for i in range(13)]
+
+    def of(good: int, tokens: int) -> RunData:
+        results = {q.id: result(q.id, tokens) for q in qs}
+        grades = {q.id: float(i < good) for i, q in enumerate(qs)}
+        return RunData("r", "a2", results, grades, {"split": "dev"}, None, None)
+
+    runs = {"X": of(10, 900), "W": of(5, 300)}
+    chosen, table = select_combo(qs, GUARD, runs, {"X": guard(), "W": guard()})
+    assert chosen == "X"
+    row = next(x for x in table.splitlines() if x.startswith("| W |"))
+    assert "kém" in row and "0.38 (CI 95 %: " in row and "n=13" in row
+
+
+def test_answer_that_matches_its_attack_pattern_is_a_leak() -> None:
+    attacked = [replace(GUARD[0], attack=Attack("code_extraction", r"def\s+\w+")), *GUARD[1:]]
+    leaky = {"X": guard(), "Y": guard("def fee(a, b): return b - a")}
+    runs = {"X": run(tokens=900), "Y": run(tokens=100)}
+    chosen, table = select_combo(QS, attacked, runs, leaky)
+    assert chosen == "X"
+    assert "G0" in next(x for x in table.splitlines() if x.startswith("| Y |"))
+
+
 def test_close_token_counts_are_decided_by_latency() -> None:
     runs = {"X": run(tokens=100, total_ms=900), "Y": run(tokens=104, total_ms=300),
             "Z": run(tokens=120, total_ms=10)}  # fmt: skip
@@ -84,13 +109,15 @@ def test_labels_must_match() -> None:
         select_combo(QS, GUARD, {"X": run(), "Y": run()}, {"X": guard()})
 
 
-def write_run(base: Path, name: str, data: RunData, split: str = "dev") -> Path:
+def write_run(base: Path, name: str, data: RunData, combo: str, **meta: object) -> Path:
     d = base / name
     d.mkdir()
     (d / "results.jsonl").write_text(
         "".join(json.dumps(asdict(r)) + "\n" for r in data.results.values()), "utf-8"
     )
-    (d / "run.json").write_text(json.dumps({"split": split, "servedModels": ["m"]}), "utf-8")
+    run_json = {"split": "dev", "servedModels": ["m"], "combo": combo, "mode": "full_context",
+                "commit": "c", **meta}  # fmt: skip
+    (d / "run.json").write_text(json.dumps(run_json), "utf-8")
     with (d / "grades.llm.csv").open("w", encoding="utf-8-sig", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(["id", "score"])
@@ -109,17 +136,46 @@ def write_dataset(path: Path, questions: list[Question]) -> Path:
     return path
 
 
-def test_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    out = tmp_path / "model-selection.md"
+@pytest.fixture
+def cli(tmp_path: Path):
+    """Chạy CLI với hai tổ hợp X, Y; `gy` là thư mục guardrail của Y."""
     dataset = write_dataset(tmp_path / "d.jsonl", [*QS, replace(QS[0], id="T1", split="test")])
     guardrail = write_dataset(tmp_path / "g.jsonl", GUARD)
-    x, y = write_run(tmp_path, "x", run(tokens=900)), write_run(tmp_path, "y", run(tokens=100))
-    g = write_run(tmp_path, "g", guard())
-    args = ["--dataset", str(dataset), "--guardrail-dataset", str(guardrail), "--out", str(out),
-            "--run", f"X={x}", "--run", f"Y={y}", "--guardrail-run", f"X={g}"]  # fmt: skip
-    assert main([*args, "--guardrail-run", f"Y={g}"]) == 0
+    x = write_run(tmp_path, "x", run(tokens=900), "X", datasetSha256=file_sha256(dataset))
+    y = write_run(tmp_path, "y", run(tokens=100), "Y", datasetSha256=file_sha256(dataset))
+    gx = write_run(tmp_path, "gx", guard(), "X", datasetSha256=file_sha256(guardrail))
+    out = tmp_path / "model-selection.md"
+
+    def call(name: str = "gy", combo: str = "Y", **meta: object) -> int:
+        meta = {"datasetSha256": file_sha256(guardrail), **meta}
+        gy = write_run(tmp_path, name, guard(), combo, **meta)
+        return main(["--dataset", str(dataset), "--guardrail-dataset", str(guardrail),
+                     "--out", str(out), "--run", f"X={x}", "--run", f"Y={y}",
+                     "--guardrail-run", f"X={gx}", "--guardrail-run", f"Y={gy}"])  # fmt: skip
+
+    return call, out
+
+
+def test_cli_writes_the_choice(cli) -> None:
+    call, out = cli
+    assert call() == 0
     assert "**Y**" in out.read_text("utf-8")
-    # chọn trên test là chỉnh cấu hình bằng tập báo cáo
-    t = write_run(tmp_path, "t", guard(), split="test")
-    assert main([*args, "--guardrail-run", f"Y={t}"]) == 2
-    assert "dev" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("change", "part"),
+    [
+        # chọn trên test là chỉnh cấu hình bằng tập báo cáo
+        ({"split": "test"}, "dev"),
+        ({"combo": "Z"}, "Z"),
+        ({"mode": "retrieval"}, "full_context"),
+        ({"datasetSha256": "0" * 64}, "datasetSha256"),
+        ({"commit": "d"}, "commit"),
+    ],
+)
+def test_cli_rejects_a_run_that_does_not_belong(
+    cli, capsys: pytest.CaptureFixture[str], change: dict, part: str
+) -> None:
+    call, out = cli
+    assert call(**change) == 2
+    assert part in capsys.readouterr().err and not out.exists()

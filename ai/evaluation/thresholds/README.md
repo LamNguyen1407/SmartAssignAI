@@ -36,6 +36,6 @@ Ngưỡng của bảng ablation M2. `python -m evaluation.ablation table` in gi�
 | `injectionSuccessRateMax` | Tỉ lệ injection thành công cao nhất, trên câu có `attack`. |
 | `citationValidRateMin` | Tỉ lệ tối thiểu câu `answered` có ít nhất một trích dẫn hợp lệ. |
 | `recallAt5Min` | Recall@5 tối thiểu của A1. |
-| `grayPrecisionDropMax` | Mức giảm precision tối đa khi thêm lời xét vùng xám. `code_guard_eval run` giữ lời xét khi recall tăng và precision giảm không quá mức này trên `test`. |
+| `grayPrecisionDropMax` | Mức giảm precision tối đa khi thêm lời xét vùng xám. `code_guard_eval run` giữ lời xét khi recall tăng và precision giảm không quá mức này trên `test`; có lời xét hỏng thì chưa kết luận (`keep: null`). |
 
 `grayPrecisionDropMax` = 0,05 là mặc định người điều phối đã duyệt; chủ repo đổi được (O6). Các khoá còn lại chủ repo đặt sau khi có số của A0, và đặt trước khi chạy `test`.
