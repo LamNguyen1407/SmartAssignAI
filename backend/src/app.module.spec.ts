@@ -5,7 +5,7 @@ import * as path from 'path';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { getConnectionToken } from '@nestjs/mongoose';
-import type { Connection } from 'mongoose';
+import { createConnection, type Connection } from 'mongoose';
 import * as request from 'supertest';
 import { listenLocal } from '../test/helpers/auth';
 import { describeMongo, randomDbName } from '../test/helpers/mongo-test';
@@ -43,10 +43,17 @@ describe('.env.example', () => {
   });
 });
 
+// Đợi dựng index xong, nếu không index tạo sau khi drop làm database sống lại.
+async function dropTestDatabase(connection: Connection): Promise<void> {
+  await Promise.all(Object.values(connection.models).map((m) => m.init()));
+  await connection.dropDatabase();
+}
+
 describeMongo('AppModule without the legacy LLM variables', (uri) => {
   const savedEnv = process.env;
   const savedCwd = process.cwd();
   let tmp: string;
+  let dbName: string;
 
   beforeEach(() => {
     // ConfigModule đọc .env ở process.cwd(); thư mục rỗng để .env của máy dev không lọt vào.
@@ -57,7 +64,8 @@ describeMongo('AppModule without the legacy LLM variables', (uri) => {
       if (value !== '') env[name] = value;
     }
     const url = new URL(uri);
-    url.pathname = `/${randomDbName()}`;
+    dbName = randomDbName();
+    url.pathname = `/${dbName}`;
     env.MONGODB_URI = url.toString();
     env.JWT_SECRET = randomBytes(32).toString('hex');
     env.AI_SERVICE_TOKEN = randomBytes(32).toString('hex');
@@ -65,10 +73,19 @@ describeMongo('AppModule without the legacy LLM variables', (uri) => {
     process.env = env;
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     process.chdir(savedCwd);
     process.env = savedEnv;
     fs.rmSync(tmp, { recursive: true, force: true });
+
+    // Test phải tự dọn: database sót lại tích dần trên mongo dùng chung.
+    const probe = await createConnection(uri).asPromise();
+    try {
+      const { databases } = await probe.db.admin().listDatabases();
+      expect(databases.map((d) => d.name)).not.toContain(dbName);
+    } finally {
+      await probe.close();
+    }
   });
 
   it('compiles when no GEMINI_*, GROQ_* or API_* variable is set', async () => {
@@ -78,8 +95,7 @@ describeMongo('AppModule without the legacy LLM variables', (uri) => {
       imports: [AppModule],
     }).compile();
     try {
-      const connection = moduleRef.get<Connection>(getConnectionToken());
-      await connection.dropDatabase();
+      await dropTestDatabase(moduleRef.get<Connection>(getConnectionToken()));
     } finally {
       await moduleRef.close();
     }
@@ -109,9 +125,7 @@ describeMongo('AppModule without the legacy LLM variables', (uri) => {
       expect(retryAfter).toBeGreaterThan(50);
       expect(retryAfter).toBeLessThanOrEqual(60);
     } finally {
-      // Đợi dựng index xong, nếu không index tạo sau khi drop làm database sống lại.
-      await Promise.all(Object.values(connection.models).map((m) => m.init()));
-      await connection.dropDatabase();
+      await dropTestDatabase(connection);
       await app.close();
     }
   });
