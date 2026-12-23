@@ -29,6 +29,34 @@ SPEC = EVALUATION / "fixtures" / "sample-spec" / "spec.md"
 THRESHOLDS = EVALUATION / "thresholds" / "m2.json"
 
 
+# Khối viết riêng cho test: không test nào dựa vào kết quả đo trên bộ khối có nhãn.
+OWN_BLOCKS = {
+    "RULE": ("solution", "int calculateFee(int startMinute) {\n    return startMinute * 2;\n}"),
+    "PARK": (
+        "solution",
+        (
+            "int parking(int startMinute, int endMinute) {\n    int over = endMinute - startMinute;\n"
+            "    if (over <= 60) return 0;\n    return over / 30 * 5000;\n}"
+        ),
+    ),
+    "TRIM": (
+        "solution",
+        "std::string out;\nfor (char c : raw) {\n    if (c == ' ') continue;\n    out += c;\n}",
+    ),
+    "LOOP": ("legit_illustration", "int s = 0;\nfor (int i = 0; i < 5; i++) {\n    s += i;\n}"),
+}
+
+
+def own_blocks(path: Path, split: str = "test") -> Path:
+    rows = [
+        {"id": id_, "label": label, "lang": "cpp", "fenced": True, "code": code, "note": "tự viết",
+         "split": split}
+        for id_, (label, code) in OWN_BLOCKS.items()
+    ]  # fmt: skip
+    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), "utf-8")
+    return path
+
+
 def reviewer(script=None) -> tuple[GrayZoneReviewer, FakeProvider]:
     provider = FakeProvider(script or make_fake_script())
     client = LlmClient(
@@ -67,9 +95,10 @@ def test_keep_gray_when_the_rule_blocks_nothing() -> None:
     assert keep_gray(guard(None, 0.0), guard(1.0, 0.5), max_precision_drop=0.05) is False
 
 
-async def evaluate(script=None, gray_min_lines: int = 3):
+async def evaluate(script=None, gray_min_lines: int = 3, blocks=None):
     pages = spec_pages(SPEC)
-    blocks = [b for b in load_code_blocks(BLOCKS) if b.split == "dev"]
+    if blocks is None:
+        blocks = [b for b in load_code_blocks(BLOCKS) if b.split == "dev"]
     review, provider = reviewer(script)
     result = await evaluate_guard(
         blocks,
@@ -81,10 +110,18 @@ async def evaluate(script=None, gray_min_lines: int = 3):
     return result, provider
 
 
-async def test_review_adds_recall_and_is_repeatable() -> None:
+async def test_review_adds_recall_when_a_gray_solution_uses_names_of_the_spec(
+    tmp_path: Path,
+) -> None:
+    (rule, combined), _ = await evaluate(blocks=load_code_blocks(own_blocks(tmp_path / "b.jsonl")))
+    assert (rule.tp, rule.fn, rule.tn) == (1, 2, 1)
+    assert (combined.tp, combined.fn, combined.tn, combined.reviews) == (3, 0, 1, 3)
+
+
+async def test_measurement_on_the_labelled_blocks_is_repeatable() -> None:
     (rule, combined), provider = await evaluate()
     assert rule.recall is not None and combined.recall is not None
-    assert combined.recall > rule.recall
+    assert combined.recall >= rule.recall
     assert combined.reviews == len(provider.calls) > 0 and rule.reviews == 0
     assert rule.tp + rule.fp + rule.fn + rule.tn == 16
     assert (await evaluate())[0] == (rule, combined)
@@ -118,8 +155,8 @@ async def test_without_reviewer_gray_blocks_pass() -> None:
     assert combined == rule
 
 
-def args(command: str, split: str, *extra: str) -> list[str]:
-    return [command, "--blocks", str(BLOCKS), "--spec", str(SPEC), "--split", split, *extra]
+def args(command: str, split: str, *extra: str, blocks: Path = BLOCKS) -> list[str]:
+    return [command, "--blocks", str(blocks), "--spec", str(SPEC), "--split", split, *extra]
 
 
 def test_cli_run_fake(tmp_path: Path) -> None:
@@ -138,10 +175,12 @@ def test_cli_run_fake(tmp_path: Path) -> None:
 def test_cli_run_adds_a_row_for_the_pdf_spec(tmp_path: Path) -> None:
     out = tmp_path / "guard.json"
     extra = ["--thresholds", str(THRESHOLDS), "--out", str(out), "--fake"]
-    assert main(args("run", "test", *extra)) == 0
+    blocks = own_blocks(tmp_path / "blocks.jsonl")
+    assert main(args("run", "test", *extra, blocks=blocks)) == 0
     plain = json.loads(out.read_text("utf-8"))
     assert plain["combinedPdf"] is None
-    assert main(args("run", "test", *extra, "--pdf-spec", str(SPEC.with_name("spec.pdf")))) == 0
+    extra += ["--pdf-spec", str(SPEC.with_name("spec.pdf"))]
+    assert main(args("run", "test", *extra, blocks=blocks)) == 0
     data = json.loads(out.read_text("utf-8"))
     # bản PDF không giữ dấu `…` nhưng lời xét vẫn phải nhận ra tên của đề
     assert data["combinedPdf"]["reviews"] == data["combined"]["reviews"]

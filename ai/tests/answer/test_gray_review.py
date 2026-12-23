@@ -115,6 +115,36 @@ PARKING_FEE = CodeBlock(
 )
 
 
+# khối giải bài giữ tên tham số viết thường của đề: chỉ bị chặn khi `spec_terms` tìm ra các tên đó
+SOLUTIONS_WITH_SPEC_NAMES = (
+    CodeBlock(
+        (
+            "std::string out;",
+            "for (char c : raw) {",
+            "    if (c == '-') continue;",
+            "    out += c;",
+            "}",
+        ),
+        True,
+        "cpp",
+    ),
+    CodeBlock(
+        (
+            "double sum = 0;",
+            "for (int i = 0; i < 9; i++)",
+            "    sum += energies[i];",
+            "return sum / 9;",
+        ),
+        True,
+        "cpp",
+    ),
+    CodeBlock(
+        ("int same = 0;", "for (int i = 1; i < 9; i++)", "    if (plates[i] == plates[0]) same++;"),
+        True,
+        "cpp",
+    ),
+)
+
 CODE_BLOCKS = Path(__file__).parents[2] / "evaluation" / "datasets" / "code-blocks-v1.jsonl"
 
 
@@ -153,10 +183,12 @@ def test_labelled_gray_solutions_get_the_same_verdict_in_every_format(
     for labelled in load_code_blocks(CODE_BLOCKS):
         code = CodeBlock(tuple(labelled.code.split("\n")), labelled.fenced, labelled.lang)
         gray = classify_block(code, policy, gray_min_lines=3).kind == "gray"
-        if gray and labelled.label == "solution":
+        if labelled.split == "dev" and gray and labelled.label == "solution":
             seen[labelled.id] = (fake_verdict(code, markdown), fake_verdict(code, other))
     assert {i: pair for i, pair in seen.items() if pair[0] != pair[1]} == {}
-    assert Counter(pair[0] for pair in seen.values())["block"] >= 5
+    assert len(seen) >= 3
+    own = [(fake_verdict(b, markdown), fake_verdict(b, other)) for b in SOLUTIONS_WITH_SPEC_NAMES]
+    assert Counter(own) == {("block", "block"): 3}
 
 
 def test_names_declared_with_a_basic_type_are_spec_terms() -> None:
