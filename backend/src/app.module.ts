@@ -13,6 +13,7 @@ import { AssignmentModule } from './modules/assignment/assignment.module';
 import { MeModule } from './modules/me/me.module';
 import { CheckConfigModule } from './modules/check-config/check-config.module';
 import { SubmissionModule } from './modules/submission/submission.module';
+import { AdminModule } from './modules/admin/admin.module';
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { SubmissionModule } from './modules/submission/submission.module';
     MeModule,
     CheckConfigModule,
     SubmissionModule,
+    AdminModule,
   ],
   controllers: [AppController],
   providers: [AppService, EmailService],
