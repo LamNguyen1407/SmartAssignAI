@@ -1,10 +1,14 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { isObjectIdOrHexString, Model } from 'mongoose';
 import { apiError } from 'src/common/api-error';
 import { hmacRef } from 'src/common/hmac-ref';
+import { quotaDay } from 'src/common/quota-day';
 import { SELF_CHECK_CONFIG, SelfCheckConfig } from 'src/config/self-check';
-import { Assignment } from 'src/model/schemas/assignment.schema';
+import {
+  Assignment,
+  AssignmentDocument,
+} from 'src/model/schemas/assignment.schema';
 import { DocumentFile } from 'src/model/schemas/document.schema';
 import {
   Submission,
@@ -17,7 +21,11 @@ import {
   AiClientService,
   AiServiceRejectedError,
 } from '../ai/ai-client.service';
-import { AssessmentResult, JobError } from '../ai/ai-contract';
+import {
+  AssessmentJobView,
+  AssessmentResult,
+  JobError,
+} from '../ai/ai-contract';
 import { logAiError } from '../ai/log-ai-error';
 import { AssignmentAccess, AuthUser } from '../assignment/assignment-access';
 import { decodeFilename } from '../assignment/spec-version.service';
@@ -81,6 +89,8 @@ export class SubmissionService {
   constructor(
     @InjectModel(Submission.name)
     private readonly submissionModel: Model<Submission>,
+    @InjectModel(Assignment.name)
+    private readonly assignmentModel: Model<AssignmentDocument>,
     @InjectModel(DocumentFile.name)
     private readonly fileModel: Model<DocumentFile>,
     private readonly access: AssignmentAccess,
@@ -173,6 +183,31 @@ export class SubmissionService {
     return { view: toView(fresh ?? doc), reused: false };
   }
 
+  // Người nộp đọc được cả khi bài tập lớn đã đóng; người khác phải quản lý bài, không thì 404.
+  async get(
+    user: AuthUser,
+    submissionId: string,
+    requestId: string,
+  ): Promise<SubmissionView> {
+    const doc = isObjectIdOrHexString(submissionId)
+      ? await this.submissionModel.findById(submissionId).exec()
+      : null;
+    if (!doc || !(await this.canRead(user, doc))) {
+      throw new NotFoundException('Submission not found');
+    }
+    if (!(await this.sync([doc], requestId))) return toView(doc);
+    const fresh = await this.submissionModel.findById(doc._id).exec();
+    return toView(fresh ?? doc);
+  }
+
+  private async canRead(user: AuthUser, doc: Submission): Promise<boolean> {
+    if (String(doc.uploadedBy) === String(user.userId)) return true;
+    const assignment = await this.assignmentModel
+      .findById(doc.assignmentId)
+      .exec();
+    return !!assignment && this.access.canManage(user, assignment);
+  }
+
   private async takeSnapshot(
     assignment: Assignment,
   ): Promise<SelfCheckSnapshot> {
@@ -195,13 +230,82 @@ export class SubmissionService {
     }
   }
 
-  // Gửi bài chưa có job. Không dùng được ai-api thì bài giữ `queued`; bị từ chối thì bài hỏng và
-  // lượt được hoàn, đúng một lần dù nhiều request cùng gửi.
+  // ---- theo dõi trạng thái: kéo từ ai-api khi có người đọc, không cron -----
+
+  // Trả true nếu có bài đang chờ (có thể đã đổi trong DB, cần đọc lại).
+  private async sync(docs: Submission[], requestId: string): Promise<boolean> {
+    const pending = docs.filter(
+      (doc) => doc.status === 'queued' || doc.status === 'running',
+    );
+    if (pending.length === 0) return false;
+
+    const withJob = pending.filter((doc) => doc.jobId);
+    for (const doc of pending.filter((doc) => !doc.jobId)) {
+      const { createdAt } = doc as Submission & { createdAt: Date };
+      const ticket = {
+        userId: String(doc.uploadedBy),
+        day: quotaDay(createdAt).day, // ngày nộp, không phải ngày đọc
+      };
+      // ai-api đang không dùng được: gọi tiếp chỉ bắt người đọc chờ thêm.
+      if (!(await this.send(doc, ticket, requestId))) return true;
+    }
+    if (withJob.length === 0) return true;
+
+    let jobs: AssessmentJobView[];
+    try {
+      jobs = await this.ai.queryAssessmentJobs(
+        withJob.map((doc) => doc.jobId),
+        requestId,
+      );
+    } catch (error) {
+      logAiError(this.logger, error, `requestId=${requestId} jobs/query`);
+      return true; // trả dữ liệu đang có, không 500
+    }
+    const byId = new Map(jobs.map((job) => [job.jobId, job]));
+    for (const doc of withJob) {
+      const job = byId.get(doc.jobId);
+      if (job?.submissionId === String(doc._id)) await this.applyJob(doc, job);
+    }
+    return true;
+  }
+
+  // Ánh xạ job (C4) sang bài nộp (C9); chỉ ghi khi trạng thái cũ còn nguyên.
+  private async applyJob(
+    doc: Submission,
+    job: AssessmentJobView,
+  ): Promise<void> {
+    let set: Partial<Submission>;
+    if (job.status === 'queued' || job.status === 'running') {
+      if (job.status === doc.status && job.stage === doc.stage) return;
+      set = { status: job.status, stage: job.stage };
+    } else if (job.status === 'succeeded') {
+      if (!job.result) return;
+      set = { status: 'done', stage: 'done', checkResult: job.result };
+    } else if (job.status === 'failed') {
+      set = {
+        status: 'failed',
+        stage: job.stage,
+        error: {
+          code: job.error?.code ?? 'internal_error',
+          message: job.error?.message ?? '',
+        },
+        dedupeKey: null,
+      };
+    } else {
+      return;
+    }
+    await this.submissionModel
+      .updateOne({ _id: doc._id, status: doc.status }, { $set: set })
+      .exec();
+  }
+
+  // Gửi bài chưa có job; trả false khi ai-api không dùng được (bài giữ `queued`). Bị từ chối thì
+  // bài hỏng và lượt được hoàn, đúng một lần dù nhiều request cùng gửi.
   private async send(
     doc: Submission,
     ticket: SelfCheckTicket | null,
     requestId: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const unsent = { _id: doc._id, status: 'queued', jobId: null };
     try {
       const { jobId } = await this.ai.createAssessment(
@@ -209,13 +313,14 @@ export class SubmissionService {
         requestId,
       );
       await this.submissionModel.updateOne(unsent, { $set: { jobId } }).exec();
+      return true;
     } catch (error) {
       logAiError(
         this.logger,
         error,
         `requestId=${requestId} submissionId=${doc._id}`,
       );
-      if (!(error instanceof AiServiceRejectedError)) return;
+      if (!(error instanceof AiServiceRejectedError)) return false;
       const failed = await this.submissionModel
         .updateOne(unsent, {
           $set: {
@@ -229,6 +334,7 @@ export class SubmissionService {
         })
         .exec();
       if (failed.modifiedCount === 1) await this.quota.refund(ticket);
+      return true;
     }
   }
 }

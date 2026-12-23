@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Get,
   Param,
   Post,
   Req,
@@ -43,5 +44,11 @@ export class SubmissionController {
     );
     if (reused) res.status(200);
     return view;
+  }
+
+  @UseGuards(AuthJwtGuard)
+  @Get('submissions/:id')
+  get(@Req() req: AuthedRequest, @Param('id') id: string) {
+    return this.submissions.get(req.user, id, req.requestId);
   }
 }

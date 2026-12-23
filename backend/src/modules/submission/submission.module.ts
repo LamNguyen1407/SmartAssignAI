@@ -6,6 +6,10 @@ import {
   SELF_CHECK_CONFIG,
 } from 'src/config/self-check';
 import {
+  Assignment,
+  AssignmentSchema,
+} from 'src/model/schemas/assignment.schema';
+import {
   DocumentFile,
   DocumentFileSchema,
 } from 'src/model/schemas/document.schema';
@@ -31,6 +35,7 @@ import { SubmissionService, submitUploadLimits } from './submission.service';
 @Module({
   imports: [
     MongooseModule.forFeature([
+      { name: Assignment.name, schema: AssignmentSchema },
       { name: DocumentFile.name, schema: DocumentFileSchema },
       { name: SelfCheckQuota.name, schema: SelfCheckQuotaSchema },
       { name: Submission.name, schema: SubmissionSchema },
