@@ -43,11 +43,24 @@ class SandboxSettings:
 
 
 @dataclass(frozen=True)
+class StaticSettings:
+    """Bước S4. Image build tại máy nên không có digest; bản ghim nằm ở `static.Dockerfile`."""
+
+    image: str = "smartassign-runner-static:m5"
+    cppcheck_timeout_s: float = 60
+    cppcheck_memory_mb: int = 512
+    max_findings: int = 50
+    max_functions: int = 200
+    lizard_timeout_s: float = 20.0
+
+
+@dataclass(frozen=True)
 class RunnerSettings:
     mongodb_uri: str
     mongodb_db: str
     runner_id: str
     sandbox: SandboxSettings
+    static: StaticSettings
     gridfs_bucket: str = "documents"
     lease_s: int = 120
     max_attempts: int = 3
@@ -132,27 +145,55 @@ def load_sandbox_settings(env: Mapping[str, str] | None = None) -> SandboxSettin
     return settings
 
 
+def _read_static(env: _Reader) -> StaticSettings:
+    base = StaticSettings()
+    image = env.text("STATIC_IMAGE") or base.image
+    if image.endswith(":latest"):
+        env.problems.append("STATIC_IMAGE (không dùng :latest)")
+    return StaticSettings(
+        image=image,
+        cppcheck_timeout_s=env.number("CPPCHECK_TIMEOUT_S", base.cppcheck_timeout_s, float),
+        cppcheck_memory_mb=env.number("CPPCHECK_MEMORY_MB", base.cppcheck_memory_mb, int),
+        max_findings=env.number("STATIC_MAX_FINDINGS", base.max_findings, int),
+        max_functions=env.number("STATIC_MAX_FUNCTIONS", base.max_functions, int),
+        lizard_timeout_s=env.number("LIZARD_TIMEOUT_S", base.lizard_timeout_s, float),
+    )
+
+
+def load_static_settings(env: Mapping[str, str] | None = None) -> StaticSettings:
+    reader = _Reader(env)
+    settings = _read_static(reader)
+    reader.finish()
+    return settings
+
+
 def load_runner_settings(env: Mapping[str, str] | None = None) -> RunnerSettings:
     reader = _Reader(env)
     uri, db = reader.required("MONGODB_URI"), reader.required("MONGODB_DB")
     sandbox = _read_sandbox(reader)
+    static = _read_static(reader)
     runner_id = reader.text("RUNNER_ID") or socket.gethostname()
     if not _RUNNER_ID.fullmatch(runner_id):
         reader.problems.append("RUNNER_ID (1 đến 64 ký tự chữ, số, . _ -)")
     lease = reader.number("RUNNER_LEASE_S", 120, int)
     longest_run = max(
-        sandbox.compile_timeout_s, sandbox.run_timeout_s * sandbox.sanitizer_time_factor
+        sandbox.compile_timeout_s,
+        sandbox.run_timeout_s * sandbox.sanitizer_time_factor,
+        static.cppcheck_timeout_s,
+        static.lizard_timeout_s,
     )
     if lease <= longest_run + _BACKSTOP_S + _DOCKER_OVERHEAD_S:
         reader.problems.append(
             "RUNNER_LEASE_S (phải lớn hơn max(SANDBOX_COMPILE_TIMEOUT_S, SANDBOX_RUN_TIMEOUT_S "
-            f"× SANDBOX_SANITIZER_TIME_FACTOR) + {_BACKSTOP_S + _DOCKER_OVERHEAD_S} giây)"
+            "× SANDBOX_SANITIZER_TIME_FACTOR, CPPCHECK_TIMEOUT_S, LIZARD_TIMEOUT_S) "
+            f"+ {_BACKSTOP_S + _DOCKER_OVERHEAD_S} giây)"
         )
     settings = RunnerSettings(
         mongodb_uri=uri,
         mongodb_db=db,
         runner_id=runner_id,
         sandbox=sandbox,
+        static=static,
         gridfs_bucket=reader.text("GRIDFS_BUCKET") or "documents",
         lease_s=lease,
         max_attempts=reader.number("RUNNER_MAX_ATTEMPTS", 3, int),

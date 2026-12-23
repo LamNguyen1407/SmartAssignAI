@@ -9,9 +9,11 @@ from runner.archive import ZipLimits
 from runner.docker_sandbox import DEFAULT_SANDBOX_IMAGE
 from runner.settings import (
     SandboxSettings,
+    StaticSettings,
     check_config,
     load_runner_settings,
     load_sandbox_settings,
+    load_static_settings,
     zip_limits,
 )
 
@@ -70,6 +72,38 @@ def test_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
         zip_max_entries=2000,
         zip_max_uncompressed_bytes=20_971_520,
     )
+
+
+def test_static_settings_defaults_and_errors() -> None:
+    expected = StaticSettings(
+        image="smartassign-runner-static:m5",
+        cppcheck_timeout_s=60,
+        cppcheck_memory_mb=512,
+        max_findings=50,
+        max_functions=200,
+        lizard_timeout_s=20.0,
+    )
+    assert load_static_settings({}) == expected == load_runner_settings(REQUIRED).static
+    assert load_static_settings({"STATIC_IMAGE": "", "CPPCHECK_TIMEOUT_S": " "}) == expected
+    assert load_static_settings({"STATIC_IMAGE": "local/s4:7"}).image == "local/s4:7"
+    for name, value in [
+        ("CPPCHECK_TIMEOUT_S", "abc"),
+        ("CPPCHECK_MEMORY_MB", "0"),
+        ("STATIC_MAX_FINDINGS", "-1"),
+        ("STATIC_MAX_FUNCTIONS", "x"),
+        ("LIZARD_TIMEOUT_S", "nan"),
+        ("STATIC_IMAGE", "local/s4:latest"),
+    ]:
+        with pytest.raises(SettingsError, match=name):
+            load_static_settings({name: value})
+
+
+@pytest.mark.parametrize("name", ["CPPCHECK_TIMEOUT_S", "LIZARD_TIMEOUT_S"])
+def test_lease_must_outlast_the_static_tools(name: str) -> None:
+    with pytest.raises(SettingsError) as caught:
+        load_runner_settings({**REQUIRED, name: "200"})
+    assert "RUNNER_LEASE_S" in str(caught.value) and name in str(caught.value)
+    load_runner_settings({**REQUIRED, name: "200", "RUNNER_LEASE_S": "300"})
 
 
 def test_blank_values_count_as_unset() -> None:

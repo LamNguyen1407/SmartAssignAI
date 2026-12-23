@@ -1,0 +1,186 @@
+import pytest
+from pipeline_fixtures import make_input
+
+from evaluation.sample_assignment import SAMPLE_COMPILE
+from runner.models import CppcheckResult
+from runner.sandbox import FakeSandbox, fake_result
+from runner.settings import SandboxSettings, StaticSettings
+from runner.static_analysis import cppcheck_argv, cppcheck_std, parse_cppcheck_xml, run_cppcheck
+
+FILE = "/work/src/charging.cpp"
+CLEAN = '<?xml version="1.0" encoding="UTF-8"?>\n<results version="2"><errors></errors></results>'
+
+
+def error(
+    error_id: str = "arrayIndexOutOfBounds",
+    severity: str = "error",
+    file: str | None = FILE,
+    line: int = 12,
+    message: str = "sai",
+) -> str:
+    location = "" if file is None else f'<location file="{file}" line="{line}" column="1"/>'
+    head = f'<error id="{error_id}" severity="{severity}" msg="{message}" file0="{FILE}">'
+    return f"{head}{location}</error>"
+
+
+def report(*errors: str) -> str:
+    return CLEAN.replace("<errors></errors>", f"<errors>{''.join(errors)}</errors>")
+
+
+def parse(xml: str, max_findings: int = 50) -> CppcheckResult:
+    return parse_cppcheck_xml(xml, allowed_files=["charging.cpp"], max_findings=max_findings)
+
+
+def assert_tool_error(result: CppcheckResult, reason: str) -> None:
+    assert (result.status, result.reason) == ("tool_error", reason)
+    assert (result.error_count, result.warning_count, result.findings) == (0, 0, [])
+
+
+def run(sandbox: FakeSandbox, **overrides) -> CppcheckResult:
+    return run_cppcheck(sandbox, make_input(**overrides), StaticSettings(), SandboxSettings())
+
+
+@pytest.mark.parametrize(
+    ("command", "std"),
+    [
+        (SAMPLE_COMPILE, "c++17"),
+        ("g++ -std=gnu++20 -o a a.cpp", "c++20"),
+        ("g++ -std=c++2a -o a a.cpp", None),
+        ("g++ -o a a.cpp", None),
+    ],
+)
+def test_std_from_compile_command(command: str, std: str | None) -> None:
+    assert cppcheck_std(command) == std
+
+
+def test_argv_never_enables_inline_suppression() -> None:
+    argv = cppcheck_argv(["charging.cpp"], "c++17")
+    assert argv == (
+        "cppcheck",
+        "--xml",
+        "--enable=warning,style,performance,portability",
+        "--language=c++",
+        "--std=c++17",
+        "-q",
+        "-I",
+        "/work/starter",
+        "/work/src/charging.cpp",
+    )
+    assert not any("inline-suppr" in item for item in argv)
+    assert not any(item.startswith("--std") for item in cppcheck_argv(["charging.cpp"], None))
+
+
+def test_parse_filters_to_submitted_files() -> None:
+    result = parse(
+        report(
+            error(),
+            error(severity="warning", file="/work/starter/main.cpp", line=3),
+            error(file="/work/starter/charging.cpp"),  # file khung trùng tên file nộp
+            error("toomanyconfigs", "information", file=None),
+        )
+    )
+    assert (result.status, result.reason) == ("ok", None)
+    assert (result.error_count, result.warning_count) == (1, 0)
+    [finding] = result.findings
+    assert finding.model_dump() == {
+        "id": "arrayIndexOutOfBounds",
+        "severity": "error",
+        "file": "charging.cpp",
+        "line": 12,
+        "message": "sai",
+    }
+
+
+@pytest.mark.parametrize("name", ["x.h", "", "/work/./starter/main.cpp", "../starter/main.cpp"])
+def test_renamed_location_is_still_the_submitted_file(name: str) -> None:
+    """`#line 1 "x.h"` trong bài đổi tên file mà cppcheck báo; file đang phân tích thì không đổi."""
+    result = parse(report(error(file=name, line=3)))
+    assert result.error_count == 1
+    assert (result.findings[0].file, result.findings[0].line) == ("charging.cpp", 3)
+
+
+def test_parse_caps_findings_but_counts_all() -> None:
+    errors = [error(line=line) for line in range(60, 0, -1)]
+    result = parse(report(error(severity="warning", line=1), *errors))
+    assert (result.error_count, result.warning_count) == (60, 1)
+    assert [finding.line for finding in result.findings] == list(range(1, 51))
+    assert {finding.severity for finding in result.findings} == {"error"}
+
+
+def test_parse_cuts_long_messages() -> None:
+    assert parse(report(error(message="x" * 400))).findings[0].message == "x" * 300
+
+
+@pytest.mark.parametrize(
+    ("xml", "reason"),
+    [
+        (f"<!DOCTYPE results>{report()}", "tool_failed"),
+        (f'<!DOCTYPE r [<!ENTITY a "b">]>{report(error(message="&a;"))}', "tool_failed"),
+        (report().replace("<errors>", '<!ENTITY a "b"><errors>'), "tool_failed"),
+        ("not xml", "tool_failed"),
+        ("", "tool_failed"),
+        ("<other/>", "tool_failed"),
+        (report('<error id="x"><location file="y" line="z"/></error>'), "tool_failed"),
+        (report(error("syntaxError")), "unreadable"),
+        (report(error(), error("unknownMacro")), "unreadable"),
+        (report(error("internalError", file=None)), "unreadable"),
+    ],
+)
+def test_parse_rejects_entities_garbage_and_tool_errors(xml: str, reason: str) -> None:
+    assert_tool_error(parse(xml), reason)
+
+
+def test_run_lays_out_files() -> None:
+    sandbox = FakeSandbox(lambda run, files: fake_result(stderr=report(error()).encode()))
+    result = run(sandbox)
+    assert result.status == "ok" and result.error_count == 1
+    [staged] = sandbox.staged
+    assert staged["src/charging.cpp"] == b'#include "charging.h"\n'
+    assert staged["starter/charging.h"] == b"HEADER" and "starter/main.cpp" in staged
+    [only] = sandbox.runs
+    assert only.argv == cppcheck_argv(["charging.cpp"], "c++17")
+    assert only.cwd == "src" and only.writable is False
+    assert (only.limits.wall_s, only.limits.memory_mb) == (60, 512)
+    assert (only.limits.pids, only.limits.tmpfs_mb) == (64, 64)
+    assert only.limits.file_size_bytes == only.limits.output_bytes + 1
+
+
+def test_run_uses_only_files_that_were_loaded() -> None:
+    inp = make_input()
+    request = inp.request.model_copy(update={"submit_files": ["charging.cpp", "extra.cpp"]})
+    sandbox = FakeSandbox(lambda run, files: fake_result(stderr=CLEAN.encode()))
+    assert run(sandbox, request=request).status == "ok"
+    assert sandbox.runs[0].argv[-1] == "/work/src/charging.cpp"
+    assert "src/extra.cpp" not in sandbox.staged[0]
+
+    sandbox = FakeSandbox(lambda run, files: fake_result(stderr=CLEAN.encode()))
+    assert_tool_error(run(sandbox, request=request, submitted={}), "unreadable")
+    assert sandbox.runs == [] and sandbox.staged == []
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        fake_result(stderr=CLEAN.encode(), timed_out=True),
+        fake_result(stderr=CLEAN.encode(), oom_killed=True),
+        fake_result(stderr=CLEAN.encode(), output_truncated=True),
+        fake_result(1, stderr=CLEAN.encode()),
+        fake_result(None, stderr=CLEAN.encode()),
+    ],
+)
+def test_run_limits_are_tool_errors(result) -> None:
+    assert_tool_error(run(FakeSandbox(lambda run, files: result)), "tool_failed")
+
+
+def test_run_reports_source_that_cppcheck_cannot_read() -> None:
+    xml = report(error("syntaxError")).encode()
+    result = run(FakeSandbox(lambda run, files: fake_result(stderr=xml)))
+    assert_tool_error(result, "unreadable")
+
+
+@pytest.mark.parametrize("path", [b"/work/starter/a.h", b"/work/sta\\\nrter/a.h"])
+def test_source_that_poses_as_a_starter_file_is_unreadable(path: bytes) -> None:
+    """Lỗi ở file khung không tính cho bài nộp, nên bài không được tự nhận là file khung."""
+    submitted = {"charging.cpp": b'#line 1 "' + path + b'"\nint f();\n'}
+    sandbox = FakeSandbox(lambda run, files: fake_result(stderr=CLEAN.encode()))
+    assert_tool_error(run(sandbox, submitted=submitted), "unreadable")
