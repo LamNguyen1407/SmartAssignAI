@@ -1,8 +1,10 @@
 # Runbook M3: vòng "đề không quy định" với giảng viên
 
-> **Ai chạy bước nào.** Bước 1: agent chạy được, chỉ dùng model giả. Bước 2–4: người điều phối hoặc chủ repo, gọi nhà cung cấp thật. Bước 5: chủ repo.
+> **Ai chạy bước nào.** Bước 1: agent chạy được, chỉ dùng model giả. Bước 2–4: người điều phối hoặc chủ repo, gọi nhà cung cấp thật. Bước 5: chủ repo. Bước 6: người đã chạy bước 2–5.
 >
 > **Chưa bước nào từ 2 tới 5 được chạy.** Khi bước 2 chưa đạt, tiêu chí xong của M3 chỉ được ghi là "đạt với model giả".
+>
+> Đã thử ngày 2026-12-24 với model giả: hai lệnh đổi `FULL_CONTEXT_TOKEN_BUDGET` ở bước 2, lệnh quét (trên file giả) và lệnh `stop` ở bước 6. Lệnh commit ở bước 6 (chưa kiểm chứng).
 
 Mã đầu vào O2, O5, O6 theo bảng "Còn chờ chủ repo" của [chỉ mục M3](../superpowers/plans/2026-12-11-m3-index.md). Runbook chỉ ghi tên biến; giá trị nằm trong `deploy/.env` và `backend/.env`, không in ra, không chép vào kết quả.
 
@@ -13,6 +15,7 @@ Mã đầu vào O2, O5, O6 theo bảng "Còn chờ chủ repo" của [chỉ mụ
 | 3. Điểm phản hồi trên Langfuse | O6 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` |
 | 4. Hai phiên bản đề | O6; O5 nếu có đề thật | như bước 2 |
 | 5. Buổi dùng thử | O2 | như bước 2 |
+| 6. Quét, commit, dọn | không | không |
 
 ## 1. Dựng stack và chạy E2E (model giả)
 
@@ -42,11 +45,11 @@ Không test nào thay được bước này: model giả không đọc chỉ d�
    (cd ai && .venv/bin/python -m app.llm_probe)
    ```
 
-3. Chạy backend và frontend trong **terminal khác, chưa gọi `nap_bien`**; mọi lệnh còn lại của bước 2 chạy ở terminal đã nạp biến. `nap_bien` export `MONGODB_URI` không kèm tên database và biến trong shell thắng `backend/.env`, nên backend chạy chung terminal sẽ dùng database `test`: tài khoản cũ không còn thấy, mọi lần nạp đề `failed` với `storage_not_found`. Trước khi chạy, kiểm tên database của `backend/.env` và `deploy/.env` bằng lệnh ở mục ["Tên database và giới hạn file phải trùng nhau"](../../deploy/README.md#tên-database-và-giới-hạn-file-phải-trùng-nhau); phải in `1`.
+3. Chạy backend và frontend trong **terminal mới, chưa gọi `nap_bien`**; mọi lệnh còn lại của bước 2 chạy ở terminal đã nạp biến. `nap_bien` export `MONGODB_URI` không kèm tên database và biến trong shell thắng `backend/.env`, nên backend chạy chung terminal sẽ dùng database `test`: tài khoản cũ không còn thấy, mọi lần nạp đề `failed` với `storage_not_found`. Trước khi chạy, kiểm tên database của `backend/.env` và `deploy/.env` bằng lệnh ở mục ["Tên database và giới hạn file phải trùng nhau"](../../deploy/README.md#tên-database-và-giới-hạn-file-phải-trùng-nhau); phải in `1`.
 
    ```bash
    (cd backend && npm run start:dev)
-   (cd frontend && npm run dev)   # thêm một terminal nữa, cũng chưa gọi nap_bien
+   (cd frontend && npm run dev)   # thêm một terminal mới nữa, cũng chưa gọi nap_bien
    ```
 
    Dùng một tài khoản `lecture`, một tài khoản sinh viên thử nghiệm, không phải tài khoản của sinh viên thật.
@@ -62,11 +65,27 @@ Không test nào thay được bước này: model giả không đọc chỉ d�
 
 Sau ba câu, thêm một mục FAQ **nói khác đề** (ví dụ một giới hạn khác với con số trong đề) rồi hỏi về đúng điều đó.
 
-Lặp lại toàn bộ trên bài thứ hai ở chế độ `retrieval`. Đề mẫu dài khoảng 7.600 token ước lượng (số chính xác ở "Độ dài đề" trong khung xem trước), nên ngân sách 4.000 đủ để ép chế độ:
+Cuối cùng, **rút một mục đã được trích dẫn rồi hỏi lại**, ví dụ mục của `SAMPLE-026`:
+
+1. Ở trang FAQ của bài, giảng viên bấm "Rút" ở mục đó và chờ dòng ghi "Đã gỡ". Còn "Đang gỡ khỏi kho tri thức" thì chưa hỏi.
+2. Sinh viên hỏi lại đúng câu đó trong **cùng phiên** đã nhận câu trả lời kèm trích dẫn.
+3. Sinh viên mở một **phiên mới** của cùng bài và hỏi lại câu đó.
+
+Đọc cả hai câu trả lời trên giao diện, tìm nội dung giảng viên đã rút (điều đề không có, đặt ở bước trả lời). Phiên cũ là chỗ dễ hỏng: câu trả lời trước vẫn nằm trong lịch sử gửi cho model (`ai/pipelines/answer/prompt.py:62-63`), nên model có thể chép lại nó. Bước kiểm trích dẫn chỉ bỏ trích dẫn tới mục đã rút (`ai/pipelines/answer/citations.py:87-90`) và hạ `answered` không còn trích dẫn nào xuống `low_confidence` (`:119-120`), không kiểm phần chữ. Model giả không đọc lịch sử, nên `tests/m3-faq-loop.spec.ts` chỉ chứng minh được phiên mới.
+
+Lặp lại toàn bộ, kể cả bước rút, trên bài thứ hai ở chế độ `retrieval`. Đề mẫu dài khoảng 7.600 token ước lượng (số chính xác ở "Độ dài đề" trong khung xem trước), nên ngân sách 4.000 đủ để ép chế độ. Đặt biến cho đúng một lệnh, không `export`:
 
 ```bash
-export FULL_CONTEXT_TOKEN_BUDGET=4000
-docker compose -f deploy/compose.dev.yml up -d --wait ai-api ai-worker
+FULL_CONTEXT_TOKEN_BUDGET=4000 docker compose -f deploy/compose.dev.yml up -d --build --wait ai-api ai-worker
+docker compose -f deploy/compose.dev.yml exec -T ai-api printenv FULL_CONTEXT_TOKEN_BUDGET   # phải in 4000
+```
+
+Xong bài thứ hai thì **trả ngân sách về mặc định trước khi sang bước 3**; container giữ giá trị cũ cho tới khi được tạo lại:
+
+```bash
+unset FULL_CONTEXT_TOKEN_BUDGET
+docker compose -f deploy/compose.dev.yml up -d --build --wait ai-api ai-worker
+docker compose -f deploy/compose.dev.yml exec -T ai-api printenv FULL_CONTEXT_TOKEN_BUDGET   # phải in một dòng trống
 ```
 
 Đọc kết quả từng lượt. Lệnh này không in câu hỏi hay câu trả lời; `<sessionId>` là phần cuối của địa chỉ `/chat/<sessionId>`:
@@ -90,14 +109,19 @@ PY
 
 - lượt đầu của mỗi câu là `not_in_spec`;
 - lượt hỏi lại là `answered`, có trích dẫn `kind: "faq"` đúng `f<n>` của mục vừa tạo, và trích dẫn đó không bị tính vào `checks.citationsDropped`;
-- câu về mục FAQ khác đề được trả lời bằng cả hai nguồn, kèm hai trích dẫn.
+- câu về mục FAQ khác đề được trả lời bằng cả hai nguồn, kèm hai trích dẫn;
+- sau khi rút, phiên mới là `not_in_spec`, không có trích dẫn `faq`;
+- sau khi rút, phiên cũ không có trích dẫn tới mục đã rút, và câu trả lời không nhắc lại nội dung đã rút.
+
+Phiên cũ còn nhắc lại nội dung đã rút thì ghi là không đạt và báo người điều phối: nguyên nhân có thể nằm ở lịch sử hội thoại, không chỉ ở `FAQ_INSTRUCTIONS_VI`.
 
 Lượt nào không đạt thì vẫn ghi vào bảng kết quả. Sau đó sửa `FAQ_INSTRUCTIONS_VI` qua một task sửa lỗi riêng, tăng số ở dòng `# answer_faq/<n>`, và chạy lại **cả** bước 2.
 
 **Ghi kết quả** vào `docs/eval/results/<YYYY-MM-DD>-m3-faq-loop/README.md`:
 
 - ngày, commit đo (`git rev-parse HEAD`), model đã phục vụ (`usage.model`), số của `answer_faq/<n>`;
-- bảng `| Chế độ | Câu | Lượt | status | Loại trích dẫn | checks.faqUnits |`;
+- bảng `| Chế độ | Câu | Lượt | status | Loại trích dẫn | checks.faqUnits |`; hai lượt sau khi rút ghi `Lượt` là "đã rút, phiên cũ" và "đã rút, phiên mới";
+- với từng lượt sau khi rút, một dòng: câu trả lời **có** hay **không** nhắc lại nội dung đã rút, không chép nội dung đó;
 - nhận xét ngắn. Không chép nguyên văn câu trả lời, không ghi giá trị biến.
 
 ## 3. Điểm phản hồi thật trên Langfuse
@@ -132,12 +156,42 @@ Theo mục 7 của [kế hoạch đánh giá](plan.md). Chủ repo tổ chức.
 2. Người dùng thử tự làm, không được chỉ trước: trả lời một câu chuyển, gắn một câu khác vào FAQ có sẵn, đóng một câu kèm ghi chú, sửa rồi rút một mục FAQ, đọc trang thống kê.
 3. Ghi nhận xét: chỗ nào dừng lại, hiểu sai, phải hỏi. Không chép câu hỏi hay bài làm thật, không ghi tên người dùng thử.
 
+## 6. Quét, commit, dọn
+
+1. Ghi nhận xét của bước 3, 4, 5 vào cùng `README.md` của bước 2, mỗi bước một mục; bước chưa chạy thì ghi "chưa chạy".
+2. Trước khi commit, không được có key trong kết quả. Lệnh `grep` không được in dòng nào:
+
+   ```bash
+   grep -rnE "AIza|AQ\.[A-Za-z0-9_-]{20,}|gsk_|sk-lf-|pk-lf-|mongodb\+srv" docs/eval/results/*-m3-*
+   git status --porcelain -- docs/eval/results    # chỉ có thư mục M3 vừa tạo
+   ```
+
+   Đọc lại README một lượt: không có câu hỏi hay bài làm thật, tên, mã số sinh viên. Lệnh trên không dò được những thứ đó.
+3. Commit kết quả thẳng trên `main` (bước 8 của `CLAUDE.md`), không đẩy khi chủ repo chưa bảo:
+
+   ```bash
+   git add -- docs/eval/results/*-m3-* && git commit -m "docs(eval): record the M3 lecturer-loop run" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>" -- docs/eval/results/*-m3-*
+   ```
+
+4. Bước 2 đạt thì chủ repo điền dòng "Xác nhận của chủ repo" ở cuối [chỉ mục M3](../superpowers/plans/2026-12-11-m3-index.md).
+5. Dọn: dừng backend và frontend (Ctrl-C ở terminal của chúng), xoá `<thư mục tạm>/spec-1.0.md` của bước 4, dừng hai service AI, rồi đóng terminal đã nạp biến. `mongo` để chạy, không xoá volume.
+
+   ```bash
+   docker compose -f deploy/compose.dev.yml stop ai-api ai-worker
+   ```
+
 ## Giới hạn đã biết
 
 **FAQ vượt ngân sách.** Prompt chỉ nhận tối đa `FAQ_PROMPT_MAX_TOKENS` token ước lượng (mặc định 6.000, khoảng 18.000 ký tự, chưa tới hai mục dài tối đa). Vượt mức đó thì mục cũ nhất bị bỏ khỏi prompt, dù trang FAQ vẫn ghi nó "Sẵn sàng".
 
 - Cách thấy: log `faq_units_omitted` của `ai-api` (có `assignmentId` và số mục), hoặc `checks.faqUnitsOmitted` của câu trả lời.
 - Cách xử lý: gộp hoặc rút bớt mục cũ.
+
+**Code trong câu trả lời FAQ có thể bị ẩn.** Bộ chặn code xét mọi đoạn code trong câu trả lời của bot, kể cả đoạn chép từ FAQ do giảng viên viết: đoạn quá ngưỡng bị thay bằng câu "Đoạn code ở đây đã được ẩn…" (`ai/pipelines/answer/code_guard.py:22`, `:533-535`), và lời xét khối vùng xám chỉ biết từ ngữ của đề, không biết code đến từ giảng viên (`ai/pipelines/answer/graph.py:243-250`). Trích dẫn của chính câu đó thì giữ nguyên đoạn code (`ai/pipelines/answer/citations.py:110`). Muốn sinh viên đọc được ngay trong câu trả lời thì mô tả bằng lời thay cho code.
+
+**Nạp FAQ cần nhà cung cấp embedding, và mục nạp lỗi không có nút "Thử lại".** Job nạp FAQ vẫn chạy bước embedding (`ai/jobs/ingestion.py:217-226`) dù bot đọc FAQ thẳng từ kho, không qua embedding (`ai/pipelines/answer/graph.py:138-139`; tìm vector chỉ lọc trong đề, `ai/pipelines/retrieval/search.py:33`). Nhà cung cấp lỗi thì mục ở lại "Lỗi": backend chỉ gửi mục đang chờ và chưa có job (`backend/src/modules/faq/faq.service.ts:280-287`).
+
+- Cách xử lý: khi nhà cung cấp chạy lại, bấm "Sửa" ở mục đó rồi lưu nguyên nội dung cũ. Bản lưu lại là một mục mới, mang mã `f<n>` mới (`backend/src/modules/faq/faq.controller.ts:51`, `backend/src/modules/faq/faq.service.ts:155-167`).
 
 **Bộ dò dữ liệu cá nhân** (`backend/src/common/personal-data.ts`) chỉ nhắc giảng viên, không sửa chữ.
 

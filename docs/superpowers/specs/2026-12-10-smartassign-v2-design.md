@@ -268,6 +268,11 @@ Collection, field, index và giá trị dưới đây có trong code M3 nhưng k
 | Mã lỗi của NestJS | Mười mã K23, từ `message_not_found` tới `personal_data_found` | `backend/src/common/api-error.ts:21`, `:30` |
 | Index | `notifications {userId, createdAt: -1}`; `escalations {assignmentId, status, createdAt: -1}`, `{sessionId}`; unique `faqentries {assignmentId, seq}`; `faqentries {assignmentId, status}`; unique partial `faqentries {sourceEscalationId}` và `{revisionOf}` (chỉ bản ghi có field đó); `chatsessions {assignmentId}`; `kbdocuments {assignmentId, kind, version}` | `backend/src/model/schemas/notification.schema.ts:44`; `backend/src/model/schemas/escalation.schema.ts:80`, `:81`; `backend/src/model/schemas/faqEntry.schema.ts:81`, `:82`, `:85`, `:92`; `backend/src/model/schemas/chatSession.schema.ts:37`; `ai/pipelines/kb/store.py:123` |
 
+Hai giới hạn đã biết, để lại cho M6 (cách xử lý ở "Giới hạn đã biết" của [runbook M3](../../eval/runbook-m3.md)):
+
+- Bộ chặn code cũng ẩn code do giảng viên viết trong FAQ khi bot chép lại (`ai/pipelines/answer/code_guard.py:533-535`), trong khi trích dẫn của câu đó vẫn hiện nguyên đoạn code (`ai/pipelines/answer/citations.py:110`).
+- Nạp một mục FAQ cần nhà cung cấp embedding (`ai/jobs/ingestion.py:217-226`) dù không chỗ nào đọc embedding của FAQ (`ai/pipelines/answer/graph.py:138-139`); mục có job lỗi thì ở lại `failed`, không có nút thử lại, và cách ra là lưu lại mục đó với đúng nội dung cũ (`backend/src/modules/faq/faq.controller.ts:51`, `backend/src/modules/faq/faq.service.ts:155-167`).
+
 ## 7. Hợp đồng
 
 ### 7.1 API nội bộ của AI service
