@@ -48,6 +48,8 @@ import { canonicalJson, sha256Hex } from './snapshot-hash';
 export const MAX_SUBMISSION_FILES = 10;
 
 const LIST_LIMIT = 50;
+// Mỗi lượt đọc danh sách chỉ gửi lại chừng này bài; bài còn lại chờ lượt đọc sau.
+const MAX_RESENDS_PER_READ = 5;
 // Danh sách chỉ cần `summary`; `snapshot` phải giữ vì `sync` gửi lại từ nó.
 const LIST_FIELDS =
   '-checkResult.tests -checkResult.compile -checkResult.rules';
@@ -291,13 +293,9 @@ export class SubmissionService {
     if (withJob.length > 0 && !(await this.pullJobs(withJob, requestId))) {
       return true;
     }
-    for (const doc of pending.filter((doc) => !doc.jobId)) {
-      const { createdAt } = doc as Submission & { createdAt: Date };
-      const ticket = {
-        userId: String(doc.uploadedBy),
-        day: quotaDay(createdAt).day, // ngày nộp, không phải ngày đọc
-      };
-      if (!(await this.send(doc, ticket, requestId))) return true;
+    const unsent = pending.filter((doc) => !doc.jobId);
+    for (const doc of unsent.slice(0, MAX_RESENDS_PER_READ)) {
+      if (!(await this.send(doc, ticketOf(doc), requestId))) return true;
     }
     return true;
   }
@@ -320,8 +318,55 @@ export class SubmissionService {
     const byId = new Map(jobs.map((job) => [job.jobId, job]));
     for (const doc of docs) {
       const job = byId.get(doc.jobId);
-      if (job?.submissionId === String(doc._id)) await this.applyJob(doc, job);
+      if (!job) {
+        await this.failLost(doc, 'job_missing', requestId);
+      } else if (job.submissionId !== String(doc._id)) {
+        await this.failLost(doc, 'job_of_other_submission', requestId);
+      } else if (job.status === 'succeeded' && !job.result) {
+        await this.failLost(doc, 'result_missing', requestId);
+      } else {
+        await this.applyJob(doc, job, requestId);
+      }
     }
+    return true;
+  }
+
+  // ai-api trả lời được nhưng không còn kết quả cho bài này: chờ thêm cũng vô ích.
+  private async failLost(
+    doc: Submission,
+    reason: string,
+    requestId: string,
+  ): Promise<void> {
+    const failed = await this.failAndRefund(
+      { _id: doc._id, status: doc.status },
+      'Kết quả của lượt kiểm tra này đã bị mất, hãy nộp lại bài',
+      ticketOf(doc),
+    );
+    if (failed) {
+      this.logger.warn(
+        `self_check_lost reason=${reason} requestId=${requestId} submissionId=${doc._id} jobId=${doc.jobId}`,
+      );
+    }
+  }
+
+  // Bài hỏng không do người nộp: nhả nội dung và hoàn lượt. `filter` phải chứa trạng thái cũ
+  // để chỉ một request đổi được bài, nên lượt được hoàn đúng một lần.
+  private async failAndRefund(
+    filter: { _id: unknown; status: SubmissionStatus; jobId?: null },
+    message: string,
+    ticket: SelfCheckTicket | null,
+  ): Promise<boolean> {
+    const { modifiedCount } = await this.submissionModel
+      .updateOne(filter, {
+        $set: {
+          status: 'failed',
+          error: { code: 'internal_error', message },
+          dedupeKey: null,
+        },
+      })
+      .exec();
+    if (modifiedCount !== 1) return false;
+    await this.quota.refund(ticket);
     return true;
   }
 
@@ -329,13 +374,13 @@ export class SubmissionService {
   private async applyJob(
     doc: Submission,
     job: AssessmentJobView,
+    requestId: string,
   ): Promise<void> {
     let set: Partial<Submission>;
     if (job.status === 'queued' || job.status === 'running') {
       if (job.status === doc.status && job.stage === doc.stage) return;
       set = { status: job.status, stage: job.stage };
     } else if (job.status === 'succeeded') {
-      if (!job.result) return;
       set = { status: 'done', stage: 'done', checkResult: job.result };
     } else if (job.status === 'failed') {
       set = {
@@ -348,6 +393,10 @@ export class SubmissionService {
         dedupeKey: null,
       };
     } else {
+      // Hợp đồng có thể thêm trạng thái: bài tiếp tục chờ.
+      this.logger.warn(
+        `self_check_unknown_job_status status=${JSON.stringify(job.status)} requestId=${requestId} submissionId=${doc._id} jobId=${doc.jobId}`,
+      );
       return;
     }
     await this.submissionModel
@@ -362,7 +411,7 @@ export class SubmissionService {
     ticket: SelfCheckTicket | null,
     requestId: string,
   ): Promise<boolean> {
-    const unsent = { _id: doc._id, status: 'queued', jobId: null };
+    const unsent = { _id: doc._id, status: 'queued' as const, jobId: null };
     try {
       const { jobId } = await this.ai.createAssessment(
         buildAssessmentRequest(doc),
@@ -377,19 +426,11 @@ export class SubmissionService {
         `requestId=${requestId} submissionId=${doc._id}`,
       );
       if (!(error instanceof AiServiceRejectedError)) return false;
-      const failed = await this.submissionModel
-        .updateOne(unsent, {
-          $set: {
-            status: 'failed',
-            error: {
-              code: 'internal_error',
-              message: `ai-api từ chối yêu cầu kiểm tra (${error.status} ${error.code})`,
-            },
-            dedupeKey: null,
-          },
-        })
-        .exec();
-      if (failed.modifiedCount === 1) await this.quota.refund(ticket);
+      await this.failAndRefund(
+        unsent,
+        `ai-api từ chối yêu cầu kiểm tra (${error.status} ${error.code})`,
+        ticket,
+      );
       return true;
     }
   }
@@ -399,6 +440,12 @@ function requireSelfCheckMode(mode: unknown): void {
   if (mode !== 'self_check') {
     throw apiError('invalid_mode', 'Chỉ hỗ trợ mode=self_check');
   }
+}
+
+// Lượt của ngày nộp, không phải ngày đọc.
+function ticketOf(doc: Submission): SelfCheckTicket {
+  const { createdAt } = doc as Submission & { createdAt: Date };
+  return { userId: String(doc.uploadedBy), day: quotaDay(createdAt).day };
 }
 
 const isDedupeConflict = (error: {

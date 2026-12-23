@@ -135,7 +135,11 @@ export class AiClientService {
         requestId,
         { ids: batch },
       );
-      jobs.push(...(data?.jobs ?? []));
+      // Thiếu `jobs` không có nghĩa là các job đã mất.
+      if (!Array.isArray(data?.jobs)) {
+        throw new AiServiceUnavailableError('unavailable');
+      }
+      jobs.push(...data.jobs);
     }
     return jobs;
   }
