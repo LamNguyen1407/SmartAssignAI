@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import axiosClient from "@/config/axios.config";
 import type {
   AssignmentView,
@@ -203,6 +203,20 @@ describe("SpecUpload", () => {
 });
 
 describe("SpecPreviewDrawer", () => {
+  // A first version: nothing to compare with (spec-diff.test.tsx has the other cases).
+  beforeEach(() => {
+    vi.spyOn(assignments, "fetchSpecVersionDiff").mockResolvedValue({
+      documentId: f7.documentId,
+      version: 1,
+      previous: null,
+      state: "none",
+      sections: [],
+      unchangedCount: 0,
+      truncated: false,
+      changeSummary: null,
+    });
+  });
+
   it("shows the outline, token estimate and pre-fills the protected identifiers of F7", async () => {
     vi.spyOn(assignments, "fetchSpecVersion").mockResolvedValue(f7);
     renderWith(<SpecPreviewDrawer assignmentId="a1" documentId={f7.documentId} onClose={() => {}} />);

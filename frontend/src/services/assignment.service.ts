@@ -5,6 +5,7 @@ import type {
   SpecVersionDetail,
   SpecVersionView,
 } from "@/interface/assignment.interface";
+import type { SpecVersionDiffView } from "@/interface/lecturerLoop.interface";
 
 // K7 returns the payload directly (no { message, data } wrapper).
 
@@ -67,6 +68,16 @@ export const fetchSpecVersion = async (
   return res.data;
 };
 
+export const fetchSpecVersionDiff = async (
+  id: string,
+  documentId: string,
+): Promise<SpecVersionDiffView> => {
+  const res = await axiosClient.get(
+    `/assignments/${id}/spec-versions/${documentId}/diff`,
+  );
+  return res.data;
+};
+
 export const uploadSpecVersion = async (
   id: string,
   file: File,
@@ -87,10 +98,13 @@ export const confirmSpecVersion = async (
   id: string,
   documentId: string,
   protectedIdentifiers: string[],
+  changeSummary?: string,
 ): Promise<AssignmentView> => {
   const res = await axiosClient.post(
     `/assignments/${id}/spec-versions/${documentId}/confirm`,
-    { protectedIdentifiers },
+    changeSummary === undefined
+      ? { protectedIdentifiers }
+      : { protectedIdentifiers, changeSummary },
   );
   return res.data;
 };

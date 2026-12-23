@@ -25,6 +25,10 @@ const K3_WARNINGS = [
   "tables",
   "empty_pages",
   "exceeds_full_context_budget",
+  // K18 (M3)
+  "previous_version_not_found",
+  "version_diff_failed",
+  "change_summary_failed",
 ];
 
 describe("ingest codes (K3)", () => {

@@ -6,8 +6,13 @@ import { useState } from "react";
 import { describeIngestCode } from "@/const/ingest-codes";
 import type { SpecVersionDetail } from "@/interface/assignment.interface";
 import { getErrorMessage } from "@/lib/api-error";
-import { assignmentKeys, specVersionQueryOptions } from "@/services/assignment.keys";
+import {
+  assignmentKeys,
+  specDiffQueryOptions,
+  specVersionQueryOptions,
+} from "@/services/assignment.keys";
 import { confirmSpecVersion } from "@/services/assignment.service";
+import { CHANGE_SUMMARY_MAX, SpecVersionDiff } from "./SpecVersionDiff";
 
 // K7: the response's protectedIdentifiers when not empty, else the suggestions.
 function initialIdentifiers(d: SpecVersionDetail): string[] {
@@ -28,9 +33,19 @@ function PreviewBody({
   const queryClient = useQueryClient();
   const [identifiers, setIdentifiers] = useState(() => initialIdentifiers(detail));
   const summary = detail.ingestSummary;
+  // null: not edited, so the draft of the diff stands.
+  const [editedChanges, setEditedChanges] = useState<string | null>(null);
+  const diff = useQuery(specDiffQueryOptions(assignmentId, detail.documentId));
+  const changes = editedChanges ?? diff.data?.changeSummary?.text ?? "";
+  // Only what the lecturer can see in the box is confirmed.
+  const hasChangesBox = diff.data?.state === "ready" || diff.data?.state === "unavailable";
+  const changeSummary = hasChangesBox ? changes.trim() : "";
 
   const confirm = useMutation({
-    mutationFn: () => confirmSpecVersion(assignmentId, detail.documentId, identifiers),
+    mutationFn: () =>
+      changeSummary
+        ? confirmSpecVersion(assignmentId, detail.documentId, identifiers, changeSummary)
+        : confirmSpecVersion(assignmentId, detail.documentId, identifiers),
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: assignmentKeys.all }),
@@ -87,12 +102,19 @@ function PreviewBody({
         />
       </div>
 
+      <SpecVersionDiff
+        assignmentId={assignmentId}
+        documentId={detail.documentId}
+        value={changes}
+        onChange={setEditedChanges}
+      />
+
       {confirm.isError && <Alert type="error" showIcon message={getErrorMessage(confirm.error)} />}
 
       <Button
         type="primary"
         loading={confirm.isPending}
-        disabled={detail.ingestStatus !== "ready"}
+        disabled={detail.ingestStatus !== "ready" || changeSummary.length > CHANGE_SUMMARY_MAX}
         onClick={() => confirm.mutate()}
       >
         Xác nhận phiên bản này

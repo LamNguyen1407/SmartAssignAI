@@ -1,0 +1,199 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AssignmentView, SpecVersionDetail } from "@/interface/assignment.interface";
+import type { SpecVersionDiffView } from "@/interface/lecturerLoop.interface";
+import { specDiffQueryOptions } from "@/services/assignment.keys";
+import * as assignments from "@/services/assignment.service";
+import { readJsonFixture } from "@/test/fixtures";
+import { diffSegments } from "./diff-segments";
+import { SpecPreviewDrawer } from "./SpecPreviewDrawer";
+
+const f7 = readJsonFixture<SpecVersionDetail>("spec-version-detail.json");
+const f8 = readJsonFixture<AssignmentView>("assignment-view.json");
+const IDENTIFIERS = ["normalizePlate", "calculateFee"];
+const DRAFT = "- Mục 3.2: kết quả ví dụ 2 đổi từ 90.000 thành 91.000.";
+
+// The section and the draft of F15.
+const diff: SpecVersionDiffView = {
+  documentId: f7.documentId,
+  version: 2,
+  previous: { documentId: "6650a1b2c3d4e5f601234520", version: 1 },
+  state: "ready",
+  sections: [
+    {
+      status: "changed",
+      oldKey: "n:3.2",
+      newKey: "n:3.2",
+      oldTitle: "3.2. Nhiệm vụ 2: Tính tiền một phiên",
+      newTitle: "3.2. Nhiệm vụ 2: Tính tiền một phiên",
+      ops: [
+        { tag: "equal", old: "làm tròn lên thành", new: "làm tròn lên thành" },
+        { tag: "replace", old: "90.000.", new: "91.000." },
+      ],
+    },
+  ],
+  unchangedCount: 25,
+  truncated: false,
+  changeSummary: { text: DRAFT, source: "llm", status: "draft" },
+};
+const NONE: SpecVersionDiffView = {
+  ...diff,
+  previous: null,
+  state: "none",
+  sections: [],
+  unchangedCount: 0,
+  changeSummary: null,
+};
+
+let confirm: ReturnType<typeof spyConfirm>;
+function spyConfirm() {
+  return vi.spyOn(assignments, "confirmSpecVersion").mockResolvedValue(f8);
+}
+beforeEach(() => {
+  vi.spyOn(assignments, "fetchSpecVersion").mockResolvedValue(f7);
+  confirm = spyConfirm();
+});
+afterEach(() => vi.restoreAllMocks());
+
+function renderDrawer(view: SpecVersionDiffView | Error) {
+  const fetch = vi.spyOn(assignments, "fetchSpecVersionDiff");
+  if (view instanceof Error) fetch.mockRejectedValue(view);
+  else fetch.mockResolvedValue(view);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <SpecPreviewDrawer assignmentId="a1" documentId={f7.documentId} onClose={() => {}} />
+    </QueryClientProvider>,
+  );
+  return fetch;
+}
+
+const summaryBox = () => screen.findByRole("textbox", { name: "Tóm tắt thay đổi" });
+const confirmButton = () => screen.getByRole("button", { name: "Xác nhận phiên bản này" });
+
+describe("diffSegments", () => {
+  it("splits a replacement into a removed and an added part", () => {
+    expect(
+      diffSegments([
+        { tag: "equal", old: "a", new: "a" },
+        { tag: "replace", old: "b", new: "c" },
+        { tag: "insert", old: "", new: "d" },
+        { tag: "delete", old: "e", new: "" },
+      ]),
+    ).toEqual([
+      { kind: "same", text: "a" },
+      { kind: "removed", text: "b" },
+      { kind: "added", text: "c" },
+      { kind: "added", text: "d" },
+      { kind: "removed", text: "e" },
+    ]);
+  });
+});
+
+describe("spec diff polling (E4)", () => {
+  it("asks again every 3 s only while the diff is pending", () => {
+    const { refetchInterval } = specDiffQueryOptions("a1", "d1");
+    const at = (data: SpecVersionDiffView | undefined) =>
+      typeof refetchInterval === "function" &&
+      refetchInterval({ state: { data } } as Parameters<typeof refetchInterval>[0]);
+    expect(at({ ...diff, state: "pending" })).toBe(3000);
+    expect(at(diff)).toBe(false);
+    expect(at(undefined)).toBe(false);
+  });
+});
+
+describe("SpecPreviewDrawer with a previous version", () => {
+  it("shows removed and added words, also to a screen reader", async () => {
+    const fetch = renderDrawer(diff);
+    const title = await screen.findByText("3.2. Nhiệm vụ 2: Tính tiền một phiên");
+    const section = title.closest("section")!;
+    expect(within(section).getByText("Mục thay đổi")).toBeInTheDocument();
+    expect(section.querySelector("del")).toHaveTextContent("đã bỏ: 90.000.");
+    expect(section.querySelector("ins")).toHaveTextContent("đã thêm: 91.000.");
+    expect(within(section).getByText("đã bỏ:")).toHaveClass("sr-only");
+    expect(screen.getByText("25 mục không đổi.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Sinh viên chỉ thấy tóm tắt sau khi bạn xác nhận"),
+    ).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledWith("a1", f7.documentId);
+  });
+
+  it("says when the list of changes is cut", async () => {
+    renderDrawer({ ...diff, truncated: true });
+    expect(await screen.findByText(/chỉ hiện một phần/)).toBeInTheDocument();
+  });
+
+  it("confirms with the draft as it stands", async () => {
+    renderDrawer(diff);
+    expect(await summaryBox()).toHaveValue(DRAFT);
+    await userEvent.click(confirmButton());
+    await waitFor(() => expect(confirm.mock.calls).toEqual([["a1", f7.documentId, IDENTIFIERS, DRAFT]]));
+  });
+
+  it("confirms with the edited summary, trimmed", async () => {
+    renderDrawer(diff);
+    fireEvent.change(await summaryBox(), { target: { value: " Ví dụ 2 đổi kết quả. " } });
+    await userEvent.click(confirmButton());
+    await waitFor(() =>
+      expect(confirm.mock.calls).toEqual([
+        ["a1", f7.documentId, IDENTIFIERS, "Ví dụ 2 đổi kết quả."],
+      ]),
+    );
+  });
+
+  it("confirms without a summary when the lecturer empties it", async () => {
+    renderDrawer(diff);
+    fireEvent.change(await summaryBox(), { target: { value: "" } });
+    expect(await summaryBox()).toHaveValue("");
+    await userEvent.click(confirmButton());
+    await waitFor(() => expect(confirm.mock.calls).toEqual([["a1", f7.documentId, IDENTIFIERS]]));
+  });
+
+  it("refuses a summary of 4.001 characters", async () => {
+    renderDrawer(diff);
+    fireEvent.change(await summaryBox(), { target: { value: "a".repeat(4001) } });
+    expect(await screen.findByText("Tóm tắt dài tối đa 4.000 ký tự.")).toBeInTheDocument();
+    expect(confirmButton()).toBeDisabled();
+    await userEvent.click(confirmButton());
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("asks for an own summary when the versions cannot be compared", async () => {
+    renderDrawer({ ...diff, state: "unavailable", sections: [], changeSummary: null });
+    expect(
+      await screen.findByText("Không so được với phiên bản trước; hãy tự viết tóm tắt"),
+    ).toBeInTheDocument();
+    expect(await summaryBox()).toHaveValue("");
+  });
+});
+
+describe("SpecPreviewDrawer without a usable diff", () => {
+  async function confirmsWithThreeArguments() {
+    await userEvent.click(await screen.findByRole("button", { name: "Xác nhận phiên bản này" }));
+    await waitFor(() => expect(confirm.mock.calls).toEqual([["a1", f7.documentId, IDENTIFIERS]]));
+  }
+
+  it("has no summary box for a first version", async () => {
+    const fetch = renderDrawer(NONE);
+    await screen.findByText("normalizePlate");
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(screen.queryByRole("textbox", { name: "Tóm tắt thay đổi" })).not.toBeInTheDocument();
+    await confirmsWithThreeArguments();
+  });
+
+  it("does not block the confirmation while the diff is pending", async () => {
+    renderDrawer({ ...diff, state: "pending", sections: [], changeSummary: null });
+    expect(await screen.findByText("Đang so với phiên bản trước…")).toBeInTheDocument();
+    await confirmsWithThreeArguments();
+  });
+
+  it("does not block the confirmation when the diff cannot be loaded", async () => {
+    renderDrawer(new Error("SECRET"));
+    expect(await screen.findByText("Đã có lỗi xảy ra, vui lòng thử lại")).toBeInTheDocument();
+    await confirmsWithThreeArguments();
+  });
+});

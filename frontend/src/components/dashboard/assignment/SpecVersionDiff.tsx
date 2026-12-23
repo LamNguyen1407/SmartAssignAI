@@ -1,0 +1,149 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { Alert, Button, Input, Spin, Tag } from "antd";
+import { Fragment, useId } from "react";
+import { FormField, errorId } from "@/components/dashboard/FormField";
+import type { VersionDiffSection } from "@/interface/lecturerLoop.interface";
+import { getErrorMessage } from "@/lib/api-error";
+import { specDiffQueryOptions } from "@/services/assignment.keys";
+import { diffSegments, type DiffSegment } from "./diff-segments";
+
+export const CHANGE_SUMMARY_MAX = 4000;
+
+const STATUS_TAGS: Record<VersionDiffSection["status"], { label: string; color: string }> = {
+  changed: { label: "Mục thay đổi", color: "blue" },
+  added: { label: "Mục mới", color: "green" },
+  removed: { label: "Mục bị bỏ", color: "red" },
+};
+
+function sectionTitle({ oldTitle, newTitle }: VersionDiffSection): string {
+  if (oldTitle && newTitle && oldTitle !== newTitle) return `${oldTitle} → ${newTitle}`;
+  return newTitle ?? oldTitle ?? "(không có tiêu đề)";
+}
+
+function Segment({ segment }: { segment: DiffSegment }) {
+  if (segment.kind === "same") return segment.text;
+  if (segment.kind === "removed") {
+    return (
+      <del className="bg-red-50 text-red-700">
+        <span className="sr-only">đã bỏ:</span> {segment.text}
+      </del>
+    );
+  }
+  return (
+    <ins className="bg-green-50 text-green-700">
+      <span className="sr-only">đã thêm:</span> {segment.text}
+    </ins>
+  );
+}
+
+function SectionDiff({ section }: { section: VersionDiffSection }) {
+  const tag = STATUS_TAGS[section.status];
+  return (
+    <section className="flex flex-col gap-1 rounded border border-gray-200 p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">{sectionTitle(section)}</span>
+        <Tag color={tag.color}>{tag.label}</Tag>
+      </div>
+      <p className="m-0 text-sm break-words whitespace-pre-wrap">
+        {diffSegments(section.ops).map((segment, i) => (
+          // The parts never move, so the index is a stable key.
+          <Fragment key={i}>
+            {i > 0 && " "}
+            <Segment segment={segment} />
+          </Fragment>
+        ))}
+      </p>
+    </section>
+  );
+}
+
+// `value` is the summary as it will be confirmed; the drawer owns it.
+export function SpecVersionDiff({
+  assignmentId,
+  documentId,
+  value,
+  onChange,
+}: {
+  assignmentId: string;
+  documentId: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+  const diff = useQuery(specDiffQueryOptions(assignmentId, documentId));
+
+  if (!diff.data) {
+    return diff.isError ? (
+      <Alert
+        type="warning"
+        showIcon
+        title="Không tải được phần so với phiên bản trước"
+        description={getErrorMessage(diff.error)}
+        action={
+          <Button size="small" onClick={() => void diff.refetch()}>
+            Thử lại
+          </Button>
+        }
+      />
+    ) : (
+      <Spin />
+    );
+  }
+  const { state, sections, unchangedCount, truncated } = diff.data;
+  if (state === "none") return null;
+  if (state === "pending") {
+    return (
+      <div role="status" className="flex items-center gap-2 text-sm">
+        <Spin size="small" />
+        Đang so với phiên bản trước…
+      </div>
+    );
+  }
+
+  const tooLong = value.trim().length > CHANGE_SUMMARY_MAX;
+  return (
+    <div className="flex flex-col gap-3">
+      {state === "unavailable" ? (
+        <Alert
+          type="warning"
+          showIcon
+          title="Không so được với phiên bản trước; hãy tự viết tóm tắt"
+        />
+      ) : (
+        <>
+          <h3 className="m-0 text-sm font-medium">Thay đổi so với phiên bản trước</h3>
+          {truncated && (
+            <Alert
+              type="warning"
+              showIcon
+              title="Đề thay đổi nhiều nên danh sách dưới đây chỉ hiện một phần"
+            />
+          )}
+          {sections.map((s) => (
+            <SectionDiff key={`${s.oldKey}|${s.newKey}`} section={s} />
+          ))}
+          <p className="m-0 text-sm text-gray-500">{unchangedCount} mục không đổi.</p>
+        </>
+      )}
+      <FormField
+        id={id}
+        label="Tóm tắt thay đổi"
+        error={tooLong ? "Tóm tắt dài tối đa 4.000 ký tự." : undefined}
+      >
+        <Input.TextArea
+          id={id}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          autoSize={{ minRows: 3, maxRows: 10 }}
+          status={tooLong ? "error" : undefined}
+          aria-describedby={tooLong ? errorId(id) : undefined}
+        />
+        <p className="m-0 text-xs text-gray-500">
+          Sinh viên chỉ thấy tóm tắt sau khi bạn xác nhận
+        </p>
+      </FormField>
+    </div>
+  );
+}
