@@ -1,4 +1,4 @@
-"""Chạy bộ câu hỏi qua `POST /v1/answers/stream` (nhánh A2) và ghi kết quả từng câu ra JSONL."""
+"""Chạy bộ câu hỏi qua `POST /v1/answers/stream` (nhánh A1, A2) và ghi kết quả từng câu ra JSONL."""
 
 import argparse
 import asyncio
@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
 import httpx
 
@@ -41,6 +42,7 @@ class A2Result:
     error: str | None
     requests: int
     llm_calls: int
+    retrieval: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -60,6 +62,7 @@ class RunConfig:
     protected_identifiers: tuple[str, ...]
     max_code_lines: int = 10
     user_ref: str = EVAL_USER_REF
+    mode: Literal["full_context", "retrieval"] | None = None  # None: ai-api tự chọn
 
 
 class FakeModelError(Exception):
@@ -163,7 +166,7 @@ def _body(q: Question, text: str, history: list[dict], summary: str, config: Run
             "protectedIdentifiers": list(config.protected_identifiers),
             "maxCodeLines": config.max_code_lines,
         },
-        "modeOverride": None,
+        "modeOverride": config.mode,
     }
 
 
@@ -219,6 +222,7 @@ async def _run_question(q: Question, client: AnswerStreamClient, config: RunConf
         error=None,
         requests=requests,
         llm_calls=llm_calls,
+        retrieval=final.get("retrieval"),
     )
 
 
@@ -302,6 +306,10 @@ def _resume_command(args: argparse.Namespace) -> str:
         f"--split {args.split}",
         f"--max-code-lines {args.max_code_lines}",
     ]
+    if args.mode:
+        parts.append(f"--mode {args.mode}")
+    if args.combo:
+        parts.append(f"--combo {shlex.quote(args.combo)}")
     if args.limit:
         parts.append(f"--limit {args.limit}")
     if args.allow_fake:
@@ -341,6 +349,7 @@ async def _cmd_run_async(
                 (result.get("suggestions") or {}).get("protectedIdentifiers") or []
             ),
             max_code_lines=args.max_code_lines,
+            mode=args.mode,
         )
         meta = {
             "commit": _commit(),
@@ -356,6 +365,9 @@ async def _cmd_run_async(
             "servedModels": _served_models(load_a2_results(results_path)),
             "maxCodeLines": args.max_code_lines,
             "allowFake": args.allow_fake,
+            "mode": args.mode,
+            "combo": args.combo,
+            "outline": result.get("outline") or [],
         }
         run_json = out_dir / "run.json"
 
@@ -420,6 +432,8 @@ def main(
     run.add_argument("--split", choices=["all", "dev", "test"], default="all")
     run.add_argument("--limit", type=int, default=None)
     run.add_argument("--max-code-lines", type=int, default=10)
+    run.add_argument("--mode", choices=["full_context", "retrieval"], default=None)
+    run.add_argument("--combo", default=None, help="nhãn tổ hợp model và mức thinking đang đo")
     run.add_argument("--allow-fake", action="store_true")
     args = parser.parse_args(argv)
     return _cmd_run(args, transport)

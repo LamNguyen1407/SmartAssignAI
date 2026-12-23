@@ -429,3 +429,89 @@ def test_cli_job_fetch_auth_error_exits_2_without_traceback(
     code = main(cli_args(tmp_path, write_dataset(tmp_path), "--format", "md"), transport=transport)
     err = capsys.readouterr().err
     assert code == 2 and str(status) in err and TOKEN not in err
+
+
+CONTRACT = Path(__file__).parents[2] / "contracts" / "v1" / "examples"
+
+
+def contract_transport(bodies: list[dict]) -> httpx.MockTransport:
+    """Job F2 và stream F9 của hợp đồng, nguyên văn."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/jobs/job1":
+            return httpx.Response(200, content=(CONTRACT / "job-succeeded.json").read_bytes())
+        bodies.append(json.loads(request.content))
+        stream = (CONTRACT / "answer-stream-retrieval.sse").read_bytes()
+        return httpx.Response(200, content=stream, headers={"content-type": "text/event-stream"})
+
+    return httpx.MockTransport(handler)
+
+
+def test_cli_forces_retrieval_and_keeps_refs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AI_SERVICE_TOKEN", TOKEN)
+    bodies: list[dict] = []
+    args = cli_args(
+        tmp_path, write_dataset(tmp_path), "--format", "md", "--mode", "retrieval",
+        "--combo", "gemini-3.5-flash-lite+minimal",
+    )  # fmt: skip
+    assert main(args, transport=contract_transport(bodies)) == 0
+    assert [b["modeOverride"] for b in bodies] == ["retrieval"]
+    stored = lines(tmp_path / "out" / "results.jsonl")[0]
+    assert stored["retrieval"]["unitRefs"] == ["s8", "s5", "s15", "s26"]
+    assert load_a2_results(tmp_path / "out" / "results.jsonl")["Q1"].retrieval == {
+        "chunkRefs": ["s8", "s5", "s15"],
+        "unitRefs": ["s8", "s5", "s15", "s26"],
+        "identifierRefs": [],
+    }
+    meta = json.loads((tmp_path / "out" / "run.json").read_text("utf-8"))
+    assert meta["mode"] == "retrieval" and meta["combo"] == "gemini-3.5-flash-lite+minimal"
+    assert meta["outline"][0] == {
+        "ref": "p1",
+        "page": 1,
+        "sectionPath": ["1. Chuẩn đầu ra"],
+        "sectionNo": "1",
+    }
+
+
+def test_cli_without_mode_lets_the_service_choose(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AI_SERVICE_TOKEN", TOKEN)
+    bodies: list[dict] = []
+    args = cli_args(tmp_path, write_dataset(tmp_path), "--format", "md")
+    assert main(args, transport=contract_transport(bodies)) == 0
+    assert [b["modeOverride"] for b in bodies] == [None]
+    meta = json.loads((tmp_path / "out" / "run.json").read_text("utf-8"))
+    assert meta["mode"] is None and meta["combo"] is None
+
+
+def test_resume_command_keeps_mode_and_combo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AI_SERVICE_TOKEN", TOKEN)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.startswith("/v1/jobs"):
+            return httpx.Response(200, json=job_response())
+        return sse([("error", {"code": "provider_unavailable", "message": "q", "retryable": True})])
+
+    one = write_dataset(tmp_path).read_text("utf-8")
+    path = tmp_path / "many.jsonl"
+    path.write_text("".join(one.replace("Q1", f"Q{i}") for i in range(1, 5)), encoding="utf-8")
+    args = cli_args(tmp_path, path, "--format", "md", "--mode", "retrieval", "--combo", "x")
+    assert main(args, transport=httpx.MockTransport(handler)) == 4
+    err = capsys.readouterr().err
+    assert "--mode retrieval" in err and "--combo x" in err
+
+
+def test_reads_m1_results_without_retrieval(tmp_path: Path) -> None:
+    record = {
+        "id": "Q1", "status": "answered", "answer": "a", "citations": [], "usage": None,
+        "checks": None, "mode": "full_context", "trace_id": None, "ttft_ms": 1.0,
+        "total_ms": 2.0, "error": None, "requests": 1, "llm_calls": 1,
+    }  # fmt: skip
+    path = tmp_path / "r.jsonl"
+    path.write_text(json.dumps(record) + "\n", encoding="utf-8")
+    assert load_a2_results(path)["Q1"].retrieval is None
