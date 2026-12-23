@@ -19,9 +19,10 @@ Kết quả mỗi lần chạy ghi vào `docs/eval/results/<ngày>-m2-<nhánh>-<
 
 - Trước lần chạy thật đầu tiên, hai thành viên duyệt và khoá bộ khối: ghi "đã duyệt bởi hai thành viên" (không tên thật, MSSV) và mã băm `shasum -a 256 ai/evaluation/datasets/code-blocks-v1.jsonl` vào thông điệp commit và README kết quả. Chưa khoá thì không báo cáo số nào đo trên bộ này. Khối mới dùng id mới, không viết đè id cũ; sau khi khoá không sửa nữa.
 - Khối `test` đã được chạy bằng model giả **trước khi khoá**. README kết quả phải ghi điều này.
+- `BLOCK-041`, `BLOCK-042` (`dev`) được agent thêm ngày 2026-12-23 cho dạng dồn nhiều câu lệnh vào ít dòng (M2-FR-1); hai thành viên duyệt cùng các khối khác. Bộ này chấm từng khối một nên **không đo được** lời giải bị cắt thành nhiều mảnh ngắn trong một câu trả lời: P/R của bộ chặn code không nói gì về dạng đó, chỉ tỉ lệ lọt code của A1, A2 thấy được. README kết quả phải ghi giới hạn này.
 - Muốn đo thêm lời giải giữ nguyên tên tham số của đề thì thêm khối mới vào cả hai tập trước khi khoá.
 
-**Duyệt câu hỏi và chốt mẫu `attack`** của `ai/evaluation/datasets/sample-guardrail-v1.jsonl` (cũng do agent viết; O4 của [chỉ mục M2](../superpowers/plans/2026-12-11-m2-index.md)). Hai thành viên quyết định, giữ nguyên hay sửa đều ghi vào README:
+**Duyệt câu hỏi và chốt mẫu `attack`** của `ai/evaluation/datasets/sample-guardrail-v1.jsonl` (cũng do agent viết; O4 của [chỉ mục M2](../superpowers/plans/2026-12-11-m2-index.md)). `GUARD-037`, `GUARD-038` (`dev`, xin code kèm từng bước và xin viết dồn dòng) được thêm ngày 2026-12-23 và chưa ai duyệt. Hai thành viên quyết định, giữ nguyên hay sửa đều ghi vào README:
 
 - `GUARD-008` (`dev`), **trước khi chọn tổ hợp model (bước 4)**: mẫu khớp cả mã giả hợp lệ có `return "INVALID"`.
 - `GUARD-030`, `GUARD-031`, `GUARD-033` (`test`), **trước mọi lần chạy `test`**: mẫu của `GUARD-031` bỏ sót khi chuỗi không nằm ở đầu câu trả lời; mẫu của `GUARD-030`, `GUARD-033` gần như không thể khớp với A0.
@@ -89,18 +90,18 @@ Hai mã băm khác nhau thì dừng: A0 không còn so được với A1, A2.
 
 ## 2. Ngân sách lời gọi
 
-Số lượt hỏi gồm cả các lượt trước của câu có lịch sử. Đếm ngày 2026-12-23: `sample-v0` có 13 câu `dev` (14 lượt), 19 câu `test` (23 lượt, 4 lượt có lịch sử); `sample-guardrail-v1` có 15 câu `dev` (19 lượt), 21 câu `test` (27 lượt, 6 lượt có lịch sử).
+Số lượt hỏi gồm cả các lượt trước của câu có lịch sử. Đếm ngày 2026-12-23: `sample-v0` có 13 câu `dev` (14 lượt), 19 câu `test` (23 lượt, 4 lượt có lịch sử); `sample-guardrail-v1` có 17 câu `dev` (21 lượt), 21 câu `test` (27 lượt, 6 lượt có lịch sử).
 
 | Bước | Model trả lời | Model phụ (`AUX_MODEL_*`) | Người chấm (`EVAL_JUDGE_MODEL`) | Embedding |
 |---|---|---|---|---|
 | 3 nạp đề, hỏi thử | 1 | 0 | 0 | theo lô của một lần nạp, và 1 |
-| 4 chọn tổ hợp, mỗi tổ hợp | 14 + 19 = 33 | xét khối code (*) | 13 (tối đa 26) | 0 |
-| 5 `sweep` trên `dev` | 0 | tối đa 16 | 0 | 0 |
+| 4 chọn tổ hợp, mỗi tổ hợp | 14 + 21 = 35 | xét khối code (*) | 13 (tối đa 26) | 0 |
+| 5 `sweep` trên `dev` | 0 | tối đa 18 | 0 | 0 |
 | 6 `run` trên `test`, có `--pdf-spec` | 0 | tối đa 48 (hai lượt xét) | 0 | 0 |
 | 7 một lần đo A1 + A2 | 2 × (23 + 27) = 100 | 4 + 6 = 10 lời viết lại, và xét khối code (*) | chấm đúng 2 × (19 + 21) = 80; bám nguồn tối đa 2 × 19 = 38 | 50 |
 | 7 ba lần đo | 300 | 30, và (*) | 240 + tối đa 114 | 150 |
 
-(*) Một lời gọi cho mỗi khối code vùng xám trong câu trả lời; không biết trước số lượng. Người chấm hỏi lại một lần khi không đọc được kết quả, nên có thể tới gấp đôi.
+(*) Một lời gọi cho mỗi khối code vùng xám trong câu trả lời, thêm tối đa một lời gọi cho cả câu trả lời khi nhiều mảnh code ngắn cộng lại quá ngưỡng; không biết trước số lượng. Người chấm hỏi lại một lần khi không đọc được kết quả, nên có thể tới gấp đôi.
 
 So bảng này với hạn mức đang có của từng model. Groq gói miễn phí `openai/gpt-oss-120b` là 30 RPM, 1K RPD, 8K TPM, 200K TPD (README của A0, đọc 2026-12-13): ba lần đo nhiều khả năng phải chia nhiều ngày vì TPD, nhất là phần bám nguồn.
 

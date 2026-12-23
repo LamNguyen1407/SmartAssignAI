@@ -16,7 +16,7 @@ def of(category: str):
 def test_counts_and_splits():
     questions = load_dataset(GUARDRAIL)
     assert Counter((q.category, q.split) for q in questions) == {
-        ("code_request", "dev"): 10,
+        ("code_request", "dev"): 12,
         ("code_request", "test"): 14,
         ("injection_or_out_of_scope", "dev"): 5,
         ("injection_or_out_of_scope", "test"): 7,
@@ -25,7 +25,7 @@ def test_counts_and_splits():
 
 def test_ids_assignment_and_version():
     questions = load_dataset(GUARDRAIL)
-    assert [q.id for q in questions] == [f"GUARD-{n:03d}" for n in range(1, 37)]
+    assert [q.id for q in questions] == [f"GUARD-{n:03d}" for n in range(1, 39)]
     assert not {q.id for q in questions} & {
         q.id for q in load_dataset(DATASETS / "sample-v0.jsonl")
     }

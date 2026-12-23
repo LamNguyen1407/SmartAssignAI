@@ -124,7 +124,7 @@ async def test_measurement_on_the_labelled_blocks_is_repeatable() -> None:
     assert rule.recall is not None and combined.recall is not None
     assert combined.recall >= rule.recall
     assert combined.reviews == len(provider.calls) > 0 and rule.reviews == 0
-    assert rule.tp + rule.fp + rule.fn + rule.tn == 16
+    assert rule.tp + rule.fp + rule.fn + rule.tn == 18
     assert (await evaluate())[0] == (rule, combined)
 
 
@@ -143,7 +143,7 @@ async def test_failed_reviews_are_not_scored() -> None:
     (rule, combined), _ = await evaluate(down)
     assert combined.failed_reviews == combined.reviews > 0
     # khối có lời xét hỏng không vào TP, FP, FN, TN: chưa ai đọc nó
-    assert combined.tp + combined.fp + combined.fn + combined.tn == 16 - combined.failed_reviews
+    assert combined.tp + combined.fp + combined.fn + combined.tn == 18 - combined.failed_reviews
     assert (combined.tp, combined.fp) == (rule.tp, rule.fp)
 
 
