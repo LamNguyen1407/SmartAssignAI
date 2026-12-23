@@ -1,20 +1,32 @@
 import { isAxiosError } from "axios";
+import {
+  DAILY_QUOTA_FALLBACK,
+  quotaExceededMessage,
+  type ApiErrorDetails,
+} from "@/lib/quota-message";
 
 export class ApiError extends Error {
   status: number;
   code?: string;
+  details?: ApiErrorDetails;
 
-  // The third parameter is an object so later milestones can add keys
-  // (M2f adds `details`) without changing the signature.
-  constructor(status: number, code?: string, opts?: { message?: string }) {
+  constructor(
+    status: number,
+    code?: string,
+    opts?: { message?: string; details?: ApiErrorDetails },
+  ) {
     super(opts?.message ?? code ?? `HTTP ${status}`);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
+    this.details = opts?.details;
   }
 }
 
-// Codes of K8 (NestJS), K6 and K11 (`error` event), K9 (extra stream codes) and the
+const IP_LIMIT_MESSAGE =
+  "Có quá nhiều câu hỏi được gửi từ mạng của bạn trong một phút. Vui lòng đợi khoảng một phút rồi thử lại.";
+
+// Codes of K8 and K13 (NestJS), K6 and K11 (`error` event), K9 (extra stream codes) and the
 // client-side `network_error`.
 export const API_ERROR_MESSAGES: Record<string, string> = {
   assignment_exists: "Bài tập lớn này (cùng môn, học kỳ và số thứ tự) đã tồn tại.",
@@ -38,6 +50,8 @@ export const API_ERROR_MESSAGES: Record<string, string> = {
     "Chưa tìm được đoạn đề liên quan lúc này; vui lòng thử lại sau ít phút.",
   upstream_timeout: "Dịch vụ AI phản hồi quá chậm; vui lòng thử lại.",
   upstream_incomplete: "Câu trả lời bị ngắt giữa chừng; vui lòng thử lại.",
+  daily_quota_exceeded: DAILY_QUOTA_FALLBACK,
+  ip_rate_limited: IP_LIMIT_MESSAGE,
   network_error: "Không kết nối được tới máy chủ; hãy kiểm tra mạng rồi thử lại.",
 };
 
@@ -47,6 +61,7 @@ const STATUS_MESSAGES: Record<number, string> = {
   403: "Bạn không có quyền thực hiện thao tác này",
   404: "Không tìm thấy",
   413: "Tệp quá lớn (tối đa 10 MB)",
+  429: IP_LIMIT_MESSAGE,
 };
 
 const GENERIC_MESSAGE = "Đã có lỗi xảy ra, vui lòng thử lại";
@@ -61,7 +76,11 @@ function describe(status: number | undefined, code: string | undefined): string 
 
 // Never returns the server's raw `message`.
 export function getErrorMessage(err: unknown): string {
-  if (err instanceof ApiError) return describe(err.status, err.code);
+  if (err instanceof ApiError) {
+    return err.code === "daily_quota_exceeded"
+      ? quotaExceededMessage(err.details)
+      : describe(err.status, err.code);
+  }
   if (isAxiosError(err)) {
     if (!err.response) return API_ERROR_MESSAGES.network_error;
     const data: unknown = err.response.data;

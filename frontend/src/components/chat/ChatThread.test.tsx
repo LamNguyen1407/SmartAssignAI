@@ -1,8 +1,9 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessageDto, FinalEvent } from "@/interface/chat.interface";
-import type { StreamState } from "@/stores/useChatStreamStore";
+import { useChatStreamStore, type StreamState } from "@/stores/useChatStreamStore";
+import { readFixture } from "@/test/fixtures";
 import { ChatThread } from "./ChatThread";
 
 const base: StreamState = {
@@ -25,6 +26,21 @@ const history: ChatMessageDto[] = [
     citations: [],
   },
 ];
+
+// Runs a question through the real store and service against a 429 body.
+async function streamAfter429(fixture: string): Promise<StreamState> {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(new Response(readFixture(fixture), { status: 429 })),
+  );
+  await new Promise<void>((settled) => useChatStreamStore.getState().ask("s1", "q", settled));
+  return useChatStreamStore.getState().streams.s1;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  useChatStreamStore.setState({ streams: {}, inFlight: {} });
+});
 
 describe("ChatThread", () => {
   it("shows the history and the concatenated deltas of a running stream", () => {
@@ -95,6 +111,20 @@ describe("ChatThread", () => {
       />,
     );
     expect(screen.queryByRole("button", { name: "Thử lại" })).not.toBeInTheDocument();
+  });
+
+  it("says when to ask again after the daily quota, without Thử lại", async () => {
+    const stream = await streamAfter429("quota-exceeded.json");
+    render(<ChatThread messages={[]} stream={stream} retryDisabled={false} onRetry={() => {}} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("00:00 ngày 12/12");
+    expect(screen.queryByRole("button", { name: "Thử lại" })).not.toBeInTheDocument();
+  });
+
+  it("offers Thử lại after a per-IP limit", async () => {
+    const stream = await streamAfter429("ip-rate-limited.json");
+    render(<ChatThread messages={[]} stream={stream} retryDisabled={false} onRetry={() => {}} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("đợi khoảng một phút");
+    expect(screen.getByRole("button", { name: "Thử lại" })).toBeInTheDocument();
   });
 
   // A session whose first answer was stopped or failed has no stored message.
