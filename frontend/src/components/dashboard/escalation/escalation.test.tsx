@@ -132,6 +132,16 @@ describe("EscalationTable", () => {
     await userEvent.click(screen.getByRole("button", { name: "Expand row" }));
     expect(screen.getByText("Đề không nói về phúc khảo.")).toBeInTheDocument();
   });
+
+  // jsdom has no layout, so this checks the widths the table asks for. A 1280 px screen leaves it
+  // 866 px; a wider table puts the action buttons out of sight.
+  it("fits a 1280 px screen with room for the question", () => {
+    renderWith(<EscalationTable items={[open]} loading={false} {...handlers} />);
+    expect(parseInt(screen.getByRole("table").style.width)).toBeLessThanOrEqual(866);
+    const fixed = [...document.querySelectorAll("col")].map((c) => parseInt(c.style.width) || 0);
+    // 48 px: the column of the expand button.
+    expect(866 - 48 - fixed.reduce((sum, w) => sum + w, 0)).toBeGreaterThanOrEqual(300);
+  });
 });
 
 describe("EscalationsPage", () => {
@@ -233,6 +243,26 @@ describe("AnswerEscalationModal", () => {
     expect(await screen.findByText("Câu hỏi dài tối đa 2.000 ký tự.")).toBeInTheDocument();
     expect(screen.getByText("Câu trả lời dài tối đa 8.000 ký tự.")).toBeInTheDocument();
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("keeps a typed answer when Esc is pressed", async () => {
+    const onClose = vi.fn();
+    renderWith(<AnswerEscalationModal escalation={open} onClose={onClose} />);
+    await userEvent.type(await answerBox(), "Gửi trong 3 ngày.");
+    await userEvent.keyboard("{Escape}");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(await answerBox()).toHaveValue("Gửi trong 3 ngày.");
+    await userEvent.click(screen.getByRole("button", { name: "Huỷ" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes on Esc once the typed text is gone again", async () => {
+    const onClose = vi.fn();
+    renderWith(<AnswerEscalationModal escalation={open} onClose={onClose} />);
+    await userEvent.type(await answerBox(), "Gửi");
+    await userEvent.clear(await answerBox());
+    await userEvent.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("asks for the LLM consent instead of the form", async () => {
@@ -389,6 +419,19 @@ describe("CloseEscalationModal", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["escalations"] });
   });
+
+  it("keeps a typed note when Esc is pressed, and closes on Esc without one", async () => {
+    const onClose = vi.fn();
+    renderWith(<CloseEscalationModal escalation={open} onClose={onClose} />);
+    const note = screen.getByRole("textbox", { name: /Ghi chú/ });
+    await userEvent.type(note, "Đã giải đáp");
+    await userEvent.keyboard("{Escape}");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(note).toHaveValue("Đã giải đáp");
+    await userEvent.clear(note);
+    await userEvent.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("DashboardLayout menu (E6)", () => {
@@ -414,5 +457,14 @@ describe("DashboardLayout menu (E6)", () => {
     renderWith(<DashboardLayout>nội dung</DashboardLayout>);
     expect(screen.getByText("Bài tập lớn")).toBeInTheDocument();
     expect(screen.queryAllByText("Câu hỏi chuyển tới")).toHaveLength(visible ? 1 : 0);
+  });
+
+  // antd opens modals and drawers at z-index 1000.
+  it("keeps the sidebar and the header below modals and drawers", () => {
+    renderWith(<DashboardLayout>nội dung</DashboardLayout>);
+    const zIndex = (selector: string) =>
+      Number(/(?:^|\s)z-\[(\d+)\]/.exec(document.querySelector(selector)!.className)?.[1]);
+    expect(zIndex(".ant-layout-sider")).toBeLessThan(1000);
+    expect(zIndex(".ant-layout-header")).toBeLessThan(zIndex(".ant-layout-sider"));
   });
 });

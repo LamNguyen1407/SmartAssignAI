@@ -33,7 +33,7 @@ export function CloseEscalationModal({
   const {
     control,
     handleSubmit,
-    formState: { errors },
+    formState: { errors, isDirty },
   } = useForm<z.infer<typeof schema>>({
     resolver: zodResolver(schema),
     defaultValues: { note: "" },
@@ -50,6 +50,7 @@ export function CloseEscalationModal({
       open
       title="Đóng câu hỏi mà không tạo FAQ"
       mask={{ closable: false }}
+      keyboard={!isDirty} // Esc must not throw away typed text
       okText="Đóng câu hỏi"
       cancelText="Huỷ"
       confirmLoading={close.isPending}

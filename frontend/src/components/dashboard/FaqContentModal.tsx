@@ -70,8 +70,12 @@ export function FaqContentModal({
   const {
     control,
     handleSubmit,
-    formState: { errors },
-  } = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: initial });
+    formState: { errors, isDirty },
+  } = useForm<FormValues>({
+    resolver: zodResolver(schema),
+    // `isDirty` compares the keys too, so the optional one must be there.
+    defaultValues: { appliesFromVersion: undefined, ...initial },
+  });
   const currentVersion = assignment.data?.currentSpec?.version;
 
   const mutation = useMutation({
@@ -227,6 +231,7 @@ export function FaqContentModal({
       title={title}
       width={640}
       mask={{ closable: false }}
+      keyboard={!isDirty} // Esc must not throw away typed text
       okText={okText}
       cancelText="Huỷ"
       confirmLoading={mutation.isPending}

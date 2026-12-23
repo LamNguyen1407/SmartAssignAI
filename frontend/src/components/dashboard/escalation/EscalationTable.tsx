@@ -57,7 +57,19 @@ export function EscalationTable({
   onClose: (e: EscalationLecturerView) => void;
 }) {
   const columns: ColumnsType<EscalationLecturerView> = [
-    { title: "Bài tập lớn", dataIndex: "assignmentTitle", width: 180 },
+    {
+      title: "Bài tập lớn · Thời gian",
+      dataIndex: "assignmentTitle",
+      width: 170,
+      render: (title: string, e) => (
+        <div className="flex flex-col gap-1">
+          <span className="break-words">{title}</span>
+          <time className="text-xs text-gray-500" dateTime={e.createdAt}>
+            {dateFormat.format(new Date(e.createdAt))}
+          </time>
+        </div>
+      ),
+    },
     {
       title: "Câu hỏi",
       dataIndex: "question",
@@ -66,35 +78,21 @@ export function EscalationTable({
       ),
     },
     {
-      title: "Bot trả lời",
-      dataIndex: "botStatus",
-      width: 150,
-      render: (status: string) => (BOT_STATUS_LABELS as Record<string, string>)[status] ?? "—",
-    },
-    {
-      title: "Lý do",
-      dataIndex: "reason",
-      width: 160,
-      render: (reason: EscalationReason) => REASON_LABELS[reason],
-    },
-    {
-      title: "Trạng thái",
-      dataIndex: "status",
-      width: 120,
-      render: (status: EscalationStatus) => (
-        <Tag color={STATUS_COLORS[status]}>{ESCALATION_STATUS_LABELS[status]}</Tag>
+      title: "Bot trả lời · Lý do · Trạng thái",
+      key: "state",
+      width: 170,
+      render: (_: unknown, e) => (
+        <div className="flex flex-col items-start gap-1">
+          <span>{(BOT_STATUS_LABELS as Record<string, string>)[e.botStatus] ?? "—"}</span>
+          <span className="text-xs text-gray-500">{REASON_LABELS[e.reason]}</span>
+          <Tag color={STATUS_COLORS[e.status]}>{ESCALATION_STATUS_LABELS[e.status]}</Tag>
+        </div>
       ),
-    },
-    {
-      title: "Thời gian",
-      dataIndex: "createdAt",
-      width: 140,
-      render: (at: string) => <time dateTime={at}>{dateFormat.format(new Date(at))}</time>,
     },
     {
       title: "",
       key: "actions",
-      width: 140,
+      width: 150,
       render: (_: unknown, e) =>
         e.status === "open" && (
           <Space orientation="vertical">
@@ -119,7 +117,8 @@ export function EscalationTable({
       dataSource={items}
       loading={loading}
       pagination={{ pageSize: 20, hideOnSinglePage: true }}
-      scroll={{ x: 1000 }}
+      // A 1280 px screen leaves 866 px; wider, and the actions are out of sight.
+      scroll={{ x: 760 }}
       expandable={{
         expandedRowRender: (e) => (
           <div className="flex flex-col gap-3">

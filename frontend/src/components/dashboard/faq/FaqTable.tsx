@@ -47,42 +47,38 @@ export function FaqTable({
     });
 
   const columns: ColumnsType<FaqView> = [
-    { title: "Mã", dataIndex: "ref", width: 70 },
+    { title: "Mã", dataIndex: "ref", width: 60 },
     {
-      title: "Câu hỏi",
+      title: "Câu hỏi · Câu trả lời",
       dataIndex: "question",
-      render: (question: string) => <span className="break-words">{question}</span>,
-    },
-    {
-      title: "Câu trả lời",
-      dataIndex: "answer",
-      render: (answer: string) => <span className="line-clamp-2 break-words">{answer}</span>,
+      render: (question: string, f) => (
+        <div className="flex flex-col gap-1">
+          <span className="break-words">{question}</span>
+          <span className="line-clamp-2 break-words text-gray-500">{f.answer}</span>
+        </div>
+      ),
     },
     { title: "Từ phiên bản đề", dataIndex: "appliesFromVersion", width: 100, align: "center" },
     {
-      title: "Bot",
-      key: "ingest",
-      width: 260,
+      title: "Trạng thái · Bot",
+      key: "state",
+      width: 230,
       render: (_: unknown, f) => (
         <div className="flex flex-col items-start gap-1">
-          {f.status === "published" && (
-            <Tag color={INGEST_COLORS[f.ingestStatus]}>{INGEST_STATUS_LABELS[f.ingestStatus]}</Tag>
-          )}
+          <div className="flex flex-wrap gap-1">
+            {f.status === "published" ? <Tag color="green">Đang dùng</Tag> : <Tag>Đã rút</Tag>}
+            {f.status === "published" && (
+              <Tag color={INGEST_COLORS[f.ingestStatus]}>{INGEST_STATUS_LABELS[f.ingestStatus]}</Tag>
+            )}
+          </div>
           <span className="text-xs">{ingestStatusText(f)}</span>
         </div>
       ),
     },
     {
-      title: "Trạng thái",
-      dataIndex: "status",
-      width: 120,
-      render: (status: FaqView["status"]) =>
-        status === "published" ? <Tag color="green">Đang dùng</Tag> : <Tag>Đã rút</Tag>,
-    },
-    {
       title: "",
       key: "actions",
-      width: 130,
+      width: 120,
       render: (_: unknown, f) =>
         f.status === "published" && (
           <Space>
@@ -111,7 +107,8 @@ export function FaqTable({
         dataSource={items}
         loading={loading}
         pagination={{ pageSize: 20, hideOnSinglePage: true }}
-        scroll={{ x: 1000 }}
+        // A 1280 px screen leaves 866 px; wider, and the actions are out of sight.
+        scroll={{ x: 760 }}
         expandable={{ expandedRowRender: (f) => <UserMarkdown text={f.answer} /> }}
         locale={{
           emptyText: loading ? null : (

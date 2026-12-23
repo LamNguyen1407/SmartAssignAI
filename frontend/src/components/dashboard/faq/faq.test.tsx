@@ -6,7 +6,6 @@ import { toast } from "react-toastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import FaqPage from "@/app/(dashboard)/dashboard/assignment/[id]/faq/page";
 import axiosClient from "@/config/axios.config";
-import { INGEST_ERROR_TEXT } from "@/const/ingest-codes";
 import type { AssignmentView } from "@/interface/assignment.interface";
 import type { FaqView } from "@/interface/lecturerLoop.interface";
 import * as assignments from "@/services/assignment.service";
@@ -99,9 +98,16 @@ describe("ingestStatusText", () => {
     expect(ingestStatusText({ ...faq, ...over })).toBe(text);
   });
 
-  it("explains a failure and how to load the entry again", () => {
-    expect(ingestStatusText(failed)).toBe(
-      `Bot chưa có câu trả lời này. Nạp lỗi: ${INGEST_ERROR_TEXT.provider_unavailable} Bấm Sửa rồi lưu để nạp lại.`,
+  // The list has no "Thử lại" button and an entry has no file: the texts of a spec do not fit.
+  it.each([
+    ["provider_unavailable", "Nhà cung cấp AI đang quá tải hoặc tạm ngưng."],
+    ["attempts_exhausted", "Hệ thống đã thử nhiều lần nhưng chưa nạp xong."],
+    ["canceled", "Việc nạp đã bị huỷ."],
+    ["internal_error", "Hệ thống gặp lỗi khi nạp."],
+    ["a_new_code", "Hệ thống gặp lỗi khi nạp."],
+  ])("explains %s and how to load the entry again", (code, reason) => {
+    expect(ingestStatusText({ ...failed, ingestError: { code, message: "SECRET" } })).toBe(
+      `Bot chưa có câu trả lời này. Nạp lỗi: ${reason} Để nạp lại, bấm Sửa rồi lưu, không cần đổi nội dung.`,
     );
   });
 
@@ -120,7 +126,7 @@ describe("FaqPage", () => {
     expect(screen.getByText("f2")).toBeInTheDocument();
     expect(screen.getByText("Bot đã dùng được")).toBeInTheDocument();
     expect(
-      screen.getByText(INGEST_ERROR_TEXT.provider_unavailable, { exact: false }),
+      screen.getByText(/Nạp lỗi: Nhà cung cấp AI đang quá tải hoặc tạm ngưng\./),
     ).toBeInTheDocument();
     expect(screen.queryByText(/provider_unavailable|SECRET/)).not.toBeInTheDocument();
     expect(list).toHaveBeenCalledWith("a1", undefined);
@@ -141,6 +147,18 @@ describe("FaqPage", () => {
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Expand row" }));
     expect(screen.getByText("3 ngày").tagName).toBe("STRONG");
+  });
+
+  // jsdom has no layout, so this checks the widths the table asks for. A 1280 px screen leaves it
+  // 866 px; a wider table puts the action buttons out of sight.
+  it("fits a 1280 px screen with room for the question", async () => {
+    vi.spyOn(faqs, "fetchFaq").mockResolvedValue([faq]);
+    renderPage();
+    await rowOf(faq.question);
+    expect(parseInt(screen.getByRole("table").style.width)).toBeLessThanOrEqual(866);
+    const fixed = [...document.querySelectorAll("col")].map((c) => parseInt(c.style.width) || 0);
+    // 48 px: the column of the expand button.
+    expect(866 - 48 - fixed.reduce((sum, w) => sum + w, 0)).toBeGreaterThanOrEqual(300);
   });
 
   it("offers Thêm FAQ when there is none, and creates one for this assignment", async () => {
