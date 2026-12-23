@@ -42,7 +42,14 @@ Không test nào thay được bước này: model giả không đọc chỉ d�
    (cd ai && .venv/bin/python -m app.llm_probe)
    ```
 
-3. Chạy backend và frontend với cùng database. Dùng một tài khoản `lecture`, một tài khoản sinh viên thử nghiệm, không phải tài khoản của sinh viên thật.
+3. Chạy backend và frontend trong **terminal khác, chưa gọi `nap_bien`**; mọi lệnh còn lại của bước 2 chạy ở terminal đã nạp biến. `nap_bien` export `MONGODB_URI` không kèm tên database và biến trong shell thắng `backend/.env`, nên backend chạy chung terminal sẽ dùng database `test`: tài khoản cũ không còn thấy, mọi lần nạp đề `failed` với `storage_not_found`. Trước khi chạy, kiểm tên database của `backend/.env` và `deploy/.env` bằng lệnh ở mục ["Tên database và giới hạn file phải trùng nhau"](../../deploy/README.md#tên-database-và-giới-hạn-file-phải-trùng-nhau); phải in `1`.
+
+   ```bash
+   (cd backend && npm run start:dev)
+   (cd frontend && npm run dev)   # thêm một terminal nữa, cũng chưa gọi nap_bien
+   ```
+
+   Dùng một tài khoản `lecture`, một tài khoản sinh viên thử nghiệm, không phải tài khoản của sinh viên thật.
 4. Tạo **hai** bài tập, mỗi bài nạp `ai/evaluation/fixtures/sample-spec/spec.md`, xác nhận và mở. Bài thứ nhất đo `full_context`, bài thứ hai đo `retrieval`. Kho FAQ của mỗi bài phải rỗng lúc bắt đầu.
 
 **Chạy.** Với từng câu `SAMPLE-025`, `SAMPLE-026`, `SAMPLE-027` của `ai/evaluation/datasets/sample-v0.jsonl`, trên bài thứ nhất:
