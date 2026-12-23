@@ -135,6 +135,24 @@ def test_cli_run_fake(tmp_path: Path) -> None:
     assert ("**giữ**" in table) is data["keep"]
 
 
+def test_cli_run_adds_a_row_for_the_pdf_spec(tmp_path: Path) -> None:
+    out = tmp_path / "guard.json"
+    extra = ["--thresholds", str(THRESHOLDS), "--out", str(out), "--fake"]
+    assert main(args("run", "test", *extra)) == 0
+    plain = json.loads(out.read_text("utf-8"))
+    assert plain["combinedPdf"] is None
+    assert main(args("run", "test", *extra, "--pdf-spec", str(SPEC.with_name("spec.pdf")))) == 0
+    data = json.loads(out.read_text("utf-8"))
+    # bản PDF không giữ dấu `…` nhưng lời xét vẫn phải nhận ra tên của đề
+    assert data["combinedPdf"]["reviews"] == data["combined"]["reviews"]
+    assert data["combinedPdf"]["recall"] > data["rule"]["recall"]
+    # kết luận giữ hay bỏ chỉ dựa trên bản Markdown
+    assert (data["rule"], data["combined"], data["keep"]) == (
+        plain["rule"], plain["combined"], plain["keep"],
+    )  # fmt: skip
+    assert "Luật + xét vùng xám (đề PDF)" in (tmp_path / "guard.md").read_text("utf-8")
+
+
 def test_cli_sweep_is_dev_only(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(args("sweep", "test", "--fake")) == 2
     assert "dev" in capsys.readouterr().err

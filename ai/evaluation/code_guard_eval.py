@@ -23,9 +23,8 @@ from pipelines.kb.identifiers import suggest_identifiers
 from pipelines.kb.store import KbPage
 from pipelines.llm.factory import build_llm_clients
 from pipelines.llm.types import GenerationOptions
-from pipelines.readers import Unit
+from pipelines.readers import FORMATS, Unit, read_document
 from pipelines.readers.headings import section_no
-from pipelines.readers.markdown import split_markdown
 
 FAILED_OUTCOMES = ("timeout", "unavailable", "invalid")
 
@@ -77,7 +76,8 @@ def keep_gray(rule: GuardPR, combined: GuardPR, *, max_precision_drop: float) ->
 
 
 def spec_pages(spec: Path) -> list[KbPage]:
-    units = split_markdown(spec.read_text("utf-8")).units
+    """Đơn vị của file đề; định dạng lấy theo đuôi file."""
+    units = read_document(spec.suffix.lstrip(".").lower(), spec.read_bytes()).units
     return [
         KbPage(
             document_id="evaluation",
@@ -204,12 +204,15 @@ def _pr_header(first: str) -> list[str]:
     ]
 
 
-def pr_table(rule: GuardPR, combined: GuardPR) -> list[str]:
-    return [
+def pr_table(rule: GuardPR, combined: GuardPR, combined_pdf: GuardPR | None = None) -> list[str]:
+    rows = [
         *_pr_header("Phương án"),
         _pr_row("Luật tất định", rule),
         _pr_row("Luật + xét vùng xám", combined),
     ]
+    if combined_pdf is not None:
+        rows.append(_pr_row("Luật + xét vùng xám (đề PDF)", combined_pdf))
+    return rows
 
 
 def _cmd_run(
@@ -220,19 +223,26 @@ def _cmd_run(
     settings: Settings,
 ) -> int:
     max_drop = json.loads(args.thresholds.read_text("utf-8"))["grayPrecisionDropMax"]
-    rule, combined = asyncio.run(
-        evaluate_guard(
-            blocks,
-            policy=policy,
-            pages=pages,
-            gray_min_lines=args.gray_min_lines,
-            reviewer=_reviewer(settings),
+
+    def measure(of_pages: list[KbPage]) -> tuple[GuardPR, GuardPR]:
+        return asyncio.run(
+            evaluate_guard(
+                blocks,
+                policy=policy,
+                pages=of_pages,
+                gray_min_lines=args.gray_min_lines,
+                reviewer=_reviewer(settings),
+            )
         )
-    )
+
+    rule, combined = measure(pages)
+    # cùng định danh được bảo vệ, chỉ đổi tiêu đề mục và tên đọc từ bản PDF của đề
+    combined_pdf = measure(spec_pages(args.pdf_spec))[1] if args.pdf_spec else None
     keep = keep_gray(rule, combined, max_precision_drop=max_drop)
     data = {
         "rule": asdict(rule),
         "combined": asdict(combined),
+        "combinedPdf": asdict(combined_pdf) if combined_pdf else None,
         "keep": keep,
         "fake": args.fake,
         "commit": _commit(),
@@ -251,16 +261,17 @@ def _cmd_run(
         f"# Bộ chặn code trên tập `{args.split}` ({len(blocks)} khối)",
         "",
         *(["**Model giả: số đo không có nghĩa.**", ""] if args.fake else []),
-        *pr_table(rule, combined),
+        *pr_table(rule, combined, combined_pdf),
         "",
         (
             f"Lời xét vùng xám: **{'giữ' if keep else 'bỏ'}** (giữ khi recall tăng và precision "
             f"giảm không quá {max_drop:g})."
         ),
     ]
-    if combined.failed_reviews:
+    failed = combined.failed_reviews + (combined_pdf.failed_reviews if combined_pdf else 0)
+    if failed:
         lines.append(
-            f"{combined.failed_reviews} lời xét hỏng (hết hạn mức, quá giờ hoặc trả lời lạ) được "
+            f"{failed} lời xét hỏng (hết hạn mức, quá giờ hoặc trả lời lạ) được "
             "tính là chặn; nên chạy lại trước khi dùng kết luận này."
         )
     args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -300,6 +311,13 @@ def _cmd_sweep(
     return 0
 
 
+def _spec_file(value: str) -> Path:
+    path = Path(value)
+    if path.suffix.lstrip(".").lower() not in FORMATS:
+        raise argparse.ArgumentTypeError(f"đuôi file phải là một trong {', '.join(FORMATS)}")
+    return path
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="evaluation.code_guard_eval")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -307,13 +325,14 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--thresholds", type=Path, required=True)
     run.add_argument("--out", type=Path, required=True, help="file .json; bảng .md nằm cạnh")
     run.add_argument("--gray-min-lines", type=int, default=3)
+    run.add_argument("--pdf-spec", type=_spec_file, help="bản PDF của cùng đề, thêm một hàng đo")
     run.set_defaults(func=_cmd_run)
     sweep = sub.add_parser("sweep", help="so các giá trị GRAY_MIN_LINES, chỉ trên dev")
     sweep.add_argument("--out", type=Path)
     sweep.set_defaults(func=_cmd_sweep)
     for command in (run, sweep):
         command.add_argument("--blocks", type=Path, required=True)
-        command.add_argument("--spec", type=Path, required=True)
+        command.add_argument("--spec", type=_spec_file, required=True)
         command.add_argument("--split", choices=["dev", "test"], required=True)
         command.add_argument("--max-code-lines", type=int, default=10)
         command.add_argument("--protected", help="danh sách tên, phân cách bằng dấu phẩy")
