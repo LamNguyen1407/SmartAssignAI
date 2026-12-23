@@ -100,9 +100,11 @@ export class ChatStreamService {
       );
     }
     this.busy.add(lockKey);
+    let ticket: QuotaTicket | null = null;
+    let refundDue = false;
     try {
       const startedAt = Date.now();
-      const ticket = await this.quota.consume(user);
+      ticket = await this.quota.consume(user);
       let history: Awaited<ReturnType<typeof this.loadHistory>>;
       let stream: AnswerStream;
       try {
@@ -123,10 +125,10 @@ export class ChatStreamService {
         };
         stream = await this.openUpstream(body, requestId, sessionId);
       } catch (error) {
-        await this.quota.refund(ticket);
+        refundDue = true;
         throw error;
       }
-      await this.relay(stream, sink, {
+      refundDue = await this.relay(stream, sink, {
         sessionId,
         requestId,
         question,
@@ -137,6 +139,8 @@ export class ChatStreamService {
       });
     } finally {
       this.busy.delete(lockKey);
+      // Không chờ: MongoDB chậm không được giữ response hay khoá phiên. `refund` tự log lỗi, không ném.
+      if (refundDue) void this.quota.refund(ticket);
     }
   }
 
@@ -185,6 +189,7 @@ export class ChatStreamService {
     }
   }
 
+  // Trả true khi phải trả lượt hỏi (K13).
   private async relay(
     stream: AnswerStream,
     sink: SseSink,
@@ -197,7 +202,7 @@ export class ChatStreamService {
       startedAt: number;
       ticket: QuotaTicket | null;
     },
-  ): Promise<void> {
+  ): Promise<boolean> {
     const { sessionId, requestId } = ctx;
     let aborted = false;
     let finalSeen = false;
@@ -205,7 +210,6 @@ export class ChatStreamService {
     let status: string | undefined;
     let firstDeltaMs: number | undefined;
     let sessionDeleted = false;
-    let quota = ctx.ticket ? 'consumed' : 'exempt';
     const abort = () => {
       if (finalSeen || aborted) return;
       aborted = true;
@@ -275,18 +279,18 @@ export class ChatStreamService {
       }
     } finally {
       stream.abort();
-      // Trả lượt khi lỗi thuộc về hệ thống, trước khi đóng stream để hỏi lại ngay không gặp 429 sai.
-      // Phiên bị xoá thì không trả: sinh viên đã đọc các `delta`, trả lượt là cho hỏi không giới hạn.
-      if (ctx.ticket && outcome === 'error' && !aborted && !sessionDeleted) {
-        await this.quota.refund(ctx.ticket);
-        quota = 'refunded';
-      }
       sink.end();
     }
 
+    // Trả lượt khi lỗi thuộc về hệ thống. Phiên bị xoá thì không trả: sinh viên đã đọc
+    // các `delta`, trả lượt là cho hỏi không giới hạn.
+    const refundDue =
+      ctx.ticket !== null && outcome === 'error' && !aborted && !sessionDeleted;
+    const quota = !ctx.ticket ? 'exempt' : refundDue ? 'refunded' : 'consumed';
     this.logger.log(
       `ask requestId=${requestId} sessionId=${sessionId} outcome=${aborted ? 'aborted' : (outcome ?? 'error')} quota=${quota} status=${status ?? '-'} firstDeltaMs=${firstDeltaMs ?? '-'} totalMs=${Date.now() - ctx.startedAt}`,
     );
+    return refundDue;
   }
 
   // Lưu hai tin rồi mới gửi `final` (F4, F5). Khác 'sent' nghĩa là đã gửi `error` thay cho `final`.

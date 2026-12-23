@@ -353,14 +353,6 @@ describe('limits of POST /chat/sessions/:id/messages/stream', () => {
         );
       };
       await boot({ used: 4 });
-      // Trả lượt chậm: stream chỉ được đóng sau khi đã trả xong.
-      const updateOne = quotaModel.updateOne.getMockImplementation();
-      quotaModel.updateOne.mockImplementation((filter, update, options) => ({
-        exec: async () => {
-          if (update.$inc) await sleep(100);
-          return updateOne(filter, update, options).exec();
-        },
-      }));
       const r = await ask();
       expect(r.text).toContain('provider_unavailable');
       expectRefunded();
@@ -370,6 +362,49 @@ describe('limits of POST /chat/sessions/:id/messages/stream', () => {
       expect(logText()).not.toContain(student.userId);
       expect(logText()).not.toContain('127.0.0.1');
     });
+
+    const failWithErrorEvent: FakeAiHandler = (_req, res) => {
+      sseHeaders(res);
+      res.end(sseFrame('error', { code: 'x', message: 'x', retryable: true }));
+    };
+    const failBeforeStream: FakeAiHandler = (_req, res) =>
+      sendJson(res, 422, { code: 'x' });
+
+    it.each([
+      ['hangs', 'after an error event', failWithErrorEvent, 200],
+      ['hangs', 'before the stream', failBeforeStream, 502],
+      ['rejects', 'after an error event', failWithErrorEvent, 200],
+      ['rejects', 'before the stream', failBeforeStream, 502],
+    ])(
+      'a refund that %s %s delays neither the response nor the lock',
+      async (how, _when, failing, status) => {
+        const answering = aiHandler;
+        aiHandler = failing;
+        await boot({ used: 4 });
+        const updateOne = quotaModel.updateOne.getMockImplementation();
+        let refunds = 0;
+        quotaModel.updateOne.mockImplementation((filter, update, options) => {
+          if (!update.$inc) return updateOne(filter, update, options);
+          refunds++;
+          return {
+            exec: () =>
+              how === 'hangs'
+                ? new Promise(() => undefined)
+                : Promise.reject(new Error('db down')),
+          };
+        });
+        const first = await Promise.race([ask(), sleep(1000)]);
+        expect(first && first.status).toBe(status);
+        aiHandler = answering;
+        const next = await ask();
+        expect(next.status).toBe(200);
+        expect(next.text).toContain('event: final');
+        expect(refunds).toBe(1);
+        expect(logText().split('quota_refund_failed')).toHaveLength(
+          how === 'rejects' ? 2 : 1,
+        );
+      },
+    );
 
     it.each([
       ['upstream_incomplete', true],
