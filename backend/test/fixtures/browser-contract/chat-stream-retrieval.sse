@@ -1,0 +1,24 @@
+event: step
+data: {"name":"load_scope"}
+
+event: step
+data: {"name":"rewrite_query"}
+
+event: step
+data: {"name":"retrieve"}
+
+event: step
+data: {"name":"generate"}
+
+event: delta
+data: {"text":"Phiên 95 phút vượt 60 phút miễn phí 35 phút, nên tính 2 khối 30 phút, tức 10.000 đồng phí chiếm chỗ [s8]."}
+
+event: delta
+data: {"text":" Khối cuối chưa đủ 30 phút vẫn tính là một khối [s8]."}
+
+event: step
+data: {"name":"verify_citations"}
+
+event: final
+data: {"status":"answered","answer":"Phiên 95 phút vượt 60 phút miễn phí 35 phút, nên tính 2 khối 30 phút, tức 10.000 đồng phí chiếm chỗ [s8]. Khối cuối chưa đủ 30 phút vẫn tính là một khối [s8].","citations":[{"documentId":"665f00000000000000000101","version":1,"ref":"s8","page":null,"section":"3.2. Nhiệm vụ 2: Tính tiền một phiên sạc","sectionNo":"3.2","quote":"khối cuối chưa đủ 30 phút vẫn tính là một khối","kind":"spec"}],"mode":"retrieval","usage":{"inputTokens":2911,"outputTokens":83,"cachedTokens":0,"thinkingTokens":0,"llmCalls":2,"model":"gemini-3.5-flash-lite","provider":"gemini"},"traceId":"4bf92f3577b34da6a3ce929d0e0e4736","suggestedTitle":null,"checks":{"citationsDropped":0,"codeBlocksReplaced":0,"codeBlocksReviewed":0},"retrieval":{"chunkRefs":["s8","s5","s15"],"unitRefs":["s8","s5","s15","s26"],"identifierRefs":[]},"messageId":"665f00000000000000000706","userMessageId":"665f00000000000000000705"}
+

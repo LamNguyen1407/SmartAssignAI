@@ -46,6 +46,25 @@ describe('SseParser', () => {
     },
   );
 
+  it('reads the retrieval fixture the same way when cut at every position', () => {
+    const f9 = readContractFixture('ai-contract/answer-stream-retrieval.sse');
+    const whole = parseAll([f9]);
+    expect(whole.map((e) => e.event)).toEqual([
+      'step',
+      'step',
+      'step',
+      'step',
+      'delta',
+      'delta',
+      'step',
+      'final',
+    ]);
+    expect(JSON.parse(whole.at(-1)!.data).retrieval.unitRefs).toHaveLength(4);
+    for (const parts of splitEverywhere(f9)) {
+      expect(parseAll(parts)).toEqual(whole);
+    }
+  });
+
   it('waits for the next chunk when a chunk ends with a lone CR', () => {
     const parser = new SseParser();
     expect(parser.push('event: step\r')).toEqual([]);

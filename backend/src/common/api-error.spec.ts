@@ -1,10 +1,13 @@
+import { readContractJson } from '../../test/helpers/contract-fixtures';
 import { apiError, ERROR_CODES } from './api-error';
 
-// Mười ba mã của K8 trong chỉ mục M1, kèm số HTTP.
-const K8: Record<string, number> = {
+// Mười ba mã của K8 (chỉ mục M1) và hai mã của K13 (chỉ mục M2), kèm số HTTP.
+const CODES: Record<string, number> = {
   ai_unavailable: 503,
   assignment_exists: 409,
   assignment_unavailable: 409,
+  daily_quota_exceeded: 429,
+  ip_rate_limited: 429,
   llm_consent_required: 409,
   session_busy: 409,
   session_read_only: 409,
@@ -18,10 +21,10 @@ const K8: Record<string, number> = {
 };
 
 describe('api-error', () => {
-  it('lists exactly the thirteen K8 codes with their HTTP status', () => {
-    expect(Object.keys(ERROR_CODES).sort()).toEqual(Object.keys(K8).sort());
-    expect(Object.keys(K8)).toHaveLength(13);
-    for (const [code, status] of Object.entries(K8)) {
+  it('lists exactly the fifteen K8 and K13 codes with their HTTP status', () => {
+    expect(Object.keys(ERROR_CODES).sort()).toEqual(Object.keys(CODES).sort());
+    expect(Object.keys(CODES)).toHaveLength(15);
+    for (const [code, status] of Object.entries(CODES)) {
       expect(ERROR_CODES[code as keyof typeof ERROR_CODES]).toBe(status);
     }
   });
@@ -34,5 +37,28 @@ describe('api-error', () => {
       code: 'unsupported_format',
       message: 'x',
     });
+  });
+
+  it('merges extra fields after the message, matching the quota fixture', () => {
+    const err = apiError(
+      'daily_quota_exceeded',
+      'Bạn đã dùng hết 30 câu hỏi của hôm nay. Lượt hỏi được làm mới lúc 00:00 giờ Việt Nam.',
+      { limit: 30, resetAt: '2026-12-11T17:00:00.000Z' },
+    );
+    expect(err.getStatus()).toBe(429);
+    expect(err.getResponse()).toEqual(
+      readContractJson('browser-contract/quota-exceeded.json'),
+    );
+  });
+
+  it('matches the IP limit fixture without extra fields', () => {
+    const err = apiError(
+      'ip_rate_limited',
+      'Có quá nhiều yêu cầu từ mạng của bạn, hãy thử lại sau ít phút.',
+    );
+    expect(err.getStatus()).toBe(429);
+    expect(err.getResponse()).toEqual(
+      readContractJson('browser-contract/ip-rate-limited.json'),
+    );
   });
 });

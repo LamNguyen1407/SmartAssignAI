@@ -45,6 +45,8 @@ const USER_REF_SECRET = 'S'.repeat(32);
 const REQUEST_ID = 'test-req-0001';
 const F5 = readContractFixture('ai-contract/answer-stream.sse');
 const F6 = readContractFixture('browser-contract/chat-stream.sse');
+const F9 = readContractFixture('ai-contract/answer-stream-retrieval.sse');
+const F10 = readContractFixture('browser-contract/chat-stream-retrieval.sse');
 const QUESTION = 'Hàm normalizePlate trả về gì khi biển số không hợp lệ?';
 
 interface Frame {
@@ -365,6 +367,46 @@ describe('POST /chat/sessions/:id/messages/stream', () => {
         '"userMessageId":"665f00000000000000000703"',
       );
     expect(normalized).toBe(F6);
+  });
+
+  it('browser stream matches the retrieval fixture', async () => {
+    aiHandler = async (_req, res) => {
+      sseHeaders(res);
+      await writeChunks(res, F9, { chunkBytes: 7 });
+      res.end();
+    };
+    await boot();
+    const r = await ask();
+    const normalized = r.text
+      .replace(
+        /"messageId":"[0-9a-f]{24}"/,
+        '"messageId":"665f00000000000000000706"',
+      )
+      .replace(
+        /"userMessageId":"[0-9a-f]{24}"/,
+        '"userMessageId":"665f00000000000000000705"',
+      );
+    expect(normalized).toBe(F10);
+  });
+
+  it('stores codeBlocksReviewed but not retrieval', async () => {
+    let upstream = F9.replace(
+      '"codeBlocksReviewed":0',
+      '"codeBlocksReviewed":1',
+    );
+    aiHandler = async (_req, res) => {
+      sseHeaders(res);
+      await writeChunks(res, upstream);
+      res.end();
+    };
+    await boot();
+    await ask();
+    const reviewed = stored()[1];
+    expect(reviewed.checks.codeBlocksReviewed).toBe(1);
+    expect(reviewed).not.toHaveProperty('retrieval');
+    upstream = F5;
+    await ask();
+    expect(stored()[3].checks).not.toHaveProperty('codeBlocksReviewed');
   });
 
   it('forwards the first delta before final', async () => {
