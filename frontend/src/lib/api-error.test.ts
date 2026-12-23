@@ -85,3 +85,35 @@ describe("getErrorMessage", () => {
     expect(() => new ApiError(500)).not.toThrow();
   });
 });
+
+// C10 (M4).
+const M4_CODES = [
+  "invalid_compile_command",
+  "invalid_submit_files",
+  "invalid_rules",
+  "invalid_zip",
+  "invalid_test_group",
+  "visibility_not_supported",
+  "invalid_mode",
+  "missing_files",
+  "unexpected_file",
+  "duplicate_file",
+  "empty_file",
+  "self_check_not_configured",
+  "self_check_quota_exceeded",
+];
+
+describe("getErrorMessage for the C10 codes", () => {
+  it.each(M4_CODES)("has its own message for %s", (code) => {
+    const msg = getErrorMessage(axiosError(400, { statusCode: 400, code, message: "RAW" }));
+    expect(msg).toBe(API_ERROR_MESSAGES[code]);
+    expect(msg).toBeTruthy();
+    expect(msg).not.toBe(getErrorMessage(axiosError(400, {})));
+  });
+
+  it("names the self-check quota, not the chat question quota", () => {
+    const msg = getErrorMessage(axiosError(429, { statusCode: 429, code: "self_check_quota_exceeded" }));
+    expect(msg).toContain("lượt tự kiểm tra");
+    expect(msg).not.toContain("câu hỏi");
+  });
+});

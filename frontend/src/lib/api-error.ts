@@ -37,6 +37,23 @@ export const API_ERROR_MESSAGES: Record<string, string> = {
   upstream_timeout: "Dịch vụ AI phản hồi quá chậm; vui lòng thử lại.",
   upstream_incomplete: "Câu trả lời bị ngắt giữa chừng; vui lòng thử lại.",
   network_error: "Không kết nối được tới máy chủ; hãy kiểm tra mạng rồi thử lại.",
+  // C10 (M4)
+  invalid_compile_command:
+    "Lệnh biên dịch không hợp lệ: chỉ nhận g++ với đúng một -o và tên tệp trong thư mục bài.",
+  invalid_submit_files:
+    "Danh sách tệp phải nộp không hợp lệ (1–10 tên, đuôi .cpp, .cc, .cxx, .h, .hpp, không trùng).",
+  invalid_rules: "Quy định không hợp lệ; hãy kiểm lại danh sách thư viện và mẫu cấm.",
+  invalid_zip: "Tệp zip không đọc được hoặc có mục không an toàn.",
+  invalid_test_group: "Bộ test không đúng cấu trúc; xem hướng dẫn cấu trúc zip rồi tải lại.",
+  visibility_not_supported: "Hiện chỉ hỗ trợ nhóm test công khai.",
+  invalid_mode: "Chế độ nộp bài không hợp lệ.",
+  missing_files: "Còn thiếu tệp phải nộp.",
+  unexpected_file: "Có tệp không nằm trong danh sách phải nộp.",
+  duplicate_file: "Có hai tệp trùng tên.",
+  empty_file: "Có tệp rỗng.",
+  self_check_not_configured: "Giảng viên chưa bật tự kiểm tra cho bài tập lớn này.",
+  self_check_quota_exceeded:
+    "Bạn đã dùng hết lượt tự kiểm tra của hôm nay; lượt mới lúc 00:00 giờ Việt Nam.",
 };
 
 const STATUS_MESSAGES: Record<number, string> = {
