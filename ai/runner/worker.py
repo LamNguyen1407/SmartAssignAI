@@ -9,6 +9,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import os
 import signal
 import sys
 import time
@@ -40,6 +41,8 @@ from runner.settings import RunnerSettings, check_config, load_runner_settings, 
 
 RUNNER_JOB_TYPES = ("assessment",)
 ALIVE_INTERVAL_S = 60
+# Ngắn hơn `stop_grace_period` (120 s) của compose để kịp tự thoát trước SIGKILL.
+SHUTDOWN_S = 100
 _PROGRESS_TIMEOUT_S = 30
 logger = logging.getLogger("ai.runner")
 
@@ -55,6 +58,20 @@ class SandboxState:
     """Nhớ lần `ping` trước để chỉ log khi đổi trạng thái."""
 
     available: bool = True
+    # Sau một lỗi Docker: có thể còn container, volume chưa xoá được.
+    needs_cleanup: bool = False
+
+
+@dataclass
+class Activity:
+    """Lần cuối `runner` tiến thêm một bước, để không báo "còn sống" khi đang kẹt."""
+
+    job_id: str | None = None
+    at: float = field(default_factory=time.monotonic)
+
+    def touch(self, job_id: str | None) -> None:
+        self.job_id = job_id
+        self.at = time.monotonic()
 
 
 @dataclass(frozen=True)
@@ -64,6 +81,7 @@ class RunnerDeps:
     sandbox: Sandbox
     settings: RunnerSettings
     sandbox_state: SandboxState = field(default_factory=SandboxState)
+    activity: Activity = field(default_factory=Activity)
 
 
 class _Rejected(Exception):
@@ -76,6 +94,7 @@ class _Rejected(Exception):
 
 
 async def run_once(deps: RunnerDeps) -> bool:
+    deps.activity.touch(None)
     if not await _sandbox_ready(deps):
         return False
     claimed = await deps.queue.claim(types=RUNNER_JOB_TYPES)
@@ -89,10 +108,16 @@ async def _sandbox_ready(deps: RunnerDeps) -> bool:
     state = deps.sandbox_state
     try:
         await asyncio.to_thread(deps.sandbox.ping)
+        if state.needs_cleanup:
+            # lúc này `runner` không có job nào nên mọi thứ mang nhãn của nó đều là đồ sót
+            removed = await asyncio.to_thread(deps.sandbox.cleanup_leftovers)
+            state.needs_cleanup = False
+            log_event(logger, "sandbox_leftovers_removed", count=removed)
     except SandboxUnavailable as exc:
         if state.available:
             logger.warning("sandbox_unavailable", extra={"fields": {"reason": str(exc)}})
         state.available = False
+        state.needs_cleanup = True
         return False
     if not state.available:
         log_event(logger, "sandbox_available")
@@ -112,6 +137,7 @@ async def _process(claimed: ClaimedJob, deps: RunnerDeps) -> None:
     job = claimed.job
     ids = {"jobId": job.job_id, "submissionId": job.submission_id}
     started = time.monotonic()
+    deps.activity.touch(job.job_id)
     log_event(logger, "runner_job_started", **ids)
     try:
         result = await _check(claimed, deps)
@@ -122,6 +148,8 @@ async def _process(claimed: ClaimedJob, deps: RunnerDeps) -> None:
         return
     except Exception as exc:
         error, retryable = _classify(exc)
+        if isinstance(exc, SandboxUnavailable):
+            deps.sandbox_state.needs_cleanup = True
         fields = exc.fields if isinstance(exc, _Rejected) else {}
         logger.warning(
             "runner_job_failed",
@@ -154,6 +182,7 @@ async def _check(claimed: ClaimedJob, deps: RunnerDeps) -> AssessmentResultView:
     async def beat(stage: str) -> None:
         if not await deps.queue.heartbeat(claimed, stage):
             raise LeaseLost
+        deps.activity.touch(claimed.job.job_id)
 
     await beat("rules")
     request = _parse_request(claimed.job.payload)
@@ -256,7 +285,7 @@ async def _read_zip(
 
 
 async def run_forever(deps: RunnerDeps, stop: asyncio.Event) -> None:
-    alive = asyncio.create_task(_log_alive())
+    alive = asyncio.create_task(_log_alive(deps))
     try:
         while not stop.is_set():
             try:
@@ -271,10 +300,19 @@ async def run_forever(deps: RunnerDeps, stop: asyncio.Event) -> None:
         alive.cancel()
 
 
-async def _log_alive() -> None:
-    """Task riêng để vẫn báo trong lúc một job dài đang chạy."""
+async def _log_alive(deps: RunnerDeps) -> None:
+    """Task riêng để vẫn báo trong lúc một job dài đang chạy.
+
+    Lease dài hơn mọi bước hợp lệ, nên quá lease mà không tiến thêm bước nào là đang kẹt.
+    """
     while True:
-        log_event(logger, "runner_alive")
+        job_id = deps.activity.job_id
+        idle_s = time.monotonic() - deps.activity.at
+        if idle_s <= deps.settings.lease_s:
+            log_event(logger, "runner_alive", jobId=job_id)
+        else:
+            fields = {"jobId": job_id, "idleS": round(idle_s, 1)}
+            logger.warning("runner_stuck", extra={"fields": fields})
         await asyncio.sleep(ALIVE_INTERVAL_S)
 
 
@@ -293,8 +331,22 @@ async def _run(settings: RunnerSettings, sandbox: DockerSandbox) -> None:
         settings=settings,
     )
     log_event(logger, "runner_started", runnerId=settings.runner_id, image=sandbox.image)
+    work = asyncio.create_task(run_forever(deps, stop))
+    stopping = asyncio.create_task(stop.wait())
+    await asyncio.wait({work, stopping}, return_when=asyncio.FIRST_COMPLETED)
+    stopping.cancel()
+    done, _ = await asyncio.wait({work}, timeout=SHUTDOWN_S)
+    if not done:
+        # Luồng đang chờ Docker không huỷ được và Python chờ nó lúc thoát, nên phải thoát thẳng.
+        # Job được nhận lại khi hết lease; container sót được dọn ở lần khởi động sau.
+        logger.warning(
+            "runner_stop_forced",
+            extra={"fields": {"jobId": deps.activity.job_id, "afterS": SHUTDOWN_S}},
+        )
+        logging.shutdown()
+        os._exit(1)
     try:
-        await run_forever(deps, stop)
+        await work
     finally:
         await client.close()
         log_event(logger, "runner_stopped")

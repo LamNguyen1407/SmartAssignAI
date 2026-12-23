@@ -57,6 +57,8 @@ class Sandbox(Protocol):
 
     def workspace(self, files: Mapping[str, bytes]) -> AbstractContextManager[Workspace]: ...
 
+    def cleanup_leftovers(self) -> int: ...
+
 
 def check_workspace_path(path: str) -> None:
     segments = path.split("/")
@@ -76,11 +78,16 @@ class FakeSandbox:
         self.staged: list[dict[str, bytes]] = []
         self.runs: list[SandboxRun] = []
         self.open_workspaces = 0
+        self.cleanups = 0
         self._handler = handler
 
     def ping(self) -> None:
         if self.unavailable:
             raise SandboxUnavailable("sandbox giả đang tắt")
+
+    def cleanup_leftovers(self) -> int:
+        self.cleanups += 1
+        return 0
 
     @contextmanager
     def workspace(self, files: Mapping[str, bytes]) -> Iterator[Workspace]:

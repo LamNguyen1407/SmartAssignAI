@@ -4,8 +4,14 @@ import hashlib
 import itertools
 import json
 import logging
+import os
+import signal
+import subprocess
+import sys
+import threading
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -283,6 +289,28 @@ async def test_sandbox_error_mid_run_requeues(world: World) -> None:
     assert job.error.code == "attempts_exhausted" and job.attempts == 3
 
 
+async def test_leftovers_are_removed_when_the_sandbox_is_back(world: World) -> None:
+    """Lượt hỏng có thể để lại container còn chạy; dọn trước khi nhận job kế tiếp."""
+    await run_once(world.deps)
+    assert world.sandbox.cleanups == 0
+
+    def dies(run: SandboxRun, files: Mapping[str, bytes]) -> SandboxResult:
+        raise SandboxUnavailable("daemon chết")
+
+    world.use(dies)
+    await world.enqueue()
+    await run_once(world.deps)
+    assert world.sandbox.cleanups == 0
+    await run_once(world.deps)
+    await run_once(world.deps)
+    assert world.sandbox.cleanups == 1
+    world.sandbox.unavailable = True
+    await run_once(world.deps)
+    world.sandbox.unavailable = False
+    await run_once(world.deps)
+    assert world.sandbox.cleanups == 2
+
+
 async def test_unexpected_error_is_logged_once_and_retried(
     world: World, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -395,6 +423,77 @@ async def test_run_forever_survives_a_queue_error(
     flaky = FlakyQueue(world.db, lease_s=120, max_attempts=3)
     await asyncio.wait_for(run_forever(world.build(flaky), stop), 2)
     assert len(events(caplog, "runner_loop_error")) == 1
+
+
+async def test_alive_stops_while_the_runner_is_stuck(
+    world: World, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("runner.worker.ALIVE_INTERVAL_S", 0.05)
+    release = threading.Event()
+
+    def hangs(run: SandboxRun, files: Mapping[str, bytes]) -> SandboxResult:
+        release.wait(10)
+        return all_pass(run, files)
+
+    world.use(hangs)
+    job_id = await world.enqueue()
+    deps = replace(world.deps, settings=replace(SETTINGS, lease_s=0.3, poll_s=0.05))
+    stop = asyncio.Event()
+    with caplog.at_level(logging.INFO):
+        task = asyncio.create_task(run_forever(deps, stop))
+        try:
+            await asyncio.sleep(0.8)
+            stuck = events(caplog, "runner_stuck")
+            assert stuck and stuck[0]["jobId"] == job_id and stuck[0]["idleS"] >= 0.3
+            alive = events(caplog, "runner_alive")
+            assert alive and alive[-1]["jobId"] == job_id
+            await asyncio.sleep(0.2)
+            assert len(events(caplog, "runner_alive")) == len(alive)
+        finally:
+            release.set()
+        for _ in range(100):
+            if (await world.job(job_id)).status == "succeeded":
+                break
+            await asyncio.sleep(0.02)
+        await asyncio.sleep(0.15)
+        stop.set()
+        await asyncio.wait_for(task, 2)
+    assert events(caplog, "runner_alive")[-1]["jobId"] is None
+
+
+def test_sigterm_ends_a_stuck_runner_within_the_budget() -> None:
+    """Tiến trình thật: luồng gọi Docker treo thì Python không tự thoát được."""
+    script = """
+import time
+from runner import worker
+class Stuck:
+    image = "x"
+    def cleanup_leftovers(self): return 0
+    def ping(self):
+        print("pinging", flush=True)
+        time.sleep(60)
+worker.DockerSandbox.from_env = lambda **_: Stuck()
+worker.SHUTDOWN_S = 1
+raise SystemExit(worker.main([]))
+"""
+    env = {**os.environ, "MONGODB_URI": "mongodb://127.0.0.1:1", "MONGODB_DB": "x"}
+    process = subprocess.Popen(
+        [sys.executable, "-c", script],
+        env=env,
+        cwd=Path(__file__).parents[2],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert process.stdout is not None and process.stdout.readline() == "pinging\n"
+        started = time.monotonic()
+        process.send_signal(signal.SIGTERM)
+        _, stderr = process.communicate(timeout=10)
+    finally:
+        process.kill()
+    assert time.monotonic() - started < 5
+    assert process.returncode == 1 and "runner_stop_forced" in stderr
 
 
 async def test_logs_carry_request_id(world: World) -> None:

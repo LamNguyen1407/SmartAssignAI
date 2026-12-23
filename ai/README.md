@@ -117,5 +117,6 @@ export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
 - Biến môi trường và giá trị mặc định: `runner/.env.example`. `runner` không cần `AI_SERVICE_TOKEN` hay key LLM. `MONGODB_DB` phải trùng database của `ai-api` và NestJS.
 - `runner` không tự kéo image: thiếu image hoặc Docker tắt thì không nhận job, log `sandbox_unavailable` một lần rồi tự chạy tiếp khi Docker trở lại.
 - Lúc khởi động, `runner` xoá container và volume có nhãn `io.smartassign.runner=<RUNNER_ID>` do lần trước để lại. Hai `runner` chạy cùng lúc phải khác `RUNNER_ID`, nếu không sẽ xoá đồ của nhau.
-- `SIGTERM`/`Ctrl+C`: làm xong job đang chạy rồi thoát.
+- `SIGTERM`/`Ctrl+C`: làm xong job đang chạy rồi thoát, tối đa 100 giây; quá hạn thì thoát mã 1 (log `runner_stop_forced`), job được nhận lại khi hết lease.
+- Log `runner_alive` mỗi 60 giây. Quá một lease mà không tiến thêm bước nào thì thay bằng `runner_stuck`: khởi động lại `runner`.
 - Test với Docker thật (không chạy song song): `DOCKER_HOST="unix://$HOME/.colima/default/docker.sock" RUN_SANDBOX_TESTS=1 REQUIRE_SANDBOX_TESTS=1 .venv/bin/pytest tests/runner/test_sandbox_live.py`. Thiếu `RUN_SANDBOX_TESTS=1` thì test mang marker `sandbox` bị bỏ qua.
