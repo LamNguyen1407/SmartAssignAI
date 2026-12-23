@@ -34,6 +34,12 @@ def test_rejects_unsafe_paths(path: str) -> None:
     assert rejection(make_zip({"ok.txt": b"1", path: b"2"})) == "unsafe_path"
 
 
+def test_name_is_checked_before_zipfile_cuts_it_at_nul() -> None:
+    # `ZipInfo` cắt tên ở byte NUL cả khi ghi, nên phải sửa thẳng byte.
+    data = make_zip({"a_b.txt": b"1"}).replace(b"a_b.txt", b"a\0b.txt")
+    assert rejection(data) == "unsafe_path"
+
+
 def test_rejects_symlink() -> None:
     assert rejection(make_zip({"link": b"/etc/passwd"}, symlinks=["link"])) == "symlink"
 
@@ -158,6 +164,12 @@ def test_io_group_layout() -> None:
     )
 
 
+@pytest.mark.parametrize("name", ["...", ".a", "a..b"])
+def test_dots_inside_a_case_name_are_allowed(name: str) -> None:
+    group = load_test_group({f"cases/{name}/expected": b""}, "io")
+    assert [case.name for case in group.cases] == [name]
+
+
 def test_io_args_are_split_like_a_shell_word_list() -> None:
     files = {"cases/a/args": b"'a b' c", "cases/a/expected": b"", "cases/a/exit_code": b"119"}
     case = load_test_group(files, "io").cases[0]
@@ -181,6 +193,8 @@ CASE_A = {"cases/a/expected": b""}
         ({**CASE_A, "cases/a/out": b""}, "cases/a"),
         ({**CASE_A, "cases/a/input/x": b""}, "cases/a"),
         ({"cases/a b/expected": b""}, "cases/a b"),
+        ({"cases/./expected": b""}, "cases/."),
+        ({"cases/../expected": b""}, "cases/.."),
         ({"cases/a/expected": bytes(1_048_577)}, "cases/a"),
         ({**CASE_A, "cases/a/args": b"x\ny\n"}, "cases/a"),
         ({**CASE_A, "cases/a/args": b"'x"}, "cases/a"),
