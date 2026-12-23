@@ -217,3 +217,12 @@ Fixture `search_db` (`@pytest.fixture(scope="module")` async, được vì `anyi
 - Spec dòng 152 (Atlas `$vectorSearch` + `$search`, RRF trong code): Task 2, 3, 4. Dòng 153 (Atlas local cho dev và CI): test marker `mongo`. Dòng 65, 203 (3 index, đổi index sau A0): M2a-2, M2a-9, runbook M2g. Dòng 364 (khớp định danh, mở rộng trọn mục, không tốn lời gọi LLM): Task 4. Dòng 151 (embedding 768 chiều, cùng model cho câu hỏi và chunk): Task 1, kiểm `embedding_model_mismatch` ở Task 5. Dòng 645 (ngưỡng là cấu hình): Task 5.
 - Hạng mục (a) của hàng M2 (spec dòng 568) chia giữa sub-plan này và M2b (lời gọi viết lại, prompt, chọn chế độ, sự kiện).
 - Tên dùng ở M2b: `retrieve`, `RetrievalResult`, `RetrievalUnavailable`, `retrieval_settings`, `Deps.chunk_search`; ở M2d: `chunk_refs`, `identifier_refs` (qua `final.retrieval`).
+
+## Sửa sau review (người điều phối, 2026-12-23)
+
+Review của M2a chỉ ra hai chỗ kế hoạch trái spec mục 9, đoạn "Truy xuất" (định danh nêu trong câu hỏi phải được khớp thẳng; mục trúng phải vào prompt trọn vẹn). Code đã sửa ở `19a7c4d`, `7039684`, `4e92c87`; các dòng dưới đây thay phần tương ứng của M2a-6, M2a-7 và mô tả `match_mentions`, `expand_units` ở trên.
+
+- **M2a-6, `match_mentions`** (`ai/pipelines/retrieval/section_refs.py`): không còn "giữ thứ tự tài liệu" cho mọi kết quả. Thứ tự là: đơn vị đầu của từng mục hoặc nhiệm vụ được nêu tên (theo thứ tự tài liệu), rồi các trang nối tiếp của chúng, rồi các chỗ khớp nhãn ví dụ; cắt ở `max_refs`. Khi câu hỏi có nêu mục hoặc nhiệm vụ, nhãn ví dụ chỉ được khớp bên trong các mục đó. Số mục phải kết thúc ở ranh giới số ("mục 2" không khớp "2D array").
+- **PDF:** `section_path` của một trang chỉ ghi mục ở đầu trang, nên việc khớp và việc mở rộng còn đọc các dòng tiêu đề mà bộ đọc PDF ghi vào `KbPage.text` (sau dãy `#` phải là chữ số). Trang kế tiếp được lấy khi `section_path[-1]` của nó bằng tiêu đề cuối của trang trúng, hoặc khi hai trang cùng `section_path[-1]`.
+- **M2a-7, `expand_units`** (`ai/pipelines/retrieval/expand.py`, thêm keyword tuỳ chọn `named_refs`): thứ tự vào ngân sách token là (1) mọi `ref` khớp định danh, (2) trang PDF kế tiếp của từng `ref` đó, (3) các kết quả tìm kiếm còn lại theo hạng, mỗi kết quả kèm trang kế tiếp của nó. Đơn vị đầu luôn vào; gặp đơn vị đầu tiên không vừa thì dừng.
+- Còn lại đã biết, chưa sửa: tiêu đề con kiểu "2) Cách làm" nằm dưới một mục đánh số khác vẫn khớp "mục 2" (mục thật vẫn được trả về).
