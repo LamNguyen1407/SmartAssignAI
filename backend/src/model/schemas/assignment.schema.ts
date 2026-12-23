@@ -43,6 +43,10 @@ export class Assignment {
   // Bộ đếm cấp số phiên bản đề, tăng nguyên tử bằng $inc.
   @Prop({ type: Number, default: 0, min: 0 })
   specVersionSeq: number;
+
+  // Bộ đếm cấp số mục FAQ (M3), tăng nguyên tử bằng $inc.
+  @Prop({ type: Number, default: 0, min: 0 })
+  faqSeq: number;
 }
 
 export const AssignmentSchema = SchemaFactory.createForClass(Assignment);

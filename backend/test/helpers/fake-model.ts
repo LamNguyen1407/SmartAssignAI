@@ -118,6 +118,16 @@ const matches = (doc: Doc, filter: Doc = {}): boolean =>
       : matchValue(doc[key], value),
   );
 
+// `_id` và dấu thời gian mà Mongoose tự thêm khi chèn.
+const stamps = () => {
+  const now = new Date();
+  return {
+    _id: new Types.ObjectId().toHexString(),
+    createdAt: now,
+    updatedAt: now,
+  };
+};
+
 // Mongoose Model giả lưu trong bộ nhớ, chỉ đủ cho các truy vấn backend đang dùng.
 export function fakeModel(docs: Doc[] = []) {
   const Model: any = jest.fn().mockImplementation((data: Doc) => {
@@ -171,7 +181,12 @@ export function fakeModel(docs: Doc[] = []) {
     }
     if (options?.upsert) {
       const { $setOnInsert, ...rest } = update;
-      docs.push({ ...filter, ...$setOnInsert, ...(rest.$set ?? rest) });
+      docs.push({
+        ...stamps(),
+        ...filter,
+        ...$setOnInsert,
+        ...(rest.$set ?? rest),
+      });
       return query({
         acknowledged: true,
         matchedCount: 0,
@@ -201,7 +216,7 @@ export function fakeModel(docs: Doc[] = []) {
     query({ deletedCount: remove((doc) => matches(doc, filter)).length }),
   );
   Model.create = jest.fn(async (data: Doc) => {
-    const doc = { _id: new Types.ObjectId().toHexString(), ...data };
+    const doc = { ...stamps(), ...data };
     docs.push(doc);
     return { ...doc, toObject: () => ({ ...doc }) };
   });
