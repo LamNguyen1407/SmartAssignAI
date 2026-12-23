@@ -7,12 +7,14 @@ from bson import ObjectId
 from conftest import make_settings
 
 from app.deps import build_deps, close_deps
-from jobs.queue import JobError, JobQueue, idempotency_key
+from jobs.queue import JobCount, JobError, JobQueue, idempotency_key
 
 pytestmark = [pytest.mark.mongo, pytest.mark.anyio]
 
 DOC = "665f00000000000000000101"
 TYPES = ("ingestion",)
+SUB = "65f0c0ffee000000000a0001"
+ASSESSMENT = ("assessment",)
 
 
 class Clock:
@@ -243,3 +245,66 @@ async def test_cancel_for_document(db) -> None:
     assert final.error is not None and final.error.code == "canceled"
     assert await q.complete(claimed, {}) is False
     assert await q.heartbeat(claimed, "storing") is False
+
+
+async def test_enqueue_assessment_idempotent(db) -> None:
+    q = _queue(db)
+    await q.ensure_indexes()
+    job, created = await q.enqueue_assessment(SUB, {"a": 1})
+    again, created_again = await q.enqueue_assessment(SUB, {"a": 2})
+    assert created is True and created_again is False
+    assert again.job_id == job.job_id and again.payload == {"a": 1}
+    assert (job.type, job.status, job.stage) == ("assessment", "queued", "queued")
+    assert job.submission_id == SUB and job.document_id is None
+
+
+async def test_concurrent_enqueue_assessment_one_job(db) -> None:
+    q = _queue(db)
+    await q.ensure_indexes()
+    results = await asyncio.gather(*(q.enqueue_assessment(SUB, {}) for _ in range(5)))
+    assert len({job.job_id for job, _ in results}) == 1
+    assert await db.jobs.count_documents({"type": "assessment"}) == 1
+
+
+async def test_failed_assessment_requeued(db) -> None:
+    q = _queue(db)
+    await q.ensure_indexes()
+    job, _ = await q.enqueue_assessment(SUB, {"a": 1})
+    claimed = await q.claim(types=ASSESSMENT)
+    assert claimed is not None
+    await q.fail(claimed, JobError("invalid_starter", "x"), retryable=False)
+    again, created = await q.enqueue_assessment(SUB, {"a": 2})
+    assert created is False and again.job_id == job.job_id
+    assert again.status == "queued" and again.attempts == 0 and again.error is None
+    assert again.payload == {"a": 2} and again.submission_id == SUB
+
+
+async def test_runner_claim_ignores_ingestion(db) -> None:
+    q = _queue(db)
+    job, _ = await q.enqueue_ingestion(DOC, {})
+    assert await q.claim(types=ASSESSMENT) is None
+    still = await q.get(job.job_id)
+    assert still is not None and still.status == "queued"
+
+
+async def test_stats_counts(db) -> None:
+    clock = Clock()
+    q = _queue(db, clock)
+    await q.ensure_indexes()
+    assert await q.stats() == []
+    first = clock.now
+    for number in range(2):
+        await q.enqueue_ingestion(f"665f0000000000000000010{number}", {})
+        clock.advance(60)
+        claimed = await q.claim(types=TYPES)
+        assert claimed is not None and await q.complete(claimed, {})
+    await q.enqueue_assessment(SUB, {})
+    assert await q.stats() == [
+        JobCount("assessment", "queued", 1, clock.now),
+        JobCount("ingestion", "succeeded", 2, first),
+    ]
+
+
+async def test_ingestion_job_has_no_submission(db) -> None:
+    job, _ = await _queue(db).enqueue_ingestion(DOC, {})
+    assert job.submission_id is None

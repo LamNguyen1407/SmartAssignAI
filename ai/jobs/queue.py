@@ -13,6 +13,7 @@ from pymongo.errors import DuplicateKeyError
 
 JOB_STATUSES = ("queued", "running", "succeeded", "failed")
 INGESTION_STAGES = ("queued", "reading", "chunking", "embedding", "storing", "done")
+ASSESSMENT_STAGES = ("queued", "rules", "compile", "tests", "done")
 BACKOFF_S = 30
 
 
@@ -35,12 +36,21 @@ class Job:
     error: JobError | None
     created_at: datetime
     updated_at: datetime
+    submission_id: str | None = None
 
 
 @dataclass(frozen=True)
 class ClaimedJob:
     job: Job
     lease_token: str
+
+
+@dataclass(frozen=True)
+class JobCount:
+    type: str
+    status: str
+    count: int
+    oldest_created_at: datetime
 
 
 def idempotency_key(job_type: str, subject_id: str, rev: str | None = None) -> str:
@@ -66,6 +76,7 @@ def _to_job(raw: dict[str, Any]) -> Job:
         error=JobError(err["code"], err["message"]) if err else None,
         created_at=raw["createdAt"],
         updated_at=raw["updatedAt"],
+        submission_id=raw.get("submissionId"),
     )
 
 
@@ -88,15 +99,23 @@ class JobQueue:
         await self._jobs.create_index([("type", 1), ("status", 1), ("availableAt", 1)])
 
     async def enqueue_ingestion(self, document_id: str, payload: dict) -> tuple[Job, bool]:
+        return await self._enqueue("ingestion", "documentId", document_id, payload)
+
+    async def enqueue_assessment(self, submission_id: str, payload: dict) -> tuple[Job, bool]:
+        return await self._enqueue("assessment", "submissionId", submission_id, payload)
+
+    async def _enqueue(
+        self, job_type: str, subject_field: str, subject_id: str, payload: dict
+    ) -> tuple[Job, bool]:
         now = self._clock()
-        key = idempotency_key("ingestion", document_id)
+        key = idempotency_key(job_type, subject_id)
         doc = {
             "idempotencyKey": key,
-            "type": "ingestion",
+            "type": job_type,
             "status": "queued",
             "stage": "queued",
             "attempts": 0,
-            "documentId": document_id,
+            subject_field: subject_id,
             "payload": payload,
             "result": None,
             "error": None,
@@ -248,6 +267,24 @@ class JobQueue:
         if not ids:
             return []
         return [_to_job(raw) async for raw in self._jobs.find({"_id": {"$in": ids}})]
+
+    async def stats(self) -> list[JobCount]:
+        cursor = await self._jobs.aggregate(
+            [
+                {
+                    "$group": {
+                        "_id": {"type": "$type", "status": "$status"},
+                        "count": {"$sum": 1},
+                        "oldest": {"$min": "$createdAt"},
+                    }
+                },
+                {"$sort": {"_id.type": 1, "_id.status": 1}},
+            ]
+        )
+        return [
+            JobCount(raw["_id"]["type"], raw["_id"]["status"], raw["count"], raw["oldest"])
+            async for raw in cursor
+        ]
 
     async def cancel_for_document(self, document_id: str) -> None:
         await self._jobs.update_many(
