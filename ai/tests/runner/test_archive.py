@@ -130,6 +130,11 @@ def test_starter_strips_single_root() -> None:
         load_starter({f"f{i}": b"" for i in range(201)})
 
 
+def test_starter_file_that_is_also_a_folder_rejected() -> None:
+    with pytest.raises(LayoutError, match="a/b"):
+        load_starter({"a/b": b"1", "a/b/c": b"2", "x": b"3"})
+
+
 def test_io_group_layout() -> None:
     group = load_test_group(
         {
@@ -159,6 +164,13 @@ def test_io_args_are_split_like_a_shell_word_list() -> None:
     assert (case.args, case.exit_code) == (("a b", "c"), 119)
 
 
+@pytest.mark.parametrize("ending", [b"", b"\n", b"\r\n"])
+def test_one_final_newline_is_optional(ending: bytes) -> None:
+    files = {**CASE_A, "cases/a/args": b"x y" + ending, "cases/a/exit_code": b"007" + ending}
+    case = load_test_group(files, "io").cases[0]
+    assert (case.args, case.exit_code) == (("x", "y"), 7)
+
+
 CASE_A = {"cases/a/expected": b""}
 
 
@@ -180,6 +192,16 @@ CASE_A = {"cases/a/expected": b""}
         ({**CASE_A, "cases/a/exit_code": b"-1"}, "cases/a"),
         ({**CASE_A, "cases/a/exit_code": b"120"}, "cases/a"),
         ({**CASE_A, "cases/a/exit_code": b"300"}, "cases/a"),
+        ({**CASE_A, "cases/a/exit_code": b""}, "cases/a"),
+        ({**CASE_A, "cases/a/exit_code": b" 1"}, "cases/a"),
+        ({**CASE_A, "cases/a/exit_code": b"1 "}, "cases/a"),
+        ({**CASE_A, "cases/a/exit_code": b"1\n\n"}, "cases/a"),
+        ({**CASE_A, "cases/a/exit_code": b"1\r"}, "cases/a"),
+        ({**CASE_A, "cases/a/exit_code": b"\xef\xbb\xbf1"}, "cases/a"),
+        ({**CASE_A, "cases/a/args": b"x\r"}, "cases/a"),
+        ({**CASE_A, "cases/a/args": b"x\n\n"}, "cases/a"),
+        ({**CASE_A, "cases/a/args": b"a\\ b"}, "cases/a"),
+        ({**CASE_A, "cases/a/args": b"'a\\b'"}, "cases/a"),
         ({**CASE_A, "src/driver.cpp": b""}, "src/driver.cpp"),
         ({**CASE_A, "README.md": b""}, "README.md"),
         ({**CASE_A, "cases/b": b""}, "cases/b"),

@@ -26,6 +26,8 @@ _CHUNK = 65_536
 _ZIP64_MARK = 0xFFFFFFFF
 _ZIP64_EXTRA_ID = 0x0001
 _SEGMENT = re.compile(r"[A-Za-z0-9._ -]{1,100}")
+_FINAL_NEWLINE = re.compile(r"\r?\n\Z")
+_EXIT_CODE = re.compile(rb"[0-9]{1,3}(\r?\n)?")
 _CASE_NAME = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 
@@ -144,6 +146,8 @@ def _read_entry(
 def load_starter(files: Mapping[str, bytes], *, max_files: int = 200) -> dict[str, bytes]:
     if len(files) > max_files:
         raise LayoutError(f"file khung: có quá {max_files} file")
+    if clash := [name for name in files if any(path.startswith(f"{name}/") for path in files)]:
+        raise LayoutError(f"file khung: {clash[0]} vừa là file vừa là thư mục")
     roots = {path.split("/", 1)[0] for path in files}
     if len(roots) == 1 and all("/" in path for path in files):
         return {path.split("/", 1)[1]: data for path, data in files.items()}
@@ -201,19 +205,18 @@ def _parse_args(data: bytes, where: str) -> tuple[str, ...]:
     if len(data) > MAX_ARGS_BYTES:
         raise LayoutError(f"{where}: args dài quá {MAX_ARGS_BYTES} byte")
     try:
-        line = data.decode("utf-8").removesuffix("\n").removesuffix("\r")
+        line = _FINAL_NEWLINE.sub("", data.decode("utf-8"))
+        if any(char in line for char in "\n\r\0\\"):
+            raise LayoutError(f"{where}: args phải nằm trên một dòng, không chứa \\ hay NUL")
         args = shlex.split(line)
     except ValueError as exc:
         raise LayoutError(f"{where}: args không đọc được (UTF-8, dấu nháy phải đóng)") from exc
-    if any(char in line for char in "\n\r\0"):
-        raise LayoutError(f"{where}: args phải nằm trên một dòng")
     if len(args) > MAX_ARGS:
         raise LayoutError(f"{where}: args có quá {MAX_ARGS} đối số")
     return tuple(args)
 
 
 def _parse_exit_code(data: bytes, where: str) -> int:
-    text = data.strip()
-    if not re.fullmatch(rb"[0-9]{1,3}", text) or int(text) > MAX_EXIT_CODE:
+    if not _EXIT_CODE.fullmatch(data) or int(data) > MAX_EXIT_CODE:
         raise LayoutError(f"{where}: exit_code phải là số nguyên 0 đến {MAX_EXIT_CODE}")
-    return int(text)
+    return int(data)
