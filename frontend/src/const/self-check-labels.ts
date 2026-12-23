@@ -37,7 +37,7 @@ export const BUILD_STATUS_LABELS: Record<BuildResult["status"], string> = {
 };
 
 export const SKIP_REASON_LABELS: Record<GroupSkippedReason, string> = {
-  rules_blocked: "Bài thiếu tệp phải nộp hoặc có tệp quá lớn",
+  rules_blocked: "Bài thiếu tệp phải nộp, hoặc có tệp quá lớn hay quá phức tạp",
   compile_failed: "Bài không biên dịch được",
   build_failed: "Bài không biên dịch được cùng bộ test này",
   job_time_limit: "Cả lượt đã hết giờ",
@@ -84,10 +84,15 @@ function violationReason(v: RuleViolation): string {
       return "thiếu tệp phải nộp";
     case "file_too_large":
       return "tệp quá lớn";
+    case "analysis_timeout":
+      return "tệp quá phức tạp nên không phân tích kịp; hãy viết đơn giản hơn";
     case "banned_include":
       return `thư viện ${v.detail} không được phép dùng`;
     case "banned_pattern":
       return bannedPatternText(v.detail);
+    // The contract may add codes before this page knows them.
+    default:
+      return "vi phạm quy định";
   }
 }
 

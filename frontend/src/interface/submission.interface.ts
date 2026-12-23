@@ -36,7 +36,12 @@ export interface ResultSummary {
 }
 
 export interface RuleViolation {
-  code: "missing_file" | "file_too_large" | "banned_include" | "banned_pattern";
+  code:
+    | "missing_file"
+    | "file_too_large"
+    | "analysis_timeout"
+    | "banned_include"
+    | "banned_pattern";
   file: string;
   line: number | null;
   detail: string;

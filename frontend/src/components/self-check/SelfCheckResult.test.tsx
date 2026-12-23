@@ -375,6 +375,21 @@ describe("self-check labels", () => {
     },
   );
 
+  it("tells the student to simplify a file that took too long to analyse", () => {
+    expect(
+      violationText({ code: "analysis_timeout", file: "a.cpp", line: null, detail: "a.cpp" }),
+    ).toBe("a.cpp: tệp quá phức tạp nên không phân tích kịp; hãy viết đơn giản hơn");
+    expect(SKIP_REASON_LABELS.rules_blocked).toContain("quá phức tạp");
+  });
+
+  it("stays readable for a violation code this version does not know", () => {
+    const view = doneView((r) => {
+      Object.assign(r.rules.violations[0], { code: "future_code", detail: "x" });
+    });
+    render(<SelfCheckResult submission={view} />);
+    expect(screen.getByText("charging.cpp, dòng 3: vi phạm quy định")).toBeInTheDocument();
+  });
+
   it("describes every violation code", () => {
     const base = { file: "a.cpp", line: null, detail: "" };
     expect(violationText({ ...base, code: "missing_file", detail: "a.cpp" })).toBe(
