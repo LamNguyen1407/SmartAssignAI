@@ -19,9 +19,9 @@ import { DocumentFile, SpecFormat } from 'src/model/schemas/document.schema';
 import {
   AiClientService,
   AiServiceRejectedError,
-  AiServiceUnavailableError,
 } from '../ai/ai-client.service';
 import { IngestionRequest, JobView } from '../ai/ai-contract';
+import { logAiError } from '../ai/log-ai-error';
 import { FileStorage } from '../storage/file-storage';
 import { AuthUser } from './assignment-access';
 import { AssignmentService } from './assignment.service';
@@ -348,7 +348,11 @@ export class SpecVersionService {
     try {
       await this.ai.deleteDocument(String(doc._id), requestId);
     } catch (error) {
-      this.logAiError(error, requestId, String(doc._id));
+      logAiError(
+        this.logger,
+        error,
+        `requestId=${requestId} documentId=${doc._id}`,
+      );
       throw apiError(
         'ai_unavailable',
         'Dịch vụ AI tạm thời không dùng được, chưa xoá gì cả',
@@ -394,7 +398,11 @@ export class SpecVersionService {
       );
       return { kind: 'sent', jobId };
     } catch (error) {
-      this.logAiError(error, requestId, String(doc._id));
+      logAiError(
+        this.logger,
+        error,
+        `requestId=${requestId} documentId=${doc._id}`,
+      );
       if (error instanceof AiServiceRejectedError) {
         await this.fileModel
           .updateOne(
@@ -466,7 +474,7 @@ export class SpecVersionService {
         requestId,
       );
     } catch (error) {
-      this.logAiError(error, requestId, 'jobs/query');
+      logAiError(this.logger, error, `requestId=${requestId} jobs/query`);
       return true; // trả dữ liệu đang có, không 500
     }
     const byId = new Map(jobs.map((j) => [j.jobId, j]));
@@ -524,21 +532,6 @@ export class SpecVersionService {
     await this.fileModel
       .updateOne({ _id: doc._id, ingestStatus: from }, { $set: set })
       .exec();
-  }
-
-  // Log chỉ kèm reason/status/requestId/documentId; không bao giờ token hay lỗi axios.
-  private logAiError(error: unknown, requestId: string, documentId: string) {
-    if (error instanceof AiServiceUnavailableError) {
-      const line = `ai-api reason=${error.reason} status=${error.status ?? '-'} requestId=${requestId} documentId=${documentId}`;
-      if (error.reason === 'misconfigured') this.logger.error(line);
-      else this.logger.warn(line);
-    } else if (error instanceof AiServiceRejectedError) {
-      this.logger.warn(
-        `ai-api rejected status=${error.status} code=${error.code} requestId=${requestId} documentId=${documentId}`,
-      );
-    } else {
-      throw error;
-    }
   }
 
   private toView(doc: DocumentFile, assignment: Assignment): SpecVersionView {
