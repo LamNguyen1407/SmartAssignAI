@@ -25,6 +25,27 @@ async def test_fake_embedder_is_deterministic_and_unit_length() -> None:
     assert e.model == "fake-embedding"
 
 
+async def test_fake_embedder_is_lexical() -> None:
+    query, fee, plate, abc, empty, marks = await FakeEmbedder().embed(
+        [
+            "phí chiếm chỗ 90 phút",
+            "Phí chiếm chỗ tính theo khối 30 phút",
+            "Chuẩn hoá biển số xe",
+            "abc",
+            "",
+            "!!!",
+        ]
+    )
+
+    def cos(a: list[float], b: list[float]) -> float:
+        return sum(x * y for x, y in zip(a, b, strict=True))
+
+    assert cos(query, fee) > cos(query, plate) + 0.3  # biên để vector ngẫu nhiên không qua được
+    for vector in (query, abc, empty, marks):
+        assert len(vector) == 768 and abs(_norm(vector) - 1) < 1e-6
+    assert (await FakeEmbedder().embed(["phí chiếm chỗ 90 phút"]))[0] == query
+
+
 class FakeModels:
     def __init__(self, script: list[object] | None = None, *, dims: int = 4, sleep_s: float = 0):
         self.calls: list[dict] = []

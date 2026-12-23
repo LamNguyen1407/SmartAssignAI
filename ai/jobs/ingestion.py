@@ -27,6 +27,7 @@ from pipelines.readers import (
     read_document_isolated,
 )
 from pipelines.readers.headings import section_no
+from pipelines.retrieval.embedding_text import document_embedding_text
 
 logger = logging.getLogger("ai.ingestion")
 
@@ -129,7 +130,7 @@ async def run_ingestion(claimed: ClaimedJob, deps: IngestionDeps) -> None:
             version=body["version"],
         )
         drafts = build_chunks(units, context, settings.chunk_max_chars)
-        inputs = [f"{d.context_note}\n\n{d.text}" for d in drafts]
+        inputs = [document_embedding_text(d.context_note, d.text) for d in drafts]
 
         await beat("embedding")
         vectors: list[list[float]] = []
