@@ -1,12 +1,17 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, isObjectIdOrHexString } from 'mongoose';
 import { apiError } from 'src/common/api-error';
+import { isDuplicateKeyError } from 'src/common/mongo-errors';
 import { FeedbackDto } from 'src/model/dtos/message/feedback.dto';
 import {
   ChatSession,
   ChatSessionDocument,
 } from 'src/model/schemas/chatSession.schema';
+import {
+  Escalation,
+  EscalationDocument,
+} from 'src/model/schemas/escalation.schema';
 import {
   FeedbackRating,
   Message,
@@ -17,6 +22,11 @@ import {
   AiServiceRejectedError,
   AiServiceUnavailableError,
 } from '../ai/ai-client.service';
+import {
+  deriveEscalationReason,
+  EscalationStudentView,
+  toStudentView,
+} from '../escalation/escalation-views';
 
 // Chỉ câu trả lời v2 có `status`; tin cũ không có traceId, citations (C1).
 const isAnswer = (message: Message) =>
@@ -32,6 +42,8 @@ export class MessageActionsService {
     private readonly messageModel: Model<MessageDocument>,
     @InjectModel(ChatSession.name)
     private readonly sessionModel: Model<ChatSessionDocument>,
+    @InjectModel(Escalation.name)
+    private readonly escalationModel: Model<EscalationDocument>,
     private readonly ai: AiClientService,
   ) {}
 
@@ -89,6 +101,71 @@ export class MessageActionsService {
       messageId: String(message._id),
       feedback: { ...feedback, updatedAt: updatedAt.toISOString() },
     };
+  }
+
+  // Mỗi tin một câu chuyển: bấm lại hay hai tab cùng lúc đều nhận bản đã có (C3).
+  async escalate(
+    userId: string,
+    messageId: string,
+  ): Promise<{ view: EscalationStudentView; created: boolean }> {
+    const { message, session } = await this.loadOwnedMessage(userId, messageId);
+    const question = isAnswer(message)
+      ? await this.questionBefore(message)
+      : null;
+    if (!question || !session.assignmentId) {
+      throw apiError(
+        'message_not_escalatable',
+        'Chỉ chuyển được câu trả lời của trợ lý cho giảng viên',
+      );
+    }
+    const find = () =>
+      this.escalationModel.findOne({ messageId: message._id }).exec();
+    const existing = await find();
+    if (existing) return { view: toStudentView(existing), created: false };
+    try {
+      const escalation = await this.escalationModel.create({
+        assignmentId: session.assignmentId,
+        messageId: message._id,
+        sessionId: message.sessionId,
+        question: question.content,
+        botAnswer: message.content,
+        botStatus: message.status,
+        reason: deriveEscalationReason(message.status),
+        status: 'open',
+      });
+      return { view: toStudentView(escalation), created: true };
+    } catch (error) {
+      if (!isDuplicateKeyError(error)) throw error;
+      return { view: toStudentView(await find()), created: false };
+    }
+  }
+
+  async listForSession(
+    userId: string,
+    sessionId: string,
+  ): Promise<EscalationStudentView[]> {
+    const owned = isObjectIdOrHexString(sessionId)
+      ? await this.sessionModel.exists({ _id: sessionId, userId }).exec()
+      : null;
+    if (!owned) throw new NotFoundException('Chat session not found');
+    const escalations = await this.escalationModel.find({ sessionId }).exec();
+    return escalations.map(toStudentView);
+  }
+
+  // Tin của sinh viên được ghi ngay trước câu trả lời nên `_id` nhỏ hơn (C2).
+  private async questionBefore(
+    answer: MessageDocument,
+  ): Promise<MessageDocument | undefined> {
+    const [question] = await this.messageModel
+      .find({
+        sessionId: answer.sessionId,
+        type: 'user',
+        _id: { $lt: answer._id },
+      })
+      .sort({ _id: -1 })
+      .limit(1)
+      .exec();
+    return question;
   }
 
   // Mongo là nguồn sự thật: mất điểm ở trace không làm hỏng lần đánh dấu. Lý do không
