@@ -1,23 +1,27 @@
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { request, type APIRequestContext, type APIResponse } from '@playwright/test';
 import { MongoClient, ObjectId, type Db } from 'mongodb';
+import { makeZip } from '../../backend/test/helpers/make-zip';
 
 // Dữ liệu E2E nằm trong database riêng; backend chạy với MONGODB_URI trỏ cùng database (e2e/README.md).
 export const API_URL = 'http://localhost:3001';
 export const MONGODB_URI =
   process.env.E2E_MONGODB_URI ??
   'mongodb://127.0.0.1:27017/smartassign_e2e?directConnection=true';
-export const SAMPLE_SPEC_DIR = path.join(
+export const SAMPLE_FIXTURES_DIR = path.join(
   __dirname,
   '..',
   '..',
   'ai',
   'evaluation',
   'fixtures',
-  'sample-spec',
 );
+export const SAMPLE_SPEC_DIR = path.join(SAMPLE_FIXTURES_DIR, 'sample-spec');
+// Mục 5.2 của đề mẫu, cùng lệnh với SAMPLE_COMPILE của ai/evaluation/sample_assignment.py.
+export const SAMPLE_COMPILE_COMMAND =
+  'g++ -std=c++17 -Wall -Wextra -O2 -o charging main.cpp charging.cpp';
 const AUTH_DIR = path.join(__dirname, '..', '.auth');
 
 export type Role = 'student' | 'lecture' | 'admin';
@@ -183,6 +187,72 @@ export async function seedOpenAssignment(
       'PATCH /assignments/:id',
     );
     return { assignmentId, title };
+  } finally {
+    await api.dispose();
+  }
+}
+
+// Zip như giảng viên tải lên: mọi tệp của thư mục, tên tương đối, đã sắp xếp.
+export function zipDirectory(dir: string): Buffer {
+  const names = readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.relative(dir, path.join(entry.parentPath, entry.name)))
+    .sort();
+  return makeZip(
+    Object.fromEntries(names.map((name) => [name, readFileSync(path.join(dir, name))])),
+  );
+}
+
+// Bật tự kiểm tra bằng đề mẫu: lệnh và quy định ở mục 5 của đề, file khung, nhóm test vào/ra công khai.
+export async function seedSelfCheck(
+  apiUrl: string,
+  lecturerCookies: Cookie[],
+  assignmentId: string,
+): Promise<void> {
+  const zip = (dir: string, name: string) => ({
+    name,
+    mimeType: 'application/zip',
+    buffer: zipDirectory(path.join(SAMPLE_FIXTURES_DIR, dir)),
+  });
+  const api = await apiAs(apiUrl, lecturerCookies);
+  try {
+    await expectOk(
+      await api.put(`/assignments/${assignmentId}/check-config`, {
+        data: {
+          compileCommand: SAMPLE_COMPILE_COMMAND,
+          submitFiles: ['charging.cpp'],
+          rules: {
+            allowedIncludes: [
+              '<iostream>',
+              '<fstream>',
+              '<string>',
+              '<cmath>',
+              '<iomanip>',
+              '"charging.h"',
+            ],
+            bannedPatterns: ['rule:no_main', 'rule:no_output'],
+          },
+        },
+      }),
+      'PUT /assignments/:id/check-config',
+    );
+    await expectOk(
+      await api.put(`/assignments/${assignmentId}/starter`, {
+        multipart: { file: zip('sample-starter', 'initial.zip') },
+      }),
+      'PUT /assignments/:id/starter',
+    );
+    await expectOk(
+      await api.post(`/assignments/${assignmentId}/test-groups`, {
+        multipart: {
+          file: zip('sample-tests/public-io', 'public-io.zip'),
+          name: 'Ví dụ trong đề',
+          kind: 'io',
+          compare: 'trim',
+        },
+      }),
+      'POST /assignments/:id/test-groups',
+    );
   } finally {
     await api.dispose();
   }

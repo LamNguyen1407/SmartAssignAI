@@ -47,6 +47,11 @@ async function pickCourse(page: Page, name: string): Promise<void> {
   await option.click();
 }
 
+// Trang còn ô chọn tệp của bộ khởi đầu (M4).
+function specFileInput(page: Page) {
+  return page.locator('.ant-card', { hasText: 'Tải đề lên' }).locator('input[type="file"]');
+}
+
 function versionRow(page: Page, filename: string) {
   return page.locator('tr.ant-table-row', { hasText: filename });
 }
@@ -67,7 +72,7 @@ test('creates an assignment, ingests the spec and opens it to students', async (
   await page.getByRole('link', { name: title, exact: true }).click();
   await expect(page.getByRole('heading', { name: title })).toBeVisible();
 
-  const fileInput = page.locator('input[type="file"]');
+  const fileInput = specFileInput(page);
   await fileInput.setInputFiles(path.join(SAMPLE_SPEC_DIR, 'spec.md'));
   const row = versionRow(page, 'spec.md');
   await expect(row).toContainText(INGEST_STATUS_LABELS.ready, { timeout: INGEST_TIMEOUT });
@@ -97,7 +102,7 @@ test('deletes a non-current version everywhere', async ({ page }) => {
   const { assignmentId } = await seedOpenAssignment(API_URL, savedCookies('lecture'), course.courseId);
 
   await page.goto(`/dashboard/assignment/${assignmentId}`);
-  await page.locator('input[type="file"]').setInputFiles(path.join(SAMPLE_SPEC_DIR, 'spec.txt'));
+  await specFileInput(page).setInputFiles(path.join(SAMPLE_SPEC_DIR, 'spec.txt'));
   const row = versionRow(page, 'spec.txt');
   await expect(row).toContainText(INGEST_STATUS_LABELS.ready, { timeout: INGEST_TIMEOUT });
 
@@ -140,8 +145,7 @@ test('shows the reason when a pdf has no text layer', async ({ page }) => {
   const pdf = await page.pdf();
 
   await page.goto(`/dashboard/assignment/${assignmentId}`);
-  await page
-    .locator('input[type="file"]')
+  await specFileInput(page)
     .setInputFiles({ name: 'blank.pdf', mimeType: 'application/pdf', buffer: pdf });
   const row = versionRow(page, 'blank.pdf');
   await expect(row).toContainText(INGEST_STATUS_LABELS.failed, { timeout: INGEST_TIMEOUT });
