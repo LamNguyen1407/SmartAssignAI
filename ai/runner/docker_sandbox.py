@@ -3,7 +3,6 @@
 Đồng bộ (docker-py chặn luồng gọi). Chỉ tạo và xoá container, volume mang nhãn của chính `runner`.
 """
 
-import io
 import logging
 import math
 import tarfile
@@ -278,20 +277,26 @@ def _directories(files: Mapping[str, bytes]) -> frozenset[str]:
     return frozenset(found)
 
 
-def _tar(files: Mapping[str, bytes]) -> bytes:
-    buffer = io.BytesIO()
-    with tarfile.open(fileobj=buffer, mode="w") as archive:
-        for directory in sorted(_directories(files)):
-            info = tarfile.TarInfo(directory)
-            info.type = tarfile.DIRTYPE
-            info.mode = 0o777  # trình biên dịch chạy bằng user 65534 phải ghi được
-            archive.addfile(info)
-        for path, data in files.items():
-            info = tarfile.TarInfo(path)
-            info.size = len(data)
-            info.mode = 0o644
-            archive.addfile(info, io.BytesIO(data))
-    return buffer.getvalue()
+def _tar(files: Mapping[str, bytes]) -> Iterator[bytes]:
+    """Sinh dần: file khung lặp lại ở mỗi thư mục build nên cả tar có thể lớn hơn RAM của `runner`.
+
+    Không sinh mẩu rỗng (HTTP chunked coi đó là hết thân).
+    """
+    for directory in sorted(_directories(files)):
+        info = tarfile.TarInfo(directory)
+        info.type = tarfile.DIRTYPE
+        info.mode = 0o777  # trình biên dịch chạy bằng user 65534 phải ghi được
+        yield info.tobuf()
+    for path, data in files.items():
+        info = tarfile.TarInfo(path)
+        info.size = len(data)
+        info.mode = 0o644
+        yield info.tobuf()
+        if data:
+            yield data
+        if rest := len(data) % tarfile.BLOCKSIZE:
+            yield bytes(tarfile.BLOCKSIZE - rest)
+    yield bytes(2 * tarfile.BLOCKSIZE)
 
 
 def _wait(container: Any, timeout_s: float) -> bool:

@@ -86,7 +86,7 @@ class FakeContainer(_NoPrune):
     command: list[str]
     options: dict[str, Any]
     outcome: Outcome
-    archives: list[tuple[str, bytes]] = field(default_factory=list)
+    archives: list[tuple[str, list[bytes]]] = field(default_factory=list)
     events: list[str] = field(default_factory=list)
     streams: list[FakeLogResponse] = field(default_factory=list)
     attrs: dict[str, Any] = field(default_factory=dict)
@@ -103,9 +103,9 @@ class FakeContainer(_NoPrune):
         self.events.append(name)
         self.client.check(name)
 
-    def put_archive(self, path: str, data: bytes) -> bool:
+    def put_archive(self, path: str, data: Iterable[bytes]) -> bool:
         self._call("put_archive")
-        self.archives.append((path, data))
+        self.archives.append((path, list(data)))
         return True
 
     def start(self) -> None:

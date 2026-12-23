@@ -2,6 +2,7 @@ import io
 import json
 import logging
 import tarfile
+import tracemalloc
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -213,7 +214,7 @@ def test_stage_tar_layout() -> None:
     assert stager.options["network_mode"] == "none" and stager.options["labels"] == LABELS
     [(path, data)] = stager.archives
     assert path == "/work"
-    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+    with tarfile.open(fileobj=io.BytesIO(b"".join(data))) as archive:
         members = {m.name: m for m in archive.getmembers()}
         assert {n: m.mode for n, m in members.items() if m.isdir()} == {
             "b0": 0o777,
@@ -223,6 +224,20 @@ def test_stage_tar_layout() -> None:
         assert {n: m.mode for n, m in members.items() if m.isfile()} == dict.fromkeys(FILES, 0o644)
         assert {n: archive.extractfile(n).read() for n in FILES} == FILES
     assert client.volumes.items == []
+
+
+def test_staging_does_not_hold_the_whole_tar_in_memory() -> None:
+    # Mỗi nhóm driver chép cả file khung (tới 20 MiB) vào hai thư mục build: 50 nhóm là 2 GiB tar.
+    shared = bytes(1_048_576)
+    files = {f"b{index}/data.bin": shared for index in range(64)}
+    tracemalloc.start()
+    try:
+        with make(FakeDockerClient()).workspace(files):
+            pass
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 8 * 1_048_576
 
 
 def test_volume_removed_when_run_fails() -> None:
