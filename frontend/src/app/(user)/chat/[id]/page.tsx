@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { ChatThread } from "@/components/chat/ChatThread";
 import ChatSidebar from "@/components/chat/ChatSidebar";
+import { MessageActions } from "@/components/chat/MessageActions";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ChatMessageDto, ChatSession } from "@/interface/chat.interface";
 import { getErrorMessage } from "@/lib/api-error";
@@ -116,6 +117,7 @@ export default function ChatDetailPage() {
                   stream={stream}
                   retryDisabled={inFlight}
                   onRetry={() => stream && ask(id, stream.question, settle)}
+                  renderActions={(m) => <MessageActions message={m} sessionId={id} />}
                 />
               )}
             </div>

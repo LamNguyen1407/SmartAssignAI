@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatStreamEvent } from "@/interface/chat.interface";
 import { createSseParser } from "@/lib/sse";
 import * as chat from "@/services/chat.service";
+import * as messageService from "@/services/message.service";
 import { useChatStreamStore } from "@/stores/useChatStreamStore";
 import { readFixture } from "@/test/fixtures";
 import ChatDetailPage from "./page";
@@ -39,6 +40,7 @@ const f6Events: ChatStreamEvent[] = createSseParser()
 beforeEach(() => {
   useChatStreamStore.getState().stop("s1");
   useChatStreamStore.setState({ streams: {}, inFlight: {} });
+  vi.spyOn(messageService, "fetchSessionEscalations").mockResolvedValue([]);
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -151,5 +153,22 @@ describe("ChatDetailPage after final", () => {
 
     await act(async () => finish());
     await waitFor(() => expect(panel).toHaveAttribute("data-saving", "false"));
+  });
+});
+
+describe("ChatDetailPage answer actions", () => {
+  it("offers feedback and Hỏi giảng viên on a stored answer of this session", async () => {
+    vi.spyOn(chat, "fetchChatSessionById").mockResolvedValue({ data: session } as never);
+    vi.spyOn(chat, "getMessagesBySession").mockResolvedValue({
+      data: [
+        { _id: "m1", type: "user", content: "hỏi", createdAt: "" },
+        { _id: "m2", type: "assistant", content: "đáp", createdAt: "", status: "not_in_spec" },
+        { _id: "m3", type: "assistant", content: "đáp cũ", createdAt: "" },
+      ],
+    } as never);
+    renderPage();
+    expect(await screen.findAllByRole("button", { name: "Hỏi giảng viên" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Đúng" })).toHaveLength(1);
+    expect(messageService.fetchSessionEscalations).toHaveBeenCalledWith("s1");
   });
 });

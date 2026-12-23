@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
@@ -31,16 +32,19 @@ function UserMessage({ text }: { text: string }) {
 
 // `retryDisabled`: an error can arrive before the response body ends; until then
 // the store refuses a new ask for this session.
+// `renderActions`: only for stored answers; a running one has no message id yet.
 export function ChatThread({
   messages,
   stream,
   retryDisabled,
   onRetry,
+  renderActions,
 }: {
   messages: ChatMessageDto[];
   stream: StreamState | undefined;
   retryDisabled: boolean;
   onRetry: () => void;
+  renderActions?: (m: ChatMessageDto) => ReactNode;
 }) {
   // G5: once the refreshed history holds the final message, the store copy is hidden.
   const settled =
@@ -73,6 +77,7 @@ export function ChatThread({
                     citations={m.citations ?? []}
                     steps={[]}
                     streaming={false}
+                    actions={renderActions?.(m)}
                   />
                 )}
               </MessageScrollerItem>

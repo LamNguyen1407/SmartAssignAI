@@ -68,6 +68,19 @@ describe("AssistantMessage", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("shows the actions once the answer is complete, after the citations", () => {
+    const actions = <button type="button">hành động</button>;
+    const { unmount } = renderFinal({ actions });
+    const note = screen.getAllByText(CITATION_GRANULARITY_NOTE)[0];
+    expect(
+      note.compareDocumentPosition(screen.getByRole("button", { name: "hành động" })) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    unmount();
+    renderFinal({ actions, streaming: true });
+    expect(screen.queryByRole("button", { name: "hành động" })).not.toBeInTheDocument();
+  });
+
   it("does not render script, img or javascript: links", () => {
     const { container } = renderFinal({
       text: "<script>alert(1)</script> [x](javascript:alert(1)) <img src=x onerror=alert(1)>",

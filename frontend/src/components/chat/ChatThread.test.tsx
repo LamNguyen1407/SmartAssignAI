@@ -58,6 +58,21 @@ describe("ChatThread", () => {
     expect(screen.getByText("q")).toBeInTheDocument();
   });
 
+  it("gives actions to the stored answers only, not to questions or the running answer", () => {
+    render(
+      <ChatThread
+        messages={history}
+        stream={{ ...base, text: "đang viết" }}
+        retryDisabled={false}
+        onRetry={() => {}}
+        renderActions={(m) => <button type="button">hành động {m._id}</button>}
+      />,
+    );
+    expect(screen.getByText("đang viết")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /hành động/ })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "hành động m2" })).toBeInTheDocument();
+  });
+
   it("drops the stream copy once the history holds final.messageId", () => {
     const final = {
       status: "answered",
