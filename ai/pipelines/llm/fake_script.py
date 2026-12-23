@@ -1,12 +1,14 @@
 """Kịch bản mặc định của model giả (`LLM_PROVIDER=fake`, C13): tất định, chọn theo tên route.
 
-- route `aux`: prompt viết lại câu hỏi thì trả nguyên câu hỏi mới; còn lại là một câu tóm tắt cố định
-  (không bao giờ có `[[NGUON]]`).
+- route `aux`: prompt viết lại câu hỏi thì trả nguyên câu hỏi mới; prompt xét code thì chặn khối có
+  định danh được bảo vệ hoặc định danh của đề; còn lại là một câu tóm tắt cố định (không bao giờ có
+  `[[NGUON]]`).
 - route `answer`: trích câu đầu của đơn vị (trong đề, hoặc trong đoạn trích và change log ở chế độ
   `retrieval`) có nhiều từ chung với câu hỏi nhất, kèm khối cuối hợp lệ.
 Model giả trả về `fake-answer` / `fake-aux` (tiền tố `fake` để M1d nhận ra lần chạy bằng model giả).
 """
 
+import json
 import re
 from collections.abc import Callable
 
@@ -84,11 +86,24 @@ def _answer(prompt: Prompt, delay_s: float) -> FakeReply:
     return FakeReply(chunks=chunks, delay_s=delay_s, model="fake-answer")
 
 
+def _review(prompt: Prompt) -> str:
+    content = prompt.messages[-1].content
+
+    def names(tag: str) -> set[str]:
+        return set(re.findall(r"\w+", _block(content, tag).partition("\n")[2]))
+
+    of_the_assignment = names("dinh_danh_bao_ve") | names("dinh_danh_cua_de")
+    verdict = "block" if names("khoi_code") & of_the_assignment else "allow"
+    return json.dumps({"verdict": verdict, "reason": "fake"})
+
+
 def make_fake_script(delay_s: float = 0.0) -> Callable[[str, Prompt], FakeReply]:
     def script(model: str, prompt: Prompt) -> FakeReply:
         if model == "aux" and prompt.system.startswith("# rewrite_query/"):
             question = prompt.messages[-1].content.rpartition(f"</hoi_thoai>\n{QUESTION_LABEL}")[2]
             return FakeReply(chunks=[question], model="fake-aux")
+        if model == "aux" and prompt.system.startswith("# review_code/"):
+            return FakeReply(chunks=[_review(prompt)], model="fake-aux")
         if model == "aux":
             return FakeReply(
                 chunks=["Sinh viên đã hỏi về đề; trợ lý trả lời theo đề."], model="fake-aux"

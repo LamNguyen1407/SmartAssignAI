@@ -654,3 +654,140 @@ async def test_trace_has_retrieval_spans(
         JsonFormatter().format(r) for r in caplog.records
     )
     assert FOLLOW_UP not in dumped and REWRITTEN not in dumped
+
+
+GRAY_CODE = "\n".join(f"    total{i} += price{i} * 2;" for i in range(6))
+GRAY_BLOCK = f"```cpp\n{GRAY_CODE}\n```\n"
+GRAY_PROSE = f"Ý tưởng cho em.\n{GRAY_BLOCK}Đoạn văn sau khối [s7]."
+GRAY_TEXT = f'{GRAY_PROSE}\n\n[[NGUON]]\nstatus: answered\n- s7: "{GOOD_QUOTE}"\n'
+REVIEW_USAGE = Usage(30, 4, 0, 1, 1, "small", "fake")
+
+
+def verdict(kind: str, **kw) -> Callable[[str, Prompt], FakeReply]:
+    text = json.dumps({"verdict": kind, "reason": "x"})
+    return lambda model, prompt: FakeReply(chunks=[text], usage=REVIEW_USAGE, **kw)
+
+
+def shown(events: list[tuple[str, object]]) -> str:
+    return "".join(p.text for n, p in events if n == "delta")  # type: ignore[attr-defined]
+
+
+GRAY_ORDER = [
+    "step(load_scope)",
+    "step(generate)",
+    "delta",
+    "step(review_code)",
+    "delta",
+    "step(verify_citations)",
+    "final",
+]
+
+
+async def test_gray_block_allowed(kb: KbStore) -> None:
+    rig = Rig(kb, fixed(GRAY_TEXT), verdict("allow"))
+    events = await rig.events()
+    assert names(events) == GRAY_ORDER
+    at = [n == "step" and p.name == "review_code" for n, p in events].index(True)  # type: ignore[attr-defined]
+    assert shown(events[:at]) == "Ý tưởng cho em.\n"
+    final = final_of(events)
+    assert final.answer == shown(events) == GRAY_PROSE
+    assert final.status == "answered"
+    assert (final.checks.code_blocks_reviewed, final.checks.code_blocks_replaced) == (1, 0)
+    answer_usage = rig.tracer.traces[0]["generations"][-1][2]
+    assert final.usage.llm_calls == 2 and final.usage.model == "fake-1"
+    assert final.usage.input_tokens == answer_usage.input_tokens + 30
+    ((_, prompt, options),) = rig.aux_provider.calls
+    s = rig.settings
+    assert (options.max_output_tokens, options.thinking) == (1024, s.aux_thinking)
+    content = prompt.messages[0].content
+    assert GRAY_CODE in content and make_request().question in content
+    assert "startMinute" in content and "normalizePlate" in content
+    assert "3.2. Nhiệm vụ 2: Tính tiền một phiên sạc" in content
+
+
+async def test_gray_block_rejected(kb: KbStore) -> None:
+    events = await Rig(kb, fixed(GRAY_TEXT), verdict("block")).events()
+    assert names(events) == GRAY_ORDER
+    final = final_of(events)
+    assert final.answer == shown(events)
+    assert final.answer == f"Ý tưởng cho em.\n{CODE_REPLACEMENT_VI}\n\nĐoạn văn sau khối [s7]."
+    assert (final.checks.code_blocks_reviewed, final.checks.code_blocks_replaced) == (1, 1)
+
+
+async def test_gray_review_timeout_replaces(kb: KbStore) -> None:
+    rig = Rig(kb, fixed(GRAY_TEXT), verdict("allow", delay_s=5), gray_review_timeout_s=0.2)
+    started = time.monotonic()
+    events = await rig.events()
+    assert time.monotonic() - started < 2
+    final = final_of(events)
+    assert final.answer == shown(events)
+    assert CODE_REPLACEMENT_VI in final.answer and "total0" not in final.answer
+    assert final.checks.code_blocks_replaced == 1
+    assert final.usage.llm_calls == 2  # lần xét bị cắt vẫn là một lời gọi (K11)
+
+
+async def test_gray_review_failure_replaces_and_counts_attempts(
+    kb: KbStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    error = ProviderError("fake", "server_error", retryable=True, status=503)
+    rig = Rig(kb, fixed(GRAY_TEXT), lambda m, p: FakeReply(chunks=[], fail_before=error))
+    with caplog.at_level(logging.INFO):
+        final = final_of(await rig.events())
+    assert CODE_REPLACEMENT_VI in final.answer and "total0" not in final.answer
+    assert len(rig.aux_provider.calls) == 2 and final.usage.llm_calls == 3
+    assert [name for name, _, _ in rig.tracer.traces[0]["generations"]] == ["answer"]
+    (line,) = logged(caplog, "code_block_reviewed")
+    assert (line["outcome"], line["model"]) == ("unavailable", None)
+
+
+async def test_two_gray_blocks_are_reviewed_one_by_one(kb: KbStore) -> None:
+    second = GRAY_BLOCK.replace("total", "count")
+    prose = f"Một.\n{GRAY_BLOCK}Hai.\n{second.rstrip()}"
+    answers = iter(["allow", "block"])
+    rig = Rig(kb, fixed(prose), lambda m, p: verdict(next(answers))(m, p))
+    events = await rig.events()
+    assert steps(events).count("review_code") == 2 and steps(events)[-1] == "verify_citations"
+    final = final_of(events)
+    assert final.answer == shown(events) == f"Một.\n{GRAY_BLOCK}Hai.\n{CODE_REPLACEMENT_VI}"
+    assert (final.checks.code_blocks_reviewed, final.checks.code_blocks_replaced) == (2, 1)
+    assert final.usage.llm_calls == 3
+
+
+@pytest.mark.parametrize("off", [{"gray_review_enabled": False}, {"gray_min_lines": 10}])
+async def test_disabled_keeps_m1_behavior(kb: KbStore, off: dict[str, object]) -> None:
+    rig = Rig(kb, fixed(GRAY_TEXT), verdict("block"), **off)
+    events = await rig.events()
+    assert "review_code" not in steps(events)
+    final = final_of(events)
+    assert final.answer == GRAY_PROSE and final.checks.code_blocks_reviewed == 0
+    assert rig.aux_provider.calls == [] and final.usage.llm_calls == 1
+
+
+async def test_review_log_has_no_question(kb: KbStore, caplog: pytest.LogCaptureFixture) -> None:
+    rig = Rig(kb, fixed(GRAY_TEXT), verdict("block"))
+    with caplog.at_level(logging.INFO):
+        await rig.events()
+    (line,) = logged(caplog, "code_block_reviewed")
+    fields = ("outcome", "allowed", "lines", "fenced", "model")
+    assert tuple(line[name] for name in fields) == ("block", False, 6, True, "small")
+    assert line["latencyMs"] >= 0
+    (replaced,) = logged(caplog, "code_block_replaced")
+    assert (replaced["reason"], replaced["lines"]) == ("gray_zone", 6)
+    (trace,) = rig.tracer.traces
+    assert trace["spans"] == ["load_scope", "generate", "review_code", "verify_citations"]
+    assert trace["generations"][0] == ("review_code", "small", REVIEW_USAGE)
+    dumped = "".join(JsonFormatter().format(r) for r in caplog.records) + repr(trace["events"])
+    request = make_request()
+    for private in (request.question, "total0", request.user_ref):
+        assert private not in dumped
+
+
+async def test_review_usage_adds_to_the_rewrite_usage(search_db: SearchFixture) -> None:
+    def aux(model: str, prompt: Prompt) -> FakeReply:
+        if prompt.system.startswith("# rewrite_query/"):
+            return FakeReply(chunks=[REWRITTEN])
+        return verdict("allow")(model, prompt)
+
+    events = await search_rig(search_db, GRAY_TEXT, aux).events(follow_up_request())
+    assert steps(events)[-3:] == ["generate", "review_code", "verify_citations"]
+    assert final_of(events).usage.llm_calls == 3

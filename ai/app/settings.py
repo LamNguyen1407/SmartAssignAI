@@ -37,6 +37,10 @@ class Settings:
     rewrite_deadline_s: float = 8.0
     rewrite_max_tokens: int = 1024
     rewrite_keep_turns: int = 4
+    gray_review_enabled: bool = True
+    gray_min_lines: int = 3
+    gray_review_timeout_s: float = 6.0
+    gray_review_max_tokens: int = 1024
     citation_min_ratio: float = 0.9
     history_token_budget: int = 2000
     history_keep_turns: int = 4
@@ -129,6 +133,10 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     for name, value in thinking.items():
         if value not in ("minimal", "low", "medium", "high"):
             problems.append(f"{name} (phải là minimal, low, medium hoặc high)")
+    gray_review = (raw("GRAY_REVIEW_ENABLED") or "true").lower()
+    if gray_review not in ("true", "1", "false", "0"):
+        problems.append("GRAY_REVIEW_ENABLED (phải là true hoặc false)")
+    gray_review_enabled = gray_review in ("true", "1")
     temperature = raw("LLM_TEMPERATURE")
     temperature_value = 0.0
     if temperature is not None:
@@ -184,6 +192,10 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         rewrite_deadline_s=number("REWRITE_DEADLINE_S", 8.0, float),
         rewrite_max_tokens=number("REWRITE_MAX_TOKENS", 1024, int),
         rewrite_keep_turns=number("REWRITE_KEEP_TURNS", 4, int),
+        gray_review_enabled=gray_review_enabled,
+        gray_min_lines=number("GRAY_MIN_LINES", 3, int),
+        gray_review_timeout_s=number("GRAY_REVIEW_TIMEOUT_S", 6.0, float),
+        gray_review_max_tokens=number("GRAY_REVIEW_MAX_TOKENS", 1024, int),
         citation_min_ratio=number("CITATION_MIN_RATIO", 0.9, float),
         history_token_budget=number("HISTORY_TOKEN_BUDGET", 2000, int),
         history_keep_turns=number("HISTORY_KEEP_TURNS", 4, int),

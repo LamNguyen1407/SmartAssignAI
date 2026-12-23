@@ -18,8 +18,9 @@ from app.logging import log_event
 from app.settings import Settings
 from app.tracing import TraceHandle, Tracer
 from pipelines.answer.citations import resolve_status, verify_citations
-from pipelines.answer.code_guard import CodeGuard
+from pipelines.answer.code_guard import CodeBlock, CodeGuard
 from pipelines.answer.final_block import FinalBlockSplitter, parse_final_block
+from pipelines.answer.gray_review import GrayZoneReviewer, ReviewOutcome, spec_terms
 from pipelines.answer.memory import plan_summary, summarize
 from pipelines.answer.mode import Mode, select_mode
 from pipelines.answer.prompt import build_answer_prompt, build_retrieval_prompt
@@ -59,6 +60,7 @@ from pipelines.retrieval.search import ChunkSearch, SearchUnavailable
 logger = logging.getLogger("ai.answer")
 
 _DONE = object()
+MAX_REVIEW_SECTIONS = 60
 
 
 class SpecNotFound(Exception):
@@ -93,6 +95,7 @@ class AnswerState(TypedDict, total=False):
     raw_block: str
     usage: Usage
     replaced: int
+    reviewed: int
     empty: bool
 
 
@@ -106,6 +109,16 @@ def _options(settings: Settings) -> GenerationOptions:
 
 def build_answer_graph(deps: AnswerDeps) -> Any:
     settings = deps.settings
+    reviewer = GrayZoneReviewer(
+        deps.llm.aux,
+        GenerationOptions(
+            max_output_tokens=settings.gray_review_max_tokens,
+            temperature=settings.llm_temperature,
+            thinking=settings.aux_thinking,  # type: ignore[arg-type]
+        ),
+        timeout_s=settings.gray_review_timeout_s,
+        clock=deps.clock,
+    )
 
     async def load_scope(state: AnswerState) -> AnswerState:
         write = get_stream_writer()
@@ -200,16 +213,53 @@ def build_answer_graph(deps: AnswerDeps) -> Any:
             "unit_refs": built.unit_refs,
         }
 
+    async def review_code(state: AnswerState, block: CodeBlock) -> ReviewOutcome:
+        write = get_stream_writer()
+        write(("step", StepEvent(name="review_code")))
+        req, handle, pages = state["req"], state["handle"], state["pages"]
+        titles = dict.fromkeys(p.section_path[-1] for p in pages if p.section_path)
+        with handle.span("review_code"):
+            result = await reviewer.review(
+                block,
+                question=req.question,
+                section_titles=list(titles)[:MAX_REVIEW_SECTIONS],
+                protected_identifiers=req.policy.protected_identifiers,
+                terms=spec_terms(pages),
+                deadline=state["deadline"],
+            )
+            # như rewrite_query: lời gọi lỗi không có model nào để ghi vào trace
+            if result.usage.model:
+                handle.generation("review_code", result.usage.model, result.usage)
+        log_event(
+            logger,
+            "code_block_reviewed",
+            outcome=result.outcome,
+            allowed=result.allowed,
+            lines=sum(1 for line in block.lines if line.strip()),
+            fenced=block.fenced,
+            latencyMs=round(result.latency_ms),
+            model=result.usage.model or None,
+        )
+        return result
+
     async def generate(state: AnswerState) -> AnswerState:
         write = get_stream_writer()
         write(("step", StepEvent(name="generate")))
         req, handle = state["req"], state["handle"]
         deltas: list[str] = []
+        review_usage: list[Usage] = []
 
         def emit(text: str) -> None:
             if text:
                 deltas.append(text)
                 write(("delta", DeltaEvent(text=text)))
+
+        async def release(text: str) -> None:
+            emit(text)
+            while guard.pending is not None:
+                result = await review_code(state, guard.pending)
+                review_usage.append(result.usage)
+                emit(guard.resolve(result.allowed))
 
         with handle.span("generate"):
             if state["mode"] == "retrieval":
@@ -217,18 +267,21 @@ def build_answer_graph(deps: AnswerDeps) -> Any:
             else:
                 prompt = build_answer_prompt(req, state["pages"], state["doc"])
             splitter = FinalBlockSplitter()
-            guard = CodeGuard(req.policy)
+            guard = CodeGuard(
+                req.policy,
+                gray_min_lines=settings.gray_min_lines if settings.gray_review_enabled else None,
+            )
             stream = deps.llm.answer.stream(prompt, _options(settings), deadline=state["deadline"])
             try:
                 async for chunk in stream:
                     prose = splitter.feed(chunk)
                     if prose:
-                        emit(guard.feed(prose))
+                        await release(guard.feed(prose))
             finally:
                 await stream.aclose()
             tail, raw_block = splitter.finish()
-            emit(guard.feed(tail) if tail else "")
-            emit(guard.finish())
+            await release(guard.feed(tail) if tail else "")
+            await release(guard.finish())
             empty = not "".join(deltas).strip()
             if empty:
                 emit(EMPTY_ANSWER_VI)
@@ -246,7 +299,9 @@ def build_answer_graph(deps: AnswerDeps) -> Any:
             "answer": "".join(deltas),
             "raw_block": raw_block,
             "usage": stream.usage,
+            "extra_usage": [*state["extra_usage"], *review_usage],
             "replaced": len(guard.replacements),
+            "reviewed": guard.reviewed,
             "empty": empty,
         }
 
@@ -275,7 +330,9 @@ def build_answer_graph(deps: AnswerDeps) -> Any:
                 trace_id=handle.trace_id,
                 suggested_title=None if req.history else block.title,
                 checks=AnswerChecks(
-                    citations_dropped=check.dropped, code_blocks_replaced=state["replaced"]
+                    citations_dropped=check.dropped,
+                    code_blocks_replaced=state["replaced"],
+                    code_blocks_reviewed=state["reviewed"],
                 ),
                 retrieval=None
                 if result is None

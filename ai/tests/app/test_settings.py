@@ -88,3 +88,30 @@ def test_rewrite_settings() -> None:
     assert (changed.rewrite_keep_turns, changed.retrieval_change_log_max_tokens) == (2, 100)
     with pytest.raises(SettingsError, match="REWRITE_KEEP_TURNS"):
         load_settings({**ENV, "REWRITE_KEEP_TURNS": "0"})
+
+
+def test_gray_review_settings() -> None:
+    s = load_settings(ENV)
+    assert (s.gray_review_enabled, s.gray_min_lines) == (True, 3)
+    assert (s.gray_review_timeout_s, s.gray_review_max_tokens) == (6.0, 1024)
+    changed = load_settings(
+        {
+            **ENV,
+            "GRAY_MIN_LINES": "5",
+            "GRAY_REVIEW_TIMEOUT_S": "2.5",
+            "GRAY_REVIEW_MAX_TOKENS": "256",
+        }
+    )
+    assert (changed.gray_min_lines, changed.gray_review_timeout_s) == (5, 2.5)
+    assert changed.gray_review_max_tokens == 256
+    for text, expected in (
+        ("FALSE", False),
+        ("0", False),
+        ("True", True),
+        ("1", True),
+        (" ", True),
+    ):
+        assert load_settings({**ENV, "GRAY_REVIEW_ENABLED": text}).gray_review_enabled is expected
+    for name, bad in (("GRAY_MIN_LINES", "0"), ("GRAY_REVIEW_ENABLED", "maybe")):
+        with pytest.raises(SettingsError, match=name):
+            load_settings({**ENV, name: bad})

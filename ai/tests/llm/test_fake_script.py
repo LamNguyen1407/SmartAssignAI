@@ -3,8 +3,10 @@ from answer_fixtures import make_request, sample_doc, sample_pages
 
 from app.settings import load_settings
 from pipelines.answer.citations import verify_citations
+from pipelines.answer.code_guard import CodeBlock
 from pipelines.answer.final_block import FinalBlockSplitter, parse_final_block
 from pipelines.answer.graph import AnswerDeps, build_answer_graph, run_answer
+from pipelines.answer.gray_review import build_review_prompt, parse_verdict, spec_terms
 from pipelines.answer.memory import build_summary_prompt
 from pipelines.answer.prompt import RetrievalPrompt, build_answer_prompt, build_retrieval_prompt
 from pipelines.answer.rewrite import build_rewrite_prompt
@@ -103,6 +105,31 @@ def test_aux_route_echoes_the_question_to_rewrite() -> None:
     prompt = build_rewrite_prompt("Thế còn 95 phút?", history, "", keep_turns=4)
     reply = default_fake_reply("aux", prompt)
     assert "".join(reply.chunks) == "Thế còn 95 phút?" and reply.model == "fake-aux"
+
+
+@pytest.mark.parametrize(
+    ("lines", "expected"),
+    [
+        (("int a = startMinute;", "int b = a;", "int c = b;", "int d = c;"), "block"),
+        (("int a = 1;", "int b = f(a);", "int c = b;", "int d = c;"), "block"),
+        (("int a = startMinuteX;", "int b = a;", "int c = b;", "int d = c;"), "allow"),
+        (("std::vector<int> v;", "v.push_back(1);", "v.push_back(2);", "v.clear();"), "allow"),
+    ],
+)
+def test_aux_route_reviews_code_by_the_names_of_the_spec(
+    lines: tuple[str, ...], expected: str
+) -> None:
+    prompt = build_review_prompt(
+        CodeBlock(lines, True, "cpp"),
+        question="startMinute là gì?",
+        section_titles=["3.2. Nhiệm vụ 2"],
+        protected_identifiers=["f"],
+        terms=spec_terms(PAGES),
+    )
+    reply = default_fake_reply("aux", prompt)
+    verdict = parse_verdict("".join(reply.chunks))
+    assert verdict is not None and verdict.verdict == expected
+    assert reply.model == "fake-aux"
 
 
 def test_unknown_route_is_an_error() -> None:
