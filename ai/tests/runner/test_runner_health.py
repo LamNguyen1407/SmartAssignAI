@@ -44,7 +44,13 @@ def factory(**errors: Exception):
 
 def test_all_ok() -> None:
     report = check_health(SETTINGS, docker_factory=factory(), mongo_factory=FakeMongo)
-    assert report == {"status": "ok", "mongo": "ok", "docker": "ok", "image": "ok"}
+    assert report == {
+        "status": "ok",
+        "mongo": "ok",
+        "docker": "ok",
+        "image": "ok",
+        "staticImage": "ok",
+    }
 
 
 def test_docker_error_names_docker_host() -> None:
@@ -53,7 +59,7 @@ def test_docker_error_names_docker_host() -> None:
     assert report["status"] == "error" and report["mongo"] == "ok"
     assert report["docker"].startswith("DockerException") and "DOCKER_HOST" in report["docker"]
     assert "chi tiết riêng" not in json.dumps(report, ensure_ascii=False)
-    assert report["image"] == "unknown"
+    assert report["image"] == report["staticImage"] == "unknown"
 
 
 def test_unreachable_docker_at_connect() -> None:
@@ -69,6 +75,21 @@ def test_missing_image_shows_pull_command() -> None:
     report = check_health(SETTINGS, docker_factory=docker_factory, mongo_factory=FakeMongo)
     assert report["status"] == "error" and report["docker"] == "ok"
     assert report["image"] == f"missing: docker pull {DEFAULT_SANDBOX_IMAGE}"
+
+
+def test_health_reports_static_image() -> None:
+    """Thiếu image S4 chỉ mất phần cppcheck: `runner` vẫn khoẻ và vẫn nhận job (D56)."""
+
+    def without_static(*, image: str, **options: object) -> DockerSandbox:
+        missing = {"images_get": ImageNotFound("x")} if image == SETTINGS.static.image else {}
+        return factory(**missing)(image=image, **options)
+
+    report = check_health(SETTINGS, docker_factory=without_static, mongo_factory=FakeMongo)
+    assert report["status"] == "ok" and report["image"] == "ok"
+    assert report["staticImage"] == (
+        "missing: docker build -t smartassign-runner-static:m5 "
+        "-f ai/runner/static.Dockerfile ai/runner"
+    )
 
 
 def test_mongo_error_never_shows_the_uri() -> None:

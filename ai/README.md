@@ -119,4 +119,16 @@ export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
 - Lúc khởi động, `runner` xoá container và volume có nhãn `io.smartassign.runner=<RUNNER_ID>` do lần trước để lại. Hai `runner` chạy cùng lúc phải khác `RUNNER_ID`, nếu không sẽ xoá đồ của nhau.
 - `SIGTERM`/`Ctrl+C`: làm xong job đang chạy rồi thoát, tối đa 100 giây; quá hạn thì thoát mã 1 (log `runner_stop_forced`), job được nhận lại khi hết lease.
 - Log `runner_alive` mỗi 60 giây. Quá một lease mà không tiến thêm bước nào thì thay bằng `runner_stuck`: khởi động lại `runner`.
+- Bài `self_check` xong ngay ở `runner`; bài `assessment` chạy thêm S4 rồi trở lại hàng đợi ở stage `review` cho `ai-worker`.
 - Test với Docker thật (không chạy song song): `DOCKER_HOST="unix://$HOME/.colima/default/docker.sock" RUN_SANDBOX_TESTS=1 REQUIRE_SANDBOX_TESTS=1 .venv/bin/pytest tests/runner/test_sandbox_live.py`. Thiếu `RUN_SANDBOX_TESTS=1` thì test mang marker `sandbox` bị bỏ qua.
+
+### S4 và image `smartassign-runner-static`
+
+S4 (chỉ ở chế độ đánh giá) gồm cppcheck trong container cùng khoá với lúc biên dịch, và lizard trong một tiến trình con có hạn giờ. Image của cppcheck build tại máy một lần, từ gốc repo:
+
+```bash
+docker build -t smartassign-runner-static:m5 -f ai/runner/static.Dockerfile ai/runner
+```
+
+- Thiếu image này thì `runner` vẫn nhận mọi job và tự kiểm tra không bị ảnh hưởng; bài đánh giá có `static.cppcheck.reason = "image_missing"`, log `static_image_missing`, và `python -m runner health` báo ở `staticImage`.
+- Test với Docker thật của S4 (`tests/runner/test_static_image.py`, `tests/runner/test_static_live.py`) cần image này.

@@ -1,4 +1,6 @@
-"""Tiến trình `runner`: nhận job `assessment`, đọc GridFS, tự kiểm tra trong sandbox.
+"""Tiến trình `runner`: nhận job `assessment`, đọc GridFS, chạy S1–S4 trong sandbox.
+
+Tự kiểm tra xong ở đây; bài đánh giá được chuyển tiếp cho `ai-worker` ở stage `review`.
 
 `python -m runner` chạy vòng lặp; `python -m runner health` in JSON, thoát 0 hoặc 1.
 """
@@ -22,7 +24,7 @@ from pymongo import AsyncMongoClient
 from app.logging import configure_logging, log_event, request_id_var
 from app.settings import SettingsError
 from jobs.ingestion import FileSource, FileTooLarge, GridFsFileSource, StorageNotFound
-from jobs.queue import ClaimedJob, JobError, JobQueue
+from jobs.queue import RUNNER_STAGES, ClaimedJob, JobError, JobQueue
 from runner.archive import (
     MAX_JOB_CASES,
     MAX_JOB_UNCOMPRESSED_BYTES,
@@ -34,11 +36,11 @@ from runner.archive import (
 )
 from runner.docker_sandbox import DockerSandbox
 from runner.health import check_health
-from runner.hidden import public_only, redact_hidden
 from runner.models import AssessmentRequest, AssessmentResultView
-from runner.pipeline import CheckInput, GroupInput, LeaseLost, run_self_check
+from runner.pipeline import CheckInput, GroupInput, LeaseLost
 from runner.sandbox import Sandbox, SandboxUnavailable
-from runner.settings import RunnerSettings, check_config, load_runner_settings, zip_limits
+from runner.settings import RunnerSettings, load_runner_settings, zip_limits
+from runner.static_stage import run_assessment_checks
 
 RUNNER_JOB_TYPES = ("assessment",)
 ALIVE_INTERVAL_S = 60
@@ -81,6 +83,7 @@ class RunnerDeps:
     files: FileSource
     sandbox: Sandbox
     settings: RunnerSettings
+    static_sandbox: Sandbox
     sandbox_state: SandboxState = field(default_factory=SandboxState)
     activity: Activity = field(default_factory=Activity)
 
@@ -98,7 +101,9 @@ async def run_once(deps: RunnerDeps) -> bool:
     deps.activity.touch(None)
     if not await _sandbox_ready(deps):
         return False
-    claimed = await deps.queue.claim(types=RUNNER_JOB_TYPES)
+    claimed = await deps.queue.claim(
+        types=RUNNER_JOB_TYPES, stages=dict.fromkeys(RUNNER_JOB_TYPES, RUNNER_STAGES)
+    )
     if claimed is None:
         return False
     await process_job(claimed, deps)
@@ -142,7 +147,12 @@ async def _process(claimed: ClaimedJob, deps: RunnerDeps) -> None:
     log_event(logger, "runner_job_started", **ids)
     try:
         result = await _check(claimed, deps)
-        if not await deps.queue.complete(claimed, result.model_dump(by_alias=True, mode="json")):
+        document = result.model_dump(by_alias=True, mode="json")
+        if result.mode == "assessment":
+            saved = await deps.queue.hand_off(claimed, stage="review", result=document)
+        else:
+            saved = await deps.queue.complete(claimed, document)
+        if not saved:
             raise LeaseLost
     except LeaseLost:
         log_event(logger, "lease_lost", **ids)
@@ -222,14 +232,14 @@ async def _check(claimed: ClaimedJob, deps: RunnerDeps) -> AssessmentResultView:
         groups=groups,
         oversized=oversized,
     )
-    result = await asyncio.to_thread(
-        run_self_check,
-        public_only(inp) if request.mode == "self_check" else inp,
+    return await run_assessment_checks(
+        inp,
         deps.sandbox,
-        check_config(deps.settings.sandbox),
+        deps.static_sandbox,
+        deps.settings,
         progress,
+        lambda: beat("static"),
     )
-    return redact_hidden(result)
 
 
 def _parse_request(payload: dict) -> AssessmentRequest:
@@ -324,7 +334,9 @@ async def _log_alive(deps: RunnerDeps) -> None:
         await asyncio.sleep(ALIVE_INTERVAL_S)
 
 
-async def _run(settings: RunnerSettings, sandbox: DockerSandbox) -> None:
+async def _run(
+    settings: RunnerSettings, sandbox: DockerSandbox, static_sandbox: DockerSandbox
+) -> None:
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -337,8 +349,15 @@ async def _run(settings: RunnerSettings, sandbox: DockerSandbox) -> None:
         files=GridFsFileSource(db, settings.gridfs_bucket),
         sandbox=sandbox,
         settings=settings,
+        static_sandbox=static_sandbox,
     )
-    log_event(logger, "runner_started", runnerId=settings.runner_id, image=sandbox.image)
+    log_event(
+        logger,
+        "runner_started",
+        runnerId=settings.runner_id,
+        image=sandbox.image,
+        staticImage=static_sandbox.image,
+    )
     work = asyncio.create_task(run_forever(deps, stop))
     stopping = asyncio.create_task(stop.wait())
     await asyncio.wait({work, stopping}, return_when=asyncio.FIRST_COMPLETED)
@@ -377,11 +396,15 @@ def main(argv: list[str] | None = None) -> int:
     configure_logging(settings.log_level)
     try:
         sandbox = DockerSandbox.from_env(image=settings.sandbox.image, runner_id=settings.runner_id)
+        # cùng `runner_id`: dọn đồ sót của sandbox này là dọn cả hai
+        static_sandbox = DockerSandbox.from_env(
+            image=settings.static.image, runner_id=settings.runner_id
+        )
         removed = sandbox.cleanup_leftovers()
     except SandboxUnavailable as exc:
         logger.error("runner_start_failed", extra={"fields": {"reason": str(exc)}})
         return 1
     if removed:
         log_event(logger, "sandbox_leftovers_removed", count=removed)
-    asyncio.run(_run(settings, sandbox))
+    asyncio.run(_run(settings, sandbox, static_sandbox))
     return 0

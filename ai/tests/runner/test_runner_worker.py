@@ -77,6 +77,10 @@ def group_zip(cases: int = 2) -> bytes:
     return make_zip({f"cases/c{number:03}/expected": b"ok\n" for number in range(cases)})
 
 
+def clean_cppcheck(run: SandboxRun, files: Mapping[str, bytes]) -> SandboxResult:
+    return fake_result(stderr=b'<results version="2"><errors></errors></results>')
+
+
 def all_pass(run: SandboxRun, files: Mapping[str, bytes]) -> SandboxResult:
     return fake_result() if run.argv[0] == "g++" else fake_result(stdout=b"ok\n")
 
@@ -90,6 +94,7 @@ class World:
         self.queue = self.new_queue()
         self.files = {STARTER_ID: STARTER, SOURCE_ID: SOURCE, GROUP_ID: group_zip()}
         self.sandbox = FakeSandbox(all_pass)
+        self.static_sandbox = FakeSandbox(clean_cppcheck, image="static:test")
         self.deps = self.build()
 
     def new_queue(self) -> JobQueue:
@@ -100,6 +105,7 @@ class World:
             queue=queue or self.queue,
             files=MemoryFiles(self.files),
             sandbox=self.sandbox,
+            static_sandbox=self.static_sandbox,
             settings=SETTINGS,
         )
 
@@ -416,7 +422,7 @@ async def test_run_forever_survives_a_queue_error(
     stop = asyncio.Event()
 
     class FlakyQueue(JobQueue):
-        async def claim(self, *, types):
+        async def claim(self, *, types, stages=None):
             stop.set()
             raise ConnectionError("mongo step-down")
 

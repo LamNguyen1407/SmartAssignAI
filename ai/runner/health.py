@@ -10,6 +10,7 @@ from runner.sandbox import SandboxUnavailable
 from runner.settings import RunnerSettings
 
 _TIMEOUT_S = 5
+_BUILD_STATIC = "docker build -t {image} -f ai/runner/static.Dockerfile ai/runner"
 
 
 def check_health(
@@ -20,9 +21,20 @@ def check_health(
 ) -> dict[str, str]:
     """Lỗi chỉ báo tên lớp exception: chữ của exception có thể chứa URI kèm mật khẩu."""
     mongo = asyncio.run(_check_mongo(settings.mongodb_uri, mongo_factory))
-    docker, image = _check_docker(settings, docker_factory)
+    docker, image = _check_docker(settings, settings.sandbox.image, docker_factory)
+    static = settings.static.image
+    static_docker, static_image = _check_docker(settings, static, docker_factory)
+    if static_docker == "ok" and static_image != "ok":
+        static_image = f"missing: {_BUILD_STATIC.format(image=static)}"
+    # Thiếu image S4 chỉ làm bài đánh giá mất phần cppcheck, nên không đổi `status` (D56).
     ok = mongo == docker == image == "ok"
-    return {"status": "ok" if ok else "error", "mongo": mongo, "docker": docker, "image": image}
+    return {
+        "status": "ok" if ok else "error",
+        "mongo": mongo,
+        "docker": docker,
+        "image": image,
+        "staticImage": static_image,
+    }
 
 
 async def _check_mongo(uri: str, factory: Callable[..., AsyncMongoClient]) -> str:
@@ -38,9 +50,8 @@ async def _check_mongo(uri: str, factory: Callable[..., AsyncMongoClient]) -> st
 
 
 def _check_docker(
-    settings: RunnerSettings, factory: Callable[..., DockerSandbox]
+    settings: RunnerSettings, image: str, factory: Callable[..., DockerSandbox]
 ) -> tuple[str, str]:
-    image = settings.sandbox.image
     try:
         factory(image=image, runner_id=settings.runner_id, timeout_s=_TIMEOUT_S).ping()
     except SandboxImageMissing:
