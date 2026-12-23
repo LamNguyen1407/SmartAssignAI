@@ -70,6 +70,14 @@ describe("MessageActions", () => {
 });
 
 describe("Hỏi giảng viên (E1)", () => {
+  // The app header is sticky at z-[1000]; on a short screen it would hide the title and a notice.
+  it("opens the dialog above the app header", async () => {
+    renderActions();
+    const dialog = await openDialog();
+    expect(dialog).toHaveClass("z-[1001]");
+    expect(dialog).not.toHaveClass("z-50");
+  });
+
   it.each(["not_in_spec", "low_confidence"] as const)("stands out for a %s answer", (status) => {
     renderActions({ status });
     expect(screen.getByRole("button", { name: "Hỏi giảng viên" })).toHaveClass("bg-primary");

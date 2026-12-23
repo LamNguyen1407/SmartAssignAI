@@ -79,7 +79,8 @@ export function EscalateDialog({
           {sent ? SENT_LABELS[sent.status] : "Hỏi giảng viên"}
         </Button>
       </AlertDialogTrigger>
-      <AlertDialogContent>
+      {/* above the app header, sticky at z-[1000] */}
+      <AlertDialogContent className="z-[1001]">
         <AlertDialogHeader>
           <AlertDialogTitle>Gửi câu hỏi này cho giảng viên?</AlertDialogTitle>
           <AlertDialogDescription asChild>

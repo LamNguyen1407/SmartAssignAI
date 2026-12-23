@@ -65,9 +65,15 @@ function NotificationItem({
           <UserMarkdown text={n.payload.faq.answer} />
         </div>
       )}
-      {n.kind === "escalation_resolved" && n.payload.note && <UserMarkdown text={n.payload.note} />}
+      {n.kind === "escalation_resolved" && n.payload.note && (
+        <div className="w-full min-w-0 break-words">
+          <UserMarkdown text={n.payload.note} />
+        </div>
+      )}
       {n.kind === "spec_updated" && n.payload.changeSummary && (
-        <UserMarkdown text={n.payload.changeSummary} />
+        <div className="w-full min-w-0 break-words">
+          <UserMarkdown text={n.payload.changeSummary} />
+        </div>
       )}
       {n.kind === "spec_updated" && n.readAt === null && (
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onSeen}>

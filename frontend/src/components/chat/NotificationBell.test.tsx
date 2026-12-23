@@ -166,6 +166,24 @@ describe("NotificationBell", () => {
     expect(within(dialog).getByText("Đã giải đáp trên lớp")).toBeInTheDocument();
   });
 
+  // A list item is a flex box: without these classes one long word makes the sheet scroll sideways.
+  it("wraps a long unbroken word in a note and in a change summary", async () => {
+    const word = "a".repeat(300);
+    serve([
+      {
+        ...answered,
+        payload: { ...answered.payload, status: "closed", faq: null, note: `note${word}` },
+      },
+      { ...updated, payload: { ...updated.payload, changeSummary: `summary${word}` } },
+    ]);
+    renderBell();
+    const dialog = await openList("2 thông báo chưa đọc");
+    for (const text of [`note${word}`, `summary${word}`]) {
+      const box = (await within(dialog).findByText(text)).closest(".break-words");
+      expect(box).toHaveClass("w-full", "min-w-0");
+    }
+  });
+
   it("lets the student mark a spec update as seen", async () => {
     serve([updated]);
     const read = vi.spyOn(notifications, "markNotificationRead").mockResolvedValue();
