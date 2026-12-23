@@ -1,0 +1,224 @@
+import { Logger } from '@nestjs/common';
+import { getModelToken } from '@nestjs/mongoose';
+import * as request from 'supertest';
+import { Course } from 'src/model/schemas/course.schema';
+import { Role } from 'src/model/schemas/user.schema';
+import { authCookie } from '../../../test/helpers/auth';
+import {
+  assignmentSeed,
+  bootCheckConfigApp,
+} from '../../../test/helpers/check-config-app';
+import { newId } from '../../../test/helpers/fake-model';
+import { makeZip } from '../../../test/helpers/make-zip';
+import { AiClientService } from '../ai/ai-client.service';
+import { AssignmentController } from '../assignment/assignment.controller';
+import { AssignmentService } from '../assignment/assignment.service';
+import { SpecVersionService } from '../assignment/spec-version.service';
+import { ConsentService } from '../me/consent.service';
+
+const err = (statusCode: number, code: string) => ({
+  statusCode,
+  code,
+  message: expect.any(String),
+});
+
+describe('Starter kit (HTTP)', () => {
+  let ctx: Awaited<ReturnType<typeof bootCheckConfigApp>>;
+
+  const assignA = newId();
+  const courseA = newId();
+  const lecturerA = { userId: newId(), role: Role.LECTURE };
+  const lecturerB = { userId: newId(), role: Role.LECTURE };
+  const student = { userId: newId(), role: Role.USER };
+  const goodZip = makeZip({
+    'initial/main.cpp': 'int main() {}\n',
+    'initial/charging.h': '#pragma once\n',
+  });
+
+  const boot = async (opts?: Parameters<typeof bootCheckConfigApp>[1]) => {
+    ctx = await bootCheckConfigApp(
+      {
+        assignments: [
+          assignmentSeed({
+            _id: assignA,
+            courseId: courseA,
+            lecturerIds: [lecturerA.userId],
+          }),
+        ],
+      },
+      opts,
+    );
+  };
+  const http = () => request(ctx.app.getHttpServer());
+  const url = `/assignments/${assignA}/starter`;
+  const upload = (zip: Buffer, who = lecturerA, filename = 'initial.zip') =>
+    http()
+      .put(url)
+      .set('Cookie', authCookie(who))
+      .attach('file', zip, { filename, contentType: 'application/zip' });
+  const starterOfConfig = async () =>
+    (
+      await http()
+        .get(`/assignments/${assignA}/check-config`)
+        .set('Cookie', authCookie(student))
+        .expect(200)
+    ).body.starter;
+  const expectNothingStored = () => {
+    expect(ctx.storage.files.size).toBe(0);
+    expect(ctx.documentModel.docs).toHaveLength(0);
+    expect(ctx.assignmentModel.docs[0].currentStarterId).toBeNull();
+  };
+
+  beforeEach(() => {
+    jest.spyOn(Logger.prototype, 'error').mockImplementation();
+  });
+  afterEach(async () => {
+    await ctx.app.close();
+    jest.restoreAllMocks();
+  });
+
+  it('stores each upload as a new version and points the assignment to it', async () => {
+    await boot();
+    const first = await upload(goodZip).expect(200);
+    expect(first.body).toMatchObject({
+      documentId: expect.any(String),
+      filename: 'initial.zip',
+      size: goodZip.length,
+      version: 1,
+    });
+    const doc = ctx.documentModel.docs[0];
+    expect(doc).toEqual({
+      _id: first.body.documentId,
+      courseId: expect.anything(),
+      filename: 'initial.zip',
+      url: '',
+      mimetype: 'application/zip',
+      size: goodZip.length,
+      userId: lecturerA.userId,
+      assignmentId: assignA,
+      kind: 'starter',
+      version: 1,
+      storageId: expect.any(String),
+    });
+    expect(ctx.storage.files.get(doc.storageId)).toEqual(goodZip);
+    expect(ctx.storage.metadata.get(doc.storageId)).toEqual({
+      filename: 'initial.zip',
+      assignmentId: assignA,
+      kind: 'starter',
+    });
+
+    const second = await upload(goodZip, lecturerA, 'Khung mới.zip');
+    expect(second.body).toMatchObject({
+      version: 2,
+      filename: 'Khung mới.zip',
+    });
+    expect(ctx.assignmentModel.docs[0].currentStarterId).toBe(
+      second.body.documentId,
+    );
+    expect(await starterOfConfig()).toEqual(second.body);
+    expect(ctx.storage.files.size).toBe(2);
+  });
+
+  it('gives concurrent uploads distinct versions and keeps the newest', async () => {
+    await boot();
+    const results = await Promise.all([upload(goodZip), upload(goodZip)]);
+    expect(results.map((r) => r.status)).toEqual([200, 200]);
+    const newest = results.map((r) => r.body).find((b) => b.version === 2);
+    expect((await starterOfConfig()).documentId).toBe(newest.documentId);
+  });
+
+  it.each([
+    ['an unsafe path', makeZip({ '../x': 'x' })],
+    ['a file that is not a zip', Buffer.from('hello')],
+    [
+      '201 files',
+      makeZip(
+        Object.fromEntries(
+          Array.from({ length: 201 }, (_, i) => [`f${i}.h`, '']),
+        ),
+      ),
+    ],
+  ])('rejects %s and stores nothing', async (_, zip) => {
+    await boot();
+    const res = await upload(zip).expect(400);
+    expect(res.body).toEqual(err(400, 'invalid_zip'));
+    expectNothingStored();
+  });
+
+  it('answers 400 invalid_zip when the file part is missing', async () => {
+    await boot();
+    const res = await http()
+      .put(url)
+      .set('Cookie', authCookie(lecturerA))
+      .field('x', 'y')
+      .expect(400);
+    expect(res.body).toEqual(err(400, 'invalid_zip'));
+  });
+
+  it('accepts a zip made on macOS', async () => {
+    await boot();
+    await upload(
+      makeZip({
+        'initial/': '',
+        'initial/.DS_Store': 'junk',
+        'initial/main.cpp': 'int main() {}\n',
+        '__MACOSX/initial/._main.cpp': 'junk',
+      }),
+    ).expect(200);
+  });
+
+  it('answers 413 above the size limit', async () => {
+    await boot({ testZipMaxBytes: 1024 });
+    await upload(
+      makeZip({ 'main.cpp': 'x'.repeat(2000) }, { method: 0 }),
+    ).expect(413);
+    expectNothingStored();
+  });
+
+  it('removes the stored file when creating the record fails', async () => {
+    await boot();
+    ctx.documentModel.create.mockRejectedValueOnce(new Error('db down'));
+    await upload(goodZip).expect(500);
+    expectNothingStored();
+  });
+
+  it('detaches the starter kit but keeps its file and record', async () => {
+    await boot();
+    await upload(goodZip).expect(200);
+    await http().delete(url).set('Cookie', authCookie(lecturerA)).expect(204);
+    expect(await starterOfConfig()).toBeNull();
+    expect(ctx.storage.files.size).toBe(1);
+    expect(ctx.documentModel.docs).toHaveLength(1);
+    await http().delete(url).set('Cookie', authCookie(lecturerA)).expect(204);
+  });
+
+  it('answers 403 to students and lecturers of other assignments', async () => {
+    await boot();
+    for (const who of [student, lecturerB]) {
+      await upload(goodZip, who).expect(403);
+      await http().delete(url).set('Cookie', authCookie(who)).expect(403);
+    }
+    expectNothingStored();
+  });
+
+  it('does not appear among the spec versions', async () => {
+    await boot({
+      extra: {
+        controllers: [AssignmentController],
+        providers: [
+          SpecVersionService,
+          { provide: AssignmentService, useValue: {} },
+          { provide: AiClientService, useValue: {} },
+          { provide: ConsentService, useValue: {} },
+          { provide: getModelToken(Course.name), useValue: {} },
+        ],
+      },
+    });
+    await upload(goodZip).expect(200);
+    const res = await http()
+      .get(`/assignments/${assignA}/spec-versions`)
+      .set('Cookie', authCookie(lecturerA))
+      .expect(200);
+    expect(res.body).toEqual([]);
+  });
+});

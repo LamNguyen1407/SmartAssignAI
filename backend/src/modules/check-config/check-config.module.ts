@@ -1,8 +1,10 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { MulterModule } from '@nestjs/platform-express';
 import {
   CHECK_CONFIG_LIMITS,
   resolveCheckConfigLimits,
+  zipUploadLimits,
 } from 'src/config/check-config';
 import {
   Assignment,
@@ -13,8 +15,10 @@ import {
   DocumentFileSchema,
 } from 'src/model/schemas/document.schema';
 import { AssignmentModule } from '../assignment/assignment.module';
+import { StorageModule } from '../storage/storage.module';
 import { CheckConfigController } from './check-config.controller';
 import { CheckConfigService } from './check-config.service';
+import { StarterService } from './starter.service';
 
 @Module({
   imports: [
@@ -22,7 +26,14 @@ import { CheckConfigService } from './check-config.service';
       { name: Assignment.name, schema: AssignmentSchema },
       { name: DocumentFile.name, schema: DocumentFileSchema },
     ]),
+    // FileInterceptor trộn tuỳ chọn của module này (giới hạn kích thước, số file, số field).
+    MulterModule.registerAsync({
+      useFactory: () => ({
+        limits: zipUploadLimits(resolveCheckConfigLimits()),
+      }),
+    }),
     AssignmentModule,
+    StorageModule,
   ],
   controllers: [CheckConfigController],
   providers: [
@@ -31,6 +42,7 @@ import { CheckConfigService } from './check-config.service';
       useFactory: () => resolveCheckConfigLimits(),
     },
     CheckConfigService,
+    StarterService,
   ],
   exports: [CheckConfigService],
 })

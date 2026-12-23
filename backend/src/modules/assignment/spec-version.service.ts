@@ -46,7 +46,7 @@ const truncate = (text: string, max: number) =>
 
 // multer 2.0.2 (bản do @nestjs/platform-express ghim) giải mã tên file theo latin1;
 // trình duyệt gửi UTF-8 nên tên tiếng Việt thành mojibake. `defParamCharset` bị bỏ qua.
-function decodeFilename(name: string): string {
+export function decodeFilename(name: string): string {
   if (/[^\u0000-ÿ]/.test(name)) return name;
   const decoded = Buffer.from(name, 'latin1').toString('utf8');
   return decoded.includes('�') ? name : decoded;
