@@ -146,3 +146,20 @@ def test_every_named_pdf_section_comes_before_continuation_pages() -> None:
 
 def test_single_named_pdf_section_keeps_its_continuation_pages() -> None:
     assert _match("mục 3.3", PDF_PAGES) == ["p3", "p4", "p5"]
+
+
+def test_continuation_units_come_before_examples() -> None:
+    parent = "3.2. Nhiệm vụ 2"
+    pages = [
+        KbPage("d", "r", 1, "s1", None, (parent,), "3.2", ""),
+        KbPage("d", "r", 2, "s2", None, (parent, "3.2.1. Minh hoạ"), "3.2.1", "Ví dụ 1. Kết quả."),
+        KbPage("d", "r", 3, "s3", None, (parent, "Lưu ý"), "3.2", ""),
+    ]
+    assert _match("ví dụ 1 ở mục 3.2", pages) == ["s1", "s3", "s2"]
+
+
+def test_section_number_must_end_at_a_boundary() -> None:
+    array = KbPage("d", "r", 1, "s1", None, ("1. A", "2D array"), "1", "")
+    assert _match("mục 2", [array, _page(2, "2. B", section_no="2")]) == ["s2"]
+    for title in ("2. B", "2 B", "2.B", "2"):
+        assert _match("mục 2", [_page(1, title)]) == ["s1"]

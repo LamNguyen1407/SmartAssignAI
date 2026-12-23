@@ -11,13 +11,17 @@ def expand_units(
     refs: Sequence[str],
     pages: Sequence[KbPage],
     *,
+    named_refs: Sequence[str] = (),
     budget_tokens: int,
     chars_per_token: float,
 ) -> list[KbPage]:
-    """Giữ thứ tự hạng; đơn vị đầu luôn vào, dừng ở đơn vị đầu tiên không vừa ngân sách."""
+    """Đơn vị câu hỏi nêu tên, rồi trang kế tiếp của chúng, rồi `refs` theo hạng kèm trang kế tiếp.
+
+    Đơn vị đầu luôn vào; dừng ở đơn vị đầu tiên không vừa ngân sách.
+    """
     position = {p.ref: i for i, p in enumerate(pages)}
-    candidates: dict[str, KbPage] = {}
-    for ref in refs:
+    candidates = {ref: pages[position[ref]] for ref in named_refs if ref in position}
+    for ref in (*named_refs, *refs):
         if ref not in position:
             continue
         i = position[ref]
@@ -26,8 +30,10 @@ def expand_units(
         # PDF định vị theo trang: mục có thể tràn sang trang kế tiếp
         if page.page is not None and i + 1 < len(pages):
             following = pages[i + 1]
-            last_section = marked_headings(page.text)[-1:] or list(page.section_path[-1:])
-            if list(following.section_path[-1:]) == last_section:
+            own = list(page.section_path[-1:])
+            # so cả mục ở đầu trang: comment "# 1. …" trong code trông giống dòng tiêu đề
+            last = marked_headings(page.text)[-1:] or own
+            if list(following.section_path[-1:]) in (own, last):
                 candidates.setdefault(following.ref, following)
 
     units: list[KbPage] = []

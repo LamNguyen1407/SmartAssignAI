@@ -1,7 +1,7 @@
 from collections.abc import Mapping, Sequence
 
 import pytest
-from answer_fixtures import sample_doc, sample_pages
+from answer_fixtures import sample_doc, sample_pages, sample_pdf_pages
 from conftest import SearchFixture, make_settings
 
 from pipelines.kb.store import KbPage
@@ -172,3 +172,18 @@ async def test_provider_error_maps_to_embedding_failed(retryable: bool) -> None:
 
     error = await _fail(StubSearch(), Failing())
     assert (error.reason, error.retryable) == ("embedding_failed", retryable)
+
+
+async def test_every_named_pdf_section_reaches_the_passages() -> None:
+    pages = sample_pdf_pages()
+    hit = ChunkHit("c1", "p3", 3, pages[2].section_path, 0.9)
+    result = await retrieve(
+        "So sánh mục 3.3, mục 3.4 và mục 5.3",
+        sample_doc(pages),
+        pages,
+        embedder=FakeEmbedder(),
+        search=StubSearch(vector=[hit]),
+        settings=SETTINGS,
+    )
+    assert [p.ref for p in result.passages] == ["p3", "p5", "p7"]
+    assert result.context_tokens <= SETTINGS.context_token_budget

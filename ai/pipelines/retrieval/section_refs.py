@@ -43,7 +43,7 @@ def extract_mentions(question: str) -> list[SectionMention]:
 def _title_pattern(mention: SectionMention) -> re.Pattern[str]:
     number = re.escape(mention.number)
     if mention.kind == "section":
-        return re.compile(rf"\s*{number}(?!\.?\d)")
+        return re.compile(rf"\s*{number}(?!\w|\.\d)")
     words = "nhiệm vụ|task" if mention.kind == "task" else "ví dụ|example"
     return re.compile(rf".*(?<!\w)(?:{words})\s+{number}(?!\d)")
 

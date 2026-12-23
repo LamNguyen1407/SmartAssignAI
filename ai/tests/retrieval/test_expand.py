@@ -2,6 +2,7 @@ from answer_fixtures import sample_pdf_pages
 
 from pipelines.kb.store import KbPage
 from pipelines.retrieval.expand import expand_units
+from pipelines.retrieval.section_refs import extract_mentions, match_mentions
 
 
 def _unit(n: int, chars: int = 30, page: int | None = None, path: tuple[str, ...] = ("A",)):
@@ -47,6 +48,31 @@ def test_pdf_section_overflowing_from_mid_page_is_kept_whole() -> None:
     assert _refs(["p2"], pages, budget=10_000) == ["p2", "p3"]  # 3.2 bắt đầu giữa p2
     assert _refs(["p4"], pages, budget=10_000) == ["p4", "p5"]  # 3.3 phủ cả p4
     assert _refs(["p5"], pages, budget=10_000) == ["p5"]  # p6 mở đầu bằng mục khác
+
+
+def test_code_comment_does_not_hide_pdf_section_overflow() -> None:
+    text = "## 3.2. Tính tiền\n# 1. Doc du lieu\n# 2. Tinh tien"
+    path = ("3. Nhiệm vụ", "3.2. Tính tiền")
+    pages = [
+        KbPage("d", "r", 0, "p1", 1, path, "3.2", text),
+        KbPage("d", "r", 1, "p2", 2, path, "3.2", "phần còn lại"),
+    ]
+    assert _refs(["p1"], pages) == ["p1", "p2"]
+
+
+def test_named_sections_enter_budget_before_continuation_pages() -> None:
+    pages = sample_pdf_pages()
+    named = match_mentions(extract_mentions("mục 3.3, mục 3.4 và mục 5.3"), pages)
+    assert named == ["p3", "p5", "p7"]
+
+    def expand(budget: int) -> list[str]:
+        units = expand_units(
+            ["p1"], pages, named_refs=named, budget_tokens=budget, chars_per_token=3.0
+        )
+        return [u.ref for u in units]
+
+    assert expand(4000) == ["p3", "p5", "p7"]
+    assert expand(100_000) == ["p3", "p5", "p7", "p4", "p1", "p2"]
 
 
 def test_next_pdf_page_over_budget_is_dropped() -> None:

@@ -107,8 +107,9 @@ async def retrieve(
     )
     chunk_refs = tuple(dict.fromkeys(ref_of[chunk_id] for chunk_id, _ in fused[: settings.top_k]))
     passages = expand_units(
-        [*identifier_refs, *chunk_refs],
+        chunk_refs,
         pages,
+        named_refs=identifier_refs,
         budget_tokens=settings.context_token_budget,
         chars_per_token=settings.chars_per_token,
     )
