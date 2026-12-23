@@ -1,0 +1,425 @@
+import asyncio
+import copy
+import hashlib
+import itertools
+import json
+import logging
+import time
+from collections.abc import Callable, Mapping
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from bson import ObjectId
+from zips import make_zip
+
+from app.logging import request_id_var
+from jobs.ingestion import FileTooLarge, StorageNotFound
+from jobs.queue import ClaimedJob, Job, JobQueue
+from runner.models import AssessmentResultView
+from runner.sandbox import (
+    FakeSandbox,
+    SandboxResult,
+    SandboxRun,
+    SandboxUnavailable,
+    fake_result,
+)
+from runner.settings import load_runner_settings
+from runner.worker import RunnerDeps, run_forever, run_once
+
+pytestmark = [pytest.mark.mongo, pytest.mark.anyio]
+
+EXAMPLES = Path(__file__).parents[2] / "contracts" / "v1" / "examples"
+REQUEST = json.loads((EXAMPLES / "assessment-request.json").read_text("utf-8"))
+SOURCE = b'#include "charging.h"\nint cost() { return 1; }\n'
+STARTER_ID = REQUEST["starter"]["storageId"]
+SOURCE_ID = REQUEST["files"][0]["storageId"]
+GROUP_ID = REQUEST["testGroups"][0]["storageId"]
+SECOND_GROUP_ID = "65f0c0ffee000000000f0002"
+GROUP_NAME = REQUEST["testGroups"][0]["name"]
+STARTER = make_zip({"initial/main.cpp": b"int main() {}", "initial/charging.h": b"int cost();"})
+SETTINGS = load_runner_settings(
+    {"MONGODB_URI": "mongodb://unused", "MONGODB_DB": "unused", "RUNNER_ID": "me"}
+)
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = datetime(2026, 12, 11, 8, 0, 0, tzinfo=UTC)
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += timedelta(seconds=seconds)
+
+
+class MemoryFiles:
+    def __init__(self, files: dict[str, bytes]) -> None:
+        self.files = files
+
+    async def read(self, storage_id: str, *, max_bytes: int) -> bytes:
+        if storage_id not in self.files:
+            raise StorageNotFound(storage_id)
+        if len(self.files[storage_id]) > max_bytes:
+            raise FileTooLarge(storage_id)
+        return self.files[storage_id]
+
+
+def group_zip(cases: int = 2) -> bytes:
+    return make_zip({f"cases/c{number:03}/expected": b"ok\n" for number in range(cases)})
+
+
+def all_pass(run: SandboxRun, files: Mapping[str, bytes]) -> SandboxResult:
+    return fake_result() if run.argv[0] == "g++" else fake_result(stdout=b"ok\n")
+
+
+class World:
+    """Một `runner` với MongoDB thật, file trong bộ nhớ và sandbox giả."""
+
+    def __init__(self, db: Any) -> None:
+        self.db = db
+        self.clock = Clock()
+        self.queue = self.new_queue()
+        self.files = {STARTER_ID: STARTER, SOURCE_ID: SOURCE, GROUP_ID: group_zip()}
+        self.sandbox = FakeSandbox(all_pass)
+        self.deps = self.build()
+
+    def new_queue(self) -> JobQueue:
+        return JobQueue(self.db, lease_s=120, max_attempts=3, clock=self.clock)
+
+    def build(self, queue: JobQueue | None = None) -> RunnerDeps:
+        return RunnerDeps(
+            queue=queue or self.queue,
+            files=MemoryFiles(self.files),
+            sandbox=self.sandbox,
+            settings=SETTINGS,
+        )
+
+    def use(self, handler: Callable[[SandboxRun, Mapping[str, bytes]], SandboxResult]) -> None:
+        self.sandbox = FakeSandbox(handler)
+        self.deps = self.build()
+
+    async def enqueue(self, change: Callable[[dict], None] = lambda body: None) -> str:
+        """Payload đúng hình `ai-api` ghi: thân request cộng `requestId`."""
+        body = copy.deepcopy(REQUEST)
+        source = self.files.get(SOURCE_ID, SOURCE)
+        body["files"][0] |= {"sha256": hashlib.sha256(source).hexdigest(), "size": len(source)}
+        change(body)
+        payload = {**body, "requestId": "req-12345678"}
+        job, _ = await self.queue.enqueue_assessment(body["submissionId"], payload)
+        return job.job_id
+
+    async def job(self, job_id: str) -> Job:
+        job = await self.queue.get(job_id)
+        assert job is not None
+        return job
+
+
+@pytest.fixture
+def world(db) -> World:
+    return World(db)
+
+
+def two_groups(body: dict) -> None:
+    second = {
+        **body["testGroups"][0],
+        "groupId": "65f0c0ffee000000000e0002",
+        "name": "Nhóm hai",
+        "storageId": SECOND_GROUP_ID,
+    }
+    body["testGroups"].append(second)
+
+
+def events(caplog: pytest.LogCaptureFixture, name: str) -> list[dict]:
+    return [r.fields for r in caplog.records if r.getMessage() == name]
+
+
+async def assert_rejected(world: World, job_id: str, code: str, text: str = "") -> None:
+    assert await run_once(world.deps) is True
+    job = await world.job(job_id)
+    assert job.status == "failed" and job.attempts == 1 and job.error is not None
+    assert job.error.code == code and text in job.error.message
+    assert world.sandbox.staged == []
+
+
+async def test_processes_self_check(world: World, caplog: pytest.LogCaptureFixture) -> None:
+    job_id = await world.enqueue()
+    with caplog.at_level(logging.INFO):
+        assert await run_once(world.deps) is True
+    job = await world.job(job_id)
+    assert job.status == "succeeded" and job.stage == "done" and job.error is None
+    result = AssessmentResultView.model_validate(job.result)
+    assert result.summary.tests_passed == result.summary.tests_total == 2
+    assert result.summary.rules_ok and result.summary.compile_ok
+    staged = world.sandbox.staged[0]
+    assert staged["b0/charging.cpp"] == SOURCE and staged["b0/main.cpp"] == b"int main() {}"
+    assert not any(path.endswith("expected") for path in staged)
+    [started] = events(caplog, "runner_job_started")
+    assert started == {"jobId": job_id, "submissionId": REQUEST["submissionId"]}
+    [finished] = events(caplog, "runner_job_finished")
+    assert finished.pop("durationMs") >= 0
+    assert finished == {"jobId": job_id, "compileOk": True, "testsPassed": 2, "testsTotal": 2}
+    assert await run_once(world.deps) is False
+
+
+async def test_job_without_starter_or_groups(world: World) -> None:
+    job_id = await world.enqueue(lambda body: body.update(starter=None, testGroups=[]))
+    await run_once(world.deps)
+    job = await world.job(job_id)
+    assert job.status == "succeeded" and job.result is not None
+    assert job.result["summary"]["testsTotal"] == 0
+
+
+@pytest.mark.parametrize("missing", [SOURCE_ID, STARTER_ID, GROUP_ID])
+async def test_missing_storage(world: World, missing: str) -> None:
+    job_id = await world.enqueue()
+    del world.files[missing]
+    await assert_rejected(world, job_id, "storage_not_found")
+
+
+@pytest.mark.parametrize(
+    "data", [b"khong phai zip", make_zip({"cases/a/input": b"1"}), make_zip({"x": b""})]
+)
+async def test_bad_group_zip(world: World, data: bytes) -> None:
+    world.files[GROUP_ID] = data
+    await assert_rejected(world, await world.enqueue(), "invalid_test_group", f"{GROUP_NAME}: ")
+
+
+async def test_bad_starter_zip(world: World) -> None:
+    world.files[STARTER_ID] = b"khong phai zip"
+    await assert_rejected(world, await world.enqueue(), "invalid_starter")
+
+
+async def test_oversized_submission_is_a_violation(world: World) -> None:
+    world.files[SOURCE_ID] = b"/" * (SETTINGS.sandbox.submit_file_max_bytes + 1)
+    job_id = await world.enqueue()
+    await run_once(world.deps)
+    job = await world.job(job_id)
+    assert job.status == "succeeded" and job.result is not None
+    assert [v["code"] for v in job.result["rules"]["violations"]] == ["file_too_large"]
+    assert job.result["tests"]["groups"][0]["skippedReason"] == "rules_blocked"
+    assert world.sandbox.staged == []
+
+
+@pytest.mark.parametrize(
+    ("storage_id", "code"), [(STARTER_ID, "invalid_starter"), (GROUP_ID, "invalid_test_group")]
+)
+async def test_oversized_zip(world: World, storage_id: str, code: str) -> None:
+    world.files[storage_id] = b"x" * (SETTINGS.sandbox.zip_max_bytes + 1)
+    await assert_rejected(world, await world.enqueue(), code)
+
+
+async def test_job_wide_case_cap(world: World) -> None:
+    world.files[GROUP_ID] = world.files[SECOND_GROUP_ID] = group_zip(101)
+    await assert_rejected(world, await world.enqueue(two_groups), "invalid_test_group", "Nhóm hai")
+
+
+async def test_job_wide_byte_cap(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("runner.worker.MAX_JOB_UNCOMPRESSED_BYTES", 10)
+    world.files[SECOND_GROUP_ID] = group_zip(2)  # 6 byte mỗi nhóm
+    await assert_rejected(world, await world.enqueue(two_groups), "invalid_test_group", "Nhóm hai")
+
+
+async def test_invalid_payload_not_retried(world: World, caplog: pytest.LogCaptureFixture) -> None:
+    job_id = await world.enqueue(lambda body: body.update(compileCommand="rm -rf secret-dir"))
+    await assert_rejected(world, job_id, "internal_error")
+    [failed] = events(caplog, "runner_job_failed")
+    assert failed["problems"] == ["compileCommand: value_error"]
+    assert "secret-dir" not in caplog.text
+
+
+@pytest.mark.parametrize("change", [{"size": 1}, {"sha256": "0" * 64}])
+async def test_file_mismatch_logged(
+    world: World, caplog: pytest.LogCaptureFixture, change: dict
+) -> None:
+    job_id = await world.enqueue(lambda body: body["files"][0].update(change))
+    await assert_rejected(world, job_id, "storage_not_found")
+    assert events(caplog, "submission_file_mismatch") == [
+        {"jobId": job_id, "file": "charging.cpp", "storageId": SOURCE_ID}
+    ]
+
+
+async def test_sandbox_down_logged_once(world: World, caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.INFO):
+        world.sandbox.unavailable = True
+        for _ in range(3):
+            assert await run_once(world.deps) is False
+        assert len(events(caplog, "sandbox_unavailable")) == 1
+        world.sandbox.unavailable = False
+        for _ in range(2):
+            assert await run_once(world.deps) is False
+        assert len(events(caplog, "sandbox_available")) == 1
+        world.sandbox.unavailable = True
+        await run_once(world.deps)
+        assert len(events(caplog, "sandbox_unavailable")) == 2
+
+
+async def test_sandbox_down_does_not_claim(world: World) -> None:
+    job_id = await world.enqueue()
+    world.sandbox.unavailable = True
+    assert await run_once(world.deps) is False
+    job = await world.job(job_id)
+    assert job.status == "queued" and job.attempts == 0
+
+
+async def test_sandbox_error_mid_run_requeues(world: World) -> None:
+    def dies(run: SandboxRun, files: Mapping[str, bytes]) -> SandboxResult:
+        raise SandboxUnavailable("daemon chết")
+
+    world.use(dies)
+    job_id = await world.enqueue()
+    await run_once(world.deps)
+    job = await world.job(job_id)
+    assert job.status == "queued" and job.attempts == 1
+    raw = await world.db.jobs.find_one({"_id": ObjectId(job_id)})
+    assert raw["availableAt"] == world.clock.now + timedelta(seconds=30)
+    for _ in range(2):
+        world.clock.advance(120)
+        await run_once(world.deps)
+    job = await world.job(job_id)
+    assert job.status == "failed" and job.error is not None
+    assert job.error.code == "attempts_exhausted" and job.attempts == 3
+
+
+async def test_unexpected_error_is_logged_once_and_retried(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    def bug(run: SandboxRun, files: Mapping[str, bytes]) -> SandboxResult:
+        raise RuntimeError("bug")
+
+    world.use(bug)
+    job_id = await world.enqueue()
+    await run_once(world.deps)
+    assert (await world.job(job_id)).status == "queued"
+    [record] = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert record.getMessage() == "runner_job_failed" and record.exc_info
+    assert record.fields["code"] == "internal_error"
+
+
+async def test_lost_lease_not_overwritten(world: World, caplog: pytest.LogCaptureFixture) -> None:
+    """Job bị `runner` khác nhận lại ngay trước khi lượt cũ ghi kết quả."""
+    reclaimed: list[ClaimedJob | None] = []
+    other = world.new_queue()
+
+    class LateQueue(JobQueue):
+        async def complete(self, claimed: ClaimedJob, result: dict) -> bool:
+            world.clock.advance(121)
+            reclaimed.append(await other.claim(types=("assessment",)))
+            return await super().complete(claimed, result)
+
+    job_id = await world.enqueue()
+    late = LateQueue(world.db, lease_s=120, max_attempts=3, clock=world.clock)
+    with caplog.at_level(logging.INFO):
+        await run_once(world.build(late))
+    assert reclaimed[0] is not None
+    job = await world.job(job_id)
+    assert job.status == "running" and job.result is None and job.attempts == 2
+    assert len(events(caplog, "lease_lost")) == 1
+    assert events(caplog, "runner_job_finished") == []
+    assert await other.complete(reclaimed[0], {"from": "other"}) is True
+
+
+async def test_lost_lease_stops_the_run(world: World) -> None:
+    loop = asyncio.get_running_loop()
+    other = world.new_queue()
+
+    def reclaim_then_pass(run: SandboxRun, files: Mapping[str, bytes]) -> SandboxResult:
+        if len(world.sandbox.runs) == 1:
+            world.clock.advance(121)
+            claim = other.claim(types=("assessment",))
+            assert asyncio.run_coroutine_threadsafe(claim, loop).result(5) is not None
+        return all_pass(run, files)
+
+    world.use(reclaim_then_pass)
+    job_id = await world.enqueue()
+    await run_once(world.deps)
+    assert len(world.sandbox.runs) == 1 and world.sandbox.open_workspaces == 0
+    job = await world.job(job_id)
+    assert job.status == "running" and job.error is None and job.attempts == 2
+
+
+async def test_stage_and_lease_move_after_every_container(world: World) -> None:
+    loop = asyncio.get_running_loop()
+    seen: list[tuple[str, datetime]] = []
+
+    def observe(run: SandboxRun, files: Mapping[str, bytes]) -> SandboxResult:
+        read = world.db.jobs.find_one({"type": "assessment"})
+        raw = asyncio.run_coroutine_threadsafe(read, loop).result(5)
+        seen.append((raw["stage"], raw["lockedUntil"]))
+        world.clock.advance(60)
+        return all_pass(run, files)
+
+    world.use(observe)
+    await world.enqueue()
+    await run_once(world.deps)
+    assert [stage for stage, _ in seen] == ["compile"] * 2 + ["tests"] * 4
+    locks = [locked for _, locked in seen]
+    assert all(b - a == timedelta(seconds=60) for a, b in itertools.pairwise(locks))
+
+
+async def test_ignores_ingestion_jobs(world: World) -> None:
+    job, _ = await world.queue.enqueue_ingestion("665f00000000000000000101", {})
+    assert await run_once(world.deps) is False
+    assert (await world.job(job.job_id)).status == "queued"
+
+
+async def test_run_forever_stops(world: World, caplog: pytest.LogCaptureFixture) -> None:
+    job_id = await world.enqueue()
+    stop = asyncio.Event()
+    with caplog.at_level(logging.INFO):
+        task = asyncio.create_task(run_forever(world.deps, stop))
+        for _ in range(100):
+            if (await world.job(job_id)).status == "succeeded":
+                break
+            await asyncio.sleep(0.05)
+        started = time.monotonic()
+        stop.set()
+        await asyncio.wait_for(task, 2)
+    assert time.monotonic() - started < 2
+    assert (await world.job(job_id)).status == "succeeded"
+    assert len(events(caplog, "runner_alive")) >= 1
+
+
+async def test_run_forever_survives_a_queue_error(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    stop = asyncio.Event()
+
+    class FlakyQueue(JobQueue):
+        async def claim(self, *, types):
+            stop.set()
+            raise ConnectionError("mongo step-down")
+
+    flaky = FlakyQueue(world.db, lease_s=120, max_attempts=3)
+    await asyncio.wait_for(run_forever(world.build(flaky), stop), 2)
+    assert len(events(caplog, "runner_loop_error")) == 1
+
+
+async def test_logs_carry_request_id(world: World) -> None:
+    seen: list[tuple[str, str | None]] = []
+
+    class Recorder(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            seen.append((record.getMessage(), request_id_var.get()))
+
+    def in_thread(run: SandboxRun, files: Mapping[str, bytes]) -> SandboxResult:
+        seen.append(("thread", request_id_var.get()))
+        return all_pass(run, files)
+
+    world.use(in_thread)
+    await world.enqueue()
+    handler = Recorder()
+    target = logging.getLogger("ai.runner")
+    level = target.level
+    target.addHandler(handler)
+    target.setLevel(logging.INFO)
+    try:
+        await run_once(world.deps)
+    finally:
+        target.removeHandler(handler)
+        target.setLevel(level)
+    assert {name for name, _ in seen} == {"runner_job_started", "thread", "runner_job_finished"}
+    assert {request_id for _, request_id in seen} == {"req-12345678"}
+    assert request_id_var.get() is None

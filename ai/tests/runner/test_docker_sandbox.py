@@ -4,7 +4,7 @@ import tarfile
 from collections.abc import Iterator
 
 import pytest
-from docker.errors import APIError, DockerException
+from docker.errors import APIError, DockerException, ImageNotFound
 from fake_docker import FakeDockerClient, Outcome
 from requests import Response
 from requests.exceptions import ConnectionError as RequestsConnectionError
@@ -16,6 +16,7 @@ from runner.docker_sandbox import (
     LABEL_SANDBOX,
     WRAPPER,
     DockerSandbox,
+    SandboxImageMissing,
 )
 from runner.sandbox import SandboxLimits, SandboxResult, SandboxRun, SandboxUnavailable
 
@@ -303,3 +304,9 @@ def test_timeout_is_seen_when_daemon_clock_reads_short(monkeypatch: pytest.Monke
     client = FakeDockerClient(Outcome(exit_code=124, duration_s=0.922, waited_s=1.1))
     monkeypatch.setattr("runner.docker_sandbox.monotonic", client.monotonic)
     assert run_once(client).timed_out is True
+
+
+def test_missing_image_names_the_pull_command() -> None:
+    client = FakeDockerClient(errors={"images.get": ImageNotFound("x")})
+    with pytest.raises(SandboxImageMissing, match=f"docker pull {DEFAULT_SANDBOX_IMAGE}"):
+        make(client).ping()

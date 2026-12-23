@@ -15,7 +15,7 @@ from time import monotonic
 from typing import Any, Protocol, Self
 
 import docker
-from docker.errors import APIError, DockerException
+from docker.errors import APIError, DockerException, ImageNotFound
 from docker.types import LogConfig, Ulimit
 from requests.exceptions import RequestException
 
@@ -66,6 +66,10 @@ _LOG_CONFIG = {"max-size": "160m", "max-file": "1"}
 _DOCKER_ERRORS = (DockerException, RequestException)
 
 logger = logging.getLogger("ai.runner.sandbox")
+
+
+class SandboxImageMissing(SandboxUnavailable):
+    """`runner` không tự kéo image (B5); người vận hành kéo một lần."""
 
 
 class _Removable(Protocol):
@@ -125,8 +129,11 @@ class DockerSandbox:
     def ping(self) -> None:
         with _docker_call("ping"):
             self._client.ping()
-        with _docker_call(f"tìm image (docker pull {self.image})"):
-            self._client.images.get(self.image)
+        with _docker_call("tìm image"):
+            try:
+                self._client.images.get(self.image)
+            except ImageNotFound as exc:
+                raise SandboxImageMissing(f"thiếu image: docker pull {self.image}") from exc
 
     @contextmanager
     def workspace(self, files: Mapping[str, bytes]) -> Iterator[Workspace]:

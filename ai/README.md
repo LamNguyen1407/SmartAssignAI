@@ -98,3 +98,24 @@ cd ai
 - Mã thoát 4 của `a2_runner` nghĩa là nhà cung cấp hết quota (3 câu liên tiếp `provider_unavailable`): câu đã xong được giữ nguyên, chạy lại đúng lệnh được in ra vào ngày sau để chạy tiếp.
 - `acceptance` thoát 0 (đạt cả ba), 1 (có tiêu chí không đạt), 3 (chưa xác định: ngưỡng chưa đặt, A0 thiếu mã băm bộ câu hỏi, sai tập, model giả). Cách đặt ngưỡng: `evaluation/thresholds/README.md`.
 - Hoãn sang M2: Ragas faithfulness, P/R của bộ chặn code, Recall@k/MRR (cần nhánh A1).
+
+## Chạy `runner` trên máy với Colima
+
+`runner` nhận job `assessment`, đọc bài nộp, file khung và zip test từ GridFS, rồi biên dịch và chạy trong container Docker bị khoá (không mạng, chỉ đọc, user 65534). Code của sinh viên không bao giờ chạy ngoài container. Tiến trình không mở cổng nào.
+
+```bash
+docker context show            # phải in: colima
+docker pull gcc:14.4.0@sha256:ae5dd864170e7b0829922d8f25a9bf69443d304ef2b86aef6f86b858a4899779   # một lần
+cd ai
+cp runner/.env.example runner/.env      # lần đầu; điền MONGODB_URI, MONGODB_DB
+set -a; . runner/.env; set +a
+export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
+.venv/bin/python -m runner health       # in JSON, thoát 0 khi MongoDB, Docker và image đều "ok"
+.venv/bin/python -m runner
+```
+
+- Biến môi trường và giá trị mặc định: `runner/.env.example`. `runner` không cần `AI_SERVICE_TOKEN` hay key LLM. `MONGODB_DB` phải trùng database của `ai-api` và NestJS.
+- `runner` không tự kéo image: thiếu image hoặc Docker tắt thì không nhận job, log `sandbox_unavailable` một lần rồi tự chạy tiếp khi Docker trở lại.
+- Lúc khởi động, `runner` xoá container và volume có nhãn `io.smartassign.runner=<RUNNER_ID>` do lần trước để lại. Hai `runner` chạy cùng lúc phải khác `RUNNER_ID`, nếu không sẽ xoá đồ của nhau.
+- `SIGTERM`/`Ctrl+C`: làm xong job đang chạy rồi thoát.
+- Test với Docker thật (không chạy song song): `DOCKER_HOST="unix://$HOME/.colima/default/docker.sock" RUN_SANDBOX_TESTS=1 REQUIRE_SANDBOX_TESTS=1 .venv/bin/pytest tests/runner/test_sandbox_live.py`. Thiếu `RUN_SANDBOX_TESTS=1` thì test mang marker `sandbox` bị bỏ qua.
