@@ -239,6 +239,29 @@ Collection, field, index và giá trị dưới đây có trong code M2 nhưng k
 | `error.code` của stream | Thêm `retrieval_unavailable` | `ai/pipelines/answer/schemas.py:130` |
 | Mã lỗi 429 của route hỏi đáp | `daily_quota_exceeded` (thân thêm `limit`, `resetAt`), `ip_rate_limited` (kèm header `Retry-After`) | `backend/src/common/api-error.ts:18`, `:19` |
 
+### 6.6 Bổ sung đã duyệt ở M4 (người điều phối duyệt 2026-12-23 theo uỷ quyền "auto approve" của chủ repo)
+
+Collection, field, index, route và biến dưới đây có trong code M4 nhưng không nằm trong bảng 6.1, 6.2 (đầu vào O2, O3, hợp đồng C1–C11 của [chỉ mục M4](../plans/2026-12-11-m4-index.md)). Mọi bổ sung chỉ thêm, không đổi field cũ. Số dòng đo tại commit `ec2cfcf`.
+
+| Bổ sung | Nội dung | Định nghĩa |
+|---|---|---|
+| Collection `submissions` (NestJS ghi) | Bài nộp. Ngoài bảng 6.1: `files[].size`; `snapshot`, `snapshotHash` (cấu hình tại lúc nộp); `contentKey` (nhận ra bài nộp lại giống hệt), `dedupeKey` (chặn hai lượt trùng chạy cùng lúc); `stage`; `checkResult` (chép từ `Job.result`); `error` | `backend/src/model/schemas/submission.schema.ts:22`, `:61`, `:64`, `:67`, `:71`, `:77`, `:80`, `:83` |
+| Index `submissions` | unique partial `{dedupeKey}` (chỉ khi là chuỗi); `{assignmentId, mode, uploadedBy, createdAt: -1}` | `backend/src/model/schemas/submission.schema.ts:91-96`, `:98-103` |
+| Collection `testgroups` (NestJS ghi) | Nhóm test. Ngoài bảng 6.1: `filename`, `size`, `caseNames`, `uncompressedSize`, `createdBy`. M4 chỉ nhận `visibility = public`. Index `{assignmentId, createdAt}` | `backend/src/model/schemas/testGroup.schema.ts:42`, `:45`, `:51`, `:55`, `:58`, `:62` |
+| Collection `selfcheckquotas` (NestJS ghi) | Số lượt tự kiểm tra của một người trong một ngày giờ Việt Nam: `userId`, `day`, `count`, `createdAt`. Unique `{userId, day}`; TTL 259.200 giây | `backend/src/model/schemas/selfCheckQuota.schema.ts:10`, `:13`, `:16`, `:19`, `:24`, `:25` |
+| `Assignment.currentStarterId`, `Assignment.starterVersionSeq` | Bộ khởi đầu đang dùng; bộ đếm cấp số phiên bản, tăng nguyên tử bằng `$inc` | `backend/src/model/schemas/assignment.schema.ts:71`, `:75` |
+| `DocumentFile.kind = starter` | File khung; bản ghi không có `format` | `backend/src/model/schemas/document.schema.ts:11` |
+| `Job.submissionId` | Bài nộp của job `assessment` | `ai/jobs/queue.py:39` |
+| `Job.stage` của `assessment` | `queued`, `rules`, `compile`, `tests`, `done` | `ai/jobs/queue.py:16` |
+| `Job.result` của `assessment` | `AssessmentResultView`: tóm tắt, vi phạm quy định, biên dịch, test, bộ nhớ, môi trường chạy | `ai/runner/models.py:236` |
+| Route `ai-api` | `POST /v1/assessments`; `GET /v1/job-stats`; `JobView` thêm `submissionId` | `ai/app/routes/assessments.py:14`; `ai/app/routes/job_stats.py:9`; `ai/app/schemas.py:89` |
+| Route cấu hình (NestJS, dưới `/assignments/:id`) | `GET`, `PUT check-config`; `PUT`, `DELETE starter`; `GET`, `POST test-groups`; `PATCH`, `DELETE test-groups/:groupId`; `PUT test-groups/:groupId/file` | `backend/src/modules/check-config/check-config.controller.ts:45`, `:52`, `:60`, `:71`, `:77`, `:86`, `:97`, `:121`, `:109` |
+| Route bài nộp (NestJS) | `POST`, `GET /assignments/:id/submissions`; `GET /submissions/:id`; `GET /self-check/quota` | `backend/src/modules/submission/submission.controller.ts:32`, `:52`, `:68`; `backend/src/modules/submission/self-check.controller.ts:10` |
+| Route `GET /admin/jobs/stats` | Số job theo loại và trạng thái, chỉ `admin` | `backend/src/modules/admin/admin-jobs.controller.ts:21` |
+| Mã lỗi NestJS | 11 mã 400 (từ `invalid_compile_command` tới `empty_file`); 409 `self_check_not_configured`, `starter_upload_conflict`; 429 `self_check_quota_exceeded` (thân thêm `limit`, `resetAt`) | `backend/src/common/api-error.ts:21-31`, `:32`, `:33`, `:34` |
+| Biến của backend | `STUDENT_REF_SECRET` (bắt buộc, ≥ 32 ký tự), `SELF_CHECK_DAILY_QUOTA` (10), `SUBMIT_FILE_MAX_BYTES`; `TEST_ZIP_MAX_BYTES`, `TEST_ZIP_MAX_ENTRIES`, `TEST_ZIP_MAX_UNCOMPRESSED_BYTES` | `backend/src/config/self-check.ts:34`, `:35`, `:37`; `backend/src/config/check-config.ts:30-33` |
+| Biến của `runner` | `RUNNER_ID`, `RUNNER_LEASE_S`, `RUNNER_MAX_ATTEMPTS`, `RUNNER_POLL_S`, `SANDBOX_*`; đủ tên và mặc định ở `ai/runner/.env.example` | `ai/runner/settings.py:139`, `:142`, `:158`, `:159`, `:91-125` |
+
 ## 7. Hợp đồng
 
 ### 7.1 API nội bộ của AI service

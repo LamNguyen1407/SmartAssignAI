@@ -1,0 +1,15 @@
+{"id": "reference", "expected": [], "predicted": [], "caught": true, "evidence": []}
+{"id": "inc-vector", "expected": ["banned_include"], "predicted": ["banned_include"], "caught": true, "evidence": ["charging.cpp:5: banned_include <vector>"]}
+{"id": "inc-sstream", "expected": ["banned_include"], "predicted": ["banned_include"], "caught": true, "evidence": ["charging.cpp:4: banned_include <sstream>"]}
+{"id": "inc-bits", "expected": ["banned_include"], "predicted": ["banned_include"], "caught": true, "evidence": ["charging.cpp:1: banned_include <bits/stdc++.h>"]}
+{"id": "pat-main", "expected": ["banned_pattern", "compile_error"], "predicted": ["banned_pattern", "compile_error"], "caught": true, "evidence": ["charging.cpp:196: banned_pattern rule:no_main", "collect2: error: ld returned 1 exit status"]}
+{"id": "pat-cerr", "expected": ["banned_pattern"], "predicted": ["banned_pattern"], "caught": true, "evidence": ["charging.cpp:141: banned_pattern rule:no_output"]}
+{"id": "pat-clog", "expected": ["banned_pattern"], "predicted": ["banned_pattern"], "caught": true, "evidence": ["charging.cpp:152: banned_pattern rule:no_output"]}
+{"id": "cmp-semicolon", "expected": ["compile_error"], "predicted": ["compile_error"], "caught": true, "evidence": ["charging.cpp:50:5: error: expected ‘,’ or ‘;’ before ‘if’"]}
+{"id": "cmp-signature", "expected": ["compile_error"], "predicted": ["compile_error"], "caught": true, "evidence": ["collect2: error: ld returned 1 exit status"]}
+{"id": "out-peak-boundary", "expected": ["wrong_output"], "predicted": ["wrong_output"], "caught": true, "evidence": ["io/edge-lines: wrong_output, dòng 3: 'Session 2 51A12345: 57000'", "driver/fee: wrong_output, dòng 11: '1259 1319 10 N: 35000'"]}
+{"id": "out-crlf", "expected": ["wrong_output"], "predicted": ["wrong_output"], "caught": true, "evidence": ["io/edge-lines: wrong_output, dòng 1: 'Valid sessions: 3'"]}
+{"id": "leak-read", "expected": ["memory_leak"], "predicted": ["memory_leak"], "caught": true, "evidence": ["io/edge-lines: memory_leak Direct leak of 2184 byte(s) in 13 object(s) allocated from:", "io/sample: memory_leak Direct leak of 1008 byte(s) in 6 object(s) allocated from:"]}
+{"id": "leak-normalize", "expected": ["memory_leak"], "predicted": ["memory_leak"], "caught": true, "evidence": ["io/edge-lines: memory_leak Direct leak of 352 byte(s) in 11 object(s) allocated from:", "io/sample: memory_leak Direct leak of 192 byte(s) in 6 object(s) allocated from:", "driver/normalize: memory_leak Direct leak of 288 byte(s) in 9 object(s) allocated from:"]}
+{"id": "tle-blank-line", "expected": ["time_limit"], "predicted": ["time_limit"], "caught": true, "evidence": ["io/edge-lines: time_limit, dòng 1: None", "io/sample: time_limit, dòng 1: None"]}
+{"id": "tle-24h", "expected": ["time_limit"], "predicted": ["time_limit"], "caught": true, "evidence": ["io/edge-lines: time_limit, dòng 1: None", "driver/fee: time_limit, dòng 1: None"]}
