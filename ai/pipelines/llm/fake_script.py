@@ -1,7 +1,8 @@
 """Kịch bản mặc định của model giả (`LLM_PROVIDER=fake`, C13): tất định, chọn theo tên route.
 
 - route `aux`: prompt viết lại câu hỏi thì trả nguyên câu hỏi mới; prompt xét code thì chặn khối có
-  định danh được bảo vệ hoặc định danh của đề; còn lại là một câu tóm tắt cố định (không bao giờ có
+  định danh được bảo vệ hoặc định danh của đề; prompt tóm tắt thay
+  đổi thì liệt kê tiêu đề các mục; còn lại là một câu tóm tắt cố định (không bao giờ có
   `[[NGUON]]`).
 - route `answer`: trích câu đầu của đơn vị (trong đề, trong đoạn trích và change log ở chế độ
   `retrieval`, hoặc trong khối FAQ) có nhiều từ chung với câu hỏi nhất, kèm khối cuối hợp lệ. Đơn vị
@@ -123,6 +124,9 @@ def make_fake_script(
             return FakeReply(chunks=[question], model="fake-aux")
         if model == "aux" and prompt.system.startswith("# review_code/"):
             return FakeReply(chunks=[_review(prompt)], model="fake-aux")
+        if model == "aux" and prompt.system.startswith("# change_summary/"):
+            titles = re.findall(r"^## (.*)$", prompt.system, re.MULTILINE)
+            return FakeReply(chunks=["Tóm tắt (model giả): " + "; ".join(titles)], model="fake-aux")
         if model == "aux":
             return FakeReply(
                 chunks=["Sinh viên đã hỏi về đề; trợ lý trả lời theo đề."], model="fake-aux"

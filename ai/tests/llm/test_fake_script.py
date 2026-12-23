@@ -15,7 +15,9 @@ from pipelines.answer.memory import build_summary_prompt
 from pipelines.answer.prompt import RetrievalPrompt, build_answer_prompt, build_retrieval_prompt
 from pipelines.answer.rewrite import build_rewrite_prompt
 from pipelines.answer.schemas import FINAL_BLOCK_MARKER, HistoryTurn, MemoryEvent
+from pipelines.kb.change_summary import build_change_summary_prompt
 from pipelines.kb.store import FaqUnit, KbPage, KbStore, faq_page_text
+from pipelines.kb.version_diff import DiffOp, SectionChange, VersionDiff
 from pipelines.llm.embedding import FakeEmbedder
 from pipelines.llm.factory import build_llm_clients
 from pipelines.llm.fake_script import coverage, default_fake_reply, make_fake_script
@@ -113,6 +115,18 @@ def test_retrieval_answer_scores_only_the_words_of_the_question() -> None:
 def test_retrieval_answer_can_cite_the_change_log() -> None:
     _, raw = reply_to(retrieval_prompt("Bản phát hành lần đầu ngày nào?", "s19").prompt)
     assert [source.ref for source in parse_final_block(raw).sources] == ["s26"]
+
+
+def test_aux_route_lists_the_changed_sections() -> None:
+    section = SectionChange(
+        "changed", "n:3.2", "n:3.2", "3.2. Phí", "3.2. Phí", (DiffOp("replace", "1", "2"),)
+    )
+    diff = VersionDiff(sections=(section,), unchanged_count=0, truncated=False)
+    reply = default_fake_reply(
+        "aux", build_change_summary_prompt(diff, old_version=1, new_version=2)
+    )
+    assert "".join(reply.chunks) == "Tóm tắt (model giả): 3.2. Phí (changed)"
+    assert reply.model == "fake-aux"
 
 
 def test_aux_route_echoes_the_question_to_rewrite() -> None:
