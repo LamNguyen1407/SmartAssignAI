@@ -48,12 +48,12 @@ describe("submission.service (C9)", () => {
     expect(get).toHaveBeenCalledWith("/submissions/s1");
   });
 
-  it("fetchSelfCheckSubmissions asks for self_check only", async () => {
+  it("fetchSelfCheckSubmissions asks for the own self-check runs only", async () => {
     const list = readJsonFixture<SubmissionListItem[]>("submission-list.json");
     const get = vi.spyOn(axiosClient, "get").mockResolvedValue(ok(list));
     await expect(fetchSelfCheckSubmissions("a1")).resolves.toEqual(list);
     expect(get).toHaveBeenCalledWith("/assignments/a1/submissions", {
-      params: { mode: "self_check" },
+      params: { mode: "self_check", mine: true },
     });
   });
 

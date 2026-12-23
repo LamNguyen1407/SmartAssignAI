@@ -29,7 +29,7 @@ export const fetchSelfCheckSubmissions = async (
   assignmentId: string,
 ): Promise<SubmissionListItem[]> => {
   const res = await axiosClient.get(`/assignments/${assignmentId}/submissions`, {
-    params: { mode: "self_check" },
+    params: { mode: "self_check", mine: true },
   });
   return res.data;
 };
