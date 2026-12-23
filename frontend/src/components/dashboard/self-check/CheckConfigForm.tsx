@@ -61,7 +61,8 @@ export function CheckConfigForm({
   const refreshing = useIsFetching({ queryKey }) > 0;
 
   // `base`: the saved block the edits started from. `seen`: the last `config`
-  // dealt with. A `config` that is not seen came from someone else's save.
+  // dealt with. One that is not seen came from someone else's save, unless it is
+  // what is typed here: then it is our own save, whose answer is late or lost.
   const incoming = savedBlock(config);
   const [base, setBase] = useState(incoming);
   const [seen, setSeen] = useState(incoming);
@@ -76,8 +77,10 @@ export function CheckConfigForm({
 
   let changedElsewhere = false;
   if (!same(incoming, seen)) {
-    if (same(incoming, base)) setSeen(incoming);
-    else if (same(typed, base)) refill();
+    if (same(incoming, base) || same(incoming, typed)) {
+      setBase(incoming);
+      setSeen(incoming);
+    } else if (same(typed, base)) refill();
     else changedElsewhere = true;
   }
 
@@ -88,6 +91,8 @@ export function CheckConfigForm({
       await queryClient.cancelQueries({ queryKey });
       setBase(savedBlock(view));
       queryClient.setQueryData(queryKey, view);
+      // The cancelled read may have been the refresh after a starter upload.
+      void queryClient.invalidateQueries({ queryKey });
       // Groups without their own command show the one of the assignment.
       void queryClient.invalidateQueries({ queryKey: testGroupKeys.list(assignmentId) });
       toast.success("Đã lưu cấu hình tự kiểm tra");
@@ -107,7 +112,7 @@ export function CheckConfigForm({
       }}
       onValuesChange={(_, values) => setTyped(typedBlock(values))}
       onFinish={(values) => {
-        if (!changedElsewhere) save.mutate(values);
+        if (!changedElsewhere && !refreshing) save.mutate(values);
       }}
     >
       <div className="mb-4">
@@ -210,6 +215,9 @@ export function CheckConfigForm({
       >
         Lưu
       </Button>
+      <span role="status" className="ml-3 text-sm text-gray-500">
+        {refreshing && "Đang tải cấu hình mới nhất…"}
+      </span>
     </Form>
   );
 }

@@ -150,15 +150,25 @@ describe("AssignmentDetailPage configuration changed elsewhere", () => {
     vi.spyOn(assignments, "fetchSpecVersions").mockResolvedValue([]);
   });
 
+  let pageClient: QueryClient;
   async function openThenRefetch(edit: string, next: CheckConfigView) {
     const update = vi
       .spyOn(checkConfig, "updateCheckConfig")
-      .mockImplementation(async (_id, body) => ({ ...next, ...body }));
+      .mockImplementation(async (_id, body) => {
+        const saved = { ...next, ...body };
+        vi.mocked(checkConfig.fetchCheckConfig).mockResolvedValue(saved);
+        return saved;
+      });
     const client = renderAs(LECTURER_OF_F8, "lecture");
+    pageClient = client;
     await screen.findByLabelText("Lệnh biên dịch");
     if (edit) await userEvent.type(command(), edit);
     vi.mocked(checkConfig.fetchCheckConfig).mockResolvedValue(next);
-    await act(() => client.invalidateQueries({ queryKey: checkConfigKeys.detail("a1") }));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: checkConfigKeys.detail("a1") });
+      // TanStack Query tells the page on the next timer.
+      await new Promise((r) => setTimeout(r, 0));
+    });
     return update;
   }
 
@@ -216,5 +226,56 @@ describe("AssignmentDetailPage configuration changed elsewhere", () => {
     expect(command()).toHaveValue(`${f5.compileCommand} -lm`);
     expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
     expect(saveButton()).toBeEnabled();
+  });
+
+  it("does not call the lecturer's own save a change made elsewhere", async () => {
+    // The PUT was applied but its answer was lost; the refetch brings what is typed.
+    await openThenRefetch(" -lm", { ...f5, compileCommand: `${f5.compileCommand} -lm` });
+    expect(command()).toHaveValue(`${f5.compileCommand} -lm`);
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    expect(saveButton()).toBeEnabled();
+    // It is the new base: a later change from someone else refills the form.
+    vi.mocked(checkConfig.fetchCheckConfig).mockResolvedValue(newer);
+    await act(() => pageClient.invalidateQueries({ queryKey: checkConfigKeys.detail("a1") }));
+    await waitFor(() => expect(command()).toHaveValue(newer.compileCommand));
+  });
+
+  it("does not save while the configuration is being loaded again, and says so", async () => {
+    const update = vi.spyOn(checkConfig, "updateCheckConfig").mockResolvedValue(f5);
+    const client = renderAs(LECTURER_OF_F8, "lecture");
+    await screen.findByLabelText("Lệnh biên dịch");
+    let answer: (v: CheckConfigView) => void = () => {};
+    vi.mocked(checkConfig.fetchCheckConfig).mockReturnValue(
+      new Promise((r) => {
+        answer = r;
+      }),
+    );
+    act(() => void client.invalidateQueries({ queryKey: checkConfigKeys.detail("a1") }));
+    expect(await screen.findByText("Đang tải cấu hình mới nhất…")).toBeInTheDocument();
+    expect(saveButton()).toBeDisabled();
+    await userEvent.type(command(), "{Enter}");
+    expect(update).not.toHaveBeenCalled();
+    await act(async () => answer(f5));
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    expect(screen.queryByText("Đang tải cấu hình mới nhất…")).not.toBeInTheDocument();
+  });
+
+  it("still shows a starter kit uploaded while a save was pending", async () => {
+    let answerPut: (v: CheckConfigView) => void = () => {};
+    vi.spyOn(checkConfig, "updateCheckConfig").mockReturnValue(
+      new Promise((r) => {
+        answerPut = r;
+      }),
+    );
+    const client = renderAs(LECTURER_OF_F8, "lecture");
+    await screen.findByLabelText("Lệnh biên dịch");
+    await userEvent.click(saveButton());
+    // The refresh after the upload is still running when the save is answered.
+    vi.mocked(checkConfig.fetchCheckConfig).mockReturnValueOnce(new Promise(() => {}));
+    act(() => void client.invalidateQueries({ queryKey: checkConfigKeys.detail("a1") }));
+    const second = { ...f5, starter: { ...f5.starter!, filename: "second.zip", version: 2 } };
+    vi.mocked(checkConfig.fetchCheckConfig).mockResolvedValue(second);
+    await act(async () => answerPut(f5));
+    expect(await screen.findByText("second.zip")).toBeInTheDocument();
   });
 });
