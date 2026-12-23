@@ -2,8 +2,9 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { CITATION_GRANULARITY_NOTE } from "@/const/answer-status";
-import type { FinalEvent } from "@/interface/chat.interface";
+import type { ChatStreamEvent, FinalEvent } from "@/interface/chat.interface";
 import { createSseParser } from "@/lib/sse";
+import { reduceStream, type StreamState } from "@/stores/useChatStreamStore";
 import { readFixture } from "@/test/fixtures";
 import { AssistantMessage } from "./AssistantMessage";
 
@@ -12,6 +13,15 @@ const final = JSON.parse(
     .push(readFixture("chat-stream.sse"))
     .find((f) => f.event === "final")!.data,
 ) as FinalEvent;
+
+const initial: StreamState = {
+  question: "q",
+  phase: "streaming",
+  steps: [],
+  text: "",
+  final: null,
+  error: null,
+};
 
 function renderFinal(over: Partial<Parameters<typeof AssistantMessage>[0]> = {}) {
   return render(
@@ -72,5 +82,48 @@ describe("AssistantMessage", () => {
     renderFinal({ streaming: true, steps: ["load_scope", "future_step"], text: "", citations: [] });
     expect(screen.getByText("Đọc đề")).toBeInTheDocument();
     expect(screen.queryByText("future_step")).not.toBeInTheDocument();
+  });
+
+  it("labels the retrieval steps and hides an unknown one", () => {
+    renderFinal({
+      streaming: true,
+      steps: ["load_scope", "rewrite_query", "retrieve", "rerank"],
+      text: "",
+      citations: [],
+    });
+    expect(screen.getByText("Đọc đề · Hiểu câu hỏi · Tìm trong đề")).toBeInTheDocument();
+    expect(screen.queryByText(/rerank/)).not.toBeInTheDocument();
+  });
+
+  it("shows review_code once when it repeats between deltas", () => {
+    const events: ChatStreamEvent[] = [
+      { event: "step", data: { name: "review_code" } },
+      { event: "delta", data: { text: "a" } },
+      { event: "step", data: { name: "review_code" } },
+      { event: "delta", data: { text: "b" } },
+    ];
+    const s = events.reduce(reduceStream, initial);
+    expect(s.steps).toEqual(["review_code"]);
+    expect(s.text).toBe("ab");
+    renderFinal({ streaming: true, steps: s.steps, text: s.text, citations: [] });
+    expect(screen.getByText("Kiểm tra đoạn code")).toBeInTheDocument();
+  });
+
+  it("shows a retrieval answer without its internal fields", () => {
+    const events = createSseParser()
+      .push(readFixture("chat-stream-retrieval.sse"))
+      .map((f) => ({ event: f.event, data: JSON.parse(f.data) }) as ChatStreamEvent);
+    const s = events.reduce(reduceStream, initial);
+    expect(s.phase).toBe("done");
+    const { container } = renderFinal({
+      text: s.text,
+      status: s.final?.status,
+      citations: s.final?.citations ?? [],
+      steps: s.steps,
+    });
+    expect(
+      screen.getByText(/3\.2\. Nhiệm vụ 2: Tính tiền một phiên sạc/),
+    ).toBeInTheDocument();
+    expect(container).not.toHaveTextContent(/chunkRefs|unitRefs|codeBlocksReviewed/);
   });
 });

@@ -79,6 +79,22 @@ describe("streamMessage", () => {
     expect(last.event === "final" && last.data.citations[0].sectionNo).toBe("3.1");
   });
 
+  it("streams the retrieval fixture", async () => {
+    fetchMock.mockResolvedValueOnce(sseResponse(readFixture("chat-stream-retrieval.sse")));
+    const { events, onEvent } = collect();
+    await streamMessage("s1", "q", { signal: new AbortController().signal, onEvent });
+    expect(events.map((e) => (e.event === "step" ? e.data.name : e.event))).toEqual([
+      "load_scope",
+      "rewrite_query",
+      "retrieve",
+      "generate",
+      "delta",
+      "delta",
+      "verify_citations",
+      "final",
+    ]);
+  });
+
   it("ignores unknown events and fields", async () => {
     const withExtras = F6.replace(
       "event: step\ndata: {\"name\":\"generate\"}\n\n",

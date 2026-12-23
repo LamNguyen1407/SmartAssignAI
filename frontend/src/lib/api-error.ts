@@ -14,7 +14,7 @@ export class ApiError extends Error {
   }
 }
 
-// Codes of K8 (NestJS), K6 (`error` event), K9 (extra stream codes) and the
+// Codes of K8 (NestJS), K6 and K11 (`error` event), K9 (extra stream codes) and the
 // client-side `network_error`.
 export const API_ERROR_MESSAGES: Record<string, string> = {
   assignment_exists: "Bài tập lớn này (cùng môn, học kỳ và số thứ tự) đã tồn tại.",
@@ -34,6 +34,8 @@ export const API_ERROR_MESSAGES: Record<string, string> = {
   provider_unavailable: "Nhà cung cấp AI đang quá tải; vui lòng thử lại sau ít phút.",
   deadline_exceeded: "Câu trả lời mất quá nhiều thời gian; vui lòng thử lại.",
   internal_error: "Hệ thống gặp lỗi khi trả lời; vui lòng thử lại.",
+  retrieval_unavailable:
+    "Chưa tìm được đoạn đề liên quan lúc này; vui lòng thử lại sau ít phút.",
   upstream_timeout: "Dịch vụ AI phản hồi quá chậm; vui lòng thử lại.",
   upstream_incomplete: "Câu trả lời bị ngắt giữa chừng; vui lòng thử lại.",
   network_error: "Không kết nối được tới máy chủ; hãy kiểm tra mạng rồi thử lại.",

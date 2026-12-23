@@ -12,7 +12,7 @@ function axiosError(status: number, data: unknown): AxiosError {
   });
 }
 
-// K8 (13 codes), K6 error codes (4), K9 extra codes (2), plus the client-side one.
+// K8 (13 codes), K6 error codes (4), K11 (1), K9 extra codes (2), plus the client-side one.
 const ALL_CODES = [
   "assignment_exists",
   "spec_not_confirmed",
@@ -31,6 +31,7 @@ const ALL_CODES = [
   "provider_unavailable",
   "deadline_exceeded",
   "internal_error",
+  "retrieval_unavailable",
   "upstream_timeout",
   "upstream_incomplete",
   "network_error",
@@ -67,6 +68,12 @@ describe("getErrorMessage", () => {
     );
     expect(API_ERROR_MESSAGES.spec_not_retryable).toBe(
       "Lỗi này do chính tệp đề; hãy sửa tệp rồi tải phiên bản mới.",
+    );
+  });
+
+  it("explains that retrieval is unavailable", () => {
+    expect(getErrorMessage(new ApiError(0, "retrieval_unavailable"))).toBe(
+      "Chưa tìm được đoạn đề liên quan lúc này; vui lòng thử lại sau ít phút.",
     );
   });
 

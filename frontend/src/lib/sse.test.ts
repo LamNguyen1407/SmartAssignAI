@@ -30,6 +30,25 @@ describe("createSseParser", () => {
     }
   });
 
+  it("parses the retrieval fixture", () => {
+    const retrieval = readFixture("chat-stream-retrieval.sse");
+    const frames = parseAll([retrieval]);
+    expect(frames.map((x) => x.event)).toEqual([
+      "step",
+      "step",
+      "step",
+      "step",
+      "delta",
+      "delta",
+      "step",
+      "final",
+    ]);
+    expect(JSON.parse(frames[7].data).mode).toBe("retrieval");
+    for (let i = 0; i <= retrieval.length; i++) {
+      expect(parseAll([retrieval.slice(0, i), retrieval.slice(i)])).toEqual(frames);
+    }
+  });
+
   it("handles CRLF, comments, multi-line data and default event", () => {
     expect(
       parseAll([": ping\r\n\r\nevent: x\r\ndata: a\r\ndata: b\r\n\r\ndata: c\n\n"]),
