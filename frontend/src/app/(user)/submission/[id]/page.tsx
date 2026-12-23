@@ -10,7 +10,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { SubmissionView } from "@/interface/submission.interface";
 import { RECEIVED_MESSAGE } from "@/lib/assessmentSubmit";
-import { submissionQueryOptions } from "@/services/submission.keys";
+import { isRefused, submissionQueryOptions } from "@/services/submission.keys";
 
 function SubmissionContent({
   submission,
@@ -79,7 +79,9 @@ export default function SubmissionPage() {
         {submission.isError && (
           <LoadError error={submission.error} onRetry={() => void submission.refetch()} />
         )}
-        {submission.data && (
+        {/* A refused refresh takes the report away, for example after another account
+            signed in from a second tab; a network error does not. */}
+        {submission.data && !isRefused(submission.error) && (
           <SubmissionContent
             submission={submission.data}
             refreshing={submission.isFetching}

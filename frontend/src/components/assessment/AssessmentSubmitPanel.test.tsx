@@ -162,6 +162,14 @@ describe("AssessmentSubmitPanel: form", () => {
       API_ERROR_MESSAGES.assessment_limit_reached,
     );
     expect(toast.success).not.toHaveBeenCalled();
+    // The files are still chosen, so the student can send them again.
+    vi.mocked(submissions.submitForAssessment).mockResolvedValue(received);
+    await userEvent.click(button());
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    expect(submissions.submitForAssessment).toHaveBeenLastCalledWith("a1", [file]);
+    // They are gone once received.
+    await userEvent.click(button());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Còn thiếu tệp: charging.cpp.");
   });
 
   it("has no form while the assignment is not ready", async () => {
@@ -195,6 +203,15 @@ describe("AssessmentSubmitPanel: my submissions", () => {
       `/submission/${released.id}`,
     );
     expect(screen.queryByText(/Đang chấm/)).not.toBeInTheDocument();
+  });
+
+  it("does not say that the grading failed before the release", async () => {
+    vi.mocked(submissions.fetchMyAssessments).mockResolvedValue([
+      item(received, { status: "failed", errorCode: "internal_error" }),
+    ]);
+    renderPanel();
+    expect(await screen.findByText("Đã nhận")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/internal_error|lỗi|thất bại/i);
   });
 
   it("says when nothing was submitted, and refreshes on demand", async () => {

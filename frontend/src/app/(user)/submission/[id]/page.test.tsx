@@ -3,6 +3,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SubmissionView } from "@/interface/submission.interface";
+import { submissionKeys } from "@/services/submission.keys";
 import * as submissions from "@/services/submission.service";
 import { axiosError } from "@/test/axios-error";
 import { readJsonFixture } from "@/test/fixtures";
@@ -26,11 +27,13 @@ const selfCheck = readJsonFixture<SubmissionView>("submission-view-done.json");
 const RECEIVED = "Đã nhận bài. Báo cáo hiện khi giảng viên công bố.";
 
 function renderPage() {
+  const client = new QueryClient();
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <SubmissionPage />
     </QueryClientProvider>,
   );
+  return client;
 }
 
 describe("SubmissionPage", () => {
@@ -49,6 +52,17 @@ describe("SubmissionPage", () => {
     vi.mocked(submissions.fetchSubmission).mockResolvedValue(released);
     await userEvent.click(screen.getByRole("button", { name: "Làm mới" }));
     expect(await screen.findByText("Nhóm test ẩn: 3/4 test đạt")).toBeInTheDocument();
+  });
+
+  it("shows nothing of a failed grading before the release", async () => {
+    vi.mocked(submissions.fetchSubmission).mockResolvedValue({
+      ...received,
+      status: "failed",
+      error: { code: "internal_error", message: "RAW" },
+    });
+    renderPage();
+    expect(await screen.findByText(RECEIVED)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/internal_error|RAW|lỗi/i);
   });
 
   it("does not poll before the release", async () => {
@@ -76,5 +90,29 @@ describe("SubmissionPage", () => {
     vi.mocked(submissions.fetchSubmission).mockResolvedValue(received);
     await userEvent.click(screen.getByRole("button", { name: "Thử lại" }));
     expect(await screen.findByText(RECEIVED)).toBeInTheDocument();
+  });
+
+  it("removes the report when the server no longer gives it to this account", async () => {
+    vi.mocked(submissions.fetchSubmission).mockResolvedValue(released);
+    const client = renderPage();
+    await screen.findByText("Nhóm test ẩn: 3/4 test đạt");
+    vi.mocked(submissions.fetchSubmission).mockRejectedValue(axiosError(404, {}));
+    await act(() => client.invalidateQueries({ queryKey: submissionKeys.detail("s1") }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Không tìm thấy");
+    expect(screen.queryByText("Nhóm test ẩn: 3/4 test đạt")).not.toBeInTheDocument();
+  });
+
+  it("keeps the report when a later refresh is throttled", async () => {
+    vi.mocked(submissions.fetchSubmission).mockResolvedValue(released);
+    const client = renderPage();
+    await screen.findByText("Nhóm test ẩn: 3/4 test đạt");
+    vi.useFakeTimers();
+    vi.mocked(submissions.fetchSubmission).mockRejectedValue(axiosError(429, {}));
+    await act(async () => {
+      void client.invalidateQueries({ queryKey: submissionKeys.detail("s1") });
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(screen.getByText("Nhóm test ẩn: 3/4 test đạt")).toBeInTheDocument();
   });
 });

@@ -18,12 +18,12 @@ if (!view.report) throw new Error("F-M5-6 has no report");
 const report = view.report;
 const [review, ...otherCriteria] = report.criteria;
 
-function renderReport(over: Partial<StudentReport> = {}) {
+function renderReport(over: Partial<StudentReport> = {}, files: { name: string }[] = view.files) {
   return render(
     <QueryClientProvider client={new QueryClient()}>
       <StudentReportView
         submissionId={view.id}
-        files={view.files}
+        files={files}
         report={{ ...report, ...over }}
       />
     </QueryClientProvider>,
@@ -94,6 +94,17 @@ describe("StudentReportView", () => {
     expect(submissions.fetchSubmissionFile).toHaveBeenCalledExactlyOnceWith(view.id, 0);
     await userEvent.click(screen.getByRole("button", { name: "Ẩn code" }));
     expect(screen.queryByText("three")).not.toBeInTheDocument();
+  });
+
+  it("opens the second file for a citation in it", async () => {
+    vi.mocked(submissions.fetchSubmissionFile).mockResolvedValue({ name: "b.cpp", content: "x\n" });
+    renderReport(
+      { criteria: [{ ...review, evidence: [{ kind: "code", file: "b.cpp", line: 1 }] }] },
+      [{ name: "a.cpp" }, { name: "b.cpp" }],
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Xem code" }));
+    await screen.findByText("x");
+    expect(submissions.fetchSubmissionFile).toHaveBeenCalledExactlyOnceWith(view.id, 1);
   });
 
   it.each([

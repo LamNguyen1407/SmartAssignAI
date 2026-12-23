@@ -24,13 +24,15 @@ export const submissionKeys = {
   quota: () => ["self-check", "quota"] as const,
 };
 
-// A 4xx other than 429 stays the same however often it is asked; anything else gets
-// three more tries, spaced by TanStack Query's exponential back-off.
-function retrySubmission(failureCount: number, error: Error): boolean {
+// A 4xx other than 429 stays the same however often it is asked.
+export function isRefused(error: Error | null): boolean {
   const status = isAxiosError(error) ? error.response?.status : undefined;
-  if (status !== undefined && status >= 400 && status < 500 && status !== 429) return false;
-  return failureCount < 3;
+  return status !== undefined && status >= 400 && status < 500 && status !== 429;
 }
+
+// Anything else gets three more tries, spaced by TanStack Query's exponential back-off.
+const retrySubmission = (failureCount: number, error: Error): boolean =>
+  !isRefused(error) && failureCount < 3;
 
 export const submissionQueryOptions = (id: string) =>
   queryOptions({
