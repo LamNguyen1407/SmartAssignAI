@@ -268,6 +268,18 @@ describe('Reading assessments', () => {
       expect(body).toMatchObject({ status: 'done', assessmentStatus: 'draft' });
     });
 
+    // Mongo tự thử lại phần lớn upsert trùng khoá, nên ca đua thật hiếm khi gặp lỗi này.
+    it('takes a duplicate key as created by a parallel read', async () => {
+      await boot();
+      const { id } = (await ctx.submit(CODE_A).expect(201)).body;
+      await ctx.reportJob(id);
+      ctx.assessmentModel.updateOne.mockImplementationOnce(() => ({
+        exec: () => Promise.reject(Object.assign(new Error(), { code: 11000 })),
+      }));
+      const { body } = await getSubmission(id, ctx.lecturer).expect(200);
+      expect(body.status).toBe('done');
+    });
+
     it('answers the same 404 on /assessments/:id to everyone who does not manage the assignment', async () => {
       await boot();
       const { assessmentId } = await finished();
