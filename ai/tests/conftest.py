@@ -8,10 +8,12 @@ from datetime import UTC
 
 import pytest
 from pymongo import AsyncMongoClient
+from pymongo.asynchronous.collection import AsyncCollection
 from pymongo.asynchronous.database import AsyncDatabase
 
 from app.settings import Settings, load_settings
 from pipelines.llm.types import Usage
+from pipelines.retrieval.indexes import TEXT_INDEX, VECTOR_INDEX
 
 BASE_ENV = {
     "AI_SERVICE_TOKEN": "t" * 40,
@@ -110,6 +112,39 @@ async def db(mongo_uri: str) -> AsyncIterator[AsyncDatabase]:
     finally:
         await client.drop_database(database.name)
         await client.close()
+
+
+async def wait_searchable(
+    coll: AsyncCollection, document_id: str, run_id: str, *, timeout_s: float = 60
+) -> None:
+    """Chờ tới khi cả hai search index trả đủ chunk của lượt; hai index cập nhật độc lập."""
+    flt = {"documentId": document_id, "ingestRunId": run_id}
+    total = await coll.count_documents(flt)
+    sample = await coll.find_one(flt, {"embedding": 1})
+    assert sample is not None, "lượt không có chunk nào"
+    vector = {
+        "index": VECTOR_INDEX,
+        "path": "embedding",
+        "queryVector": sample["embedding"],
+        "exact": True,
+        "limit": total,
+        "filter": {"$and": [{f: {"$eq": v}} for f, v in flt.items()]},
+    }
+    text = {
+        "index": TEXT_INDEX,
+        "compound": {
+            "must": [{"exists": {"path": "text"}}],
+            "filter": [{"equals": {"path": f, "value": v}} for f, v in flt.items()],
+        },
+    }
+    project = {"$project": {"_id": 1}}
+    async with asyncio.timeout(timeout_s):
+        while True:
+            by_vector = await (await coll.aggregate([{"$vectorSearch": vector}, project])).to_list()
+            by_text = await (await coll.aggregate([{"$search": text}, project])).to_list()
+            if len(by_vector) == len(by_text) == total:
+                return
+            await asyncio.sleep(0.2)
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
