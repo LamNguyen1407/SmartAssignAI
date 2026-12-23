@@ -191,6 +191,10 @@ export class AssignmentService {
       version: file.version,
       format: file.format,
       filename: file.filename,
+      // Bản nháp không bao giờ tới sinh viên (K21).
+      ...(file.changeSummary?.status === 'confirmed'
+        ? { changeSummary: file.changeSummary.text }
+        : {}),
     };
   }
 

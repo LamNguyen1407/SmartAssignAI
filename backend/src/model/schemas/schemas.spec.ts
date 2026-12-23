@@ -88,6 +88,31 @@ describe('DocumentFile schema', () => {
     expect(doc.language).toBe('vi');
   });
 
+  it('accepts the version diff fields and checks the summary status', () => {
+    const legacy = new DocumentM(legacyDocument()).toObject();
+    expect(legacy).not.toHaveProperty('previousDocumentId');
+    expect(legacy).not.toHaveProperty('versionDiff');
+    expect(legacy.changeSummary).toBeNull();
+
+    const withStatus = (status: string) =>
+      new DocumentM({
+        ...legacyDocument(),
+        previousDocumentId: oid(),
+        versionDiff: { sections: [] },
+        changeSummary: { text: 'x', source: 'llm', status, model: 'fake-aux' },
+      });
+    expect(withStatus('draft').validateSync()).toBeUndefined();
+    expect(withStatus('draft').toObject().changeSummary).toEqual({
+      text: 'x',
+      source: 'llm',
+      status: 'draft',
+      model: 'fake-aux',
+    });
+    expect(withStatus('x').validateSync()?.errors).toHaveProperty([
+      'changeSummary.status',
+    ]);
+  });
+
   it('keeps a warning count of null', () => {
     const doc = new DocumentM({
       ...legacyDocument(),

@@ -12,6 +12,7 @@ import {
   UploadedFile,
   UseGuards,
   UseInterceptors,
+  ValidationPipe,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Roles } from 'src/common/decorators/roles.decorator';
@@ -101,12 +102,22 @@ export class AssignmentController {
 
   @UseGuards(AuthJwtGuard, RolesGuard, AssignmentManageGuard)
   @Roles(Role.LECTURE, Role.ADMIN)
+  @Get(':id/spec-versions/:documentId/diff')
+  diffSpec(
+    @Req() req: RequestWithId & { assignment },
+    @Param('documentId') documentId: string,
+  ) {
+    return this.specVersions.diff(req.assignment, documentId, req.requestId);
+  }
+
+  @UseGuards(AuthJwtGuard, RolesGuard, AssignmentManageGuard)
+  @Roles(Role.LECTURE, Role.ADMIN)
   @HttpCode(200)
   @Post(':id/spec-versions/:documentId/confirm')
   confirmSpec(
     @Req() req: RequestWithId & { user; assignment },
     @Param('documentId') documentId: string,
-    @Body() dto: ConfirmSpecDto,
+    @Body(new ValidationPipe({ transform: true })) dto: ConfirmSpecDto,
   ) {
     return this.specVersions.confirm(
       req.assignment,

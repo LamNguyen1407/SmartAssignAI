@@ -19,17 +19,22 @@ import {
   ChatSessionDocument,
 } from 'src/model/schemas/chatSession.schema';
 import { Course, CourseDocument } from 'src/model/schemas/course.schema';
-import { DocumentFile, SpecFormat } from 'src/model/schemas/document.schema';
+import {
+  ChangeSummary,
+  DocumentFile,
+  SpecFormat,
+} from 'src/model/schemas/document.schema';
 import {
   AiClientService,
   AiServiceRejectedError,
   AiServiceUnavailableError,
 } from '../ai/ai-client.service';
-import { IngestionRequest, JobView } from '../ai/ai-contract';
+import { JobView, SpecIngestionRequest } from '../ai/ai-contract';
 import { NotificationService } from '../notification/notification.service';
 import { FileStorage } from '../storage/file-storage';
 import { AuthUser } from './assignment-access';
 import { AssignmentService } from './assignment.service';
+import { SpecVersionDiffView, toSpecVersionDiffView } from './spec-diff-view';
 import { detectSpecFormat } from './spec-format';
 
 const MIMETYPES: Record<SpecFormat, string> = {
@@ -80,9 +85,10 @@ export function buildIngestionRequest(
     format: SpecFormat;
     filename: string;
     language: string;
+    previousDocumentId?: string;
   },
   ctx: { courseName: string; assignmentTitle: string },
-): IngestionRequest {
+): SpecIngestionRequest {
   return {
     kind: 'spec',
     documentId: doc.documentId,
@@ -97,6 +103,9 @@ export function buildIngestionRequest(
       courseName: truncate(ctx.courseName, 200),
       assignmentTitle: truncate(ctx.assignmentTitle, 200),
     },
+    ...(doc.previousDocumentId
+      ? { previousDocumentId: doc.previousDocumentId }
+      : {}),
   };
 }
 
@@ -217,6 +226,7 @@ export class SpecVersionService {
         language: dto.language ?? 'vi',
         storageId,
         ingestStatus: 'queued',
+        previousDocumentId: assignment.currentSpecId ?? undefined,
       });
     } catch (error) {
       await this.storage.delete(storageId).catch(() => {
@@ -265,6 +275,26 @@ export class SpecVersionService {
     };
   }
 
+  async diff(
+    assignment: AssignmentDocument,
+    documentId: string,
+    requestId: string,
+  ): Promise<SpecVersionDiffView> {
+    const assignmentId = String(assignment._id);
+    let doc = await this.findSpecVersion(assignmentId, documentId);
+    if (await this.syncIngestion(assignment, [doc], requestId)) {
+      doc = await this.findSpecVersion(assignmentId, documentId);
+    }
+    const previous = doc.previousDocumentId
+      ? await this.fileModel
+          .findOne({ _id: doc.previousDocumentId, assignmentId, kind: 'spec' })
+          .exec()
+      : null;
+    return toSpecVersionDiffView(doc, previous);
+  }
+
+  // Thứ tự (D4): lưu tóm tắt, đổi bản hiện hành, báo sinh viên. Đề mới không bao giờ hiện ra
+  // mà thiếu tóm tắt đã xác nhận; bước nào hỏng thì xác nhận lại làm nốt.
   async confirm(
     assignment: AssignmentDocument,
     documentId: string,
@@ -279,6 +309,9 @@ export class SpecVersionService {
         'spec_not_ready',
         'Phiên bản đề chưa nạp xong nên chưa thể xác nhận',
       );
+    }
+    if (dto.changeSummary) {
+      doc.changeSummary = await this.saveSummary(doc, dto.changeSummary, user);
     }
     const updated = await this.assignmentModel
       .findByIdAndUpdate(
@@ -297,8 +330,29 @@ export class SpecVersionService {
     return this.assignments.toViewWithCourse(updated);
   }
 
-  // Báo cho mọi người có phiên chat của bài khi đề đổi phiên bản (D4). Xác nhận lại bản hiện hành gửi nốt phần lần trước chưa gửi được;
-  // unique index của thông báo chặn bản trùng. Đề đã đổi rồi nên lỗi ở đây chỉ ghi log.
+  // `source` là 'llm' chỉ khi giảng viên giữ nguyên chữ của nháp (D7).
+  private async saveSummary(
+    doc: DocumentFile,
+    text: string,
+    user: AuthUser,
+  ): Promise<ChangeSummary> {
+    const old = doc.changeSummary;
+    const summary: ChangeSummary = {
+      text,
+      source: old?.text.trim() === text ? old.source : 'lecturer',
+      status: 'confirmed',
+      ...(old?.model ? { model: old.model } : {}),
+      confirmedBy: user.userId,
+      confirmedAt: new Date(),
+    };
+    await this.fileModel
+      .updateOne({ _id: doc._id }, { $set: { changeSummary: summary } })
+      .exec();
+    return summary;
+  }
+
+  // Báo cho mọi người có phiên chat của bài khi đề đổi phiên bản (D4). Xác nhận lại bản
+  // hiện hành gửi nốt phần lần trước chưa gửi được; unique index của thông báo chặn bản trùng. Đề đã đổi rồi nên lỗi ở đây chỉ ghi log.
   private async notifyStudents(
     doc: DocumentFile,
     replacedSpecId: string,
@@ -323,7 +377,14 @@ export class SpecVersionService {
           kind: 'spec_updated',
           assignmentId,
           subjectId: documentId,
-          payload: { documentId, version: doc.version, changeSummary: null },
+          payload: {
+            documentId,
+            version: doc.version,
+            changeSummary:
+              doc.changeSummary?.status === 'confirmed'
+                ? doc.changeSummary.text
+                : null,
+          },
         },
       );
     } catch (error) {
@@ -437,6 +498,9 @@ export class SpecVersionService {
             format: doc.format,
             filename: doc.filename,
             language: doc.language,
+            previousDocumentId: doc.previousDocumentId
+              ? String(doc.previousDocumentId)
+              : undefined,
           },
           ctx,
         ),
@@ -559,6 +623,17 @@ export class SpecVersionService {
           suggestedProtectedIdentifiers:
             result.suggestions?.protectedIdentifiers ?? [],
         },
+        versionDiff: result.versionDiff ?? null,
+        ...(result.changeSummaryDraft
+          ? {
+              changeSummary: {
+                text: result.changeSummaryDraft.text,
+                source: 'llm',
+                status: 'draft',
+                model: result.changeSummaryDraft.model,
+              },
+            }
+          : {}),
       };
     } else if (job.status === 'failed') {
       set = {
