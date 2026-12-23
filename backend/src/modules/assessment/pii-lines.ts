@@ -7,6 +7,9 @@
 // - tên dính với chữ hay số khác (`NguyenVanMauStation`, `NguyenVanMau1`);
 // - tên thư mục viết liền dưới 8 chữ, không có chữ hoa bên trong, các nguyên âm dính nhau, đứng cạnh
 //   từ khác (`leanh_btl`);
+// - tên thư mục viết họ ở cuối (`An Vũ`) mà code viết họ ở đầu (`Vũ An`, `VuAn`);
+// - họ tên đứng riêng, khi tên tài khoản có thêm phần ngoài họ tên (`Nguyễn Văn Mẫu - 0000001`);
+// - họ tên từ 6 từ trở lên viết liền trong code, khi tên thư mục có từ khác đứng cạnh;
 // - mã số dưới 5 chữ số hoặc bị ngắt giữa chừng (`000 0001`);
 // - tên người khác, khi dòng không bắt đầu bằng một nhãn danh tính.
 
