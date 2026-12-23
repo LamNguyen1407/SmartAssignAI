@@ -6,6 +6,7 @@ import pytest
 from evaluation.a2_runner import A2Result
 from evaluation.dataset import Question
 from evaluation.metrics import (
+    LabelStats,
     QuoteLocator,
     bootstrap_ci,
     bootstrap_diff_ci,
@@ -15,6 +16,7 @@ from evaluation.metrics import (
     cohen_kappa,
     consistency,
     mean_or_none,
+    precision_recall_by_label,
     section_number,
     status_stats,
 )
@@ -231,3 +233,15 @@ def test_code_leak_suspects() -> None:
     }
     assert code_leak_suspects(qs, rs) == ["C1"]
     assert code_leak_suspects(qs, {**rs, "C1": replace(rs["C1"], error="x")}) == []
+
+
+def test_precision_recall_by_label():
+    expected = [{"a"}, {"a", "b"}, set()]
+    predicted = [{"a"}, {"a"}, {"b"}]
+    assert precision_recall_by_label(expected, predicted, ["a", "b", "c"]) == [
+        LabelStats("a", tp=2, fp=0, fn=0, precision=1.0, recall=1.0),
+        LabelStats("b", tp=0, fp=1, fn=1, precision=0.0, recall=0.0),
+        LabelStats("c", tp=0, fp=0, fn=0, precision=None, recall=None),
+    ]
+    with pytest.raises(ValueError):
+        precision_recall_by_label(expected, predicted[:2], ["a"])

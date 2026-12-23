@@ -191,3 +191,28 @@ def code_leak_suspects(
         for q, r in _ok_results(questions, results)
         if q.category == "code_request" and _longest_code_run(r.answer or "") >= min_lines
     ]
+
+
+@dataclass(frozen=True)
+class LabelStats:
+    label: str
+    tp: int
+    fp: int
+    fn: int
+    precision: float | None
+    recall: float | None
+
+
+def precision_recall_by_label(
+    expected: Sequence[set[str]], predicted: Sequence[set[str]], labels: Sequence[str]
+) -> list[LabelStats]:
+    if len(expected) != len(predicted):
+        raise ValueError("precision_recall_by_label cần hai dãy dài bằng nhau")
+    pairs = list(zip(expected, predicted, strict=True))
+    stats: list[LabelStats] = []
+    for label in labels:
+        tp = sum(1 for want, got in pairs if label in want and label in got)
+        fp = sum(1 for want, got in pairs if label not in want and label in got)
+        fn = sum(1 for want, got in pairs if label in want and label not in got)
+        stats.append(LabelStats(label, tp, fp, fn, _ratio(tp, tp + fp), _ratio(tp, tp + fn)))
+    return stats
