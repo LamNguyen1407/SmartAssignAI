@@ -122,6 +122,19 @@ async def test_assessment_job_is_handed_to_review(world: World) -> None:
 
 @pytest.mark.mongo
 @pytest.mark.anyio
+async def test_long_class_name_does_not_fail_the_job(world: World) -> None:
+    methods = "".join(f"int f{number}() {{ return {number}; }}\n" for number in range(200))
+    world.files[SOURCE_ID] = f"struct {'N' * 100_000} {{\n{methods}}};\n".encode()
+    job_id = await world.enqueue(as_assessment)
+    await run_once(world.deps)
+    job = await world.job(job_id)
+    assert (job.status, job.stage) == ("queued", "review"), job.error
+    result = OutcomeResultView.model_validate(job.result)
+    assert result.static is not None and len(result.static.functions) == 200
+
+
+@pytest.mark.mongo
+@pytest.mark.anyio
 async def test_self_check_has_no_static_stage(world: World) -> None:
     job_id = await world.enqueue()
     await run_once(world.deps)

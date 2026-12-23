@@ -8,6 +8,8 @@ from cpp.scan import Scan
 from pipelines.isolation import IsolatedCalls
 from runner.models import FunctionMetric
 
+_MAX_NAME_CHARS = 200  # lizard ghép tên lớp bao ngoài vào, nên tên có thể dài bằng cả file
+
 
 def measure_functions(sources: Mapping[str, str], *, max_functions: int) -> list[FunctionMetric]:
     functions = [item for name, text in sources.items() for item in _measure_file(name, text)]
@@ -33,7 +35,7 @@ def _measure_file(name: str, text: str) -> list[FunctionMetric]:
     return [
         FunctionMetric(
             file=name,
-            name=item.name,
+            name=item.name[:_MAX_NAME_CHARS],
             start_line=item.start_line,
             end_line=item.end_line,
             ccn=item.cyclomatic_complexity,

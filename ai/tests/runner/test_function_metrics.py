@@ -70,6 +70,13 @@ def test_comments_cannot_hide_a_function(note: str, form: str) -> None:
     assert source.splitlines()[worst.start_line - 1].startswith(head)
 
 
+def test_long_scope_names_are_cut() -> None:
+    """lizard ghép tên lớp vào tên từng hàm: 200 hàm × 100 KB vượt 16 MB của MongoDB."""
+    functions = measure("struct " + "N" * 5_000 + " {\n" + small_functions(3) + "};\n")
+    assert [item.name for item in functions] == ["N" * 200] * 3
+    assert [item.start_line for item in functions] == [2, 3, 4]
+
+
 def test_broken_syntax_does_not_raise() -> None:
     source = (FAULTS / "syntax-error" / "charging.cpp").read_text("utf-8")
     assert "calculateFee" in {item.name for item in measure(source)}
