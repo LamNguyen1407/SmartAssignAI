@@ -102,6 +102,35 @@ describeMongo('Assessments on MongoDB', (uri) => {
     expect(answers[0].body.assessmentId).toBe(answers[1].body.assessmentId);
   });
 
+  // Mongoose ép `"0.6"` thành số và ném lỗi với `"abc"`, nên chỉ thấy được trên model thật.
+  it.each([
+    ['missing', undefined],
+    ['null', null],
+    ['a text', 'abc'],
+    ['a number in a text', '0.6'],
+  ])(
+    'skips a job result whose outcomeThreshold is %s and updates the others',
+    async (_, outcomeThreshold) => {
+      const error = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      const valid = await submissions.create(
+        submissionSeed({ uploadedBy: ctx.student.userId }) as any,
+      );
+      await ctx.reportJob(String(valid._id));
+      await ctx.reportJob(submissionId(), {
+        result: { ...RESULT, outcomeThreshold },
+      });
+      const { body } = await ctx.list(ctx.lecturer).expect(200);
+      expect(
+        Object.fromEntries(body.map((item: any) => [item.id, item.status])),
+      ).toEqual({ [String(valid._id)]: 'done', [submissionId()]: 'queued' });
+      expect(await stored()).toBeNull();
+      const { jobId } = await submissions.findById(submissionId());
+      expect(error.mock.calls.map(([message]) => message)).toEqual([
+        `Kết quả job sai hợp đồng submissionId=${submissionId()} jobId=${jobId}`,
+      ]);
+    },
+  );
+
   it('keeps the edits of the lecturer when the job is applied again', async () => {
     await ensure();
     await assessments.updateOne(

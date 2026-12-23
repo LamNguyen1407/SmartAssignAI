@@ -603,7 +603,7 @@ const invalidMode = () =>
 const isOutcomeResult = (
   result: AssessmentJobView['result'],
 ): result is OutcomeJobResult => {
-  const { criteria, outcomes, outcomeDefs, suggestions } =
+  const { criteria, outcomes, outcomeDefs, outcomeThreshold, suggestions } =
     result as OutcomeJobResult;
   return (
     [criteria, outcomes, outcomeDefs].every(
@@ -612,6 +612,7 @@ const isOutcomeResult = (
         items.every((item) => typeof item?.code === 'string'),
     ) &&
     outcomes.every(({ level }) => ['assignment', 'course'].includes(level)) &&
+    Number.isFinite(outcomeThreshold) &&
     Array.isArray(suggestions)
   );
 };
