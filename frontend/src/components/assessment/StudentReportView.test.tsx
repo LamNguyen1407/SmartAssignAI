@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StudentReport } from "@/interface/assessment.interface";
 import type { SubmissionView } from "@/interface/submission.interface";
 import { API_ERROR_MESSAGES } from "@/lib/api-error";
+import { submissionKeys } from "@/services/submission.keys";
 import * as submissions from "@/services/submission.service";
 import { axiosError } from "@/test/axios-error";
 import { readJsonFixture } from "@/test/fixtures";
@@ -18,9 +19,13 @@ if (!view.report) throw new Error("F-M5-6 has no report");
 const report = view.report;
 const [review, ...otherCriteria] = report.criteria;
 
-function renderReport(over: Partial<StudentReport> = {}, files: { name: string }[] = view.files) {
+function renderReport(
+  over: Partial<StudentReport> = {},
+  files: { name: string }[] = view.files,
+  client = new QueryClient(),
+) {
   return render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <StudentReportView
         submissionId={view.id}
         files={files}
@@ -105,6 +110,19 @@ describe("StudentReportView", () => {
     await userEvent.click(screen.getByRole("button", { name: "Xem code" }));
     await screen.findByText("x");
     expect(submissions.fetchSubmissionFile).toHaveBeenCalledExactlyOnceWith(view.id, 1);
+  });
+
+  it("does not show the lecturer's copy of the file from the cache", async () => {
+    const client = new QueryClient();
+    client.setQueryData(submissionKeys.file("lecturer", view.id, 0), {
+      name: "charging.cpp",
+      content: "lecturer copy\n",
+    });
+    vi.mocked(submissions.fetchSubmissionFile).mockRejectedValue(axiosError(404, {}));
+    renderReport({}, view.files, client);
+    await userEvent.click(screen.getByRole("button", { name: "Xem code" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Không tìm thấy");
+    expect(screen.queryByText("lecturer copy")).not.toBeInTheDocument();
   });
 
   it.each([

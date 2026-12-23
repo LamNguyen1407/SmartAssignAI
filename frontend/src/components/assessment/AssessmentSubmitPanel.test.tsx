@@ -172,6 +172,20 @@ describe("AssessmentSubmitPanel: form", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Còn thiếu tệp: charging.cpp.");
   });
 
+  it("shows the new required files when the lecturer changed them before the submission", async () => {
+    vi.mocked(submissions.submitForAssessment).mockRejectedValue(
+      axiosError(409, { statusCode: 409, code: "assessment_not_ready" }),
+    );
+    renderPanel();
+    await input();
+    vi.mocked(checkConfig.fetchCheckConfig).mockResolvedValue({
+      ...config,
+      submitFiles: ["station.cpp"],
+    });
+    await submitFile();
+    expect(await screen.findByText("Tệp phải nộp: station.cpp")).toBeInTheDocument();
+  });
+
   it("has no form while the assignment is not ready", async () => {
     vi.mocked(checkConfig.fetchCheckConfig).mockResolvedValue({ ...config, ready: false });
     renderPanel();
