@@ -115,7 +115,8 @@ export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
 ```
 
 - Biến môi trường và giá trị mặc định: `runner/.env.example`. `runner` không cần `AI_SERVICE_TOKEN` hay key LLM. `MONGODB_DB` phải trùng database của `ai-api` và NestJS.
-- `runner` không tự kéo image: thiếu image hoặc Docker tắt thì không nhận job, log `sandbox_unavailable` một lần rồi tự chạy tiếp khi Docker trở lại.
+- macOS không cưỡng chế trần 256 MiB của tiến trình phân tích quy định (S1): một file cố ý phá chiếm được khoảng 900 MB trong tối đa khoảng 1 giây. Trần này chỉ có trên Linux, gồm cả `runner` trong compose.
+- `runner` không tự kéo image: thiếu image, hoặc Docker tắt giữa chừng, thì không nhận job, log `sandbox_unavailable` một lần rồi tự chạy tiếp khi dùng lại được. Docker tắt ngay lúc khởi động thì log `runner_start_failed` và thoát mã 1.
 - Lúc khởi động, `runner` xoá container và volume có nhãn `io.smartassign.runner=<RUNNER_ID>` do lần trước để lại. Hai `runner` chạy cùng lúc phải khác `RUNNER_ID`, nếu không sẽ xoá đồ của nhau.
 - `SIGTERM`/`Ctrl+C`: làm xong job đang chạy rồi thoát, tối đa 100 giây; quá hạn thì thoát mã 1 (log `runner_stop_forced`), job được nhận lại khi hết lease.
 - Log `runner_alive` mỗi 60 giây. Quá một lease mà không tiến thêm bước nào thì thay bằng `runner_stuck`: khởi động lại `runner`.

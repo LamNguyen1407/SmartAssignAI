@@ -81,7 +81,8 @@ Gán role đó cho một user riêng, đặt URI vào `MONGODB_URI` của `ai/ru
 - Sandbox dùng chung kernel với VM Docker. Các khoá chặn những cách thoát cơ bản trong bộ tấn công, không chặn lỗ hổng của kernel hay của Docker.
 - P = R = 1 là trên các lỗi **cài sẵn**, mỗi nhãn vài biến thể, người viết bài cũng là người viết nhãn. Đây không phải độ chính xác trên bài thật của sinh viên.
 - Trần cả lượt: 200 case, 100 MiB dữ liệu test sau giải nén, 600 giây. Hết giờ thì case còn lại "chưa chạy".
-- Kiểm quy định (S1) đọc mã nguồn, không chạy bộ tiền xử lý: `main` giấu sau macro chỉ bị bắt lúc liên kết, và vài cách viết của chuẩn C++ cũ lọt qua. Nó là kiểm tra quy định, không phải ranh giới an toàn.
+- Kiểm quy định (S1) đọc mã nguồn, không chạy bộ tiền xử lý. Nối token lọt qua: bài in bằng `co##ut` vẫn đạt `rule:no_output`. `main` giấu sau macro chỉ bị bắt lúc liên kết. Trigraph và vài dạng literal của chuẩn C++ cũ lọt qua. `__has_include` và chỉ thị nằm trong raw string không bị báo, dù chúng không nạp file nào. `#include` qua macro bị báo theo tên macro, kể cả khi macro trỏ tới thư viện được phép. S1 là kiểm tra quy định, không phải ranh giới an toàn.
+- Trần 256 MiB của tiến trình phân tích S1 chỉ có trên Linux. Chạy `runner` thẳng trên macOS thì một file cố ý phá chiếm được khoảng 900 MB trong tối đa khoảng 1 giây.
 - Bài in ra dòng giống báo cáo của UBSan thì bị ghi nhầm là có hành vi không xác định; chỉ làm hỏng kết quả tự kiểm tra của chính bài đó.
 - Thời gian đo phụ thuộc máy và tải.
 - Mọi số ở đây đo trên arm64. Trên amd64 (`ubuntu-24.04` của GitHub) chưa có số: ASan có khởi động được không, thời gian của `procfd-flood`, `include-dev-zero`, `template-bomb` (chưa kiểm chứng). Job CI `sandbox` in bảng bốn số này ở bước "Show amd64 timings near the limits" và ở trang tóm tắt của lần chạy; đọc sau lần đẩy đầu tiên (O6).

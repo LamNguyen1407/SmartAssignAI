@@ -247,7 +247,7 @@ Collection, field, index, route và biến dưới đây có trong code M4 nhưn
 |---|---|---|
 | Collection `submissions` (NestJS ghi) | Bài nộp. Ngoài bảng 6.1: `files[].size`; `snapshot`, `snapshotHash` (cấu hình tại lúc nộp); `contentKey` (nhận ra bài nộp lại giống hệt), `dedupeKey` (chặn hai lượt trùng chạy cùng lúc); `stage`; `checkResult` (chép từ `Job.result`); `error` | `backend/src/model/schemas/submission.schema.ts:22`, `:61`, `:64`, `:67`, `:71`, `:77`, `:80`, `:83` |
 | Index `submissions` | unique partial `{dedupeKey}` (chỉ khi là chuỗi); `{assignmentId, mode, uploadedBy, createdAt: -1}` | `backend/src/model/schemas/submission.schema.ts:91-96`, `:98-103` |
-| Collection `testgroups` (NestJS ghi) | Nhóm test. Ngoài bảng 6.1: `filename`, `size`, `caseNames`, `uncompressedSize`, `createdBy`. M4 chỉ nhận `visibility = public`. Index `{assignmentId, createdAt}` | `backend/src/model/schemas/testGroup.schema.ts:42`, `:45`, `:51`, `:55`, `:58`, `:62` |
+| Collection `testgroups` (NestJS ghi) | Nhóm test. Ngoài bảng 6.1: `filename`, `size`, `sha256`, `caseNames`, `uncompressedSize`, `createdBy`. M4 chỉ nhận `visibility = public`. Index `{assignmentId, createdAt}` | `backend/src/model/schemas/testGroup.schema.ts:42`, `:45`, `:48`, `:51`, `:55`, `:58`, `:62` |
 | Collection `selfcheckquotas` (NestJS ghi) | Số lượt tự kiểm tra của một người trong một ngày giờ Việt Nam: `userId`, `day`, `count`, `createdAt`. Unique `{userId, day}`; TTL 259.200 giây | `backend/src/model/schemas/selfCheckQuota.schema.ts:10`, `:13`, `:16`, `:19`, `:24`, `:25` |
 | `Assignment.currentStarterId`, `Assignment.starterVersionSeq` | Bộ khởi đầu đang dùng; bộ đếm cấp số phiên bản, tăng nguyên tử bằng `$inc` | `backend/src/model/schemas/assignment.schema.ts:71`, `:75` |
 | `DocumentFile.kind = starter` | File khung; bản ghi không có `format` | `backend/src/model/schemas/document.schema.ts:11` |
@@ -261,6 +261,12 @@ Collection, field, index, route và biến dưới đây có trong code M4 nhưn
 | Mã lỗi NestJS | 11 mã 400 (từ `invalid_compile_command` tới `empty_file`); 409 `self_check_not_configured`, `starter_upload_conflict`; 429 `self_check_quota_exceeded` (thân thêm `limit`, `resetAt`) | `backend/src/common/api-error.ts:21-31`, `:32`, `:33`, `:34` |
 | Biến của backend | `STUDENT_REF_SECRET` (bắt buộc, ≥ 32 ký tự), `SELF_CHECK_DAILY_QUOTA` (10), `SUBMIT_FILE_MAX_BYTES`; `TEST_ZIP_MAX_BYTES`, `TEST_ZIP_MAX_ENTRIES`, `TEST_ZIP_MAX_UNCOMPRESSED_BYTES` | `backend/src/config/self-check.ts:34`, `:35`, `:37`; `backend/src/config/check-config.ts:30-33` |
 | Biến của `runner` | `RUNNER_ID`, `RUNNER_LEASE_S`, `RUNNER_MAX_ATTEMPTS`, `RUNNER_POLL_S`, `SANDBOX_*`; đủ tên và mặc định ở `ai/runner/.env.example` | `ai/runner/settings.py:139`, `:142`, `:158`, `:159`, `:91-125` |
+
+**Giới hạn đã biết.** S1 là kiểm tra quy định, không phải ranh giới an toàn; ranh giới đó là sandbox của S2, S3.
+
+- **S1 không chạy bộ tiền xử lý** (hợp đồng C8). Lọt qua: tên bị cấm ghép bằng nối token (`co##ut`), nên bài vẫn in ra được mà `rule:no_output` báo đạt; `main` giấu sau macro (chỉ bị bắt lúc liên kết); trigraph và vài dạng literal của chuẩn C++ cũ. `__has_include` và chỉ thị nằm trong raw string không bị báo, dù chúng không nạp file nào. `#include` qua macro bị báo theo tên macro, kể cả khi macro trỏ tới thư viện được phép.
+- **Trần 256 MiB của tiến trình phân tích S1 chỉ có trên Linux** (`ai/pipelines/isolation.py:32-38`). Chạy `python -m runner` thẳng trên macOS thì không có trần này: một file cố ý phá chiếm được khoảng 900 MB, tới khi hết hạn phân tích 1 giây của file đó. `runner` trong compose chạy trên Linux nên có trần.
+- **Dòng giả báo cáo UBSan.** Bài tự in ra stderr một dòng đúng dạng `<file>:<dòng>:<cột>: runtime error: …` thì bị ghi nhầm là có hành vi không xác định (`ai/runner/sanitizer.py:20`); chỉ làm sai kết quả tự kiểm tra của chính bài đó.
 
 ## 7. Hợp đồng
 
