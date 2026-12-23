@@ -64,6 +64,7 @@ export const MAX_SUBMISSION_FILES = 10;
 const LIST_LIMIT = 50;
 const MANAGER_LIST_LIMIT = 500;
 // Bài chưa gửi được cần mỗi bài một lời gọi ai-api; một lớp có thể có hàng trăm bài như vậy.
+// Giới hạn riêng cho bài chưa có job và bài đã có: bài đang chạy không được giữ chỗ của bài chưa gửi.
 const LIST_SYNC_LIMIT = 50;
 // Danh sách chỉ cần `summary`; `snapshot` phải giữ vì `sync` gửi lại từ nó.
 const LIST_FIELDS =
@@ -381,8 +382,12 @@ export class SubmissionService {
         .limit(limit)
         .exec();
     const docs = await find();
-    const oldest = docs.filter(isPending).reverse().slice(0, LIST_SYNC_LIMIT);
-    return (await this.sync(oldest, requestId)) ? find() : docs;
+    const oldest = docs.filter(isPending).reverse();
+    const batch = [
+      ...oldest.filter((doc) => doc.jobId).slice(0, LIST_SYNC_LIMIT),
+      ...oldest.filter((doc) => !doc.jobId).slice(0, LIST_SYNC_LIMIT),
+    ];
+    return (await this.sync(batch, requestId)) ? find() : docs;
   }
 
   // Bài mới nhất của mỗi sinh viên, mới trước. Xếp ở đây vì `$sort` không limit phải giữ cả bản chụp trong bộ nhớ của Mongo.
@@ -475,12 +480,16 @@ export class SubmissionService {
     } else if (job.status === 'succeeded') {
       if (!job.result) return;
       if (doc.mode === 'assessment') {
+        if (!isOutcomeResult(job.result)) {
+          // Bỏ qua bài này: một kết quả sai hợp đồng không được làm hỏng cả danh sách.
+          this.logger.error(
+            `Kết quả job sai hợp đồng submissionId=${doc._id} jobId=${job.jobId}`,
+          );
+          return;
+        }
         // Kết quả có tên case của nhóm ẩn nên không chép vào bài nộp. Bản đánh giá ghi trước: hỏng
         // giữa hai lần ghi thì lần đọc sau thấy bài chưa `done` và làm nốt.
-        await this.assessments.ensureFromJob(
-          doc,
-          job.result as OutcomeJobResult,
-        );
+        await this.assessments.ensureFromJob(doc, job.result);
         set = { status: 'done', stage: 'done' };
       } else {
         set = { status: 'done', stage: 'done', checkResult: job.result };
@@ -545,6 +554,13 @@ export class SubmissionService {
 
 const invalidMode = () =>
   apiError('invalid_mode', 'mode phải là self_check hoặc assessment');
+
+const isOutcomeResult = (
+  result: AssessmentJobView['result'],
+): result is OutcomeJobResult => {
+  const { criteria, outcomes, suggestions } = result as OutcomeJobResult;
+  return [criteria, outcomes, suggestions].every(Array.isArray);
+};
 
 const isPending = (doc: Submission) =>
   doc.status === 'queued' || doc.status === 'running';

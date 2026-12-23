@@ -11,6 +11,9 @@ import { bootSubmissionApp } from '../../../test/helpers/submission-app';
 
 const LIST = readContractJson('browser-contract/submission-list.json');
 const SUCCEEDED = readContractJson('ai-contract/job-assessment-succeeded.json');
+const ASSESSED = readContractJson(
+  'ai-contract/job-assessment-mode-succeeded.json',
+);
 const FAILED = readContractJson('ai-contract/job-assessment-failed.json');
 const REQUEST = readContractJson('ai-contract/assessment-request.json');
 
@@ -187,8 +190,8 @@ describe('GET /assignments/:id/submissions', () => {
     expect(ctx.requestsTo('/v1/assessments')).toHaveLength(1);
   });
 
-  it('updates at most 50 unfinished submissions per read, oldest first', async () => {
-    const all = Array.from({ length: 60 }, (_, i) =>
+  const classOf = (size: number, fields: (i: number) => object = () => ({})) =>
+    Array.from({ length: size }, (_, i) =>
       submissionSeed({
         assignmentId: assignA,
         uploadedBy: lecturer.userId,
@@ -196,27 +199,65 @@ describe('GET /assignments/:id/submissions', () => {
         studentRef: `bulk-ref-${i}`,
         jobId: null,
         createdAt: new Date(START + i * 60_000),
+        ...fields(i),
       }),
     );
+  const readClass = () =>
+    list(lecturer, 'mode=assessment&limit=500').expect(200);
+  const sentIds = () =>
+    ctx.requestsTo('/v1/assessments').map((r) => r.json.submissionId);
+
+  it('sends at most 50 submissions per read, oldest first, until the class is sent', async () => {
+    const all = classOf(120);
     await boot(all);
-    const read = () => list(lecturer, 'mode=assessment&limit=500').expect(200);
-    const sentIds = () =>
-      ctx.requestsTo('/v1/assessments').map((r) => r.json.submissionId);
     const ids = all.map((s) => s._id);
-
-    expect((await read()).body).toHaveLength(60);
+    expect((await readClass()).body).toHaveLength(120);
     expect(sentIds()).toEqual(ids.slice(0, 50));
-    await read();
-    expect(sentIds()).toHaveLength(50);
-    const [{ json }] = ctx.requestsTo('/v1/jobs/query');
-    expect(json.ids).toHaveLength(50);
+    // Không job nào xong: bài đã gửi không được giữ chỗ của bài chưa gửi.
+    await readClass();
+    expect(sentIds()).toEqual(ids.slice(0, 100));
+    await readClass();
+    await readClass();
+    expect(sentIds()).toEqual(ids);
+  });
 
-    for (const { _id, jobId } of ctx.submissionModel.docs.slice(0, 50)) {
+  it('asks for at most 50 jobs per read, oldest first', async () => {
+    const all = classOf(60, () => ({ jobId: newId() }));
+    await boot(all);
+    const askedIds = () =>
+      ctx.requestsTo('/v1/jobs/query').map((r) => [...r.json.ids].sort());
+    const jobIds = all.map((s) => s.jobId);
+    await readClass();
+    expect(askedIds()).toEqual([jobIds.slice(0, 50).sort()]);
+
+    for (const { _id, jobId } of all.slice(0, 50)) {
       ctx.jobs.set(jobId, { ...FAILED, jobId, submissionId: _id });
     }
-    await read();
-    await read();
-    expect(sentIds()).toEqual(ids);
+    await readClass();
+    await readClass();
+    expect(askedIds()[2]).toEqual(jobIds.slice(50).sort());
+  });
+
+  it('updates the others when one job result cannot be used', async () => {
+    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    const all = classOf(3, () => ({ jobId: newId() }));
+    await boot(all);
+    all.forEach(({ _id, jobId }, i) =>
+      ctx.jobs.set(jobId, {
+        ...ASSESSED,
+        jobId,
+        submissionId: _id,
+        ...(i === 0 ? { result: {} } : {}),
+      }),
+    );
+    const { body } = await readClass();
+    expect(body.map((s: any) => [s.id, s.status])).toEqual([
+      [all[2]._id, 'done'],
+      [all[1]._id, 'done'],
+      [all[0]._id, 'queued'],
+    ]);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error.mock.calls[0][0]).toContain(`submissionId=${all[0]._id}`);
   });
 
   it('shows finished results while ai-api takes no new jobs', async () => {
