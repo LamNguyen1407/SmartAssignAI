@@ -144,8 +144,30 @@ describe('Starter kit (HTTP)', () => {
       const newer = await upload(goodZip).expect(200);
       expect(newer.body.version).toBe(2);
       older.release();
-      expect((await older.response).status).toBe(409);
+      const refused = await older.response;
+      expect(refused.status).toBe(409);
+      expect(refused.body).toEqual(err(409, 'starter_upload_conflict'));
       expect(await starterOfConfig()).toEqual(newer.body);
+      // Lượt bị từ chối không để lại bản ghi hay file nào.
+      expect(ctx.documentModel.docs.map((d) => d._id)).toEqual([
+        newer.body.documentId,
+      ]);
+      expect([...ctx.storage.files.keys()]).toEqual([
+        ctx.documentModel.docs[0].storageId,
+      ]);
+    });
+
+    it('still answers 409 and logs when the refused upload cannot be removed', async () => {
+      await boot();
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      const older = await holdFirstUpload();
+      await upload(goodZip).expect(200);
+      jest
+        .spyOn(ctx.storage, 'delete')
+        .mockRejectedValueOnce(new Error('gridfs down'));
+      older.release();
+      expect((await older.response).body.code).toBe('starter_upload_conflict');
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('gridfs down'));
     });
 
     it('does not answer 200 when the newer upload failed and nothing was applied', async () => {

@@ -95,6 +95,12 @@ describe('inspectTestGroup', () => {
     ],
     ['a NUL byte in args', withFile('args', 'a\0b'), 'c1'],
     ['an unclosed quote in args', withFile('args', `'a`), 'c1'],
+    ['a backslash in args', withFile('args', 'a\\b'), 'c1'],
+    [
+      'a backslash inside single quotes in args',
+      withFile('args', `'a\\b'`),
+      'c1',
+    ],
     ['exit code 120', withFile('exit_code', '120'), 'c1'],
     ['exit code 300', withFile('exit_code', '300'), 'c1'],
     ['exit code -1', withFile('exit_code', '-1'), 'c1'],

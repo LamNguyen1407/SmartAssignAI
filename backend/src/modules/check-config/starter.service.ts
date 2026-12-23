@@ -1,5 +1,4 @@
 import {
-  ConflictException,
   Inject,
   Injectable,
   Logger,
@@ -82,7 +81,9 @@ export class StarterService {
       )
       .exec();
     if (applied.matchedCount === 0) {
-      throw new ConflictException(
+      await this.discard(doc);
+      throw apiError(
+        'starter_upload_conflict',
         'Có lần tải file khung khác vừa diễn ra, hãy kiểm tra lại rồi tải lên nếu cần',
       );
     }
@@ -94,6 +95,18 @@ export class StarterService {
     await this.assignmentModel
       .updateOne({ _id: assignment._id }, { $set: { currentStarterId: null } })
       .exec();
+  }
+
+  // Bản không được áp dụng chưa ai trỏ tới. Dọn hỏng chỉ log, không che mã 409.
+  private async discard(doc: DocumentFile): Promise<void> {
+    try {
+      await this.fileModel.findByIdAndDelete(doc._id).exec();
+      await this.storage.delete(doc.storageId);
+    } catch (error) {
+      this.logger.warn(
+        `Không xoá được file khung bị từ chối documentId=${doc._id} storageId=${doc.storageId}: ${error.message}`,
+      );
+    }
   }
 
   private inspect(data: Buffer): void {

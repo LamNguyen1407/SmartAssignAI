@@ -20,7 +20,7 @@ const CODES: Record<string, number> = {
   upstream_unavailable: 503,
 };
 
-// Mười hai mã của C10 trong hợp đồng M4.
+// Các mã của C10 trong hợp đồng M4.
 const C10: Record<string, number> = {
   invalid_compile_command: 400,
   invalid_submit_files: 400,
@@ -34,6 +34,7 @@ const C10: Record<string, number> = {
   duplicate_file: 400,
   empty_file: 400,
   self_check_not_configured: 409,
+  starter_upload_conflict: 409,
 };
 
 describe('api-error', () => {

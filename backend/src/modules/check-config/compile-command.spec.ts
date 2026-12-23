@@ -23,10 +23,10 @@ describe('splitArgs', () => {
   });
 
   // shlex của runner hiểu `\` là ký tự thoát; ở đây không hỗ trợ nên từ chối thay vì tách khác đi.
-  it('rejects a backslash unless it is inside single quotes', () => {
+  it('rejects a backslash anywhere, even inside single quotes', () => {
     expect(() => splitArgs('a\\ b')).toThrow(CompileCommandError);
     expect(() => splitArgs('"a\\"')).toThrow(CompileCommandError);
-    expect(splitArgs(`'a\\b'`)).toEqual(['a\\b']);
+    expect(() => splitArgs(`'a\\b'`)).toThrow(CompileCommandError);
   });
 });
 

@@ -26,14 +26,14 @@ const ALLOWED_OPTIONS = [
 
 export class CompileCommandError extends Error {}
 
-// Tách như shlex.split của runner nhưng chỉ hiểu khoảng trắng, nháy đơn, nháy kép. `\` ngoài
-// nháy đơn là ký tự thoát của shlex nên bị từ chối, để hai bên không tách khác nhau.
+// Tách như shlex.split của runner nhưng chỉ hiểu khoảng trắng, nháy đơn, nháy kép. `\` là
+// ký tự thoát của shlex nên bị từ chối ở mọi chỗ (C6, C7), để hai bên không tách khác nhau.
 export function splitArgs(text: string): string[] {
   const args: string[] = [];
   let current: string | null = null;
   let quote: string | null = null;
   for (const char of text) {
-    if (char === '\\' && quote !== "'") {
+    if (char === '\\') {
       throw new CompileCommandError('không hỗ trợ ký tự "\\"');
     }
     if (quote) {

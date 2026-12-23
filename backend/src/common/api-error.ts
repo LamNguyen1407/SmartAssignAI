@@ -30,6 +30,7 @@ export const ERROR_CODES = {
   duplicate_file: 400,
   empty_file: 400,
   self_check_not_configured: 409,
+  starter_upload_conflict: 409,
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;
