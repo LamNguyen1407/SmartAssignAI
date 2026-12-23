@@ -278,12 +278,12 @@ class JobQueue:
             {
                 "documentId": document_id,
                 "$or": [
-                    {"status": {"$in": ["queued", "running"]}},
+                    {"status": {"$in": ["queued", "running", "succeeded"]}},
                     {"status": "failed", "error.code": {"$ne": "canceled"}},
                 ],
             },
             {
-                "$set": {"status": "failed", "error": error, "updatedAt": now},
+                "$set": {"status": "failed", "result": None, "error": error, "updatedAt": now},
                 "$unset": {"leaseToken": "", "lockedUntil": ""},
             },
         )

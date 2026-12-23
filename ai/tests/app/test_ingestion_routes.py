@@ -130,6 +130,12 @@ async def test_delete_document_cancels_running_job_and_is_terminal(deps: Deps) -
         assert (await c.get(f"/v1/jobs/{job_id}")).json()["error"]["code"] == "canceled"
 
 
+async def test_delete_of_a_malformed_id_writes_nothing(deps: Deps) -> None:
+    async with client_for(create_app(deps=deps)) as c:
+        assert (await c.delete("/v1/documents/khong-phai-id")).status_code == 204
+    assert await deps.db.jobs.count_documents({}) == 0
+
+
 async def test_routes_require_token(deps: Deps) -> None:
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(create_app(deps=deps)), base_url="http://t"

@@ -290,3 +290,16 @@ async def test_enqueue_races_cancel(db) -> None:
     codes = [raw["error"]["code"] async for raw in db.jobs.find({"documentId": {"$in": ids}})]
     assert codes == ["canceled"] * 20
     assert await q.claim(types=TYPES) is None
+
+
+async def test_delete_cancels_a_succeeded_job(db) -> None:
+    q = _queue(db)
+    await q.ensure_indexes()
+    await q.enqueue_ingestion(DOC, {})
+    claimed = await q.claim(types=TYPES)
+    assert claimed is not None and await q.complete(claimed, {"unitCount": 1})
+    await q.cancel_for_document(DOC)
+    job, created = await q.enqueue_ingestion(DOC, {})
+    assert created is False and job.job_id == claimed.job.job_id
+    assert job.status == "failed" and job.result is None
+    assert job.error is not None and job.error.code == "canceled"
