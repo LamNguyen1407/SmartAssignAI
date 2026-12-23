@@ -13,7 +13,7 @@ function axiosError(status: number, data: unknown): AxiosError {
   });
 }
 
-// K8 (13 codes), K6 error codes (4), K11 (1), K13 (2), K9 extra codes (2), K23 (10), plus the client-side one.
+// K8 (13 codes), K6 error codes (4), K11 (1), K13 (2), K9 extra codes (2), K23 (10), plus the client-side ones (2).
 const ALL_CODES = [
   "assignment_exists",
   "spec_not_confirmed",
@@ -33,6 +33,7 @@ const ALL_CODES = [
   "deadline_exceeded",
   "internal_error",
   "retrieval_unavailable",
+  "retrieval_unavailable_permanent",
   "upstream_timeout",
   "upstream_incomplete",
   "network_error",

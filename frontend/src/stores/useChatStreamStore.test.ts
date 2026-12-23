@@ -67,6 +67,31 @@ describe("reduceStream", () => {
   });
 });
 
+describe("retrieval_unavailable (M2-FR-11)", () => {
+  const failed = (retryable: boolean) =>
+    reduceStream(initial, {
+      event: "error",
+      data: { code: "retrieval_unavailable", message: "RAW", retryable },
+    }).error;
+
+  it("asks to try again later when a retry can help", () => {
+    expect(failed(true)).toEqual({
+      code: "retrieval_unavailable",
+      message: "Chưa tìm được đoạn đề liên quan lúc này; vui lòng thử lại sau ít phút.",
+      retryable: true,
+    });
+  });
+
+  it("sends the student to the lecturer when no retry can help", () => {
+    expect(failed(false)).toEqual({
+      code: "retrieval_unavailable",
+      message:
+        "Hệ thống không tra cứu được đề của bài tập lớn này và hỏi lại cũng không khắc phục được; hãy báo cho giảng viên.",
+      retryable: false,
+    });
+  });
+});
+
 describe("useChatStreamStore", () => {
   it("runs a stream to done and settles once", async () => {
     streamMock.mockImplementation(async (_id, _q, { onEvent }) => {
