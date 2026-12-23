@@ -112,7 +112,7 @@ class _FakeWorkspace:
 
 
 def fake_result(
-    exit_code: int = 0, stdout: bytes = b"", stderr: bytes = b"", **flags: bool
+    exit_code: int | None = 0, stdout: bytes = b"", stderr: bytes = b"", **flags: bool
 ) -> SandboxResult:
     """`flags`: `timed_out`, `oom_killed`, `output_truncated`."""
     limits = {"timed_out": False, "oom_killed": False, "output_truncated": False, **flags}
