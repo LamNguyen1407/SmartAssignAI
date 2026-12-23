@@ -25,7 +25,7 @@ export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
 (cd ai && .venv/bin/python -m evaluation.m4_bench attacks --out "../docs/eval/results/$NGAY-m4/attacks"); echo "exit $?"
 ```
 
-`faults` mất khoảng 2 phút, `attacks` khoảng nửa phút (Colima, arm64).
+`faults` mất khoảng 2 phút, `attacks` khoảng nửa phút với 15 bài của lần đo 2026-12-24 (Colima, arm64). Ba bài thêm sau lần đo đó (`stop-wrapper`, `fifo-output`, `constexpr-bomb`) đều chờ tới hết hạn nên bộ này chạy lâu hơn; chưa đo lại.
 
 ## 3. Đọc kết quả
 
@@ -39,7 +39,7 @@ export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
 | 3 | Có bài không đo được, phần còn lại đúng | Chạy lại một lần trên máy rảnh. Lặp lại thì phải điều tra: khoá bị mất cũng có thể hiện thành "không đo được" |
 
 - `faults`: mọi nhãn P = R = 1 và 15/15 bài đúng hoàn toàn nhãn (14 biến thể và lời giải đúng). Dò rò rỉ bằng LeakSanitizer chạy được dưới đủ các khoá của sandbox, nên `memory_leak` cũng được đo.
-- `attacks`: bị chặn 15/15.
+- `attacks`: mong đợi bị chặn 18/18 (chưa đo với đủ 18 bài). Kết quả 2026-12-24 ghi 15/15 vì đo trước khi thêm ba bài.
 - Docker mất kết nối giữa chừng (mã 2) làm mất cả kết quả "lọt" đã thấy trước đó: chạy lại từ đầu, không suy ra gì.
 - Sau khi đo, hai lệnh kiểm đồ sót ở `deploy/README.md` (mục "Chạy `runner`") không in gì khi không có lượt nào khác đang chạy.
 
@@ -80,9 +80,20 @@ Gán role đó cho một user riêng, đặt URI vào `MONGODB_URI` của `ai/ru
 
 - Sandbox dùng chung kernel với VM Docker. Các khoá chặn những cách thoát cơ bản trong bộ tấn công, không chặn lỗ hổng của kernel hay của Docker.
 - P = R = 1 là trên các lỗi **cài sẵn**, mỗi nhãn vài biến thể, người viết bài cũng là người viết nhãn. Đây không phải độ chính xác trên bài thật của sinh viên.
+- Bộ bài lỗi **không thử** nhiều phần của bộ phát hiện, nên P = R = 1 chỉ nói về đúng các bài đã gán nhãn. Người soát M4 sửa hỏng bộ kiểm quy định rồi tính lại nhãn S1 của 15 bài, không nhãn nào đổi khi:
+  - bỏ 10 trong 12 tên hàm, luồng in ra (`ai/runner/rules.py:11-24`), chỉ giữ `cerr` và `clog`;
+  - bỏ qua mọi `#include "…"`, chỉ xét `#include <…>`; hoặc bỏ qua `#import`, `#include_next`;
+  - không nối dòng kết thúc bằng `\`;
+  - `rule:no_output` tính cả từ nằm trong comment và chuỗi; hoặc `rule:no_main` bắt mọi token `main`, hay cả `main` trong class.
+
+  Bộ bài cũng không thử so sánh `exact` (nhóm test mẫu dùng `trim`, `ai/evaluation/sample_assignment.py:87`) và không có nhãn `memory_error`, `undefined_behavior` (`ai/evaluation/m4_bench.py:46-52`). Cả hai bài `time_limit` đều là vòng lặp vô hạn, không có bài chỉ chạy chậm. Các phần của S1 có unit test riêng (`ai/tests/runner/test_rules.py`, `ai/tests/cpp/`), nhưng không nằm trong con số này.
 - Trần cả lượt: 200 case, 100 MiB dữ liệu test sau giải nén, 600 giây. Hết giờ thì case còn lại "chưa chạy".
 - Kiểm quy định (S1) đọc mã nguồn, không chạy bộ tiền xử lý. Nối token lọt qua: bài in bằng `co##ut` vẫn đạt `rule:no_output`. `main` giấu sau macro chỉ bị bắt lúc liên kết. Trigraph và vài dạng literal của chuẩn C++ cũ lọt qua. `__has_include` và chỉ thị nằm trong raw string không bị báo, dù chúng không nạp file nào. `#include` qua macro bị báo theo tên macro, kể cả khi macro trỏ tới thư viện được phép. S1 là kiểm tra quy định, không phải ranh giới an toàn.
 - Trần 256 MiB của tiến trình phân tích S1 chỉ có trên Linux. Chạy `runner` thẳng trên macOS thì một file cố ý phá chiếm được khoảng 900 MB trong tối đa khoảng 1 giây.
 - Bài in ra dòng giống báo cáo của UBSan thì bị ghi nhầm là có hành vi không xác định; chỉ làm hỏng kết quả tự kiểm tra của chính bài đó.
+- Kết quả "không phát hiện lỗi bộ nhớ" có thể là giả: bài có rò rỉ mà kết thúc bằng `_exit(0)`, hoặc tự định nghĩa `__lsan_default_suppressions`, vẫn nhận `memoryClean: true` (người soát M4 đã chạy cả hai; `ai/runner/pipeline.py:159`, `ai/runner/pipeline.py:481-485`). Cũng chỉ làm sai kết quả của chính bài đó.
+- Sandbox không có `/dev/shm` (`ai/runner/docker_sandbox.py:256`): bài dùng bộ nhớ chia sẻ POSIX (`shm_open`) hỏng khi tự kiểm tra. Hàng đợi thông điệp POSIX (`mq_open`) cũng không tạo được (`ai/runner/docker_sandbox.py:271`).
+- Biên dịch bị dừng vì quá hạn được báo là `time_limit`, không phải lỗi biên dịch. Lượt có mã thoát 124 hoặc 137 mà đã dùng ít nhất 95 % hạn thì tính là hết giờ (`ai/runner/docker_sandbox.py:59`, `ai/runner/docker_sandbox.py:344-347`), vì đồng hồ của VM Colima và của Mac lệch nhau; chương trình tự thoát bằng hai mã đó sát hạn cũng bị ghi là `time_limit`.
+- M4 không dọn dữ liệu cũ. Bài nộp và file GridFS của nó, zip test đã thay, file khung cũ và job của `ai-api` ở lại mãi; chỉ `selfcheckquotas` tự hết hạn (`backend/src/model/schemas/selfCheckQuota.schema.ts:25`). Kho là Atlas free 0,5 GB dùng chung với phần chat ([nguồn](https://www.mongodb.com/docs/atlas/reference/free-shared-limitations/)). Ước tính bằng phép nhân, chưa đo: 100 sinh viên × 3 bài nộp khác nhau mỗi ngày × 30–50 kB ≈ 10–15 MB mỗi ngày cho một bài tập đông người nộp. Theo dõi dung lượng trên trang cluster của Atlas; quy tắc lưu giữ dự kiến làm ở M6. Dẫn chứng trong code: bản thiết kế mục 6.6.
 - Thời gian đo phụ thuộc máy và tải.
 - Mọi số ở đây đo trên arm64. Trên amd64 (`ubuntu-24.04` của GitHub) chưa có số: ASan có khởi động được không, thời gian của `procfd-flood`, `include-dev-zero`, `template-bomb` (chưa kiểm chứng). Job CI `sandbox` in bảng bốn số này ở bước "Show amd64 timings near the limits" và ở trang tóm tắt của lần chạy; đọc sau lần đẩy đầu tiên (O6).

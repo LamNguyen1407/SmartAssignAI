@@ -72,5 +72,7 @@ Bị chặn: 15/15. Lọt: 0. Không đo được: 0.
 
 - Nhãn lỗi và `expected` **chưa được thành viên thứ hai kiểm chéo** (O8). Chưa dùng số này trong luận văn trước khi kiểm.
 - Lỗi do người viết nhãn tự cài, mỗi nhãn 2–3 biến thể. P = R = 1 không phải độ chính xác trên bài thật của sinh viên.
+- P = R = 1 chỉ nói về 15 bài đã gán nhãn. Kết quả S1 của chúng không đổi khi bộ phát hiện mất 10 trong 12 tên in ra (chỉ còn `cerr`, `clog`), bỏ qua `#include "…"`, hoặc tính cả từ trong comment. Bộ bài cũng không thử so sánh `exact`, `memory_error`, `undefined_behavior`; cả hai bài `time_limit` là vòng lặp vô hạn. Danh sách đủ: mục 7 của runbook.
 - Chưa đo trên amd64.
 - Bộ tấn công chỉ gồm cách thoát cơ bản; sandbox dùng chung kernel với VM. Các giới hạn khác: mục 7 của runbook.
+- Bộ tấn công lúc đo có 15 bài. Ba bài thêm sau đó (`stop-wrapper`, `fifo-output`, `constexpr-bomb`) và các thay đổi của sandbox đi cùng chưa có trong số này.

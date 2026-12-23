@@ -111,14 +111,14 @@ Thiếu image thì container `unhealthy`, không nhận job, log `sandbox_unavai
 
 - **Socket Docker gần như quyền root với daemon.** Container sandbox là anh em của `runner`, nên `runner` phải được nối `/var/run/docker.sock`. Đổi lại nó không mở cổng, không giữ `AI_SERVICE_TOKEN` hay key LLM, bỏ mọi capability, hệ file chỉ đọc. Không thêm biến bí mật nào vào service này.
 - **Phần còn hở.** Chương trình của sinh viên chỉ chạy trong container sandbox, nhưng bước kiểm quy định (S1) đọc mã nguồn của sinh viên bằng tree-sitter (mã C) trong một tiến trình con ngay tại container `runner`. Lỗi trong bộ phân tích đó có thể chạm tới socket Docker.
-- **Máy amd64:** ASan có thể không khởi động được khi `vm.mmap_rnd_bits` là 32 (chưa kiểm chứng với GCC 14.4). Khi đó phần bộ nhớ của mọi bài báo "Có test không kiểm được bộ nhớ vì quá giới hạn hoặc dừng giữa chừng" (`run_incomplete`), không báo nhầm là sạch. Job CI `sandbox` đặt trước `sudo sysctl vm.mmap_rnd_bits=28`; gặp triệu chứng này thì đặt như vậy trên máy chạy Docker.
+- **Máy amd64:** ASan có thể không khởi động được khi `vm.mmap_rnd_bits` là 32 (chưa kiểm chứng với GCC 14.4). Một lượt sanitizer không tìm ra lỗi chỉ được coi là sạch khi mã thoát của nó bằng mã thoát của lượt chạy thường (`ai/runner/pipeline.py:157`). ASan hỏng lúc khởi động và thoát bằng mã khác thì phần bộ nhớ báo "Có test không kiểm được bộ nhớ vì quá giới hạn hoặc dừng giữa chừng" (`run_incomplete`), không báo là sạch; nếu mã thoát trùng với lượt thường thì quy tắc này không phân biệt được. ASan của GCC 14.4 thật sự khởi động ra sao trên amd64 thì chưa đo, cho tới lần chạy CI đầu tiên của job `sandbox`. Job CI `sandbox` đặt trước `sudo sysctl vm.mmap_rnd_bits=28`; gặp triệu chứng này thì đặt như vậy trên máy chạy Docker.
 - `DOCKER_SOCKET` là đường dẫn phía daemon, tức là trong VM Colima (mặc định `/var/run/docker.sock`), không phải `~/.colima/default/docker.sock` của Mac.
 - `RUNNER_ID` cố định `compose`. Lúc khởi động, `runner` xoá container và volume mang nhãn của chính nó; hai `runner` chạy cùng lúc mà trùng `RUNNER_ID` sẽ xoá đồ của nhau.
 - `stop_grace_period: 120s` phải dài hơn 100 giây `runner` tự cho mình để làm xong job (`SHUTDOWN_S` trong `ai/runner/worker.py`).
 - `mem_limit: 768m`: file khung 20 MiB với 50 nhóm `driver` có đỉnh 88 MiB, thêm 98 MB dữ liệu test thì 181 MiB (`memory.peak` của container, Colima arm64, 2026-12-23). Tiến trình con phân tích S1 được dùng thêm tới 256 MiB. Với bài đó volume tạm trên đĩa VM tới khoảng 2 GiB, xoá khi xong lượt.
 - `healthy` chỉ nói MongoDB, Docker và image dùng được. Vòng lặp chính bị kẹt thì healthcheck không thấy, chỉ có dòng log `runner_stuck`: khởi động lại `runner`.
 
-Mọi container, volume của sandbox mang nhãn `io.smartassign.sandbox=1`. Kiểm không còn gì sót khi không có lượt nào đang chạy (cả hai lệnh không in gì):
+Mọi container, volume của sandbox mang nhãn `io.smartassign.sandbox=1`. Volume tên `sbx-<ngẫu nhiên>` (`ai/runner/docker_sandbox.py:158`), không chứa `RUNNER_ID`: tìm theo nhãn, không theo tên. Kiểm không còn gì sót khi không có lượt nào đang chạy (cả hai lệnh không in gì):
 
 ```bash
 docker ps -aq --filter label=io.smartassign.sandbox=1
