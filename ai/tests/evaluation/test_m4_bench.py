@@ -61,13 +61,16 @@ def correct_run(run: SandboxRun, _files: object = None) -> SandboxResult:
 
 
 def check(*, compiled=None, plain=None, sanitized=None, solution=None) -> AssessmentResultView:
-    """Chạy pipeline thật trên lời giải đúng; mỗi đối số thay kết quả của một loại lượt."""
+    """Chạy pipeline thật trên lời giải đúng; mỗi đối số thay kết quả của một loại lượt.
+
+    `plain` thay cả lượt sanitizer nếu không có `sanitized`: hai lượt chạy cùng một chương trình.
+    """
 
     def handler(run: SandboxRun, _files: object) -> SandboxResult:
         if run.argv[0] == "g++":
             changed = compiled
         else:
-            changed = sanitized if run.env else plain
+            changed = (sanitized or plain) if run.env else plain
         return changed or correct_run(run)
 
     inp = sample_check_input(solution) if solution is not None else SAMPLE
@@ -100,7 +103,8 @@ def check(*, compiled=None, plain=None, sanitized=None, solution=None) -> Assess
         ({"plain": fake_result(124, timed_out=True)}, {"time_limit"}),
         # Hạn chờ ngoài giết container: `timeout` không báo là đã chạy chương trình tới hết giờ.
         ({"plain": fake_result(137, timed_out=True)}, {"other:run_stalled"}),
-        ({"plain": fake_result(139)}, {"other:runtime_error"}),
+        # Lượt sanitizer cũng chết vì signal và không có báo cáo: chưa kiểm xong bộ nhớ.
+        ({"plain": fake_result(139)}, {"other:runtime_error", "other:run_incomplete"}),
         ({"plain": fake_result(137, oom_killed=True)}, {"other:memory_limit"}),
         ({"plain": fake_result(153, output_truncated=True)}, {"other:output_limit"}),
         ({"sanitized": fake_result(23, stderr=LEAK_REPORT)}, {"memory_leak"}),
