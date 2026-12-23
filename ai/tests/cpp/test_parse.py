@@ -4,6 +4,7 @@ import time
 import pytest
 
 from cpp.parse import AnalysisTimeout, Include, Symbol, parse_cpp
+from cpp.scan import Scan
 
 
 def definition_names(source: bytes) -> list[str]:
@@ -204,3 +205,25 @@ def test_large_ordinary_file_is_within_budget() -> None:
     unit = b"int f(int a) { // note\n  int b = a + 1;\n  return b;\n}\n"
     source = parse_cpp(unit * (262_144 // len(unit)))
     assert len(source.function_definitions()) == 262_144 // len(unit)
+
+
+@pytest.mark.parametrize(
+    ("source", "wanted"),
+    [
+        (b"int a; // x\nint b;\n", b"int a;     \nint b;\n"),
+        (b"int/* x\n y */a;", b"int    \n     a;"),
+        (b"a // x \\\n y\nb", b"a       \n  \nb"),
+        (b"a // x \\ \r\n y\r\nb", b"a         \n   \nb"),
+        (b"a /\\\n/ x\nb", b"a   \n   \nb"),
+        (b"a /\\\n* x *\\\n/ b", b"a   \n      \n  b"),
+        (b"a /* x", b"a     "),
+        (b'char* s = "// x"; // y', b'char* s = "// x";     '),
+        (b"char c = '\"'; // y", b"char c = '\"';     "),
+        (b'auto r = R"(\n// x\n/* y)"; // z', b'auto r = R"(\n// x\n/* y)";     '),
+        (b"# /* a */ include /* b */ <x//y> // c", b"#         include         <x//y>     "),
+        (b"#define A 1 // x\n#include /* y */ A", b"#define A 1     \n#include         A"),
+    ],
+)
+def test_without_comments_keeps_every_position(source: bytes, wanted: bytes) -> None:
+    assert Scan(source, lambda: None).without_comments() == wanted
+    assert len(wanted) == len(source) and wanted.count(b"\n") == source.count(b"\n")

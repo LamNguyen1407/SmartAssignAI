@@ -1,0 +1,5 @@
+{
+  "high-ccn": ["max_cyclomatic"],
+  "cppcheck-error": ["cppcheck_no_errors"],
+  "syntax-error": []
+}

@@ -30,6 +30,8 @@ _TOKEN = re.compile(
     |(?P<other>[^\s\w"'/\#%$.\\\x80-\xff]++|(?s:.))""",
     re.VERBOSE,
 )
+_COMMENTS = re.compile(_COMMENT)
+_NOT_NEWLINE = re.compile(rb"[^\n]")
 _GAP = rb"(?:[ \t\v\f\r]|" + _COMMENT + rb")*+"
 _DIRECTIVE_NAME = re.compile(_GAP + rb"([A-Za-z_]\w*+)")
 _HEADER_NAME = re.compile(_GAP + rb"""(<[^>\n]*+>|"[^"\n]*+")""")
@@ -88,6 +90,7 @@ class Scan:
         self._splices = _Splices(_clean(data))
         self._words: defaultdict[bytes, list[int]] = defaultdict(list)
         self._includes: list[tuple[bytes, int]] = []
+        self._comments: list[tuple[int, int]] = []
         # Vị trí trong `code` và trong bản nối dòng ngay sau mỗi chỗ thay.
         self._code_marks = [0]
         self._text_marks = [0]
@@ -113,6 +116,18 @@ class Scan:
     def words(self) -> frozenset[str]:
         """Mọi token mà `word_lines` tra được."""
         return frozenset(word.decode("utf-8", errors="replace") for word in self._words)
+
+    def without_comments(self) -> bytes:
+        """File gốc với chữ trong comment thành dấu cách; độ dài và số dòng không đổi."""
+        original = self._splices.original
+        pieces: list[bytes] = []
+        copied = 0
+        for first, end in self._comments:
+            start = self._splices.to_original(first)
+            stop = self._splices.to_original(end - 1) + 1
+            pieces += (original[copied:start], _NOT_NEWLINE.sub(b" ", original[start:stop]))
+            copied = stop
+        return b"".join([*pieces, original[copied:]])
 
     def code_line(self, offset: int) -> int:
         mark = bisect_right(self._code_marks, offset) - 1
@@ -143,6 +158,7 @@ class Scan:
                 continue
             if kind == "comment":
                 replacement = b" "
+                self._comments.append((start, position))
             elif kind == "raw":
                 position = self._raw_string_end(match.start("raw"))
                 replacement = b'""'
@@ -174,14 +190,21 @@ class Scan:
         name = _DIRECTIVE_NAME.match(text, position)
         if name is None:
             return position
+        self._skip_gap(position, name.start(1))
         if name[1] not in _INCLUDE_DIRECTIVES:
             return name.end()
         if header := _HEADER_NAME.match(text, name.end()):
+            self._skip_gap(name.end(), header.start(1))
             self._includes.append((header[1], start))
             return header.end()
         macro = _MACRO_HEADER.match(text, name.end())
         self._includes.append((macro[1].strip() if macro else b"", start))
         return name.end()
+
+    def _skip_gap(self, start: int, end: int) -> None:
+        """Comment nằm trong chỉ thị: vòng tách token không đi qua đoạn này."""
+        found = _COMMENTS.finditer(self._splices.text, start, end)
+        self._comments += (match.span() for match in found)
 
     def _raw_string_end(self, quote: int) -> int:
         """Trong raw string việc nối dòng bị huỷ, nên tìm chỗ đóng trên file gốc."""
