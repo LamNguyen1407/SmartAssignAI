@@ -152,9 +152,9 @@ class _MemoryEvidence:
         if _limit_verdict(result) is not None or _died_by_signal(result):
             return
         check_failed = leak_check_failed(result.stderr)
-        # Mã thoát báo rò rỉ mà mất báo cáo (chương trình đã đóng stderr): chưa kiểm xong.
-        report_lost = result.exit_code == _EXIT_LEAK != normal_exit and not findings
-        if report_lost and not check_failed:
+        # Không có finding mà mã thoát khác lượt thường: ASan không khởi động được, chương trình không
+        # chạy được, hoặc báo cáo đã mất (chương trình đóng stderr). Chưa kiểm xong.
+        if not findings and not check_failed and result.exit_code != normal_exit:
             return
         self.finished_runs += 1
         self.leak_check_unavailable |= check_failed
