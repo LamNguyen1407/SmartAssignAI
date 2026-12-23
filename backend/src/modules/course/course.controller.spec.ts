@@ -6,6 +6,7 @@ import * as request from 'supertest';
 import * as cookieParser from 'cookie-parser';
 import { CourseController } from './course.controller';
 import { CourseService } from './course.service';
+import { CourseOutcomesService } from './course-outcomes.service';
 import { JwtStrategy } from '../strategies/jwt.strategy';
 import { Course } from 'src/model/schemas/course.schema';
 import { DocumentFile } from 'src/model/schemas/document.schema';
@@ -44,6 +45,7 @@ describe('CourseController (HTTP)', () => {
       controllers: [CourseController],
       providers: [
         CourseService,
+        CourseOutcomesService,
         JwtStrategy,
         { provide: getModelToken(Course.name), useValue: courseModel },
         { provide: getModelToken(DocumentFile.name), useValue: fileModel },

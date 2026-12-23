@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { CourseService } from './course.service';
+import { CourseOutcomesService } from './course-outcomes.service';
 import { CourseController } from './course.controller';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Course, CourseSchema } from 'src/model/schemas/course.schema';
@@ -32,6 +33,6 @@ import {
     ]),
   ],
   controllers: [CourseController],
-  providers: [CourseService],
+  providers: [CourseService, CourseOutcomesService],
 })
 export class CourseModule {}

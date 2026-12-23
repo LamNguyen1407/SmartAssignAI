@@ -81,6 +81,13 @@ describe('fakeModel', () => {
     expect(await Model.find({ tag: { $exists: false } })).toHaveLength(2);
   });
 
+  it('matches a missing field with null, as MongoDB does', async () => {
+    const Model = fakeModel([{ a: 1 }, { a: 1, n: null }, { a: 1, n: 0 }]);
+    expect(await Model.find({ n: null })).toHaveLength(2);
+    expect(await Model.find({ n: { $in: [0, null] } })).toHaveLength(3);
+    expect(await Model.find({ n: { $ne: null } })).toHaveLength(1);
+  });
+
   it('follows MongoDB for limit(0) and skip(0), and skips then limits', async () => {
     const Model = fakeModel([{ n: 1 }, { n: 2 }, { n: 3 }]);
     expect(await Model.find({}).limit(0)).toHaveLength(3);

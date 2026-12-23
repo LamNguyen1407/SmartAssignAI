@@ -9,10 +9,14 @@ import {
   UseGuards,
   Query,
   Req,
+  Put,
+  ValidationPipe,
 } from '@nestjs/common';
 import { CourseService } from './course.service';
+import { CourseOutcomesService } from './course-outcomes.service';
 import { CreateCourseDto } from 'src/model/dtos/course/createCourse.dto';
 import { UpdateCourseDto } from 'src/model/dtos/course/updateCourse.dto';
+import { UpdateCourseOutcomesDto } from 'src/model/dtos/course/updateCourseOutcomes.dto';
 import { AuthJwtGuard } from '../guards/jwt.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
@@ -20,12 +24,19 @@ import { Role } from 'src/model/schemas/user.schema';
 
 @Controller('course')
 export class CourseController {
-  constructor(private readonly courseService: CourseService) {}
+  constructor(
+    private readonly courseService: CourseService,
+    private readonly courseOutcomes: CourseOutcomesService,
+  ) {}
 
   @UseGuards(AuthJwtGuard, RolesGuard)
   @Post()
   @Roles(Role.ADMIN)
-  async create(@Body() createCourseDto: CreateCourseDto) {
+  async create(
+    // whitelist: `outcomes` chỉ ghi qua PUT /course/:id/outcomes.
+    @Body(new ValidationPipe({ whitelist: true }))
+    createCourseDto: CreateCourseDto,
+  ) {
     return await this.courseService.create(createCourseDto);
   }
 
@@ -77,9 +88,22 @@ export class CourseController {
   @Roles(Role.ADMIN)
   async update(
     @Param('id') id: string,
-    @Body() updateCourseDto: UpdateCourseDto,
+    @Body(new ValidationPipe({ whitelist: true }))
+    updateCourseDto: UpdateCourseDto,
   ) {
     return await this.courseService.update(id, updateCourseDto);
+  }
+
+  @UseGuards(AuthJwtGuard, RolesGuard)
+  @Put('/:id/outcomes')
+  @Roles(Role.ADMIN, Role.LECTURE)
+  updateOutcomes(
+    @Req() req,
+    @Param('id') id: string,
+    // transform: mã được chuẩn hoá về NFC trong DTO.
+    @Body(new ValidationPipe({ transform: true })) dto: UpdateCourseOutcomesDto,
+  ) {
+    return this.courseOutcomes.replace(req.user, id, dto);
   }
 
   @UseGuards(AuthJwtGuard, RolesGuard)
