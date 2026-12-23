@@ -41,6 +41,14 @@ def test_long_lines_are_cut() -> None:
     assert diff == CaseDiff(line=1, expected="x" * 200, actual="y" * 200)
 
 
+def test_difference_far_into_a_long_line_is_visible() -> None:
+    diff = first_difference(b"x" * 500 + b"A" + b"z" * 500, b"x" * 500 + b"B", "trim")
+    assert diff is not None and diff.expected is not None and diff.actual is not None
+    assert (len(diff.expected), len(diff.actual)) == (200, 102)  # dấu … và 100 ký tự trước chỗ khác
+    assert diff.expected.startswith("…xx") and "xAz" in diff.expected
+    assert diff.actual.startswith("…xx") and diff.actual.endswith("xB")
+
+
 def test_invalid_utf8_does_not_raise() -> None:
     assert outputs_match(b"\xff", b"\xfe", "trim") is False
     assert first_difference(b"\xff", b"a", "trim") == CaseDiff(

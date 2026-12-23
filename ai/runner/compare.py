@@ -1,6 +1,7 @@
 """So output của chương trình với `expected` của giảng viên (spec mục 11.1)."""
 
 from itertools import zip_longest
+from os.path import commonprefix
 
 from runner.models import CaseDiff, CompareMode
 
@@ -15,7 +16,7 @@ def first_difference(expected: bytes, actual: bytes, mode: CompareMode) -> CaseD
     pairs = zip_longest(_lines(expected, mode), _lines(actual, mode))
     for number, (left, right) in enumerate(pairs, start=1):
         if left != right:
-            return CaseDiff(line=number, expected=_show(left), actual=_show(right))
+            return _case_diff(number, _decode(left), _decode(right))
     return None
 
 
@@ -29,5 +30,21 @@ def _lines(output: bytes, mode: CompareMode) -> list[bytes]:
     return lines
 
 
-def _show(line: bytes | None) -> str | None:
-    return None if line is None else line.decode("utf-8", errors="replace")[:MAX_DIFF_CHARS]
+def _decode(line: bytes | None) -> str | None:
+    return None if line is None else line.decode("utf-8", errors="replace")
+
+
+def _case_diff(number: int, expected: str | None, actual: str | None) -> CaseDiff:
+    """Dòng dài thì cắt quanh ký tự khác đầu tiên, để hai phía không hiện giống hệt nhau."""
+    start = 0
+    if expected is not None and actual is not None:
+        same = len(commonprefix([expected, actual]))
+        if same >= MAX_DIFF_CHARS:
+            start = same - MAX_DIFF_CHARS // 2
+    return CaseDiff(line=number, expected=_cut(expected, start), actual=_cut(actual, start))
+
+
+def _cut(line: str | None, start: int) -> str | None:
+    if line is None or start == 0:
+        return line and line[:MAX_DIFF_CHARS]
+    return "…" + line[start : start + MAX_DIFF_CHARS - 1]

@@ -39,6 +39,11 @@ OVERFLOW_SUMMARY = (
             ],
         ),
         (b"", []),
+        (b"runtime error: bad input\n", []),
+        (b"main: runtime error: bad input\n", []),
+        (b"log a.cpp:1:2: runtime error: x\n", []),
+        (b"ERROR: AddressSanitizer: mine\n", []),
+        (b"see ERROR: LeakSanitizer: detected memory leaks\n", []),
         (b"Khong mo duoc tep\n\xff\xfe\n", []),
     ],
 )
