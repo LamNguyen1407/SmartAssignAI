@@ -152,6 +152,12 @@ export interface SubmissionListItem {
   outcomeSummary?: Pick<OutcomeRow, "code" | "attainment" | "met">[] | null;
 }
 
+// A submission of the caller, listed across all assignments.
+export interface OwnAssessmentItem extends SubmissionListItem {
+  assignmentId: string;
+  assignmentTitle: string;
+}
+
 export interface QuotaStatus {
   used: number;
   // null for lecturers and admins, who are not counted.

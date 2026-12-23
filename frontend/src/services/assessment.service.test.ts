@@ -7,6 +7,7 @@ import * as outcomes from "./outcome.service";
 import {
   fetchAssessmentSubmissions,
   fetchMyAssessments,
+  fetchOwnAssessments,
   fetchSubmissionFile,
   submitForAssessment,
 } from "./submission.service";
@@ -73,6 +74,8 @@ describe("M5 routes (H4)", () => {
     expect(axiosClient.get).toHaveBeenLastCalledWith("/assignments/a1/submissions", {
       params: { mode: "assessment", mine: true },
     });
+    await fetchOwnAssessments();
+    expect(axiosClient.get).toHaveBeenLastCalledWith("/me/assessment-submissions");
     await fetchSubmissionFile("s1", 2);
     expect(axiosClient.get).toHaveBeenLastCalledWith("/submissions/s1/files/2");
   });

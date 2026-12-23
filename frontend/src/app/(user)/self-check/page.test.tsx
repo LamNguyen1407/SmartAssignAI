@@ -41,6 +41,7 @@ beforeEach(() => {
     resetAt: "2026-12-11T17:00:00.000Z",
   });
   vi.spyOn(submissions, "fetchSubmission").mockResolvedValue(done);
+  vi.spyOn(submissions, "fetchOwnAssessments").mockResolvedValue([]);
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -96,6 +97,26 @@ describe("SelfCheckPage", () => {
     expect(
       screen.getByText(/không dùng _exit, quick_exit\) và không can thiệp vào công cụ kiểm bộ nhớ/),
     ).toBeInTheDocument();
+  });
+
+  it("lists the submissions for assessment even when no assignment is open", async () => {
+    vi.mocked(assignments.fetchOpenAssignments).mockResolvedValue([]);
+    vi.mocked(submissions.fetchOwnAssessments).mockResolvedValue([
+      {
+        ...list[1],
+        mode: "assessment",
+        assessmentStatus: "released",
+        assignmentId: f8.id,
+        assignmentTitle: "Bài đã lưu trữ",
+      },
+    ]);
+    renderPage();
+    const own = await screen.findByRole("list", { name: "Bài đã nộp để đánh giá" });
+    expect(own).toHaveTextContent("Bài đã lưu trữ");
+    expect(within(own).getByRole("link", { name: /Xem báo cáo/ })).toHaveAttribute(
+      "href",
+      `/submission/${list[1].id}`,
+    );
   });
 
   it("opens an earlier submission from the history", async () => {

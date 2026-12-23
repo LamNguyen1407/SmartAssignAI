@@ -5,13 +5,18 @@ import { toast } from "react-toastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import axiosClient from "@/config/axios.config";
 import type { CheckConfigView } from "@/interface/checkConfig.interface";
-import type { SubmissionListItem, SubmissionView } from "@/interface/submission.interface";
+import type {
+  OwnAssessmentItem,
+  SubmissionListItem,
+  SubmissionView,
+} from "@/interface/submission.interface";
 import { API_ERROR_MESSAGES } from "@/lib/api-error";
 import * as checkConfig from "@/services/checkConfig.service";
 import * as submissions from "@/services/submission.service";
 import { axiosError } from "@/test/axios-error";
 import { readJsonFixture } from "@/test/fixtures";
 import { AssessmentSubmitPanel } from "./AssessmentSubmitPanel";
+import { OwnAssessmentList } from "./MyAssessmentList";
 
 vi.mock("@/services/checkConfig.service");
 vi.mock("@/services/submission.service");
@@ -27,6 +32,12 @@ const received: SubmissionView = {
   report: null,
 };
 const file = new File(["int f();"], "charging.cpp");
+
+const own = (view: SubmissionView, assignmentTitle: string): OwnAssessmentItem => ({
+  ...item(view),
+  assignmentId: view.assignmentId,
+  assignmentTitle,
+});
 
 function item(view: SubmissionView, over: Partial<SubmissionListItem> = {}): SubmissionListItem {
   return {
@@ -58,14 +69,15 @@ beforeEach(() => {
   getConsent.mockResolvedValue(agreed);
   vi.mocked(checkConfig.fetchCheckConfig).mockResolvedValue(config);
   vi.mocked(submissions.fetchMyAssessments).mockResolvedValue([]);
+  vi.mocked(submissions.fetchOwnAssessments).mockResolvedValue([]);
   vi.spyOn(toast, "success").mockReturnValue("t");
 });
 afterEach(() => vi.resetAllMocks());
 
-function renderPanel() {
+function renderPanel(ui = <AssessmentSubmitPanel assignmentId="a1" />) {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <AssessmentSubmitPanel assignmentId="a1" />
+      {ui}
     </QueryClientProvider>,
   );
 }
@@ -246,5 +258,71 @@ describe("AssessmentSubmitPanel: my submissions", () => {
     expect(
       await screen.findByText("Bạn chưa nộp bài nào ở chế độ đánh giá"),
     ).toBeInTheDocument();
+  });
+});
+
+describe("AssessmentSubmitPanel: an assignment that is no longer open", () => {
+  beforeEach(() => {
+    vi.mocked(checkConfig.fetchCheckConfig).mockRejectedValue(axiosError(404, {}));
+    vi.mocked(submissions.fetchMyAssessments).mockRejectedValue(axiosError(404, {}));
+    vi.mocked(submissions.fetchOwnAssessments).mockResolvedValue([own(released, "Trạm sạc xe")]);
+  });
+
+  it("leads to the reports of all assignments instead of the list it cannot read", async () => {
+    renderPanel();
+    expect(await screen.findByText("Trạm sạc xe")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Xem báo cáo/ })).toHaveAttribute(
+      "href",
+      `/submission/${released.id}`,
+    );
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(submissions.fetchMyAssessments).not.toHaveBeenCalled();
+    expect(checkConfig.fetchCheckConfig).toHaveBeenCalledTimes(1);
+  });
+
+  it("does so without the current consent", async () => {
+    getConsent.mockResolvedValue(notAgreed);
+    renderPanel();
+    expect(await screen.findByText("Trạm sạc xe")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Tôi đồng ý" })).not.toBeInTheDocument();
+  });
+});
+
+describe("OwnAssessmentList", () => {
+  it("names the assignment, shows the status of D54 and links only released reports", async () => {
+    vi.mocked(submissions.fetchOwnAssessments).mockResolvedValue([
+      { ...own(received, "Trạm sạc xe"), status: "failed", errorCode: "internal_error" },
+      own(released, "Bãi giữ xe"),
+    ]);
+    renderPanel(<OwnAssessmentList />);
+    const rows = within(
+      await screen.findByRole("list", { name: "Bài đã nộp để đánh giá" }),
+    ).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("Trạm sạc xe");
+    expect(rows[0]).toHaveTextContent("Đã nhận");
+    expect(rows[0]).not.toHaveTextContent(/internal_error|lỗi|thất bại/i);
+    expect(within(rows[0]).queryByRole("link")).not.toBeInTheDocument();
+    expect(rows[1]).toHaveTextContent("Bãi giữ xe");
+    expect(rows[1]).toHaveTextContent("Đã công bố");
+    expect(within(rows[1]).getByRole("link", { name: /Xem báo cáo/ })).toHaveAttribute(
+      "href",
+      `/submission/${released.id}`,
+    );
+  });
+
+  it("is read again after a submission", async () => {
+    vi.mocked(submissions.submitForAssessment).mockResolvedValue(received);
+    renderPanel(
+      <>
+        <AssessmentSubmitPanel assignmentId="a1" />
+        <OwnAssessmentList />
+      </>,
+    );
+    await input();
+    await waitFor(() => expect(submissions.fetchOwnAssessments).toHaveBeenCalledTimes(1));
+    vi.mocked(submissions.fetchOwnAssessments).mockResolvedValue([own(received, "Trạm sạc xe")]);
+    await submitFile();
+    expect(await screen.findByText("Trạm sạc xe")).toBeInTheDocument();
   });
 });

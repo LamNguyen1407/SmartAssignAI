@@ -64,6 +64,7 @@ function ReadyForm({ assignmentId, config }: AssessmentSubmitFormProps) {
     onSettled: () => {
       busy.current = false;
       void queryClient.invalidateQueries({ queryKey: submissionKeys.list(assignmentId) });
+      void queryClient.invalidateQueries({ queryKey: submissionKeys.ownAssessments() });
     },
   });
 

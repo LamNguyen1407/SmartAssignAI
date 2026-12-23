@@ -122,3 +122,11 @@ SubmissionSchema.index({
   studentRef: 1,
   createdAt: -1,
 });
+// Bài một người đã nộp ở mọi bài tập lớn, mới trước.
+SubmissionSchema.index({
+  uploadedBy: 1,
+  mode: 1,
+  source: 1,
+  createdAt: -1,
+  _id: -1,
+});

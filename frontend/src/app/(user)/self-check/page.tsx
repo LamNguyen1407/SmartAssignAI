@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { OwnAssessmentList } from "@/components/assessment/MyAssessmentList";
 import { LoadError } from "@/components/LoadError";
 import { SelfCheckForm } from "@/components/self-check/SelfCheckForm";
 import { SelfCheckHistory } from "@/components/self-check/SelfCheckHistory";
@@ -188,6 +189,7 @@ export default function SelfCheckPage() {
         {assignmentId !== null && (
           <AssignmentSection key={assignmentId} assignmentId={assignmentId} />
         )}
+        <OwnAssessmentList />
       </div>
     </div>
   );

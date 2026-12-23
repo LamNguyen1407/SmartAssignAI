@@ -74,6 +74,12 @@ export class SubmissionController {
   }
 
   @UseGuards(AuthJwtGuard)
+  @Get('me/assessment-submissions')
+  listOwnAssessments(@Req() req: AuthedRequest) {
+    return this.submissions.listOwnAssessments(req.user, req.requestId);
+  }
+
+  @UseGuards(AuthJwtGuard)
   @Get('submissions/:id')
   get(@Req() req: AuthedRequest, @Param('id') id: string) {
     return this.submissions.get(req.user, id, req.requestId);

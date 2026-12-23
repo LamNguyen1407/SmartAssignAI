@@ -109,6 +109,12 @@ export interface SubmissionListItem {
   outcomeSummary?: OutcomeSummaryRow[] | null;
 }
 
+// Bài đánh giá của chính người gọi, ở mọi bài tập lớn (H4).
+export interface MyAssessmentItem extends SubmissionListItem {
+  assignmentId: string;
+  assignmentTitle: string;
+}
+
 interface UploadedSource {
   name: string;
   size: number;
@@ -351,10 +357,48 @@ export class SubmissionService {
       limit,
       requestId,
     );
+    return this.toAssessmentItems(docs, manages);
+  }
+
+  // Kể cả bài tập lớn đã đóng: báo cáo có thể được công bố sau khi lưu trữ. Luôn che như với người
+  // nộp (D54), dù giờ người gọi quản lý bài tập lớn đó.
+  async listOwnAssessments(
+    user: AuthUser,
+    requestId: string,
+  ): Promise<MyAssessmentItem[]> {
+    const docs = await this.findSynced(
+      { uploadedBy: user.userId, mode: 'assessment', source: 'student' },
+      LIST_LIMIT,
+      requestId,
+    );
+    const [items, assignments] = await Promise.all([
+      this.toAssessmentItems(docs, false),
+      this.assignmentModel
+        .find({ _id: { $in: docs.map((doc) => String(doc.assignmentId)) } })
+        .select('title')
+        .exec(),
+    ]);
+    const titles = new Map(
+      assignments.map(({ _id, title }) => [String(_id), title]),
+    );
+    return items.map((item, i) => {
+      const assignmentId = String(docs[i].assignmentId);
+      return {
+        ...item,
+        assignmentId,
+        assignmentTitle: titles.get(assignmentId) ?? '',
+      };
+    });
+  }
+
+  // `docs` xếp mới trước và không lọc theo trạng thái, nên bài đầu tiên của mỗi sinh viên là bài mới nhất.
+  private async toAssessmentItems(
+    docs: Submission[],
+    manages: boolean,
+  ): Promise<SubmissionListItem[]> {
     const assessments = await this.assessments.mapForList(
       docs.map((doc) => String(doc._id)),
     );
-    // Danh sách xếp mới trước và không lọc theo trạng thái, nên bài đầu tiên của mỗi sinh viên là bài mới nhất.
     const seen = new Set<string>();
     return docs.map((doc) => {
       const student = studentKey(doc);

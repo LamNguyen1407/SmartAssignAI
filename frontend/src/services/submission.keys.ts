@@ -4,6 +4,7 @@ import type { SubmissionView } from "@/interface/submission.interface";
 import {
   fetchAssessmentSubmissions,
   fetchMyAssessments,
+  fetchOwnAssessments,
   fetchSelfCheckQuota,
   fetchSelfCheckSubmissions,
   fetchSubmission,
@@ -18,6 +19,7 @@ export const submissionKeys = {
     [...submissionKeys.list(assignmentId), "assessment", "lecturer", filters] as const,
   myAssessments: (assignmentId: string) =>
     [...submissionKeys.list(assignmentId), "assessment", "mine"] as const,
+  ownAssessments: () => ["submissions", "own", "assessment"] as const,
   file: (viewer: "lecturer" | "student", id: string, index: number) =>
     ["submissions", "file", viewer, id, index] as const,
   detail: (id: string) => ["submissions", "detail", id] as const,
@@ -31,7 +33,7 @@ export function isRefused(error: Error | null): boolean {
 }
 
 // Anything else gets three more tries, spaced by TanStack Query's exponential back-off.
-const retrySubmission = (failureCount: number, error: Error): boolean =>
+export const retrySubmission = (failureCount: number, error: Error): boolean =>
   !isRefused(error) && failureCount < 3;
 
 export const submissionQueryOptions = (id: string) =>
@@ -60,6 +62,12 @@ export const myAssessmentsQueryOptions = (assignmentId: string) =>
   queryOptions({
     queryKey: submissionKeys.myAssessments(assignmentId),
     queryFn: () => fetchMyAssessments(assignmentId),
+  });
+
+export const ownAssessmentsQueryOptions = () =>
+  queryOptions({
+    queryKey: submissionKeys.ownAssessments(),
+    queryFn: fetchOwnAssessments,
   });
 
 export const submissionFileQueryOptions = (

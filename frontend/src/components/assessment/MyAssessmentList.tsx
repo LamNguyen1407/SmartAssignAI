@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import Link from "next/link";
 import { LoadError } from "@/components/LoadError";
 import { Badge } from "@/components/ui/badge";
@@ -13,16 +13,21 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { SubmissionListItem } from "@/interface/submission.interface";
+import type { OwnAssessmentItem, SubmissionListItem } from "@/interface/submission.interface";
 import { assessmentStatusLabel } from "@/lib/assessment";
 import { formatDateTime } from "@/lib/date";
-import { myAssessmentsQueryOptions } from "@/services/submission.keys";
+import { myAssessmentsQueryOptions, ownAssessmentsQueryOptions } from "@/services/submission.keys";
+
+type AssessmentItem = SubmissionListItem & Partial<Pick<OwnAssessmentItem, "assignmentTitle">>;
 
 // `status` and `stage` are constants for the submitter until the release (D54), so
 // only the assessment status is shown.
-function AssessmentRow({ item }: { item: SubmissionListItem }) {
+function AssessmentRow({ item }: { item: AssessmentItem }) {
   return (
     <li className="flex flex-wrap items-center gap-2 border-t py-3 text-sm first:border-t-0">
+      {item.assignmentTitle && (
+        <span className="w-full min-w-0 font-medium break-words">{item.assignmentTitle}</span>
+      )}
       <time dateTime={item.createdAt}>{formatDateTime(item.createdAt)}</time>
       <Badge variant={item.assessmentStatus === "released" ? "secondary" : "outline"}>
         {assessmentStatusLabel(item.assessmentStatus ?? "pending")}
@@ -38,8 +43,7 @@ function AssessmentRow({ item }: { item: SubmissionListItem }) {
 }
 
 // No polling: the status changes only when the lecturer releases the report.
-export function MyAssessmentList({ assignmentId }: { assignmentId: string }) {
-  const list = useQuery(myAssessmentsQueryOptions(assignmentId));
+function AssessmentListCard({ list }: { list: UseQueryResult<AssessmentItem[]> }) {
   return (
     <Card>
       <CardHeader>
@@ -74,4 +78,13 @@ export function MyAssessmentList({ assignmentId }: { assignmentId: string }) {
       </CardContent>
     </Card>
   );
+}
+
+export function MyAssessmentList({ assignmentId }: { assignmentId: string }) {
+  return <AssessmentListCard list={useQuery(myAssessmentsQueryOptions(assignmentId))} />;
+}
+
+// Across all assignments: a report may be released after its assignment was archived.
+export function OwnAssessmentList() {
+  return <AssessmentListCard list={useQuery(ownAssessmentsQueryOptions())} />;
 }

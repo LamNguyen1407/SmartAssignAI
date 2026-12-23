@@ -1,5 +1,6 @@
 import axiosClient from "@/config/axios.config";
 import type {
+  OwnAssessmentItem,
   QuotaStatus,
   SubmissionListItem,
   SubmissionMode,
@@ -68,6 +69,12 @@ export const fetchMyAssessments = async (assignmentId: string): Promise<Submissi
   const res = await axiosClient.get(`/assignments/${assignmentId}/submissions`, {
     params: { mode: "assessment", mine: true },
   });
+  return res.data;
+};
+
+// Across all assignments, the ones no longer open included.
+export const fetchOwnAssessments = async (): Promise<OwnAssessmentItem[]> => {
+  const res = await axiosClient.get("/me/assessment-submissions");
   return res.data;
 };
 
