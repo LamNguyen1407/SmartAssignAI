@@ -38,9 +38,39 @@ const C10: Record<string, number> = {
   self_check_quota_exceeded: 429,
 };
 
+// Các mã của H6 trong hợp đồng M5.
+const H6: Record<string, number> = {
+  duplicate_code: 400,
+  unknown_course_outcome: 400,
+  unknown_outcome: 400,
+  unknown_test_group: 400,
+  invalid_levels: 400,
+  invalid_config: 400,
+  too_many_criteria: 400,
+  unknown_criterion: 400,
+  unknown_suggestion: 400,
+  invalid_score: 400,
+  level_not_allowed: 400,
+  zip_limits_exceeded: 400,
+  no_student_folders: 400,
+  outcome_in_use: 409,
+  edit_conflict: 409,
+  criterion_exists: 409,
+  test_group_in_use: 409,
+  assessment_not_ready: 409,
+  assessment_in_progress: 409,
+  assessment_limit_reached: 409,
+  assessment_released: 409,
+  assessment_not_released: 409,
+  assessment_conflict: 409,
+  assessment_not_reviewed: 409,
+  bulk_not_releasable: 409,
+  file_too_large: 413,
+};
+
 describe('api-error', () => {
-  it('lists exactly the K8, K13 and C10 codes with their HTTP status', () => {
-    const all = { ...CODES, ...C10 };
+  it('lists exactly the K8, K13, C10 and H6 codes with their HTTP status', () => {
+    const all = { ...CODES, ...C10, ...H6 };
     expect(Object.keys(ERROR_CODES).sort()).toEqual(Object.keys(all).sort());
     expect(Object.keys(CODES)).toHaveLength(15);
     for (const [code, status] of Object.entries(all)) {

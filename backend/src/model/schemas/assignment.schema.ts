@@ -4,12 +4,23 @@ import mongoose, { Document } from 'mongoose';
 export const ASSIGNMENT_STATUSES = ['draft', 'open', 'archived'] as const;
 export type AssignmentStatus = (typeof ASSIGNMENT_STATUSES)[number];
 
+// Ngưỡng đạt của chuẩn đầu ra khi giảng viên chưa đặt.
+export const DEFAULT_OUTCOME_THRESHOLD = 0.6;
+
 export type AssignmentDocument = Assignment & Document;
 
 @Schema({ _id: false })
 export class AssignmentRules {
   @Prop({ type: [String], default: [] }) allowedIncludes: string[];
   @Prop({ type: [String], default: [] }) bannedPatterns: string[];
+}
+
+@Schema({ _id: false })
+export class AssignmentOutcome {
+  @Prop({ required: true }) code: string;
+  @Prop({ required: true }) description: string;
+  // Mã trong `Course.outcomes` của môn.
+  @Prop({ type: [String], default: [] }) courseOutcomeCodes: string[];
 }
 
 // Collection `assignments`. NestJS là nơi duy nhất ghi vào đây (spec luật 3).
@@ -73,6 +84,21 @@ export class Assignment {
   // Bộ đếm cấp số phiên bản file khung, tăng nguyên tử bằng $inc.
   @Prop({ type: Number, default: 0, min: 0 })
   starterVersionSeq: number;
+
+  // Chuẩn đầu ra của đề (M5): ghi qua PUT /assignments/:id/outcomes.
+  @Prop({
+    type: [SchemaFactory.createForClass(AssignmentOutcome)],
+    default: [],
+  })
+  outcomes: AssignmentOutcome[];
+
+  // Tăng 1 mỗi lần ghi khối chuẩn đầu ra; người sửa gửi lại số đang thấy (D52).
+  @Prop({ type: Number, default: 0 })
+  outcomesRevision: number;
+
+  // Thiếu thì dùng DEFAULT_OUTCOME_THRESHOLD.
+  @Prop({ type: Number, min: 0, max: 1 })
+  outcomeThreshold?: number;
 }
 
 export const AssignmentSchema = SchemaFactory.createForClass(Assignment);

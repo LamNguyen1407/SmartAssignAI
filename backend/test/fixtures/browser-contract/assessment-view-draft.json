@@ -1,0 +1,273 @@
+{
+  "id": "65f0c0ffee000000002a0005",
+  "submissionId": "65f0c0ffee000000000a0005",
+  "assignmentId": "65f0c0ffee000000000b0001",
+  "source": "student",
+  "studentLabel": "Sinh Viên Mẫu",
+  "status": "draft",
+  "revision": 0,
+  "files": [{"name": "charging.cpp", "size": 4210}],
+  "criteria": [
+    {
+      "code": "R1",
+      "title": "Phân rã hàm",
+      "evidence": "review",
+      "weight": 1,
+      "threshold": 0.5,
+      "outcomeCodes": ["CĐR1"],
+      "levels": [
+        "Không tách hàm hoặc tách sai nhiệm vụ",
+        "Có tách hàm nhưng còn hàm dài làm nhiều việc",
+        "Tách hàm hợp lý, còn vài chỗ lặp hoặc truyền tham số chưa hợp lý",
+        "Mỗi hàm một việc, không lặp, truyền tham số đúng"
+      ],
+      "score": 0.6666666666666666,
+      "passed": true,
+      "aiLevel": 2,
+      "aiComment": "Nhận xét mẫu của bộ chấm giả.",
+      "evidenceRefs": [{"kind": "code", "file": "charging.cpp", "line": 3}],
+      "lecturerScore": null,
+      "lecturerLevel": null,
+      "lecturerComment": null,
+      "aiCommentFlag": null,
+      "effectiveScore": 0.6666666666666666,
+      "effectivePassed": true
+    },
+    {
+      "code": "S1",
+      "title": "Không lỗi phân tích tĩnh, hàm không quá phức tạp",
+      "evidence": "static",
+      "weight": 1,
+      "threshold": 0.5,
+      "outcomeCodes": ["CĐR1"],
+      "levels": [],
+      "score": 1.0,
+      "passed": true,
+      "aiLevel": null,
+      "aiComment": null,
+      "evidenceRefs": [
+        {"kind": "static_rule", "rule": "cppcheck_no_errors", "ok": true, "detail": "0 lỗi mức error"},
+        {"kind": "static_rule", "rule": "max_cyclomatic", "ok": true, "detail": ""}
+      ],
+      "lecturerScore": null,
+      "lecturerLevel": null,
+      "lecturerComment": null,
+      "aiCommentFlag": null,
+      "effectiveScore": 1.0,
+      "effectivePassed": true
+    },
+    {
+      "code": "T1",
+      "title": "Chương trình chạy đúng các test",
+      "evidence": "tests",
+      "weight": 2,
+      "threshold": 0.5,
+      "outcomeCodes": ["CĐR2", "CĐR3"],
+      "levels": [],
+      "score": 0.875,
+      "passed": true,
+      "aiLevel": null,
+      "aiComment": null,
+      "evidenceRefs": [
+        {
+          "kind": "test_group",
+          "groupId": "65f0c0ffee000000000e0001",
+          "name": "public-io",
+          "visibility": "public",
+          "passed": 4,
+          "total": 4
+        },
+        {
+          "kind": "test_group",
+          "groupId": "65f0c0ffee000000000e0002",
+          "name": "hidden-io",
+          "visibility": "hidden",
+          "passed": 3,
+          "total": 4
+        }
+      ],
+      "lecturerScore": null,
+      "lecturerLevel": null,
+      "lecturerComment": null,
+      "aiCommentFlag": null,
+      "effectiveScore": 0.875,
+      "effectivePassed": true
+    }
+  ],
+  "outcomes": [
+    {
+      "level": "assignment",
+      "code": "CĐR1",
+      "description": "Phân rã một bài toán thành các hàm có nhiệm vụ rõ ràng; truyền tham số theo giá trị, theo tham chiếu và truyền mảng đúng cách.",
+      "attainment": 0.8333333333333333,
+      "met": true
+    },
+    {
+      "level": "assignment",
+      "code": "CĐR2",
+      "description": "Dùng mảng một chiều và chuỗi ký tự để lưu trữ, tìm kiếm và biến đổi dữ liệu.",
+      "attainment": 0.875,
+      "met": true
+    },
+    {
+      "level": "assignment",
+      "code": "CĐR3",
+      "description": "Đọc dữ liệu từ tệp văn bản, kiểm tra tính hợp lệ của dữ liệu đầu vào và xử lý đúng các trường hợp biên.",
+      "attainment": 0.875,
+      "met": true
+    },
+    {
+      "level": "course",
+      "code": "L.O.1",
+      "description": "Viết chương trình có cấu trúc bằng hàm.",
+      "attainment": 0.8333333333333333,
+      "met": true
+    },
+    {
+      "level": "course",
+      "code": "L.O.2",
+      "description": "Dùng kiểu dữ liệu có cấu trúc để giải bài toán.",
+      "attainment": 0.875,
+      "met": true
+    },
+    {
+      "level": "course",
+      "code": "L.O.3",
+      "description": "Đọc, kiểm tra và xử lý dữ liệu từ tệp.",
+      "attainment": 0.875,
+      "met": true
+    }
+  ],
+  "outcomeThreshold": 0.6,
+  "suggestions": [{"aiText": "Tách phần đọc dữ liệu thành hàm riêng.", "lecturerText": null, "hidden": false}],
+  "evidence": {
+    "summary": {"rulesOk": true, "compileOk": true, "testsPassed": 7, "testsTotal": 8, "memoryClean": true},
+    "rules": {"ok": true, "violations": []},
+    "compile": {
+      "ok": true,
+      "status": "ok",
+      "exitCode": 0,
+      "log": "",
+      "logTruncated": false,
+      "sanitizer": {"ok": true, "status": "ok", "exitCode": 0, "log": "", "logTruncated": false}
+    },
+    "tests": {
+      "groups": [
+        {
+          "groupId": "65f0c0ffee000000000e0001",
+          "name": "public-io",
+          "kind": "io",
+          "visibility": "public",
+          "status": "ran",
+          "skippedReason": null,
+          "build": null,
+          "passed": 4,
+          "total": 4,
+          "cases": [
+            {
+              "name": "edge-lines",
+              "verdict": "passed",
+              "exitCode": 0,
+              "expectedExitCode": 0,
+              "durationMs": 12,
+              "diff": null,
+              "stderr": null
+            },
+            {
+              "name": "missing-file",
+              "verdict": "passed",
+              "exitCode": 2,
+              "expectedExitCode": 2,
+              "durationMs": 9,
+              "diff": null,
+              "stderr": null
+            },
+            {
+              "name": "sample",
+              "verdict": "passed",
+              "exitCode": 0,
+              "expectedExitCode": 0,
+              "durationMs": 14,
+              "diff": null,
+              "stderr": null
+            },
+            {
+              "name": "usage",
+              "verdict": "passed",
+              "exitCode": 1,
+              "expectedExitCode": 1,
+              "durationMs": 8,
+              "diff": null,
+              "stderr": null
+            }
+          ]
+        },
+        {
+          "groupId": "65f0c0ffee000000000e0002",
+          "name": "hidden-io",
+          "kind": "io",
+          "visibility": "hidden",
+          "status": "ran",
+          "skippedReason": null,
+          "build": null,
+          "passed": 3,
+          "total": 4,
+          "cases": [
+            {
+              "name": "broken-line",
+              "verdict": "passed",
+              "exitCode": null,
+              "expectedExitCode": null,
+              "durationMs": null,
+              "diff": null,
+              "stderr": null
+            },
+            {
+              "name": "no-sessions",
+              "verdict": "passed",
+              "exitCode": null,
+              "expectedExitCode": null,
+              "durationMs": null,
+              "diff": null,
+              "stderr": null
+            },
+            {
+              "name": "peak-crossing",
+              "verdict": "passed",
+              "exitCode": null,
+              "expectedExitCode": null,
+              "durationMs": null,
+              "diff": null,
+              "stderr": null
+            },
+            {
+              "name": "plate-spaces",
+              "verdict": "wrong_output",
+              "exitCode": null,
+              "expectedExitCode": null,
+              "durationMs": null,
+              "diff": null,
+              "stderr": null
+            }
+          ]
+        }
+      ],
+      "memory": {"checked": true, "detected": false, "skippedReason": null, "findings": []}
+    },
+    "static": {
+      "image": "smartassign-runner-static:m5",
+      "cppcheck": {"status": "ok", "reason": null, "errorCount": 0, "warningCount": 0, "findings": []},
+      "lizardStatus": "ok",
+      "functions": [
+        {"file": "charging.cpp", "name": "normalizePlate", "startLine": 3, "endLine": 16, "ccn": 5, "nloc": 13},
+        {"file": "charging.cpp", "name": "calculateFee", "startLine": 18, "endLine": 38, "ccn": 7, "nloc": 19},
+        {"file": "charging.cpp", "name": "readSessions", "startLine": 40, "endLine": 71, "ccn": 9, "nloc": 29}
+      ]
+    }
+  },
+  "review": {"status": "done", "reason": null, "droppedComments": 0, "model": "fake-review", "traceId": null},
+  "reviewedAt": null,
+  "releasedAt": null,
+  "releases": [],
+  "createdAt": "2026-12-24T08:00:42.000Z"
+}

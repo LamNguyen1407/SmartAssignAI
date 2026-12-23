@@ -1,0 +1,355 @@
+{
+  "tolerance": 1e-09,
+  "cases": [
+    {
+      "name": "V1",
+      "threshold": 0.6,
+      "outcomes": [{"code": "O1", "description": "Mô tả O1", "courseOutcomeCodes": []}],
+      "criteria": [
+        {
+          "code": "A",
+          "evidence": "tests",
+          "weight": 2,
+          "threshold": 0.5,
+          "outcomeCodes": ["O1"],
+          "score": 1.0,
+          "aiLevel": null,
+          "lecturerScore": null,
+          "lecturerLevel": null
+        },
+        {
+          "code": "B",
+          "evidence": "tests",
+          "weight": 1,
+          "threshold": 0.5,
+          "outcomeCodes": ["O1"],
+          "score": 0.4,
+          "aiLevel": null,
+          "lecturerScore": null,
+          "lecturerLevel": null
+        }
+      ],
+      "expected": {
+        "criteria": [{"code": "A", "effectiveScore": 1.0, "passed": true}, {"code": "B", "effectiveScore": 0.4, "passed": false}],
+        "outcomes": [{"level": "assignment", "code": "O1", "attainment": 0.7999999999999999, "met": true}]
+      }
+    },
+    {
+      "name": "V2",
+      "threshold": 0.6,
+      "outcomes": [{"code": "O1", "description": "Mô tả O1", "courseOutcomeCodes": []}],
+      "criteria": [
+        {
+          "code": "A",
+          "evidence": "tests",
+          "weight": 2,
+          "threshold": 0.5,
+          "outcomeCodes": ["O1"],
+          "score": 1.0,
+          "aiLevel": null,
+          "lecturerScore": null,
+          "lecturerLevel": null
+        },
+        {
+          "code": "B",
+          "evidence": "tests",
+          "weight": 1,
+          "threshold": 0.5,
+          "outcomeCodes": ["O1"],
+          "score": 0.4,
+          "aiLevel": null,
+          "lecturerScore": 0.1,
+          "lecturerLevel": null
+        }
+      ],
+      "expected": {
+        "criteria": [{"code": "A", "effectiveScore": 1.0, "passed": true}, {"code": "B", "effectiveScore": 0.1, "passed": false}],
+        "outcomes": [{"level": "assignment", "code": "O1", "attainment": 0.7000000000000001, "met": true}]
+      }
+    },
+    {
+      "name": "V3",
+      "threshold": 0.6,
+      "outcomes": [{"code": "O2", "description": "Mô tả O2", "courseOutcomeCodes": []}],
+      "criteria": [
+        {
+          "code": "C",
+          "evidence": "static",
+          "weight": 1,
+          "threshold": 0.5,
+          "outcomeCodes": ["O2"],
+          "score": null,
+          "aiLevel": null,
+          "lecturerScore": null,
+          "lecturerLevel": null
+        },
+        {
+          "code": "D",
+          "evidence": "static",
+          "weight": 1,
+          "threshold": 0.5,
+          "outcomeCodes": ["O2"],
+          "score": 0.5,
+          "aiLevel": null,
+          "lecturerScore": null,
+          "lecturerLevel": null
+        }
+      ],
+      "expected": {
+        "criteria": [{"code": "C", "effectiveScore": null, "passed": null}, {"code": "D", "effectiveScore": 0.5, "passed": true}],
+        "outcomes": [{"level": "assignment", "code": "O2", "attainment": 0.5, "met": false}]
+      }
+    },
+    {
+      "name": "V4",
+      "threshold": 0.6,
+      "outcomes": [{"code": "O3", "description": "Mô tả O3", "courseOutcomeCodes": []}],
+      "criteria": [],
+      "expected": {"criteria": [], "outcomes": [{"level": "assignment", "code": "O3", "attainment": null, "met": null}]}
+    },
+    {
+      "name": "V5",
+      "threshold": 0.6,
+      "outcomes": [{"code": "O4", "description": "Mô tả O4", "courseOutcomeCodes": []}],
+      "criteria": [
+        {
+          "code": "E",
+          "evidence": "tests",
+          "weight": 1,
+          "threshold": 0.5,
+          "outcomeCodes": ["O4"],
+          "score": null,
+          "aiLevel": null,
+          "lecturerScore": null,
+          "lecturerLevel": null
+        }
+      ],
+      "expected": {
+        "criteria": [{"code": "E", "effectiveScore": null, "passed": null}],
+        "outcomes": [{"level": "assignment", "code": "O4", "attainment": null, "met": null}]
+      }
+    },
+    {
+      "name": "V6",
+      "threshold": 0.6,
+      "outcomes": [
+        {"code": "O1", "description": "Mô tả O1", "courseOutcomeCodes": ["L.O.1"]},
+        {"code": "O2", "description": "Mô tả O2", "courseOutcomeCodes": ["L.O.1"]},
+        {"code": "O3", "description": "Mô tả O3", "courseOutcomeCodes": ["L.O.2"]}
+      ],
+      "criteria": [
+        {
+          "code": "A",
+          "evidence": "tests",
+          "weight": 1,
+          "threshold": 0.5,
+          "outcomeCodes": ["O1"],
+          "score": 0.8,
+          "aiLevel": null,
+          "lecturerScore": null,
+          "lecturerLevel": null
+        },
+        {
+          "code": "D",
+          "evidence": "static",
+          "weight": 1,
+          "threshold": 0.5,
+          "outcomeCodes": ["O2"],
+          "score": 0.5,
+          "aiLevel": null,
+          "lecturerScore": null,
+          "lecturerLevel": null
+        }
+      ],
+      "expected": {
+        "criteria": [{"code": "A", "effectiveScore": 0.8, "passed": true}, {"code": "D", "effectiveScore": 0.5, "passed": true}],
+        "outcomes": [
+          {"level": "assignment", "code": "O1", "attainment": 0.8, "met": true},
+          {"level": "assignment", "code": "O2", "attainment": 0.5, "met": false},
+          {"level": "assignment", "code": "O3", "attainment": null, "met": null},
+          {"level": "course", "code": "L.O.1", "attainment": 0.65, "met": true},
+          {"level": "course", "code": "L.O.2", "attainment": null, "met": null}
+        ]
+      }
+    },
+    {
+      "name": "V7",
+      "threshold": 0.6,
+      "outcomes": [{"code": "O5", "description": "Mô tả O5", "courseOutcomeCodes": []}],
+      "criteria": [
+        {
+          "code": "F",
+          "evidence": "tests",
+          "weight": 3,
+          "threshold": 0.5,
+          "outcomeCodes": ["O5"],
+          "score": 1.0,
+          "aiLevel": null,
+          "lecturerScore": null,
+          "lecturerLevel": null
+        },
+        {
+          "code": "G",
+          "evidence": "tests",
+          "weight": 2,
+          "threshold": 0.5,
+          "outcomeCodes": ["O5"],
+          "score": 0.0,
+          "aiLevel": null,
+          "lecturerScore": null,
+          "lecturerLevel": null
+        }
+      ],
+      "expected": {
+        "criteria": [{"code": "F", "effectiveScore": 1.0, "passed": true}, {"code": "G", "effectiveScore": 0.0, "passed": false}],
+        "outcomes": [{"level": "assignment", "code": "O5", "attainment": 0.6, "met": true}]
+      }
+    },
+    {
+      "name": "V8",
+      "threshold": 0.6,
+      "outcomes": [{"code": "O6", "description": "Mô tả O6", "courseOutcomeCodes": []}],
+      "criteria": [
+        {
+          "code": "R1",
+          "evidence": "review",
+          "weight": 1,
+          "threshold": 0.5,
+          "outcomeCodes": ["O6"],
+          "score": 0.6666666666666666,
+          "aiLevel": 2,
+          "lecturerScore": null,
+          "lecturerLevel": null
+        },
+        {
+          "code": "R2",
+          "evidence": "review",
+          "weight": 1,
+          "threshold": 0.5,
+          "outcomeCodes": ["O6"],
+          "score": 0.3333333333333333,
+          "aiLevel": 1,
+          "lecturerScore": null,
+          "lecturerLevel": 3
+        }
+      ],
+      "expected": {
+        "criteria": [
+          {"code": "R1", "effectiveScore": 0.6666666666666666, "passed": true},
+          {"code": "R2", "effectiveScore": 1.0, "passed": true}
+        ],
+        "outcomes": [{"level": "assignment", "code": "O6", "attainment": 0.8333333333333333, "met": true}]
+      }
+    },
+    {
+      "name": "V9",
+      "threshold": 0.6,
+      "outcomes": [{"code": "O7", "description": "Mô tả O7", "courseOutcomeCodes": []}],
+      "criteria": [
+        {
+          "code": "S",
+          "evidence": "static",
+          "weight": 1,
+          "threshold": 0.5,
+          "outcomeCodes": ["O7"],
+          "score": 0.5,
+          "aiLevel": null,
+          "lecturerScore": null,
+          "lecturerLevel": null
+        }
+      ],
+      "expected": {
+        "criteria": [{"code": "S", "effectiveScore": 0.5, "passed": true}],
+        "outcomes": [{"level": "assignment", "code": "O7", "attainment": 0.5, "met": false}]
+      }
+    },
+    {
+      "name": "V10",
+      "threshold": 0.6,
+      "outcomes": [
+        {"code": "O8", "description": "Mô tả O8", "courseOutcomeCodes": ["L.O.1"]},
+        {"code": "O9", "description": "Mô tả O9", "courseOutcomeCodes": ["L.O.1"]}
+      ],
+      "criteria": [
+        {
+          "code": "H",
+          "evidence": "tests",
+          "weight": 1,
+          "threshold": 0.5,
+          "outcomeCodes": ["O8", "O9"],
+          "score": 0.9,
+          "aiLevel": null,
+          "lecturerScore": null,
+          "lecturerLevel": null
+        },
+        {
+          "code": "K",
+          "evidence": "tests",
+          "weight": 1,
+          "threshold": 0.5,
+          "outcomeCodes": ["O9"],
+          "score": null,
+          "aiLevel": null,
+          "lecturerScore": 0.7,
+          "lecturerLevel": null
+        }
+      ],
+      "expected": {
+        "criteria": [{"code": "H", "effectiveScore": 0.9, "passed": true}, {"code": "K", "effectiveScore": 0.7, "passed": true}],
+        "outcomes": [
+          {"level": "assignment", "code": "O8", "attainment": 0.9, "met": true},
+          {"level": "assignment", "code": "O9", "attainment": 0.8, "met": true},
+          {"level": "course", "code": "L.O.1", "attainment": 0.8500000000000001, "met": true}
+        ]
+      }
+    },
+    {
+      "name": "V11",
+      "threshold": 0.6,
+      "outcomes": [{"code": "O10", "description": "Mô tả O10", "courseOutcomeCodes": []}],
+      "criteria": [
+        {
+          "code": "X",
+          "evidence": "tests",
+          "weight": 1,
+          "threshold": 0.5,
+          "outcomeCodes": ["O10"],
+          "score": 0.3,
+          "aiLevel": null,
+          "lecturerScore": null,
+          "lecturerLevel": null
+        },
+        {
+          "code": "Y",
+          "evidence": "tests",
+          "weight": 3,
+          "threshold": 0.5,
+          "outcomeCodes": ["O10"],
+          "score": 0.7,
+          "aiLevel": null,
+          "lecturerScore": null,
+          "lecturerLevel": null
+        },
+        {
+          "code": "Z",
+          "evidence": "tests",
+          "weight": 1,
+          "threshold": 0.5,
+          "outcomeCodes": ["O10"],
+          "score": 0.6,
+          "aiLevel": null,
+          "lecturerScore": null,
+          "lecturerLevel": null
+        }
+      ],
+      "expected": {
+        "criteria": [
+          {"code": "X", "effectiveScore": 0.3, "passed": false},
+          {"code": "Y", "effectiveScore": 0.7, "passed": true},
+          {"code": "Z", "effectiveScore": 0.6, "passed": true}
+        ],
+        "outcomes": [{"level": "assignment", "code": "O10", "attainment": 0.5999999999999999, "met": true}]
+      }
+    }
+  ]
+}

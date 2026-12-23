@@ -1,0 +1,22 @@
+[
+  {
+    "id": "65f0c0ffee000000000a0005",
+    "mode": "assessment",
+    "source": "student",
+    "status": "done",
+    "stage": "done",
+    "files": [{"name": "charging.cpp"}],
+    "summary": {"rulesOk": true, "compileOk": true, "testsPassed": 7, "testsTotal": 8, "memoryClean": true},
+    "errorCode": null,
+    "createdAt": "2026-12-24T08:00:00.000Z",
+    "studentLabel": "Sinh Viên Mẫu",
+    "isLatest": true,
+    "assessmentId": "65f0c0ffee000000002a0005",
+    "assessmentStatus": "draft",
+    "outcomeSummary": [
+      {"code": "CĐR1", "attainment": 0.8333333333333333, "met": true},
+      {"code": "CĐR2", "attainment": 0.875, "met": true},
+      {"code": "CĐR3", "attainment": 0.875, "met": true}
+    ]
+  }
+]

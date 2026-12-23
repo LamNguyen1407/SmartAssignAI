@@ -1,6 +1,8 @@
 import mongoose from 'mongoose';
 import { AssignmentSchema } from './assignment.schema';
 import { ChatSessionSchema } from './chatSession.schema';
+import { CourseSchema } from './course.schema';
+import { CriterionSchema } from './criterion.schema';
 import { DocumentFileSchema } from './document.schema';
 import { MessageSchema } from './message.schema';
 
@@ -9,6 +11,8 @@ const oid = () => new mongoose.Types.ObjectId();
 // validateSync không cần kết nối Mongo.
 const AssignmentM = mongoose.model('T_Assignment', AssignmentSchema);
 const DocumentM = mongoose.model('T_DocumentFile', DocumentFileSchema);
+const CourseM = mongoose.model('T_Course', CourseSchema);
+const CriterionM = mongoose.model('T_Criterion', CriterionSchema);
 const MessageM = mongoose.model('T_Message', MessageSchema);
 
 const legacyDocument = () => ({
@@ -53,6 +57,71 @@ describe('Assignment schema', () => {
   it('rejects index below 1', () => {
     const doc = new AssignmentM({ ...valid(), index: 0 });
     expect(doc.validateSync()?.errors.index).toBeDefined();
+  });
+
+  it('defaults outcomes to an empty list at revision 0, without a threshold', () => {
+    const doc = new AssignmentM(valid());
+    expect(doc.toObject()).toMatchObject({ outcomes: [], outcomesRevision: 0 });
+    expect(doc.outcomeThreshold).toBeUndefined();
+  });
+
+  it.each([-0.1, 1.5])('rejects outcomeThreshold %d', (outcomeThreshold) => {
+    const doc = new AssignmentM({ ...valid(), outcomeThreshold });
+    expect(doc.validateSync()?.errors.outcomeThreshold).toBeDefined();
+  });
+});
+
+describe('Course schema', () => {
+  it('still accepts a legacy course and defaults its outcomes', () => {
+    const doc = new CourseM({ name: 'KTLT', id: 'CO1' });
+    expect(doc.validateSync()).toBeUndefined();
+    expect(doc.toObject()).toMatchObject({ outcomes: [], outcomesRevision: 0 });
+  });
+
+  it('keeps outcomes without an _id of their own', () => {
+    const outcomes = [{ code: 'L.O.1', description: 'Mô tả' }];
+    const doc = new CourseM({ name: 'KTLT', id: 'CO1', outcomes });
+    expect(doc.toObject().outcomes).toEqual(outcomes);
+  });
+});
+
+describe('Criterion schema', () => {
+  const valid = () => ({
+    assignmentId: oid(),
+    code: 'T1',
+    title: 'Chạy đúng',
+    evidence: 'tests',
+    outcomeCodes: ['CĐR1'],
+    config: { groups: [oid().toHexString()] },
+  });
+
+  it('fills in the defaults', () => {
+    const doc = new CriterionM(valid());
+    expect(doc.validateSync()).toBeUndefined();
+    expect(doc.toObject()).toMatchObject({
+      description: '',
+      levels: [],
+      specSections: [],
+      weight: 1,
+      threshold: 0.5,
+      revision: 0,
+    });
+  });
+
+  it.each([
+    ['assignmentId', undefined],
+    ['evidence', 'manual'],
+  ])('rejects %s = %s', (field, value) => {
+    const doc = new CriterionM({ ...valid(), [field]: value });
+    expect(doc.validateSync()?.errors[field]).toBeDefined();
+  });
+
+  it('is stored in `criteria` with a unique code per assignment', () => {
+    expect(CriterionSchema.get('collection')).toBe('criteria');
+    expect(CriterionSchema.indexes()).toContainEqual([
+      { assignmentId: 1, code: 1 },
+      expect.objectContaining({ unique: true }),
+    ]);
   });
 });
 

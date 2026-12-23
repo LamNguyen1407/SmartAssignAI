@@ -1,0 +1,102 @@
+{
+  "submissionId": "65f0c0ffee000000000a0005",
+  "assignmentId": "65f0c0ffee000000000b0001",
+  "mode": "assessment",
+  "studentRef": "3f9a1c2b7d4e5f60718293a4b5c6d7e8",
+  "files": [
+    {
+      "name": "charging.cpp",
+      "storageId": "65f0c0ffee000000000c0005",
+      "sha256": "619c0392faeb28b50d2f2054b34c6e3621596a50adae9e451e3514f96643c5f4",
+      "size": 4210
+    }
+  ],
+  "starter": {"storageId": "65f0c0ffee000000000d0001", "filename": "initial.zip"},
+  "compileCommand": "g++ -std=c++17 -Wall -Wextra -O2 -o charging main.cpp charging.cpp",
+  "submitFiles": ["charging.cpp"],
+  "rules": {
+    "allowedIncludes": ["<iostream>", "<fstream>", "<string>", "<cmath>", "<iomanip>", "\"charging.h\""],
+    "bannedPatterns": ["rule:no_main", "rule:no_output"]
+  },
+  "testGroups": [
+    {
+      "groupId": "65f0c0ffee000000000e0001",
+      "name": "public-io",
+      "visibility": "public",
+      "kind": "io",
+      "compileCommand": "g++ -std=c++17 -Wall -Wextra -O2 -o charging main.cpp charging.cpp",
+      "compare": "trim",
+      "storageId": "65f0c0ffee000000000f0001"
+    },
+    {
+      "groupId": "65f0c0ffee000000000e0002",
+      "name": "hidden-io",
+      "visibility": "hidden",
+      "kind": "io",
+      "compileCommand": "g++ -std=c++17 -Wall -Wextra -O2 -o charging main.cpp charging.cpp",
+      "compare": "trim",
+      "storageId": "65f0c0ffee000000000f0002"
+    }
+  ],
+  "llmReviewAllowed": true,
+  "criteria": [
+    {
+      "code": "R1",
+      "title": "Phân rã hàm",
+      "description": "Mỗi hàm làm một việc rõ ràng, tham số truyền đúng cách.",
+      "evidence": "review",
+      "levels": [
+        "Không tách hàm hoặc tách sai nhiệm vụ",
+        "Có tách hàm nhưng còn hàm dài làm nhiều việc",
+        "Tách hàm hợp lý, còn vài chỗ lặp hoặc truyền tham số chưa hợp lý",
+        "Mỗi hàm một việc, không lặp, truyền tham số đúng"
+      ],
+      "outcomeCodes": ["CĐR1"],
+      "config": {},
+      "weight": 1,
+      "threshold": 0.5
+    },
+    {
+      "code": "S1",
+      "title": "Không lỗi phân tích tĩnh, hàm không quá phức tạp",
+      "description": "",
+      "evidence": "static",
+      "levels": [],
+      "outcomeCodes": ["CĐR1"],
+      "config": {"rules": [{"kind": "cppcheck_no_errors"}, {"kind": "max_cyclomatic", "max": 10}]},
+      "weight": 1,
+      "threshold": 0.5
+    },
+    {
+      "code": "T1",
+      "title": "Chương trình chạy đúng các test",
+      "description": "",
+      "evidence": "tests",
+      "levels": [],
+      "outcomeCodes": ["CĐR2", "CĐR3"],
+      "config": {"groups": ["65f0c0ffee000000000e0001", "65f0c0ffee000000000e0002"]},
+      "weight": 2,
+      "threshold": 0.5
+    }
+  ],
+  "outcomes": [
+    {
+      "code": "CĐR1",
+      "description": "Phân rã một bài toán thành các hàm có nhiệm vụ rõ ràng; truyền tham số theo giá trị, theo tham chiếu và truyền mảng đúng cách.",
+      "courseOutcomeCodes": ["L.O.1"]
+    },
+    {
+      "code": "CĐR2",
+      "description": "Dùng mảng một chiều và chuỗi ký tự để lưu trữ, tìm kiếm và biến đổi dữ liệu.",
+      "courseOutcomeCodes": ["L.O.2"]
+    },
+    {
+      "code": "CĐR3",
+      "description": "Đọc dữ liệu từ tệp văn bản, kiểm tra tính hợp lệ của dữ liệu đầu vào và xử lý đúng các trường hợp biên.",
+      "courseOutcomeCodes": ["L.O.3"]
+    }
+  ],
+  "outcomeThreshold": 0.6,
+  "policy": {"protectedIdentifiers": ["normalizePlate", "calculateFee", "readSessions"], "maxCodeLines": 10},
+  "redactedLines": {"charging.cpp": [1, 2]}
+}

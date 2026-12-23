@@ -1,6 +1,6 @@
 import { HttpException } from '@nestjs/common';
 
-// Mã lỗi nghiệp vụ của hợp đồng K8 (chỉ mục M1), K13 (chỉ mục M2) và C10 (M4). Frontend đọc `code`.
+// Mã lỗi nghiệp vụ của hợp đồng K8 (chỉ mục M1), K13 (chỉ mục M2), C10 (M4) và H6 (M5). Frontend đọc `code`.
 export const ERROR_CODES = {
   assignment_exists: 409,
   spec_not_confirmed: 409,
@@ -32,6 +32,33 @@ export const ERROR_CODES = {
   self_check_not_configured: 409,
   starter_upload_conflict: 409,
   self_check_quota_exceeded: 429,
+  // H6 (M5)
+  duplicate_code: 400,
+  unknown_course_outcome: 400,
+  unknown_outcome: 400,
+  unknown_test_group: 400,
+  invalid_levels: 400,
+  invalid_config: 400,
+  too_many_criteria: 400,
+  unknown_criterion: 400,
+  unknown_suggestion: 400,
+  invalid_score: 400,
+  level_not_allowed: 400,
+  zip_limits_exceeded: 400,
+  no_student_folders: 400,
+  outcome_in_use: 409,
+  edit_conflict: 409,
+  criterion_exists: 409,
+  test_group_in_use: 409,
+  assessment_not_ready: 409,
+  assessment_in_progress: 409,
+  assessment_limit_reached: 409,
+  assessment_released: 409,
+  assessment_not_released: 409,
+  assessment_conflict: 409,
+  assessment_not_reviewed: 409,
+  bulk_not_releasable: 409,
+  file_too_large: 413,
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;
