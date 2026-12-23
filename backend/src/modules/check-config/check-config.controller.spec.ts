@@ -22,6 +22,7 @@ describe('Check config (HTTP)', () => {
   const courseA = newId();
   const lecturerA = { userId: newId(), role: Role.LECTURE };
   const lecturerB = { userId: newId(), role: Role.LECTURE };
+  const admin = { userId: newId(), role: Role.ADMIN };
   const student = { userId: newId(), role: Role.USER };
 
   const seed = (extra: object = {}) =>
@@ -109,6 +110,11 @@ describe('Check config (HTTP)', () => {
       expect(res.body).toEqual({ ...contract, starter: null });
       expect(ctx.assignmentModel.docs[0]).toMatchObject(body());
       expect((await get()).body).toEqual(res.body);
+    });
+
+    it('lets an admin change the config', async () => {
+      const res = await put(body(), admin).expect(200);
+      expect(res.body.ready).toBe(true);
     });
 
     it('is not ready without a compile command or without submit files', async () => {
