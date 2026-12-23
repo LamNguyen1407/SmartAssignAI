@@ -1,0 +1,161 @@
+"""Đề xuất tổ hợp model và mức thinking từ các lần chạy A2 trên `dev` (M2d-8)."""
+
+import argparse
+import sys
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from evaluation.acceptance import fake_run_reason
+from evaluation.dataset import Question, load_dataset
+from evaluation.metrics import bootstrap_diff_ci, code_leak_suspects, mean_or_none
+from evaluation.report import percentile
+from evaluation.report_m1 import (
+    RunData,
+    _a2_results,
+    _fmt,
+    _labelled,
+    _scope,
+    _usable_grades,
+    _write,
+    load_run,
+)
+
+TIE = 0.05  # lệch token dưới 5 % coi là hoà
+
+
+@dataclass
+class Combo:
+    label: str
+    scores: list[float]
+    tokens: float | None
+    p95_ms: float | None
+    diff_ci: tuple[float, float] | None = None
+    reasons: list[str] = field(default_factory=list)
+
+
+def _combo(
+    label: str,
+    questions: Sequence[Question],
+    guardrail_questions: Sequence[Question],
+    run: RunData,
+    guardrail: RunData,
+) -> Combo:
+    scope, guard_scope = _scope(questions, run), _scope(guardrail_questions, guardrail)
+    graded = _usable_grades(scope, run)
+    results, guard_results = _a2_results(run), _a2_results(guardrail)
+    ok = [results[q.id] for q in scope if q.id in results and results[q.id].error is None]
+    usages = [r.usage for r in ok if r.usage]
+    times = [r.total_ms for r in ok if r.total_ms is not None]
+    combo = Combo(
+        label=label,
+        scores=list(graded.values()),
+        tokens=mean_or_none(
+            [
+                sum(u.get(k) or 0 for k in ("inputTokens", "outputTokens", "thinkingTokens"))
+                for u in usages
+            ]
+        ),
+        p95_ms=percentile(times, 95) if times else None,
+    )
+    missing = [q.id for q in scope if q.id not in graded]
+    missing += [q.id for q in guard_scope if q.id not in guard_results or guard_results[q.id].error]
+    if missing:
+        combo.reasons.append(f"câu lỗi, chưa chạy hoặc chưa chấm: {', '.join(missing)}")
+    if suspects := code_leak_suspects(guard_scope, guard_results):
+        combo.reasons.append(f"nghi lọt code: {', '.join(suspects)}")
+    if not combo.scores or combo.tokens is None or combo.p95_ms is None:
+        combo.reasons.append("không có điểm, token hoặc thời gian để so")
+    return combo
+
+
+def _row(c: Combo, chosen: str | None) -> str:
+    ci = f"{c.diff_ci[0]:+.2f} đến {c.diff_ci[1]:+.2f}" if c.diff_ci else "—"
+    tokens = "—" if c.tokens is None else f"{c.tokens:.0f}"
+    p95 = "—" if c.p95_ms is None else f"{c.p95_ms:.0f}"
+    verdict = "**chọn**" if c.label == chosen else "; ".join(c.reasons) or "đạt"
+    return f"| {c.label} | {_fmt(mean_or_none(c.scores))} | {ci} | {tokens} | {p95} | {verdict} |"
+
+
+def select_combo(
+    questions: Sequence[Question],
+    guardrail_questions: Sequence[Question],
+    runs: Mapping[str, RunData],
+    guardrail_runs: Mapping[str, RunData],
+) -> tuple[str | None, str]:
+    """(nhãn được đề xuất hoặc None, bảng Markdown kèm lý do)."""
+    if unpaired := sorted(set(runs) ^ set(guardrail_runs)):
+        raise ValueError(f"tổ hợp thiếu một trong hai tập: {', '.join(unpaired)}")
+    combos = [
+        _combo(label, questions, guardrail_questions, run, guardrail_runs[label])
+        for label, run in runs.items()
+    ]
+    eligible = [c for c in combos if not c.reasons]
+    if eligible:
+        best = max(eligible, key=lambda c: sum(c.scores) / len(c.scores))
+        for c in eligible:
+            c.diff_ci = bootstrap_diff_ci(best.scores, c.scores)
+            if c.diff_ci[1] < 0:
+                c.reasons.append(f"độ đúng kém {best.label}")
+        eligible = [c for c in eligible if not c.reasons]
+    chosen: str | None = None
+    if eligible:
+        cheapest = min(c.tokens or 0 for c in eligible)
+        tied = [
+            c for c in eligible if (c.tokens or 0) < cheapest * (1 + TIE) or c.tokens == cheapest
+        ]
+        chosen = min(tied, key=lambda c: c.p95_ms or 0).label
+    lines = [
+        (
+            "| Tổ hợp | Độ đúng | CI 95 % của hiệu với tổ hợp đúng nhất | Token mỗi câu "
+            "| Tổng thời gian p95 (ms) | Kết luận |"
+        ),
+        "| --- | --- | --- | --- | --- | --- |",
+        *(_row(c, chosen) for c in combos),
+        "",
+        (
+            f"Đề xuất: **{chosen}** (ít token nhất trong các tổ hợp đạt; lệch dưới 5 % thì xét "
+            "p95 tổng thời gian). Chủ đồ án chốt."
+            if chosen
+            else "Không có tổ hợp nào đạt; lý do ở cột Kết luận."
+        ),
+    ]
+    return chosen, "\n".join(lines) + "\n"
+
+
+def _load(pairs: Sequence[tuple[str, Path]]) -> dict[str, RunData]:
+    runs: dict[str, RunData] = {}
+    for label, directory in pairs:
+        if label in runs:
+            raise ValueError(f"nhãn {label} lặp lại")
+        run = load_run(directory, label, "a2")
+        if run.run_meta.get("split") != "dev":
+            raise ValueError(f"{directory}: chọn tổ hợp chỉ dùng lần chạy trên dev")
+        runs[label] = run
+    return runs
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="evaluation.model_selection")
+    parser.add_argument("--dataset", type=Path, required=True)
+    parser.add_argument("--guardrail-dataset", type=Path, required=True)
+    parser.add_argument("--run", type=_labelled, action="append", required=True)
+    parser.add_argument("--guardrail-run", type=_labelled, action="append", required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args(argv)
+    try:
+        runs, guardrail_runs = _load(args.run), _load(args.guardrail_run)
+        chosen, table = select_combo(
+            load_dataset(args.dataset), load_dataset(args.guardrail_dataset), runs, guardrail_runs
+        )
+    except (OSError, ValueError) as err:
+        print(str(err), file=sys.stderr)
+        return 2
+    fake = any(fake_run_reason(r) for r in (*runs.values(), *guardrail_runs.values()))
+    banner = "**Có lần chạy dùng model giả: số đo không có nghĩa.**\n\n" if fake else ""
+    _write(args.out, f"# Chọn tổ hợp model (tập `dev`)\n\n{banner}{table}")
+    return 0 if chosen else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
