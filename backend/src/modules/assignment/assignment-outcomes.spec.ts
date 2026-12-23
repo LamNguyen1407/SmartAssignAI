@@ -202,6 +202,31 @@ describe('Assignment outcomes (HTTP)', () => {
     });
   });
 
+  it.each<[string, object[]]>([
+    ['drops an outcome a criterion uses', [O1]],
+    [
+      'links to an unknown course outcome',
+      [O1, { ...O2, courseOutcomeCodes: ['L.O.9'] }],
+    ],
+  ])(
+    'answers edit_conflict to an old revision that %s',
+    async (_, outcomes) => {
+      await put({ outcomes: [O1], revision: 0 }).expect(200);
+      await put({ outcomes: [O1, O2], revision: 1 }).expect(200);
+      criterionModel.docs.push({
+        _id: newId(),
+        assignmentId: assignA,
+        outcomeCodes: ['CĐR2'],
+      });
+      const res = await put({ outcomes, revision: 1 }).expect(409);
+      expect(res.body.code).toBe('edit_conflict');
+      expect((await get()).body).toMatchObject({
+        outcomes: [O1, O2],
+        revision: 2,
+      });
+    },
+  );
+
   it.each<[string, object[], string]>([
     [
       'an unknown course outcome',

@@ -146,6 +146,8 @@ export class CriterionService {
       user,
       criterionId,
     );
+    // So trước mọi kiểm tra tham chiếu: người gửi bản cũ phải nhận edit_conflict (D52).
+    if (dto.revision !== (criterion.revision ?? 0)) throw editConflict();
     await this.assertValid(assignment, {
       evidence: dto.evidence ?? criterion.evidence,
       levels: dto.levels ?? criterion.levels,
@@ -163,10 +165,7 @@ export class CriterionService {
     if (!(await this.criterionModel.exists({ _id: criterion._id }).exec())) {
       throw new NotFoundException('Criterion not found');
     }
-    throw apiError(
-      'edit_conflict',
-      'Tiêu chí vừa được người khác sửa, hãy tải lại',
-    );
+    throw editConflict();
   }
 
   async remove(user: AuthUser, criterionId: string): Promise<void> {
@@ -216,6 +215,9 @@ export class CriterionService {
     }
   }
 }
+
+const editConflict = () =>
+  apiError('edit_conflict', 'Tiêu chí vừa được người khác sửa, hãy tải lại');
 
 function sentFields(dto: CreateCriterionDto | UpdateCriterionDto) {
   return Object.fromEntries(

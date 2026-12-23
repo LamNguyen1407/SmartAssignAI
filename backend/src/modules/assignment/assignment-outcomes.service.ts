@@ -53,6 +53,10 @@ export class AssignmentOutcomesService {
     assignment: AssignmentDocument,
     dto: PutAssignmentOutcomesDto,
   ): Promise<AssignmentOutcomesView> {
+    // So trước mọi kiểm tra tham chiếu: người gửi bản cũ phải nhận edit_conflict (D52).
+    if (dto.revision !== (assignment.outcomesRevision ?? 0)) {
+      throw editConflict();
+    }
     const outcomes = dto.outcomes.map(copyOutcome);
     const kept = new Set(outcomes.map((outcome) => outcome.code));
     if (kept.size !== outcomes.length) {
@@ -79,10 +83,7 @@ export class AssignmentOutcomesService {
       )
       .exec();
     if (!updated) {
-      throw apiError(
-        'edit_conflict',
-        'Chuẩn đầu ra của đề vừa được người khác sửa, hãy tải lại',
-      );
+      throw editConflict();
     }
     return this.get(updated);
   }
@@ -134,6 +135,12 @@ export class AssignmentOutcomesService {
     );
   }
 }
+
+const editConflict = () =>
+  apiError(
+    'edit_conflict',
+    'Chuẩn đầu ra của đề vừa được người khác sửa, hãy tải lại',
+  );
 
 const copyOutcome = (outcome: AssignmentOutcome): AssignmentOutcome => ({
   code: outcome.code,

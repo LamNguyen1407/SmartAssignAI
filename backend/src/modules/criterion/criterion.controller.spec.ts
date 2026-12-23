@@ -307,6 +307,30 @@ describeMongo('Criteria (HTTP)', (uri) => {
       expect((await list()).body).toEqual([winner]);
     });
 
+    it('answers edit_conflict, not unknown_outcome, to an old revision', async () => {
+      const { id } = await created(testsInput());
+      const { body: current } = await patch(id, {
+        weight: 3,
+        revision: 0,
+      }).expect(200);
+      const res = await patch(id, {
+        outcomeCodes: ['CĐR1', 'CĐR9'],
+        revision: 0,
+      }).expect(409);
+      expect(res.body.code).toBe('edit_conflict');
+      expect((await list()).body).toEqual([current]);
+    });
+
+    it('matches outcome codes sent in NFD', async () => {
+      const code = 'MụcTiêu'.normalize('NFC');
+      const { id } = await created(testsInput());
+      const res = await patch(id, {
+        outcomeCodes: [code.normalize('NFD')],
+        revision: 0,
+      }).expect(200);
+      expect(res.body.outcomeCodes).toEqual([code]);
+    });
+
     it('checks the shape after merging the change', async () => {
       const { id } = await created(testsInput());
       const kind = await patch(id, { evidence: 'review', revision: 0 });
@@ -359,6 +383,38 @@ describeMongo('Criteria (HTTP)', (uri) => {
       const before = await created(testsInput());
       await patch(before.id, body).expect(400);
       expect((await list()).body).toEqual([before]);
+    });
+  });
+
+  it('accepts one of two parallel outcome writes on an assignment stored before M5', async () => {
+    const raw = connection.model(Assignment.name).collection;
+    const { insertedId } = await raw.insertOne({
+      courseId: newId(),
+      semester: 'HK251',
+      index: 1,
+      title: 'Bài cũ',
+      status: 'open',
+      lecturerIds: [lecturer.userId],
+    });
+    const answers = await Promise.all(
+      ['CĐR1', 'CĐR2'].map((code) =>
+        http()
+          .put(`/assignments/${insertedId}/outcomes`)
+          .set('Cookie', authCookie(lecturer))
+          .send({
+            outcomes: [{ code, description: 'x', courseOutcomeCodes: [] }],
+            revision: 0,
+          }),
+      ),
+    );
+    expect(answers.map((res) => res.status).sort()).toEqual([200, 409]);
+    const winner = answers.find((res) => res.status === 200).body;
+    const loser = answers.find((res) => res.status === 409).body;
+    expect(loser.code).toBe('edit_conflict');
+    expect(winner).toMatchObject({ outcomeThreshold: 0.6, revision: 1 });
+    expect(await raw.findOne({ _id: insertedId })).toMatchObject({
+      outcomes: winner.outcomes,
+      outcomesRevision: 1,
     });
   });
 

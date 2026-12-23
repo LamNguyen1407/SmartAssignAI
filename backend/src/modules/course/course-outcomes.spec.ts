@@ -202,6 +202,37 @@ describe('PUT /course/:id/outcomes', () => {
     expect(courseModel.docs[0].outcomes).toEqual([L1]);
   });
 
+  it('answers edit_conflict, not outcome_in_use, to an old revision', async () => {
+    await put({ outcomes: [L1], revision: 0 }).expect(200);
+    await put({ outcomes: [L1, L2], revision: 1 }).expect(200);
+    assignmentModel.docs[0].outcomes = [
+      { code: 'CĐR1', description: 'x', courseOutcomeCodes: ['L.O.2'] },
+    ];
+    const res = await put({ outcomes: [L1], revision: 1 }).expect(409);
+    expect(res.body.code).toBe('edit_conflict');
+    expect(courseModel.docs[0]).toMatchObject({
+      outcomes: [L1, L2],
+      outcomesRevision: 2,
+    });
+  });
+
+  it('answers edit_conflict when another write lands after the course was read', async () => {
+    const write = courseModel.findOneAndUpdate;
+    courseModel.findOneAndUpdate = (...args: unknown[]) => {
+      Object.assign(courseModel.docs[0], {
+        outcomes: [L2],
+        outcomesRevision: 1,
+      });
+      return write.apply(courseModel, args);
+    };
+    const res = await put({ outcomes: [L1], revision: 0 }).expect(409);
+    expect(res.body.code).toBe('edit_conflict');
+    expect(courseModel.docs[0]).toMatchObject({
+      outcomes: [L2],
+      outcomesRevision: 1,
+    });
+  });
+
   it('does not let the other course routes write outcomes', async () => {
     await request(app.getHttpServer())
       .patch(`/course/${courseId}`)

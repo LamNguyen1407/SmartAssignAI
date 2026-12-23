@@ -26,6 +26,12 @@ export interface CourseOutcomesView {
   outcomesRevision: number;
 }
 
+const editConflict = () =>
+  apiError(
+    'edit_conflict',
+    'Chuẩn đầu ra của môn vừa được người khác sửa, hãy tải lại',
+  );
+
 @Injectable()
 export class CourseOutcomesService {
   constructor(
@@ -54,6 +60,10 @@ export class CourseOutcomesService {
       throw new ForbiddenException();
     }
 
+    // So trước mọi kiểm tra tham chiếu: người gửi bản cũ phải nhận edit_conflict (D52).
+    if (dto.revision !== (course.outcomesRevision ?? 0)) {
+      throw editConflict();
+    }
     const outcomes = dto.outcomes.map(({ code, description }) => ({
       code,
       description,
@@ -75,10 +85,7 @@ export class CourseOutcomesService {
       )
       .exec();
     if (!updated) {
-      throw apiError(
-        'edit_conflict',
-        'Chuẩn đầu ra của môn vừa được người khác sửa, hãy tải lại',
-      );
+      throw editConflict();
     }
     return {
       id: String(updated._id),
