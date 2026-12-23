@@ -1,16 +1,20 @@
 import io
+import json
 import logging
 import tarfile
 from collections.abc import Iterator
+from pathlib import Path
 
+import docker
 import pytest
 from docker.errors import APIError, DockerException, ImageNotFound
-from fake_docker import FakeDockerClient, Outcome
+from fake_docker import FakeDockerClient, Outcome, log_frame
 from requests import Response
+from requests.exceptions import ChunkedEncodingError, ReadTimeout
 from requests.exceptions import ConnectionError as RequestsConnectionError
-from requests.exceptions import ReadTimeout
 
 from runner.docker_sandbox import (
+    BASE_ENV,
     DEFAULT_SANDBOX_IMAGE,
     LABEL_RUNNER,
     LABEL_SANDBOX,
@@ -75,7 +79,7 @@ def test_run_container_has_every_lock() -> None:
     ulimits = {limit.name: (limit.soft, limit.hard) for limit in options["ulimits"]}
     assert ulimits == {"fsize": (OUTPUT_BYTES + 1, OUTPUT_BYTES + 1), "core": (0, 0)}
     assert options["log_config"].type == "json-file"
-    assert options["log_config"].config == {"max-size": "160m", "max-file": "1"}
+    assert options["log_config"].config == {"max-size": "10m", "max-file": "1"}
     assert options["tmpfs"] == {"/tmp": "rw,nosuid,nodev,noexec,size=64m,mode=1777"}
     [volume] = client.volumes.created
     assert options["volumes"] == {volume.name: {"bind": "/work", "mode": "ro"}}
@@ -90,6 +94,15 @@ def test_run_container_has_every_lock() -> None:
         "/work/b0/a", "x y",
     ]  # fmt: skip
     assert client.wait_timeouts == [11]
+
+
+@pytest.mark.parametrize(
+    ("output_bytes", "size"), [(1, "1m"), (65_536, "10m"), (1_048_576, "160m"), (2_097_152, "320m")]
+)
+def test_log_cap_follows_the_output_limit(output_bytes: int, size: str) -> None:
+    client = FakeDockerClient()
+    run_once(client, limits=limits(output_bytes=output_bytes))
+    assert client.containers.runs[0].options["log_config"].config["max-size"] == size
 
 
 def test_stdin_defaults_to_dev_null() -> None:
@@ -281,7 +294,8 @@ def test_from_env_failure_names_docker_host(monkeypatch: pytest.MonkeyPatch) -> 
         (Outcome(exit_code=124, duration_s=0.05), set()),
         (Outcome(exit_code=120), set()),
         (Outcome(exit_code=137, duration_s=1.5), {"timed_out"}),
-        (Outcome(exit_code=137, duration_s=0.05), {"oom_killed"}),
+        (Outcome(exit_code=137, duration_s=0.05), set()),  # tự SIGKILL
+        (Outcome(exit_code=137, duration_s=0.05, oom_killed=True), {"oom_killed"}),
         (Outcome(exit_code=137, duration_s=1.5, oom_killed=True), {"oom_killed"}),
         (Outcome(exit_code=0, oom_killed=True), {"oom_killed"}),
         (Outcome(exit_code=153), {"output_truncated"}),
@@ -310,3 +324,75 @@ def test_missing_image_names_the_pull_command() -> None:
     client = FakeDockerClient(errors={"images.get": ImageNotFound("x")})
     with pytest.raises(SandboxImageMissing, match=f"docker pull {DEFAULT_SANDBOX_IMAGE}"):
         make(client).ping()
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        Outcome(stdout=[b"part"], log_error=ChunkedEncodingError("x")),
+        Outcome(stdout=[b"part"], log_error=RequestsConnectionError("read timed out")),
+        Outcome(stdout=[b"part"], log_tail=log_frame(b"whole")[:-1]),
+        Outcome(stdout=[b"part"], log_tail=b"\x01\x00"),
+        Outcome(stdout=[b"part"], log_tail=log_frame(b"Error grabbing logs: x", stream=3)),
+    ],
+    ids=["cut", "stalled", "half-frame", "half-header", "daemon-error"],
+)
+def test_broken_log_read_is_never_the_full_output(outcome: Outcome) -> None:
+    client = FakeDockerClient(outcome)
+    with pytest.raises(SandboxUnavailable):
+        run_once(client)
+    assert client.containers.items == [] and client.volumes.items == []
+
+
+def test_log_frames_split_anywhere_are_joined(monkeypatch: pytest.MonkeyPatch) -> None:
+    raw = log_frame(b"hello ") + log_frame(b"") + log_frame(b"world")
+    client = FakeDockerClient(Outcome(stdout=[]))
+    monkeypatch.setattr(
+        "fake_docker.FakeLogResponse.iter_content",
+        lambda self, size: (raw[i : i + 1] for i in range(len(raw))),
+    )
+    assert run_once(client).stdout == b"hello world"
+
+
+def test_slow_log_read_has_a_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = FakeDockerClient()
+
+    def drip() -> Iterator[bytes]:
+        for _ in range(1000):
+            client.now += 1
+            yield b"x"
+
+    client.outcomes = [Outcome(stdout=drip())]
+    monkeypatch.setattr("runner.docker_sandbox.monotonic", client.monotonic)
+    with pytest.raises(SandboxUnavailable):
+        run_once(client)
+    assert client.now < 200
+
+
+def test_client_proxy_config_never_reaches_a_container(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """docker-py thật, không cần daemon: chặn ngay trước khi gửi cấu hình container."""
+    proxy = "http://user:fake-password@proxy.invalid:3128"
+    config = {"proxies": {"default": {"httpProxy": proxy, "noProxy": "x"}}}
+    (tmp_path / "config.json").write_text(json.dumps(config))
+    monkeypatch.setenv("DOCKER_CONFIG", str(tmp_path))
+    client = docker.DockerClient(base_url="unix:///nonexistent", version="1.44")
+    sent: list[dict] = []
+
+    class Sent(Exception):
+        pass
+
+    def capture(config: dict, *args: object, **kwargs: object) -> None:
+        sent.append(config)
+        raise Sent
+
+    monkeypatch.setattr(client.api, "create_container_from_config", capture)
+    sandbox = DockerSandbox(client, image=DEFAULT_SANDBOX_IMAGE, runner_id="me")
+    with pytest.raises(Sent):
+        sandbox._stage("v", FILES)
+    with pytest.raises(Sent):
+        sandbox.run_container("v", a_run())
+    stager, run = sent
+    assert not stager["Env"]
+    assert sorted(run["Env"]) == sorted(f"{key}={value}" for key, value in BASE_ENV.items())

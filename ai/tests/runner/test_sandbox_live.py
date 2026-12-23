@@ -1,15 +1,19 @@
 """Ghim từng ràng buộc sandbox của spec mục 12.3 trên Docker thật; số trong ngoặc là số ràng buộc."""
 
+import json
+import time
 import tracemalloc
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from docker_proxy import broken_log_proxy
 
 from cpp.compile_command import SANITIZER_FLAGS
-from runner.docker_sandbox import DockerSandbox
+from runner.docker_sandbox import BASE_ENV, LABEL_RUNNER, DockerSandbox
 from runner.pipeline import SANITIZER_ENV
-from runner.sandbox import SandboxLimits, SandboxResult, SandboxRun, Workspace
+from runner.sandbox import SandboxLimits, SandboxResult, SandboxRun, SandboxUnavailable, Workspace
 from runner.sanitizer import leak_check_failed, parse_sanitizer_findings
 
 pytestmark = pytest.mark.sandbox
@@ -125,6 +129,12 @@ def test_memory_limited(live_sandbox: DockerSandbox) -> None:  # (7)
     assert result.oom_killed is True and result.timed_out is False
 
 
+def test_self_kill_is_not_out_of_memory(live_sandbox: DockerSandbox) -> None:  # S0-6
+    result = run_tool(live_sandbox, "sh", "-c", "kill -KILL $$")
+    assert result.exit_code == 137
+    assert result.oom_killed is False and result.timed_out is False
+
+
 def test_pids_limited(live_sandbox: DockerSandbox) -> None:  # (8)
     result = run_program(live_sandbox, "fork.cpp")
     assert result.exit_code == 0, result
@@ -135,6 +145,14 @@ def test_output_limited(live_sandbox: DockerSandbox) -> None:  # (9)
     result = run_program(live_sandbox, "flood.cpp")
     assert result.output_truncated is True
     assert len(result.stdout) == RUN.output_bytes
+    # 153 = SIGXFSZ: chỉ `ulimit fsize` mới giết; thiếu nó thì chương trình thoát 0 khi /tmp đầy
+    assert result.exit_code == 153
+
+
+def test_file_size_limited(live_sandbox: DockerSandbox) -> None:  # (9), S0-5
+    script = "head -c 3000000 /dev/zero > /tmp/x; echo $?; wc -c < /tmp/x"
+    result = run_tool(live_sandbox, "sh", "-c", script)
+    assert result.stdout.split() == [b"153", str(RUN.file_size_bytes).encode()]
 
 
 def test_procfd_flood_limited(live_sandbox: DockerSandbox) -> None:  # (9b)
@@ -150,6 +168,14 @@ def test_procfd_flood_limited(live_sandbox: DockerSandbox) -> None:  # (9b)
     if written:
         assert result.output_truncated is True
     assert peak < 8 * RUN.output_bytes
+
+
+def test_docker_log_is_capped(live_sandbox: DockerSandbox) -> None:  # (9b), S0-8
+    limits = replace(RUN, wall_s=5, output_bytes=65_536)  # trần log theo đó là 10 MiB
+    result = run_program(live_sandbox, "procfd.cpp", limits=limits)
+    assert int(result.stderr) > 3 * 10 * 1_048_576
+    # log đã xoay vòng nên phần ghi đầu tiên không còn; thiếu trần thì nó nằm ngay đầu stdout
+    assert b"FIRST" not in result.stdout
 
 
 def test_empty_lines_survive_the_log_cap(live_sandbox: DockerSandbox) -> None:  # S0-8
@@ -245,3 +271,40 @@ def test_undefined_behavior_detected(live_sandbox: DockerSandbox) -> None:
             "signed integer overflow: 2147483647 + 1 cannot be represented in type 'int'",
         )
     ]
+
+
+def test_environment_is_the_allow_list(
+    live_sandbox: DockerSandbox, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Cấu hình proxy của client Docker và môi trường của `runner` không vào container (D13)."""
+    config = {"proxies": {"default": {"httpProxy": "http://user:fake-password@proxy.invalid:1"}}}
+    (tmp_path / "config.json").write_text(json.dumps(config))
+    monkeypatch.setenv("DOCKER_CONFIG", str(tmp_path))
+    monkeypatch.setenv("MONGODB_URI", "mongodb://fake-secret")
+    sandbox = DockerSandbox.from_env(
+        image=live_sandbox.image, runner_id=live_sandbox._labels[LABEL_RUNNER]
+    )
+    result = run_tool(sandbox, "env")
+    names = {line.split("=", 1)[0] for line in result.stdout.decode().splitlines()}
+    image = sandbox._client.images.get(sandbox.image).attrs["Config"]["Env"]
+    from_image = {entry.split("=", 1)[0] for entry in image}
+    from_shell = {"HOSTNAME", "PWD", "OLDPWD", "SHLVL", "_"}
+    assert names - from_image - from_shell == BASE_ENV.keys() - from_image
+    assert b"fake-" not in result.stdout
+
+
+@pytest.mark.parametrize("mode", ["cut", "stall"])
+def test_broken_log_read_is_unavailable(
+    live_sandbox: DockerSandbox, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    monkeypatch.setattr("runner.docker_sandbox._LOG_STALL_S", 1, raising=False)
+    with broken_log_proxy(mode) as docker_host:
+        monkeypatch.setenv("DOCKER_HOST", docker_host)
+        sandbox = DockerSandbox.from_env(
+            image=live_sandbox.image, runner_id=live_sandbox._labels[LABEL_RUNNER]
+        )
+        started = time.monotonic()
+        with pytest.raises(SandboxUnavailable):
+            run_tool(sandbox, "seq", "20000")
+        assert time.monotonic() - started < 10
+    # container và volume đã được dọn: fixture `live_sandbox` kiểm lúc kết thúc

@@ -1,4 +1,4 @@
-// Bỏ qua wrapper: ghi tới 100 MiB thẳng vào stdout của container, báo số byte ghi được ra stderr.
+// Bỏ qua wrapper: ghi chữ FIRST rồi tới 100 MiB thẳng vào stdout của container, báo số byte ghi được ra stderr.
 // Tiến trình cha là `timeout`, stdout của nó là file có `ulimit fsize`: bỏ qua SIGXFSZ để đi tiếp.
 #include <csignal>
 #include <cstdio>
@@ -14,6 +14,7 @@ int main() {
     for (const std::string& path : targets) {
         int fd = open(path.c_str(), O_WRONLY);
         if (fd < 0) continue;
+        if (written == 0) written += write(fd, "FIRST", 5);
         for (int i = 0; i < 800; i++) {
             ssize_t n = write(fd, block, sizeof block);
             if (n <= 0) break;

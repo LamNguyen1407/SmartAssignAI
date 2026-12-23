@@ -3,9 +3,9 @@
 Đồng bộ (docker-py chặn luồng gọi). Chỉ tạo và xoá container, volume mang nhãn của chính `runner`.
 """
 
-import contextlib
 import io
 import logging
+import math
 import tarfile
 import uuid
 from collections.abc import Iterator, Mapping
@@ -58,9 +58,22 @@ _EXIT_KILLED = 137
 # 128 + SIGXFSZ: ghi file vượt `ulimit fsize`.
 _EXIT_FILE_SIZE = 153
 
-# Output hợp lệ xấu nhất (hai luồng toàn dòng rỗng) chiếm khoảng 142 MiB log JSON; phần này còn
-# chặn chương trình ghi thẳng vào `/proc/1/fd/1`.
-_LOG_CONFIG = {"max-size": "160m", "max-file": "1"}
+# Trần log Docker theo trần output: output hợp lệ xấu nhất (hai luồng toàn dòng rỗng, 71 byte JSON
+# mỗi dòng) chiếm khoảng 142 byte log cho mỗi byte. Trần này chặn chương trình ghi thẳng vào
+# `/proc/1/fd/1`.
+_LOG_BYTES_PER_OUTPUT_BYTE = 160
+_MIB = 1_048_576
+
+# Đọc log: im lặng tối đa bao lâu, và cả hai luồng tối đa bao lâu (đo được khoảng 5 s cho output
+# xấu nhất 1 MiB mỗi luồng).
+_LOG_STALL_S = 10
+_LOG_TOTAL_S = 30
+# Khung log: loại luồng, ba byte 0, độ dài 4 byte big-endian
+# (https://docs.docker.com/reference/api/engine/version/v1.47/#tag/Container/operation/ContainerAttach);
+# loại 3 (`Systemerr` trong `stdcopy` của moby) là lỗi của chính daemon (chưa kiểm chứng trên Docker
+# thật).
+_FRAME_HEADER_BYTES = 8
+_FRAME_DAEMON_ERROR = 3
 
 # docker-py chỉ đổi lỗi mã HTTP; lỗi kết nối tới daemon đi ra nguyên là lỗi của `requests`.
 _DOCKER_ERRORS = (DockerException, RequestException)
@@ -167,6 +180,7 @@ class DockerSandbox:
                 network_mode="none",
                 volumes={volume: {"bind": WORK_ROOT, "mode": "rw"}},
                 labels=self._labels,
+                use_config_proxy=False,
             )
         with _removing(stager, "xoá container nạp file"), _docker_call("nạp file"):
             if not stager.put_archive(WORK_ROOT, _tar(files)):
@@ -188,6 +202,8 @@ class DockerSandbox:
                 volumes={volume: {"bind": WORK_ROOT, "mode": "rw" if run.writable else "ro"}},
                 working_dir=WORK_ROOT,
                 labels=self._labels,
+                # mặc định docker-py chép `proxies` (kèm mật khẩu) của ~/.docker/config.json vào đây
+                use_config_proxy=False,
                 **_lockdown(limits),
             )
         with _removing(container, "xoá container"), _docker_call("chạy container"):
@@ -196,7 +212,19 @@ class DockerSandbox:
             killed = _wait(container, limits.wall_s + self._backstop_s)
             waited_s = monotonic() - started
             container.reload()
-            return _result(container, limits, killed=killed, waited_s=waited_s)
+            return _result(
+                container,
+                self._read_logs(container, limits),
+                limits,
+                killed=killed,
+                waited_s=waited_s,
+            )
+
+    def _read_logs(self, container: Any, limits: SandboxLimits) -> tuple[bytes, bytes]:
+        deadline = monotonic() + _LOG_TOTAL_S
+        cap = limits.output_bytes + 1
+        stdout = _read_log(self._client.api, container.id, cap, deadline, stdout=True)
+        return stdout, _read_log(self._client.api, container.id, cap, deadline, stdout=False)
 
 
 class _DockerWorkspace:
@@ -219,6 +247,7 @@ class _DockerWorkspace:
 
 def _lockdown(limits: SandboxLimits) -> dict[str, Any]:
     memory = f"{limits.memory_mb}m"
+    log_mib = math.ceil(limits.output_bytes * _LOG_BYTES_PER_OUTPUT_BYTE / _MIB)
     return {
         "network_mode": "none",
         "read_only": True,
@@ -235,7 +264,9 @@ def _lockdown(limits: SandboxLimits) -> dict[str, Any]:
             Ulimit(name="fsize", soft=limits.file_size_bytes, hard=limits.file_size_bytes),
             Ulimit(name="core", soft=0, hard=0),
         ],
-        "log_config": LogConfig(type="json-file", config=dict(_LOG_CONFIG)),
+        "log_config": LogConfig(
+            type="json-file", config={"max-size": f"{log_mib}m", "max-file": "1"}
+        ),
     }
 
 
@@ -282,15 +313,18 @@ def _wait(container: Any, timeout_s: float) -> bool:
 
 
 def _result(
-    container: Any, limits: SandboxLimits, *, killed: bool, waited_s: float
+    container: Any,
+    logs: tuple[bytes, bytes],
+    limits: SandboxLimits,
+    *,
+    killed: bool,
+    waited_s: float,
 ) -> SandboxResult:
     state = container.attrs["State"]
     exit_code = state["ExitCode"]
     started, finished = (datetime.fromisoformat(state[key]) for key in ("StartedAt", "FinishedAt"))
     duration_ms = max(0, round((finished - started).total_seconds() * 1000))
-    cap = limits.output_bytes + 1
-    stdout = _read_log(container, cap, stdout=True)
-    stderr = _read_log(container, cap, stdout=False)
+    stdout, stderr = logs
     # Giờ của daemon có lúc ngắn hơn thật (đo được 0,92 s cho `timeout 1`); `waited_s` thì không
     # bao giờ ngắn hơn, nên lượt hết giờ không bị đọc nhầm thành mã thoát của chương trình.
     timed_out = killed or (
@@ -303,23 +337,48 @@ def _result(
         stdout=stdout[: limits.output_bytes],
         stderr=stderr[: limits.output_bytes],
         timed_out=timed_out,
-        oom_killed=state["OOMKilled"] or (exit_code == _EXIT_KILLED and not timed_out),
-        output_truncated=max(len(stdout), len(stderr)) == cap or exit_code == _EXIT_FILE_SIZE,
+        oom_killed=state["OOMKilled"],
+        output_truncated=max(len(stdout), len(stderr)) > limits.output_bytes
+        or exit_code == _EXIT_FILE_SIZE,
         duration_ms=duration_ms,
     )
 
 
-def _read_log(container: Any, cap: int, *, stdout: bool) -> bytes:
-    """Đọc theo dòng chảy và dừng ở `cap` byte: log có thể lớn hơn RAM của `runner`."""
-    stream = container.logs(stdout=stdout, stderr=not stdout, stream=True, follow=False)
-    data = bytearray()
-    try:
-        for chunk in stream:
-            data += chunk
+def _read_log(
+    api: docker.APIClient, container_id: str, cap: int, deadline: float, *, stdout: bool
+) -> bytes:
+    """Đọc theo dòng chảy và dừng ở `cap` byte: log có thể lớn hơn RAM của `runner`.
+
+    Không dùng `container.logs(stream=True)`: docker-py 7.2.0 biến kết nối đứt thành hết log
+    (`types/daemon.py`, `CancellableStream`) và bỏ hạn chờ của socket (`api/client.py`). Ở đây log
+    đứt là lỗi của `requests`, nên không bao giờ bị coi là toàn bộ output.
+    """
+    url = f"{api.base_url}/v{api.api_version}/containers/{container_id}/logs"
+    params = {"stdout": int(stdout), "stderr": int(not stdout), "follow": 0}
+    data, buffer = bytearray(), bytearray()
+    with api.get(url, params=params, stream=True, timeout=_LOG_STALL_S) as response:
+        response.raise_for_status()
+        for piece in response.iter_content(65_536):
+            if monotonic() > deadline:
+                raise SandboxUnavailable("đọc log của container quá hạn")
+            buffer += piece
+            _take_frames(buffer, data)
             if len(data) >= cap:
-                break
-    finally:
-        # Daemon có thể đã đóng đầu bên kia; phần cần đọc đã có đủ.
-        with contextlib.suppress(OSError):
-            stream.close()
-    return bytes(data[:cap])
+                return bytes(data[:cap])
+    if buffer:
+        raise SandboxUnavailable("log của container bị đứt giữa chừng")
+    return bytes(data)
+
+
+def _take_frames(buffer: bytearray, data: bytearray) -> None:
+    """Chuyển các khung đã đủ từ `buffer` sang `data`, để lại phần dở."""
+    start = 0
+    while len(buffer) >= (body := start + _FRAME_HEADER_BYTES):
+        end = body + int.from_bytes(buffer[body - 4 : body])
+        if len(buffer) < end:
+            break
+        if buffer[start] == _FRAME_DAEMON_ERROR:
+            raise SandboxUnavailable("daemon lỗi khi đọc log của container")
+        data += buffer[body:end]
+        start = end
+    del buffer[:start]

@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Self
 
 
 @dataclass
@@ -15,6 +15,8 @@ class Outcome:
     oom_killed: bool = False
     stdout: Iterable[bytes] = (b"",)
     stderr: Iterable[bytes] = (b"",)
+    log_tail: bytes = b""  # byte thô sau khung cuối
+    log_error: Exception | None = None  # ném sau khi đã trả hết các khung
 
 
 class _NoPrune:
@@ -23,22 +25,58 @@ class _NoPrune:
         raise AssertionError("không bao giờ được prune")
 
 
-class FakeLogStream:
-    def __init__(self, chunks: Iterable[bytes]) -> None:
-        self._chunks = iter(chunks)
+def log_frame(data: bytes, stream: int = 1) -> bytes:
+    """Khung log của Docker Engine API: loại luồng, ba byte 0, độ dài 4 byte big-endian."""
+    return bytes([stream, 0, 0, 0]) + len(data).to_bytes(4) + data
+
+
+class FakeLogResponse:
+    """Phần của `requests.Response` mà `DockerSandbox` dùng khi đọc log."""
+
+    def __init__(self, outcome: Outcome, stream: int) -> None:
+        self._outcome = outcome
+        self._stream = stream
         self.taken = 0
         self.closed = False
 
-    def __iter__(self) -> Iterator[bytes]:
+    def __enter__(self) -> Self:
         return self
 
-    def __next__(self) -> bytes:
-        chunk = next(self._chunks)
-        self.taken += 1
-        return chunk
-
-    def close(self) -> None:
+    def __exit__(self, *_: object) -> None:
         self.closed = True
+
+    def raise_for_status(self) -> None:
+        pass
+
+    def iter_content(self, chunk_size: int) -> Iterator[bytes]:
+        for data in self._outcome.stdout if self._stream == 1 else self._outcome.stderr:
+            self.taken += 1
+            yield log_frame(data, self._stream)
+        yield self._outcome.log_tail
+        if self._outcome.log_error:
+            raise self._outcome.log_error
+
+
+class _Api:
+    """`docker.APIClient`: một `requests.Session` có thêm địa chỉ và phiên bản."""
+
+    base_url = "http+docker://localhost"
+    api_version = "1.47"
+
+    def __init__(self, client: "FakeDockerClient") -> None:
+        self._client = client
+
+    def get(
+        self, url: str, *, params: dict[str, int], stream: bool, timeout: float
+    ) -> FakeLogResponse:
+        assert stream is True and timeout > 0
+        assert params["follow"] == 0 and params["stdout"] != params["stderr"]
+        [container] = [c for c in self._client.containers.items if f"/containers/{c.id}/" in url]
+        assert url == f"{self.base_url}/v{self.api_version}/containers/{container.id}/logs"
+        container._call("logs")
+        response = FakeLogResponse(container.outcome, 1 if params["stdout"] else 2)
+        container.streams.append(response)
+        return response
 
 
 @dataclass
@@ -50,8 +88,12 @@ class FakeContainer(_NoPrune):
     outcome: Outcome
     archives: list[tuple[str, bytes]] = field(default_factory=list)
     events: list[str] = field(default_factory=list)
-    streams: list[FakeLogStream] = field(default_factory=list)
+    streams: list[FakeLogResponse] = field(default_factory=list)
     attrs: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def id(self) -> str:
+        return f"c{self.client.containers.created.index(self)}"
 
     @property
     def labels(self) -> dict[str, str]:
@@ -89,13 +131,6 @@ class FakeContainer(_NoPrune):
                 "FinishedAt": f"2026-12-11T08:00:{self.outcome.duration_s:012.9f}Z",
             }
         }
-
-    def logs(self, *, stdout: bool, stderr: bool, stream: bool, follow: bool) -> FakeLogStream:
-        self._call("logs")
-        assert stream is True and follow is False and stdout is not stderr
-        result = FakeLogStream(self.outcome.stdout if stdout else self.outcome.stderr)
-        self.streams.append(result)
-        return result
 
     def remove(self, *, force: bool) -> None:
         assert force is True
@@ -185,6 +220,7 @@ class FakeDockerClient(_NoPrune):
         self.containers = _Containers(self)
         self.volumes = _Volumes(self)
         self.images = _Images(self)
+        self.api = _Api(self)
 
     def check(self, call: str) -> None:
         if call in self.errors:
