@@ -3,6 +3,7 @@
 import json
 import re
 import subprocess
+from collections.abc import Mapping
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -27,7 +28,7 @@ from evaluation.m4_bench import (
 from evaluation.sample_assignment import REFERENCE_SOLUTION, sample_check_input
 from runner.docker_sandbox import DockerSandbox, _lockdown
 from runner.models import AssessmentResultView
-from runner.pipeline import CheckConfig, run_self_check
+from runner.pipeline import CheckConfig, _case_files, run_self_check
 from runner.sandbox import (
     FakeSandbox,
     SandboxResult,
@@ -46,17 +47,27 @@ SYNTAX_ERROR = b"charging.cpp:9:2: error: expected ';'\n"
 LINK_ERROR = b"collect2: error: ld returned 1 exit status\n"
 
 SAMPLE = sample_check_input(REFERENCE_SOLUTION.read_bytes())
+
+
+def case_key(args: tuple[str, ...], files: Mapping[str, bytes]) -> tuple[object, ...]:
+    """Workspace của case không mang tên case: nhận ra nó bằng đối số và nội dung input."""
+    return args, tuple(sorted(files.items()))
+
+
 CASES = {
-    f"g{index}/{case.name}": case
-    for index, group in enumerate(SAMPLE.groups)
+    case_key(
+        (case.name,) if group.snapshot.kind == "driver" else case.args, _case_files(case)
+    ): case
+    for group in SAMPLE.groups
     for case in group.files.cases
 }
+assert len(CASES) == sum(len(group.files.cases) for group in SAMPLE.groups)
 
 
 def correct_run(run: SandboxRun, _files: object = None) -> SandboxResult:
     if run.argv[0] == "g++":
         return fake_result()
-    case = CASES[run.cwd]
+    case = CASES[case_key(run.argv[1:], run.inputs.files)]
     return fake_result(case.exit_code, case.expected)
 
 

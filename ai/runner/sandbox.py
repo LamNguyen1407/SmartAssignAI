@@ -1,11 +1,12 @@
 """Ranh giới sandbox: mọi lần biên dịch, chạy code của sinh viên đi qua `Sandbox` (đồng bộ)."""
 
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from typing import Protocol
 
 WORK_ROOT = "/work"
+CASE_ROOT = "/case"
 # Sanitizer ghi báo cáo vào `<REPORT_PATH>.<pid>` khi `env` đặt `log_path` tới đây.
 REPORT_PATH = "/tmp/.san"
 
@@ -25,6 +26,8 @@ class SandboxLimits:
 class SandboxRun:
     """`cwd`, `stdin` tương đối với gốc workspace; `argv[0]` là `g++` hoặc nằm dưới `WORK_ROOT`.
 
+    `inputs`: workspace thứ hai, gắn chỉ đọc vào `CASE_ROOT`; khi có, `cwd` và `stdin` tính theo nó
+    và `cwd=""` là gốc của nó.
     `report_only`: bỏ stderr của chương trình, `SandboxResult.stderr` chỉ có file báo cáo ở
     `REPORT_PATH`. Chương trình cùng người dùng với wrapper nên vẫn cố ý ghi được file đó.
     """
@@ -36,6 +39,7 @@ class SandboxRun:
     writable: bool = False
     env: Mapping[str, str] = field(default_factory=dict)
     report_only: bool = False
+    inputs: "Workspace | None" = None
 
 
 @dataclass(frozen=True)
@@ -71,6 +75,17 @@ def check_workspace_path(path: str) -> None:
     segments = path.split("/")
     if "\\" in path or "" in segments or ".." in segments:
         raise ValueError(f"đường dẫn trong workspace không hợp lệ: {path!r}")
+
+
+def check_run(run: SandboxRun, files: Collection[str]) -> None:
+    """`files`: file của workspace mà `cwd`, `stdin` tính theo (`inputs` nếu có)."""
+    if run.inputs is not None and run.writable:
+        raise ValueError("lượt chạy có `inputs` phải gắn workspace chỉ đọc")
+    at_root = run.cwd == "" and run.inputs is not None
+    if not at_root and not any(path.startswith(f"{run.cwd}/") for path in files):
+        raise ValueError(f"cwd chưa nạp vào workspace: {run.cwd!r}")
+    if run.stdin is not None and run.stdin not in files:
+        raise ValueError(f"stdin chưa nạp vào workspace: {run.stdin!r}")
 
 
 Handler = Callable[[SandboxRun, Mapping[str, bytes]], SandboxResult]
@@ -110,17 +125,16 @@ class FakeSandbox:
             self.open_workspaces -= 1
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class _FakeWorkspace:
     runs: list[SandboxRun]
     handler: Handler
     files: Mapping[str, bytes]
 
     def run(self, run: SandboxRun) -> SandboxResult:
-        if not any(path.startswith(f"{run.cwd}/") for path in self.files):
-            raise ValueError(f"cwd chưa nạp vào workspace: {run.cwd!r}")
-        if run.stdin is not None and run.stdin not in self.files:
-            raise ValueError(f"stdin chưa nạp vào workspace: {run.stdin!r}")
+        inputs = self if run.inputs is None else run.inputs
+        assert isinstance(inputs, _FakeWorkspace)
+        check_run(run, inputs.files)
         self.runs.append(run)
         return self.handler(run, self.files)
 

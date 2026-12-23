@@ -6,6 +6,7 @@ dừng. Code của sinh viên chỉ chạy qua `Sandbox`.
 
 import time
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
 
 from cpp.compile_command import CompileCommand, parse_compile_command
@@ -112,13 +113,15 @@ class _Build:
     # `None`: chưa dựng vì cả lượt hết giờ.
     result: BuildResult | None
     sanitizer: BuildResult
+    workspace: Workspace | None = None
 
 
 @dataclass(frozen=True)
 class _Session:
-    """Workspace đang mở cùng hạn của cả lượt."""
+    """Sandbox cùng hạn của cả lượt; `open_builds` giữ workspace của các bản dựng tới khi xong."""
 
-    workspace: Workspace
+    sandbox: Sandbox
+    open_builds: ExitStack
     cfg: CheckConfig
     progress: Callable[[str], None]
     clock: Callable[[], float]
@@ -127,8 +130,8 @@ class _Session:
     def expired(self) -> bool:
         return self.clock() >= self.deadline
 
-    def run(self, stage: str, run: SandboxRun) -> SandboxResult:
-        result = self.workspace.run(run)
+    def run(self, stage: str, workspace: Workspace, run: SandboxRun) -> SandboxResult:
+        result = workspace.run(run)
         self.progress(stage)
         return result
 
@@ -208,15 +211,17 @@ def run_self_check(
         return _result(inp, sandbox, cfg, rules, compiled, groups, memory)
 
     plans, plan_of_group = _plan_builds(inp)
-    with sandbox.workspace(_layout(inp, plans)) as workspace:
-        session = _Session(workspace, cfg, progress, clock, deadline)
+    with ExitStack() as open_builds:
+        session = _Session(sandbox, open_builds, cfg, progress, clock, deadline)
         progress("compile")
-        builds = [_compile(session, plan, first=index == 0) for index, plan in enumerate(plans)]
+        builds = [
+            _compile(session, inp, plan, first=index == 0) for index, plan in enumerate(plans)
+        ]
         progress("tests")
         evidence = _MemoryEvidence()
         groups = [
-            _run_group(session, index, group, builds[plan_of_group[index]], evidence)
-            for index, group in enumerate(inp.groups)
+            _run_group(session, group, builds[number], evidence)
+            for group, number in zip(inp.groups, plan_of_group, strict=True)
         ]
     main = builds[0]
     assert main.result is not None  # bản đầu tiên luôn được dựng
@@ -246,48 +251,51 @@ def _plan_builds(inp: CheckInput) -> tuple[list[_BuildPlan], list[int]]:
     return plans, plan_of_group
 
 
-def _layout(inp: CheckInput, plans: Sequence[_BuildPlan]) -> dict[str, bytes]:
+def _build_files(inp: CheckInput, plan: _BuildPlan) -> dict[str, bytes]:
+    """Chỉ có file của chính bản dựng: bản công khai không bao giờ thấy driver của nhóm ẩn."""
     submitted = {
         name: data for name, data in inp.submitted.items() if name in inp.request.submit_files
     }
-    files: dict[str, bytes] = {}
-    for plan in plans:
-        overlay = {**submitted, **plan.sources}
-        folders = tuple(f"{name}/" for name in overlay)
-        # File chồng lên thắng cả thư mục cùng tên trong file khung.
-        starter = {path: data for path, data in inp.starter.items() if not path.startswith(folders)}
-        tree = {**starter, **overlay}
-        for directory in (plan.directory, plan.sanitizer_directory):
-            files.update({f"{directory}/{path}": data for path, data in tree.items()})
-    for index, group in enumerate(inp.groups):
-        for case in group.files.cases:
-            directory = _case_directory(index, case.name)
-            inputs = dict(case.inputs)
-            if case.stdin is not None:
-                inputs["input"] = case.stdin
-            # Workspace chỉ có thư mục của file đã nạp; case không có input vẫn cần `cwd`.
-            for path, data in (inputs or {".keep": b""}).items():
-                files[f"{directory}/{path}"] = data
-    return files
+    overlay = {**submitted, **plan.sources}
+    folders = tuple(f"{name}/" for name in overlay)
+    # File chồng lên thắng cả thư mục cùng tên trong file khung.
+    starter = {path: data for path, data in inp.starter.items() if not path.startswith(folders)}
+    tree = {**starter, **overlay}
+    return {
+        f"{directory}/{path}": data
+        for directory in (plan.directory, plan.sanitizer_directory)
+        for path, data in tree.items()
+    }
 
 
-def _case_directory(group_index: int, case_name: str) -> str:
-    return f"g{group_index}/{case_name}"
+def _case_files(case: TestCaseSpec) -> dict[str, bytes]:
+    """Chỉ input của case; `expected`, mã thoát và tên case không vào workspace nào."""
+    files = dict(case.inputs)
+    if case.stdin is not None:
+        files["input"] = case.stdin
+    return files or {".keep": b""}
 
 
-def _compile(session: _Session, plan: _BuildPlan, *, first: bool) -> _Build:
+def _compile(session: _Session, inp: CheckInput, plan: _BuildPlan, *, first: bool) -> _Build:
     if not first and session.expired():
         return _Build(plan, None, _SKIPPED_BUILD)
-    result = _run_compiler(session, plan.command.argv, plan.directory)
+    workspace = session.open_builds.enter_context(
+        session.sandbox.workspace(_build_files(inp, plan))
+    )
+    result = _run_compiler(session, workspace, plan.command.argv, plan.directory)
     if not result.ok or session.expired():
-        return _Build(plan, result, _SKIPPED_BUILD)
-    sanitizer = _run_compiler(session, plan.command.sanitized(), plan.sanitizer_directory)
-    return _Build(plan, result, sanitizer)
+        return _Build(plan, result, _SKIPPED_BUILD, workspace)
+    sanitizer = _run_compiler(
+        session, workspace, plan.command.sanitized(), plan.sanitizer_directory
+    )
+    return _Build(plan, result, sanitizer, workspace)
 
 
-def _run_compiler(session: _Session, argv: tuple[str, ...], directory: str) -> BuildResult:
+def _run_compiler(
+    session: _Session, workspace: Workspace, argv: tuple[str, ...], directory: str
+) -> BuildResult:
     run = SandboxRun(argv=argv, cwd=directory, limits=session.cfg.compile_limits, writable=True)
-    result = session.run("compile", run)
+    result = session.run("compile", workspace, run)
     log, cut = _clip(result.stdout + result.stderr, session.cfg.log_max_bytes)
     status = _build_status(result)
     return BuildResult(
@@ -310,7 +318,7 @@ def _build_status(result: SandboxResult) -> BuildStatus:
 
 
 def _run_group(
-    session: _Session, index: int, group: GroupInput, build: _Build, evidence: _MemoryEvidence
+    session: _Session, group: GroupInput, build: _Build, evidence: _MemoryEvidence
 ) -> GroupResult:
     if build.result is None:
         return _skipped_group(group, "job_time_limit")
@@ -332,7 +340,6 @@ def _run_group(
             group.snapshot,
             case,
             build,
-            _case_directory(index, case.name),
             evidence,
             with_details=detailed < _MAX_DETAILED_FAILURES,
         )
@@ -353,35 +360,37 @@ def _run_case(
     snapshot: TestGroupSnapshot,
     case: TestCaseSpec,
     build: _Build,
-    directory: str,
     evidence: _MemoryEvidence,
     *,
     with_details: bool,
 ) -> CaseResult:
+    assert build.workspace is not None  # nhóm chỉ chạy khi bản dựng của nó đạt
     args = (case.name,) if snapshot.kind == "driver" else case.args
     executable = build.plan.command.output
-    run = SandboxRun(
-        argv=(f"{WORK_ROOT}/{build.plan.directory}/{executable}", *args),
-        cwd=directory,
-        limits=session.cfg.run_limits,
-        stdin=None if case.stdin is None else f"{directory}/input",
-    )
-    result = session.run("tests", run)
-    verdict = _verdict(result, case, snapshot.compare)
+    with session.sandbox.workspace(_case_files(case)) as inputs:
+        run = SandboxRun(
+            argv=(f"{WORK_ROOT}/{build.plan.directory}/{executable}", *args),
+            cwd="",
+            limits=session.cfg.run_limits,
+            stdin=None if case.stdin is None else "input",
+            inputs=inputs,
+        )
+        result = session.run("tests", build.workspace, run)
+        verdict = _verdict(result, case, snapshot.compare)
 
-    if build.sanitizer.ok and verdict not in _LIMIT_VERDICTS and not session.expired():
-        sanitizer_run = replace(
-            run,
-            argv=(f"{WORK_ROOT}/{build.plan.sanitizer_directory}/{executable}", *args),
-            limits=session.cfg.sanitizer_limits,
-            env=SANITIZER_ENV,
-        )
-        evidence.add(
-            snapshot.group_id,
-            case.name,
-            session.run("tests", sanitizer_run),
-            normal_exit=result.exit_code,
-        )
+        if build.sanitizer.ok and verdict not in _LIMIT_VERDICTS and not session.expired():
+            sanitizer_run = replace(
+                run,
+                argv=(f"{WORK_ROOT}/{build.plan.sanitizer_directory}/{executable}", *args),
+                limits=session.cfg.sanitizer_limits,
+                env=SANITIZER_ENV,
+            )
+            evidence.add(
+                snapshot.group_id,
+                case.name,
+                session.run("tests", build.workspace, sanitizer_run),
+                normal_exit=result.exit_code,
+            )
 
     show = with_details and verdict != "passed"
     return CaseResult(

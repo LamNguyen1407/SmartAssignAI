@@ -146,6 +146,36 @@ def test_compile_mounts_workspace_rw() -> None:
     assert mount == {"bind": "/work", "mode": "rw"}
 
 
+def test_inputs_volume_is_mounted_read_only_at_case() -> None:
+    client = FakeDockerClient()
+    with make(client).workspace(FILES) as build, make(client).workspace({"input": b"1"}) as case:
+        build.run(a_run(cwd="", stdin="input", inputs=case))
+        build.run(a_run())
+    with_inputs, without = client.containers.runs
+    work, inputs = client.volumes.created
+    assert with_inputs.options["volumes"] == {
+        work.name: {"bind": "/work", "mode": "ro"},
+        inputs.name: {"bind": "/case", "mode": "ro"},
+    }
+    assert with_inputs.command[4:7] == ["/case/", "1", "/case/input"]
+    # Ngoài chỗ gắn input, mọi khoá giống hệt.
+    assert {**with_inputs.options, "volumes": None} == {**without.options, "volumes": None}
+    assert client.containers.items == [] and client.volumes.items == []
+
+
+@pytest.mark.parametrize(
+    "bad", [{"writable": True}, {"cwd": "b0"}, {"cwd": "../work"}, {"stdin": "b0/a.cpp"}]
+)
+def test_bad_run_with_inputs_rejected(bad: dict[str, object]) -> None:
+    client = FakeDockerClient()
+    with make(client).workspace(FILES) as build, make(client).workspace({"input": b"1"}) as case:
+        with pytest.raises(ValueError):
+            build.run(a_run(**{"cwd": "", "inputs": case, **bad}))
+        with pytest.raises(ValueError):
+            build.run(a_run(cwd=""))
+    assert client.containers.runs == []
+
+
 def test_new_container_per_run() -> None:
     client = FakeDockerClient()
     with make(client).workspace(FILES) as workspace:

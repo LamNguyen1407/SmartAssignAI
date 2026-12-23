@@ -19,6 +19,7 @@ from docker.types import LogConfig, Ulimit
 from requests.exceptions import RequestException
 
 from runner.sandbox import (
+    CASE_ROOT,
     REPORT_PATH,
     WORK_ROOT,
     SandboxLimits,
@@ -26,6 +27,7 @@ from runner.sandbox import (
     SandboxRun,
     SandboxUnavailable,
     Workspace,
+    check_run,
     check_workspace_path,
 )
 
@@ -190,20 +192,27 @@ class DockerSandbox:
             if not stager.put_archive(WORK_ROOT, _tar(files)):
                 raise SandboxUnavailable("Docker không nhận file của workspace")
 
-    def run_container(self, volume: str, run: SandboxRun) -> SandboxResult:
+    def run_container(
+        self, volume: str, run: SandboxRun, *, inputs_volume: str | None = None
+    ) -> SandboxResult:
         limits = run.limits
-        stdin = "/dev/null" if run.stdin is None else f"{WORK_ROOT}/{run.stdin}"
+        volumes = {volume: {"bind": WORK_ROOT, "mode": "rw" if run.writable else "ro"}}
+        root = WORK_ROOT
+        if inputs_volume is not None:
+            volumes[inputs_volume] = {"bind": CASE_ROOT, "mode": "ro"}
+            root = CASE_ROOT
+        stdin = "/dev/null" if run.stdin is None else f"{root}/{run.stdin}"
         with _docker_call("tạo container"):
             container = self._client.containers.create(
                 self.image,
                 [
                     *("/bin/sh", "-c", REPORT_WRAPPER if run.report_only else WRAPPER, "sbx"),
-                    *(f"{WORK_ROOT}/{run.cwd}", str(limits.wall_s), stdin),
+                    *(f"{root}/{run.cwd}", str(limits.wall_s), stdin),
                     str(limits.output_bytes + 1),
                     *run.argv,
                 ],
                 environment={**BASE_ENV, **run.env},
-                volumes={volume: {"bind": WORK_ROOT, "mode": "rw" if run.writable else "ro"}},
+                volumes=volumes,
                 working_dir=WORK_ROOT,
                 labels=self._labels,
                 # mặc định docker-py chép `proxies` (kèm mật khẩu) của ~/.docker/config.json vào đây
@@ -236,17 +245,16 @@ class _DockerWorkspace:
         self._sandbox = sandbox
         self._volume = volume
         self._files = frozenset(files)
-        self._directories = _directories(files)
 
     def run(self, run: SandboxRun) -> SandboxResult:
         # Kiểm trước khi tạo container: sau đó mã 120 của wrapper chỉ còn là của chương trình.
-        if run.cwd not in self._directories:
-            raise ValueError(f"cwd chưa nạp vào workspace: {run.cwd!r}")
-        if run.stdin is not None and run.stdin not in self._files:
-            raise ValueError(f"stdin chưa nạp vào workspace: {run.stdin!r}")
+        inputs = self if run.inputs is None else run.inputs
+        assert isinstance(inputs, _DockerWorkspace)
+        check_run(run, inputs._files)
         if unknown := sorted(run.env.keys() - ALLOWED_RUN_ENV):
             raise ValueError(f"biến môi trường không được vào sandbox: {', '.join(unknown)}")
-        return self._sandbox.run_container(self._volume, run)
+        inputs_volume = None if run.inputs is None else inputs._volume
+        return self._sandbox.run_container(self._volume, run, inputs_volume=inputs_volume)
 
 
 def _lockdown(limits: SandboxLimits) -> dict[str, Any]:

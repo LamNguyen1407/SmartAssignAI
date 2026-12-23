@@ -58,19 +58,19 @@ def test_build_overlays_only_submit_files() -> None:
     run_self_check(
         make_input(submitted=submitted, starter=starter), sandbox, CONFIG, ignore_progress
     )
-    [staged] = sandbox.staged
+    staged = sandbox.staged[0]
     for build in ("b0", "b0s"):
         assert staged[f"{build}/charging.cpp"] == b"X"
         assert staged[f"{build}/main.cpp"] == b"MAIN"
         assert staged[f"{build}/data/log.txt"] == b"L"
-    assert b"EVIL" not in staged.values()
+    assert not [files for files in sandbox.staged if b"EVIL" in files.values()]
 
 
 def test_submit_file_replaces_starter_folder_of_the_same_name() -> None:
     sandbox = scripted({})
     starter = {"main.cpp": b"MAIN", "charging.cpp/old.txt": b"OLD"}
     run_self_check(make_input(starter=starter), sandbox, CONFIG, ignore_progress)
-    [staged] = sandbox.staged
+    staged = sandbox.staged[0]
     assert [path for path in staged if path.startswith("b0/")] == [
         "b0/main.cpp",
         "b0/charging.cpp",
@@ -148,10 +148,10 @@ def test_driver_group_gets_own_build_and_io_reuses_b0() -> None:
     groups = [io_group(), io_group(), driver_group()]
     result = run_self_check(make_input(groups=groups), sandbox, CONFIG, ignore_progress)
     assert compiled_dirs(sandbox) == ["b0", "b0s", "b1", "b1s"]
-    [staged] = sandbox.staged
-    assert staged["b1/driver.cpp"] == staged["b1s/driver.cpp"] == b"DRIVER"
-    assert staged["b1/charging.cpp"] == staged["b0/charging.cpp"]
-    assert "b0/driver.cpp" not in staged
+    main, driver = sandbox.staged[:2]
+    assert driver["b1/driver.cpp"] == driver["b1s/driver.cpp"] == b"DRIVER"
+    assert driver["b1/charging.cpp"] == main["b0/charging.cpp"]
+    assert b"DRIVER" not in main.values()
     assert sandbox.runs[2].argv == ("g++", "-o", "driver", "driver.cpp", "charging.cpp")
     assert [group.build and group.build.status for group in result.tests.groups] == [
         None,
@@ -184,7 +184,7 @@ def test_progress_and_lease_lost() -> None:
     with pytest.raises(LeaseLost):
         run_self_check(make_input(), sandbox, CONFIG, lose_lease)
     assert calls == ["rules", "compile"]
-    assert (len(sandbox.staged), sandbox.open_workspaces, sandbox.runs) == (1, 0, [])
+    assert (sandbox.staged, sandbox.open_workspaces, sandbox.runs) == ([], 0, [])
 
 
 def test_deadline_stops_group_builds() -> None:
@@ -203,6 +203,7 @@ def test_deadline_stops_group_builds() -> None:
         clock=clock,
     )
     assert compiled_dirs(sandbox) == ["b0"]
+    assert len(sandbox.staged) == 1
     assert result.compile.ok is True
     assert result.compile.sanitizer.status == "skipped"
     [group] = result.tests.groups
@@ -226,5 +227,5 @@ def test_rules_respect_the_job_deadline() -> None:
 def test_no_starter() -> None:
     sandbox = scripted({})
     run_self_check(make_input(starter={}), sandbox, CONFIG, ignore_progress)
-    [staged] = sandbox.staged
+    staged = sandbox.staged[0]
     assert [path for path in staged if path.startswith("b0/")] == ["b0/charging.cpp"]

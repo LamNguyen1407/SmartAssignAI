@@ -1,11 +1,15 @@
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from pipeline_fixtures import (
+    CASE_FILE,
     OK_OUTPUT,
+    SUBMITTED,
     FakeClock,
     case,
+    case_name,
     driver_group,
     ignore_progress,
     io_group,
@@ -14,9 +18,16 @@ from pipeline_fixtures import (
     scripted,
 )
 
+from runner.archive import GroupFiles, TestCaseSpec
 from runner.models import AssessmentResultView, CaseResult
 from runner.pipeline import SANITIZER_ENV, GroupInput, run_self_check
-from runner.sandbox import FakeSandbox, SandboxResult, SandboxRun, fake_result
+from runner.sandbox import (
+    FakeSandbox,
+    SandboxResult,
+    SandboxRun,
+    SandboxUnavailable,
+    fake_result,
+)
 
 CONFIG = make_config()
 DATA = Path(__file__).parent / "data"
@@ -55,25 +66,32 @@ def only_case(result: AssessmentResultView) -> CaseResult:
 
 def test_io_case_args_stdin_cwd() -> None:
     result, sandbox = check([io_group()], {})
-    piped, piped_sanitizer, sample, _ = case_runs(sandbox)
+    piped, piped_sanitizer, sample, sample_sanitizer = case_runs(sandbox)
     assert sample == SandboxRun(
         argv=("/work/b0/charging", "input.txt"),
-        cwd="g0/sample",
+        cwd="",
         limits=CONFIG.run_limits,
         stdin=None,
         writable=False,
+        inputs=sample.inputs,
     )
-    assert (piped.cwd, piped.stdin) == ("g0/piped", "g0/piped/input")
+    assert (piped.cwd, piped.stdin) == ("", "input")
     assert piped_sanitizer == SandboxRun(
         argv=("/work/b0s/charging",),
-        cwd="g0/piped",
+        cwd="",
         limits=CONFIG.sanitizer_limits,
-        stdin="g0/piped/input",
+        stdin="input",
         writable=False,
         env=SANITIZER_ENV,
+        inputs=piped.inputs,
     )
-    [staged] = sandbox.staged
-    assert (staged["g0/piped/input"], staged["g0/sample/input.txt"]) == (b"STDIN", b"IN")
+    assert sample_sanitizer.inputs is sample.inputs
+    build, *cases = sandbox.staged
+    assert build.keys() >= {"b0/charging.cpp", "b0s/charging.cpp"}
+    assert cases == [
+        {"input": b"STDIN", CASE_FILE: b"piped"},
+        {"input.txt": b"IN", CASE_FILE: b"sample"},
+    ]
     [group] = result.tests.groups
     assert [(item.name, item.verdict) for item in group.cases] == [
         ("piped", "passed"),
@@ -84,14 +102,17 @@ def test_io_case_args_stdin_cwd() -> None:
 
 
 def test_case_without_input_files_still_has_a_directory() -> None:
-    result, sandbox = check([io_group(case("usage"))], {})
-    assert case_runs(sandbox)[0].cwd == "g0/usage"
+    bare = TestCaseSpec("usage", (), None, {}, OK_OUTPUT, 0)
+    sandbox = FakeSandbox(lambda run, files: OK)
+    result = run_self_check(make_input(groups=[io_group(bare)]), sandbox, CONFIG, ignore_progress)
+    assert sandbox.staged[1:] == [{".keep": b""}]
+    assert case_runs(sandbox)[0].cwd == ""
     assert only_case(result).verdict == "passed"
 
 
 def test_driver_case_gets_its_name() -> None:
     result, sandbox = check([io_group(case("a")), driver_group(case("t1"))], {})
-    driver_run = next(run for run in case_runs(sandbox) if run.cwd == "g1/t1")
+    driver_run = next(run for run in case_runs(sandbox) if case_name(run) == "t1")
     assert driver_run.argv == ("/work/b1/driver", "t1")
     assert [group.passed for group in result.tests.groups] == [1, 1]
 
@@ -101,10 +122,80 @@ def test_expected_never_staged() -> None:
     _, sandbox = check(
         [io_group(case("a", expected=secret, exit_code=7, inputs={"input.txt": b"IN"}))], {}
     )
-    [staged] = sandbox.staged
-    assert not [path for path in staged if path.endswith(("/expected", "/exit_code"))]
-    assert secret not in staged.values()
-    assert b"7" not in staged.values()
+    assert len(sandbox.staged) == 2
+    for staged in sandbox.staged:
+        assert not [path for path in staged if path.endswith(("expected", "exit_code"))]
+        assert secret not in staged.values()
+        assert b"7" not in staged.values()
+
+
+def test_workspaces_hold_only_their_own_files() -> None:
+    def cases(marker: str) -> list[TestCaseSpec]:
+        secret = f"{marker}-EXPECTED".encode()
+        return [
+            case(f"c{number}", stdin=f"{marker}-c{number}".encode(), expected=secret)
+            for number in range(2)
+        ]
+
+    def driver(marker: str) -> GroupInput:
+        sources = {"driver.cpp": f"{marker}-SOURCE".encode()}
+        return replace(driver_group(), files=GroupFiles(sources=sources, cases=cases(marker)))
+
+    markers = ["IO1", "IO2", "DRIVER1", "DRIVER2"]
+    groups = [
+        io_group(*cases("IO1")),
+        io_group(*cases("IO2")),
+        driver("DRIVER1"),
+        driver("DRIVER2"),
+    ]
+    _, sandbox = check(groups, {})
+
+    builds = [staged for staged in sandbox.staged if "input" not in staged]
+    inputs = [staged for staged in sandbox.staged if "input" in staged]
+    assert len(builds) == 3 and len(inputs) == 8
+    for staged in sandbox.staged:
+        text = b"\n".join(staged.values()).decode()
+        assert sum(marker in text for marker in markers) <= 1
+        assert "EXPECTED" not in text
+    for number, staged in enumerate(builds):
+        assert {path.split("/")[0] for path in staged} == {f"b{number}", f"b{number}s"}
+        assert staged[f"b{number}/charging.cpp"] == SUBMITTED["charging.cpp"]
+        assert not [path for path in staged if "input" in path]
+    assert [staged.keys() for staged in inputs] == [{"input", CASE_FILE}] * 8
+    assert len({staged["input"] for staged in inputs}) == 8
+    # Lượt chạy của nhóm chỉ gắn bản dựng của chính nó.
+    assert [run.argv[0] for run in case_runs(sandbox)[::4]] == [
+        "/work/b0/charging",
+        "/work/b0/charging",
+        "/work/b1/driver",
+        "/work/b2/driver",
+    ]
+
+
+def test_case_workspace_closes_before_the_next_case() -> None:
+    open_counts: list[int] = []
+
+    def count(run: SandboxRun) -> SandboxResult:
+        open_counts.append(sandbox.open_workspaces)
+        return OK
+
+    sandbox = scripted({"a": count, "b": count, "t1": count})
+    groups = [io_group(case("a"), case("b")), driver_group()]
+    run_self_check(make_input(groups=groups), sandbox, CONFIG, ignore_progress)
+    assert open_counts == [3] * 6  # hai bản dựng và đúng một case
+    assert sandbox.open_workspaces == 0
+
+
+def test_workspaces_close_on_error() -> None:
+    def gone(run: SandboxRun) -> SandboxResult:
+        raise SandboxUnavailable("daemon chết")
+
+    sandbox = scripted({"b": gone})
+    groups = [io_group(case("a"), case("b"), case("c")), driver_group()]
+    with pytest.raises(SandboxUnavailable):
+        run_self_check(make_input(groups=groups), sandbox, CONFIG, ignore_progress)
+    assert [case_name(run) for run in case_runs(sandbox)] == ["a", "a", "b"]
+    assert sandbox.open_workspaces == 0
 
 
 @pytest.mark.parametrize(
@@ -128,7 +219,7 @@ def test_expected_never_staged() -> None:
     ],
 )
 def test_verdict_precedence(outcome: SandboxResult, expected_exit: int, verdict: str) -> None:
-    result, _ = check([io_group(case("a", exit_code=expected_exit))], {"g0/a": lambda run: outcome})
+    result, _ = check([io_group(case("a", exit_code=expected_exit))], {"a": lambda run: outcome})
     item = only_case(result)
     assert item.verdict == verdict
     assert (item.exit_code, item.expected_exit_code) == (outcome.exit_code, expected_exit)
@@ -137,7 +228,7 @@ def test_verdict_precedence(outcome: SandboxResult, expected_exit: int, verdict:
 
 def test_failed_case_shows_first_difference_and_stderr() -> None:
     outcome = fake_result(stdout=b"1\n3\n", stderr=b"\xff" * 2000)
-    result, _ = check([io_group(case("a", expected=b"1\n2\n"))], {"g0/a": lambda run: outcome})
+    result, _ = check([io_group(case("a", expected=b"1\n2\n"))], {"a": lambda run: outcome})
     item = only_case(result)
     assert item.diff is not None
     assert (item.diff.line, item.diff.expected, item.diff.actual) == (2, "2", "3")
@@ -147,21 +238,21 @@ def test_failed_case_shows_first_difference_and_stderr() -> None:
 
 def test_passed_case_has_no_stderr() -> None:
     outcome = fake_result(stdout=OK_OUTPUT, stderr=b"debug")
-    result, _ = check([io_group(case("a"))], {"g0/a": lambda run: outcome})
+    result, _ = check([io_group(case("a"))], {"a": lambda run: outcome})
     assert (only_case(result).verdict, only_case(result).stderr) == ("passed", None)
 
 
 def test_compare_mode_from_group() -> None:
     groups = [io_group(case("a"), compare="trim"), io_group(case("a"), compare="exact")]
     padded = fake_result(stdout=b"ok  \n")
-    result, _ = check(groups, {"g0/a": lambda run: padded, "g1/a": lambda run: padded})
+    result, _ = check(groups, {"a": lambda run: padded})
     assert [group.cases[0].verdict for group in result.tests.groups] == ["passed", "wrong_output"]
 
 
 def test_only_twenty_failures_detailed() -> None:
     names = [f"c{number:02}" for number in range(26)]
     wrong = fake_result(stdout=b"bad\n", stderr=b"why")
-    handlers: Handlers = {f"g0/{name}": lambda run: wrong for name in names[1:]}
+    handlers: Handlers = {name: lambda run: wrong for name in names[1:]}
     result, _ = check([io_group(*(case(name) for name in names))], handlers)
     [group] = result.tests.groups
     assert group.cases[0].verdict == "passed"
@@ -171,7 +262,7 @@ def test_only_twenty_failures_detailed() -> None:
 
 
 def test_sanitizer_findings_do_not_change_verdict() -> None:
-    result, _ = check([io_group()], {"g0/sample": on_sanitizer(fake_result(23, stderr=LEAK))})
+    result, _ = check([io_group()], {"sample": on_sanitizer(fake_result(23, stderr=LEAK))})
     memory = result.tests.memory
     assert (memory.checked, memory.detected, memory.skipped_reason) == (True, True, None)
     [finding] = memory.findings
@@ -188,9 +279,7 @@ def test_sanitizer_findings_do_not_change_verdict() -> None:
 def test_findings_are_capped() -> None:
     names = [f"c{number:02}" for number in range(60)]
     leak = on_sanitizer(fake_result(23, stderr=LEAK))
-    result, _ = check(
-        [io_group(*(case(name) for name in names))], {f"g0/{name}": leak for name in names}
-    )
+    result, _ = check([io_group(*(case(name) for name in names))], {name: leak for name in names})
     assert len(result.tests.memory.findings) == 50
 
 
@@ -205,26 +294,24 @@ def test_findings_are_capped() -> None:
     ],
 )
 def test_incomplete_sanitizer_is_not_clean(broken: SandboxResult) -> None:
-    one, _ = check([io_group()], {"g0/sample": on_sanitizer(broken)})
+    one, _ = check([io_group()], {"sample": on_sanitizer(broken)})
     assert one.tests.memory.checked is True
     assert one.tests.memory.skipped_reason == "run_incomplete"
     assert one.summary.memory_clean is None
 
-    both, _ = check(
-        [io_group()], {"g0/sample": on_sanitizer(broken), "g0/piped": on_sanitizer(broken)}
-    )
+    both, _ = check([io_group()], {"sample": on_sanitizer(broken), "piped": on_sanitizer(broken)})
     assert (both.tests.memory.checked, both.summary.memory_clean) == (False, None)
     assert both.tests.memory.skipped_reason == "run_incomplete"
 
     leak = on_sanitizer(fake_result(23, stderr=LEAK))
-    found, _ = check([io_group()], {"g0/sample": on_sanitizer(broken), "g0/piped": leak})
+    found, _ = check([io_group()], {"sample": on_sanitizer(broken), "piped": leak})
     assert found.tests.memory.skipped_reason == "run_incomplete"
     assert found.summary.memory_clean is False
 
 
 def test_finding_of_incomplete_run_is_kept() -> None:
     crashed = fake_result(134, stderr=(DATA / "asan-overflow.txt").read_bytes())
-    result, _ = check([io_group(case("a"))], {"g0/a": on_sanitizer(crashed)})
+    result, _ = check([io_group(case("a"))], {"a": on_sanitizer(crashed)})
     memory = result.tests.memory
     assert [finding.code for finding in memory.findings] == ["memory_error"]
     assert (memory.checked, memory.detected, result.summary.memory_clean) == (False, True, False)
@@ -232,14 +319,14 @@ def test_finding_of_incomplete_run_is_kept() -> None:
 
 def test_lsan_fatal_error_is_not_clean() -> None:
     fatal = on_sanitizer(fake_result(1, stderr=LSAN_FATAL))
-    result, _ = check([io_group()], {"g0/sample": fatal})
+    result, _ = check([io_group()], {"sample": fatal})
     memory = result.tests.memory
     assert (memory.checked, memory.skipped_reason) == (True, "leak_check_unavailable")
     assert (memory.detected, result.summary.memory_clean) == (False, None)
 
 
 def test_leak_exit_code_without_report_is_not_clean() -> None:
-    result, _ = check([io_group(case("a"))], {"g0/a": on_sanitizer(fake_result(23))})
+    result, _ = check([io_group(case("a"))], {"a": on_sanitizer(fake_result(23))})
     memory = result.tests.memory
     assert (memory.checked, memory.skipped_reason) == (False, "run_incomplete")
     assert (memory.detected, result.summary.memory_clean) == (False, None)
@@ -247,14 +334,14 @@ def test_leak_exit_code_without_report_is_not_clean() -> None:
 
 def test_program_that_exits_23_itself_can_be_clean() -> None:
     own_exit = fake_result(23, stdout=OK_OUTPUT)
-    result, _ = check([io_group(case("a", exit_code=23))], {"g0/a": lambda run: own_exit})
+    result, _ = check([io_group(case("a", exit_code=23))], {"a": lambda run: own_exit})
     assert result.summary.tests_passed == 1
     assert (result.tests.memory.checked, result.summary.memory_clean) == (True, True)
 
 
 def test_lsan_fatal_error_with_leak_exit_code() -> None:
     fatal = on_sanitizer(fake_result(23, stderr=LSAN_FATAL))
-    result, _ = check([io_group(case("a"))], {"g0/a": fatal})
+    result, _ = check([io_group(case("a"))], {"a": fatal})
     assert result.tests.memory.skipped_reason == "leak_check_unavailable"
 
 
@@ -274,20 +361,20 @@ def test_no_test_groups_is_not_clean() -> None:
 @pytest.mark.parametrize("limit", ["timed_out", "oom_killed", "output_truncated"])
 def test_limit_verdict_skips_sanitizer_run(limit: str) -> None:
     outcome = fake_result(137, **{limit: True})
-    result, sandbox = check([io_group()], {"g0/piped": lambda run: outcome})
-    assert [run.cwd for run in case_runs(sandbox) if is_sanitizer(run)] == ["g0/sample"]
+    result, sandbox = check([io_group()], {"piped": lambda run: outcome})
+    assert [case_name(run) for run in case_runs(sandbox) if is_sanitizer(run)] == ["sample"]
     assert result.tests.memory.skipped_reason == "run_incomplete"
     assert result.summary.memory_clean is None
 
 
-def test_job_deadline_marks_rest_not_run() -> None:
+def test_deadline_stops_before_next_case() -> None:
     clock = FakeClock()
 
     def slow(run: SandboxRun) -> SandboxResult:
         clock.now += CONFIG.job_timeout_s
         return OK
 
-    sandbox = scripted({"g0/a": slow})
+    sandbox = scripted({"a": slow})
     result = run_self_check(
         make_input(groups=[io_group(case("a"), case("b"), case("c"))]),
         sandbox,
@@ -296,6 +383,7 @@ def test_job_deadline_marks_rest_not_run() -> None:
         clock=clock,
     )
     assert [run.argv[0] for run in case_runs(sandbox)] == ["/work/b0/charging"]
+    assert [staged.get(CASE_FILE) for staged in sandbox.staged] == [None, b"a"]
     [group] = result.tests.groups
     assert [item.verdict for item in group.cases] == ["passed", "not_run", "not_run"]
     skipped = group.cases[1]

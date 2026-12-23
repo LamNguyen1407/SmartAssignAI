@@ -161,7 +161,7 @@ async def test_processes_self_check(world: World, caplog: pytest.LogCaptureFixtu
     assert result.summary.rules_ok and result.summary.compile_ok
     staged = world.sandbox.staged[0]
     assert staged["b0/charging.cpp"] == SOURCE and staged["b0/main.cpp"] == b"int main() {}"
-    assert not any(path.endswith("expected") for path in staged)
+    assert not any(path.endswith("expected") for files in world.sandbox.staged for path in files)
     [started] = events(caplog, "runner_job_started")
     assert started == {"jobId": job_id, "submissionId": REQUEST["submissionId"]}
     [finished] = events(caplog, "runner_job_finished")

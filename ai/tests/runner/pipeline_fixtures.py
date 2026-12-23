@@ -13,6 +13,8 @@ from runner.sandbox import FakeSandbox, SandboxLimits, SandboxResult, SandboxRun
 EXAMPLES = Path(__file__).parents[2] / "contracts" / "v1" / "examples"
 OK_OUTPUT = b"ok\n"
 STARTER = {"main.cpp": b"MAIN", "charging.h": b"HEADER", "sessions.txt": b"LOG"}
+# Workspace của case không mang tên case; file này để test nhận ra lượt chạy thuộc case nào.
+CASE_FILE = "case-name"
 SUBMITTED = {"charging.cpp": b'#include "charging.h"\n'}
 
 
@@ -25,7 +27,12 @@ def case(
     expected: bytes = OK_OUTPUT,
     exit_code: int = 0,
 ) -> TestCaseSpec:
-    return TestCaseSpec(name, tuple(args), stdin, inputs or {}, expected, exit_code)
+    marked = {**(inputs or {}), CASE_FILE: name.encode()}
+    return TestCaseSpec(name, tuple(args), stdin, marked, expected, exit_code)
+
+
+def case_name(run: SandboxRun) -> str:
+    return run.inputs.files[CASE_FILE].decode()
 
 
 CASES = (
@@ -88,12 +95,14 @@ def make_config() -> CheckConfig:
 
 
 def scripted(handlers: dict[str, Callable[[SandboxRun], SandboxResult]]) -> FakeSandbox:
-    """Chọn handler theo `cwd`; còn lại biên dịch thành công, chạy in `OK_OUTPUT`."""
+    """Chọn handler theo thư mục build (`b0`, `b0s`…) hoặc tên case; còn lại đều thành công."""
 
     def handle(run: SandboxRun, files: Mapping[str, bytes]) -> SandboxResult:
-        if run.cwd in handlers:
-            return handlers[run.cwd](run)
-        return fake_result() if run.argv[0] == "g++" else fake_result(stdout=OK_OUTPUT)
+        compiling = run.argv[0] == "g++"
+        key = run.cwd if compiling else case_name(run)
+        if key in handlers:
+            return handlers[key](run)
+        return fake_result() if compiling else fake_result(stdout=OK_OUTPUT)
 
     return FakeSandbox(handle)
 
