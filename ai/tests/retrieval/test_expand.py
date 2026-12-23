@@ -1,3 +1,5 @@
+from answer_fixtures import sample_pdf_pages
+
 from pipelines.kb.store import KbPage
 from pipelines.retrieval.expand import expand_units
 
@@ -38,6 +40,18 @@ def test_pdf_hit_brings_next_page_of_same_section() -> None:
     assert _refs(["p3", "p4"], same) == ["p3", "p4", "p5"]
     other = [_unit(3, page=3), _unit(4, page=4, path=("B",))]
     assert _refs(["p3"], other) == ["p3"]
+
+
+def test_pdf_section_overflowing_from_mid_page_is_kept_whole() -> None:
+    pages = sample_pdf_pages()
+    assert _refs(["p2"], pages, budget=10_000) == ["p2", "p3"]  # 3.2 bắt đầu giữa p2
+    assert _refs(["p4"], pages, budget=10_000) == ["p4", "p5"]  # 3.3 phủ cả p4
+    assert _refs(["p5"], pages, budget=10_000) == ["p5"]  # p6 mở đầu bằng mục khác
+
+
+def test_next_pdf_page_over_budget_is_dropped() -> None:
+    pages = [_unit(3, page=3), _unit(4, 300, page=4), _unit(5, page=5, path=("B",))]
+    assert _refs(["p3", "p5"], pages, budget=20) == ["p3"]
 
 
 def test_non_pdf_hit_does_not_bring_next_unit() -> None:

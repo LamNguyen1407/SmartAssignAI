@@ -4,10 +4,13 @@ from pathlib import Path
 
 from pipelines.answer.schemas import AnswerPolicy, AnswerRequest
 from pipelines.kb.store import KbDocument, KbPage
+from pipelines.readers import ReaderLimits, ReadResult
 from pipelines.readers.headings import section_no
 from pipelines.readers.markdown import split_markdown
+from pipelines.readers.pdf import read_pdf
 
 SAMPLE_SPEC = Path(__file__).parents[1] / "evaluation" / "fixtures" / "sample-spec" / "spec.md"
+SAMPLE_SPEC_PDF = SAMPLE_SPEC.with_name("spec.pdf")
 DOCUMENT_ID = "665f00000000000000000101"
 ASSIGNMENT_ID = "665f00000000000000000201"
 USER_REF = "3f9a1c0e5b7d2468ace013579bdf2468"
@@ -17,7 +20,15 @@ POLICY = AnswerPolicy(
 
 
 def sample_pages(document_id: str = DOCUMENT_ID, run_id: str = "run-1") -> list[KbPage]:
-    result = split_markdown(SAMPLE_SPEC.read_text("utf-8"))
+    return _pages(split_markdown(SAMPLE_SPEC.read_text("utf-8")), document_id, run_id)
+
+
+def sample_pdf_pages() -> list[KbPage]:
+    """Cùng đề ở bản PDF: mỗi trang một đơn vị, mục có thể bắt đầu giữa trang."""
+    return _pages(read_pdf(SAMPLE_SPEC_PDF.read_bytes(), ReaderLimits()), DOCUMENT_ID, "run-1")
+
+
+def _pages(result: ReadResult, document_id: str, run_id: str) -> list[KbPage]:
     return [
         KbPage(
             document_id=document_id,

@@ -4,6 +4,7 @@ from collections.abc import Sequence
 
 from pipelines.kb.store import KbPage
 from pipelines.kb.tokens import estimate_tokens
+from pipelines.readers.headings import marked_headings
 
 
 def expand_units(
@@ -25,7 +26,8 @@ def expand_units(
         # PDF định vị theo trang: mục có thể tràn sang trang kế tiếp
         if page.page is not None and i + 1 < len(pages):
             following = pages[i + 1]
-            if following.section_path == page.section_path:
+            last_section = marked_headings(page.text)[-1:] or list(page.section_path[-1:])
+            if list(following.section_path[-1:]) == last_section:
                 candidates.setdefault(following.ref, following)
 
     units: list[KbPage] = []

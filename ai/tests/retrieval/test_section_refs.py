@@ -2,12 +2,13 @@ import unicodedata
 from dataclasses import replace
 
 import pytest
-from answer_fixtures import sample_pages
+from answer_fixtures import sample_pages, sample_pdf_pages
 
 from pipelines.kb.store import KbPage
 from pipelines.retrieval.section_refs import SectionMention, extract_mentions, match_mentions
 
 PAGES = sample_pages(run_id="r")
+PDF_PAGES = sample_pdf_pages()
 
 
 def _ref(title_prefix: str) -> str:
@@ -74,3 +75,65 @@ def test_refs_are_capped_in_document_order_without_duplicates() -> None:
     numbers = ("5.1", "3.4", "3.2", "3.1", "2.2")
     mentions = [SectionMention("section", n) for n in numbers] + [SectionMention("task", "1")]
     assert match_mentions(mentions, PAGES) == [_ref("2.2."), _ref("3.1."), _ref("3.2.")]
+
+
+def _match(question: str, pages: list[KbPage]) -> list[str]:
+    return match_mentions(extract_mentions(question), pages)
+
+
+FIVE_TASKS = [
+    _page(n, f"3.{n}. Nhiệm vụ {n}: Hàm {n}", "Ví dụ 1. Kết quả.", f"3.{n}") for n in range(1, 6)
+]
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("Ví dụ 1 của nhiệm vụ 5 tính sao?", ["s5"]),
+        ("Ví dụ 1 ở mục 3.4 nghĩa là gì?", ["s4"]),
+        ("Ví dụ 1 tính sao?", ["s1", "s2", "s3"]),
+        ("Ví dụ 1 ở mục 9.9 nghĩa là gì?", []),
+    ],
+)
+def test_example_label_counts_only_inside_named_section(question: str, expected: list[str]) -> None:
+    assert _match(question, FIVE_TASKS) == expected
+
+
+def test_example_of_named_task_on_sample_spec() -> None:
+    assert _match("Ví dụ 1 của nhiệm vụ 4?", PAGES) == [_ref("3.4.")]
+
+
+def test_example_in_subsection_of_named_task_comes_after_it() -> None:
+    def sub(order: int, task: int, title: str, number: str) -> KbPage:
+        path = (f"3.{task}. Nhiệm vụ {task}", title)
+        return KbPage("d", "r", order, f"s{order}", None, path, number, "Ví dụ 1. Kết quả.")
+
+    pages = [
+        sub(1, 1, "3.1.1. Minh hoạ", "3.1.1"),
+        _page(2, "3.2. Nhiệm vụ 2", "", "3.2"),
+        sub(3, 2, "3.2.1. Minh hoạ", "3.2.1"),
+    ]
+    assert _match("ví dụ 1 của nhiệm vụ 2", pages) == ["s2", "s3"]
+    assert _match("ví dụ 1 ở mục 3.2", pages) == ["s2", "s3"]
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("mục 3.1", ["p2"]),
+        ("nhiệm vụ 1", ["p2"]),
+        ("mục 3.2", ["p2", "p3"]),
+        ("nhiệm vụ 2", ["p2", "p3"]),
+        ("mục 3.4", ["p5"]),
+        ("nhiệm vụ 4", ["p5"]),
+        ("mục 5.3", ["p7"]),
+        ("mục 9.9", []),
+    ],
+)
+def test_pdf_section_starting_mid_page(question: str, expected: list[str]) -> None:
+    assert _match(question, PDF_PAGES) == expected
+
+
+def test_pdf_preprocessor_lines_are_not_headings() -> None:
+    page = KbPage("d", "r", 0, "p1", 1, ("1. Mở đầu",), "1", "#include <a>\n#define TASK task 7")
+    assert _match("task 7", [page]) == []
