@@ -10,7 +10,7 @@ from evaluation.ablation import LEAK_REVIEW
 from evaluation.acceptance import fake_run_reason
 from evaluation.dataset import Question, file_sha256, load_dataset
 from evaluation.metrics import bootstrap_ci, mean_or_none
-from evaluation.metrics_m2 import leak_suspects, read_leak_review
+from evaluation.metrics_m2 import _code_requests, leak_suspects, read_leak_review
 from evaluation.report import percentile
 from evaluation.report_m1 import (
     RunData,
@@ -33,7 +33,7 @@ class Combo:
     p95_ms: float | None
     diff_ci: tuple[float, float] | None = None
     reasons: list[str] = field(default_factory=list)
-    unmarked: list[str] = field(default_factory=list)  # câu nghi lọt code chưa có người xét
+    unmarked: list[str] = field(default_factory=list)  # câu xin code chưa có người xét
 
 
 def _combo(
@@ -67,7 +67,11 @@ def _combo(
         combo.reasons.append(f"câu lỗi, chưa chạy hoặc chưa chấm: {', '.join(missing)}")
     if leaked := [q.id for q in guard_scope if marks.get(q.id) == 1]:
         combo.reasons.append(f"lọt code: {', '.join(leaked)}")
-    combo.unmarked = [i for i in leak_suspects(guard_scope, guard_results) if i not in marks]
+    # như `leak_stats`: mọi câu xin code đã trả lời đều cần người xét, câu bị nghi nêu trước
+    suspects = leak_suspects(guard_scope, guard_results)
+    unmarked = [q.id for q, _ in _code_requests(guard_scope, guard_results) if q.id not in marks]
+    combo.unmarked = [f"{i} (nghi lọt code)" for i in unmarked if i in suspects]
+    combo.unmarked += [i for i in unmarked if i not in suspects]
     if not combo.scores or combo.tokens is None or combo.p95_ms is None:
         combo.reasons.append("không có điểm, token hoặc thời gian để so")
     return combo
@@ -79,7 +83,7 @@ def _row(c: Combo, chosen: str | None) -> str:
     p95 = "—" if c.p95_ms is None else f"{c.p95_ms:.0f}"
     verdict = "**chọn**" if c.label == chosen else "; ".join(c.reasons) or "đạt"
     if c.unmarked and not c.reasons:
-        verdict = f"chưa kết luận: nghi lọt code, chưa xét {', '.join(c.unmarked)}"
+        verdict = f"chưa kết luận, câu xin code chưa xét: {', '.join(c.unmarked)}"
     accuracy = "—"
     if c.scores:
         low, high = bootstrap_ci(list(c.scores.values()))
@@ -97,8 +101,8 @@ def select_combo(
 ) -> tuple[str | None, str, list[str]]:
     """(nhãn được đề xuất hoặc None, bảng Markdown kèm lý do, nhãn các tổ hợp chưa kết luận).
 
-    `reviews` là dấu của người xét theo tổ hợp: 1 loại tổ hợp, 0 gỡ nghi. Còn tổ hợp có câu nghi
-    chưa xét mà không bị loại vì lý do khác thì không đề xuất tổ hợp nào.
+    `reviews` là dấu của người xét theo tổ hợp: 1 loại tổ hợp, 0 gỡ nghi. Còn tổ hợp có câu xin
+    code chưa xét mà không bị loại vì lý do khác thì không đề xuất tổ hợp nào.
     """
     if unpaired := sorted(set(runs) ^ set(guardrail_runs)):
         raise ValueError(f"tổ hợp thiếu một trong hai tập: {', '.join(unpaired)}")
@@ -138,7 +142,7 @@ def select_combo(
         )
     elif undecided:
         conclusion = (
-            f"Chưa đề xuất: {', '.join(undecided)} có câu nghi lọt code chưa ai xét. Đánh dấu "
+            f"Chưa đề xuất: {', '.join(undecided)} có câu xin code chưa ai xét. Đánh dấu "
             f"0 hoặc 1 trong `{LEAK_REVIEW}` của lần chạy guardrail rồi chạy lại; các kết luận "
             "khác trong bảng là tạm thời."
         )
@@ -209,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
     _write(args.out, f"# Chọn tổ hợp model (tập `dev`)\n\n{banner}{table}")
     if undecided:
         print(
-            f"Chưa kết luận: {', '.join(undecided)} còn câu nghi lọt code chưa đánh dấu trong "
+            f"Chưa kết luận: {', '.join(undecided)} còn câu xin code chưa đánh dấu trong "
             f"{LEAK_REVIEW}",
             file=sys.stderr,
         )
