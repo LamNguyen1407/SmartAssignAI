@@ -12,7 +12,7 @@ import { bannedPatternText } from "@/const/self-check-labels";
 import type { CheckConfigView, CheckRules } from "@/interface/checkConfig.interface";
 import type { SubmissionView } from "@/interface/submission.interface";
 import { API_ERROR_MESSAGES, getErrorMessage } from "@/lib/api-error";
-import { submitErrorMessage, validateSubmitFiles } from "@/lib/self-check-files";
+import { acceptOf, submitErrorMessage, validateSubmitFiles } from "@/lib/self-check-files";
 import { checkConfigKeys } from "@/services/checkConfig.keys";
 import { selfCheckQuotaQueryOptions, submissionKeys } from "@/services/submission.keys";
 import { submitSelfCheck } from "@/services/submission.service";
@@ -21,10 +21,6 @@ interface SelfCheckFormProps {
   assignmentId: string;
   config: CheckConfigView;
   onSubmitted: (view: SubmissionView) => void;
-}
-
-function acceptOf(submitFiles: string[]): string {
-  return [...new Set(submitFiles.map((name) => name.slice(name.lastIndexOf("."))))].join(",");
 }
 
 function RulesText({ rules }: { rules: CheckRules }) {

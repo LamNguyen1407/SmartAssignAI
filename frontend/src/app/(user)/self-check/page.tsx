@@ -1,12 +1,13 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { LoadError } from "@/components/LoadError";
 import { SelfCheckForm } from "@/components/self-check/SelfCheckForm";
 import { SelfCheckHistory } from "@/components/self-check/SelfCheckHistory";
 import { SelfCheckResult } from "@/components/self-check/SelfCheckResult";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -20,7 +21,6 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { SubmissionView } from "@/interface/submission.interface";
-import { getErrorMessage } from "@/lib/api-error";
 import { assignmentKeys } from "@/services/assignment.keys";
 import { fetchOpenAssignments } from "@/services/assignment.service";
 import { checkConfigQueryOptions } from "@/services/checkConfig.keys";
@@ -31,19 +31,6 @@ import {
   submissionRefetchInterval,
 } from "@/services/submission.keys";
 import { useChatDraftStore } from "@/stores/useChatDraftStore";
-
-function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
-  return (
-    <Alert variant="destructive">
-      <AlertDescription className="flex flex-col items-start gap-2">
-        {getErrorMessage(error)}
-        <Button type="button" size="sm" variant="outline" onClick={onRetry}>
-          Thử lại
-        </Button>
-      </AlertDescription>
-    </Alert>
-  );
-}
 
 function SubmissionSection({ id, assignmentId }: { id: string; assignmentId: string }) {
   const router = useRouter();
@@ -101,6 +88,15 @@ function AssignmentSection({ assignmentId }: { assignmentId: string }) {
 
   return (
     <>
+      <div className="flex flex-col items-start gap-2">
+        <Button asChild size="sm" variant="outline">
+          <Link href={`/assignment/${assignmentId}/assessment`}>Nộp để đánh giá</Link>
+        </Button>
+        <p className="text-sm text-muted-foreground">
+          Khi đánh giá, kết quả kiểm bộ nhớ có thể khác: chương trình phải kết thúc bình thường
+          (không dùng _exit, quick_exit) và không can thiệp vào công cụ kiểm bộ nhớ.
+        </p>
+      </div>
       <Card>
         <CardHeader>
           <CardTitle>

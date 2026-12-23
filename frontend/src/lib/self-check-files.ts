@@ -3,6 +3,11 @@ import { getErrorMessage } from "./api-error";
 
 export const SUBMIT_FILE_MAX_BYTES = 262144;
 
+// The `accept` value of the file input: the extensions of the required files.
+export function acceptOf(submitFiles: string[]): string {
+  return [...new Set(submitFiles.map((name) => name.slice(name.lastIndexOf("."))))].join(",");
+}
+
 // Early feedback only; the server decides. Returns the first problem found.
 export function validateSubmitFiles(files: File[], submitFiles: string[]): string | null {
   const names = files.map((f) => f.name);

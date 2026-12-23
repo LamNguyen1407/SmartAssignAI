@@ -85,6 +85,19 @@ describe("SelfCheckPage", () => {
     expect(checkConfig.fetchCheckConfig).toHaveBeenCalledWith(f8.id);
   });
 
+  it("leads to the assessment of the chosen assignment and says how its memory check differs", async () => {
+    renderPage();
+    expect(screen.queryByRole("link", { name: "Nộp để đánh giá" })).not.toBeInTheDocument();
+    await choose(f8.title);
+    expect(screen.getByRole("link", { name: "Nộp để đánh giá" })).toHaveAttribute(
+      "href",
+      `/assignment/${f8.id}/assessment`,
+    );
+    expect(
+      screen.getByText(/không dùng _exit, quick_exit\) và không can thiệp vào công cụ kiểm bộ nhớ/),
+    ).toBeInTheDocument();
+  });
+
   it("opens an earlier submission from the history", async () => {
     renderPage();
     await choose(f8.title);
