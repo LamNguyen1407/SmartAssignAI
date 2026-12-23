@@ -13,9 +13,8 @@ import { sha256Hex } from './snapshot-hash';
 
 const MAX_STARTER_FILENAME = 255; // C2
 
-// Cấu hình của bài tập lớn tại lúc nộp; giảng viên sửa sau đó không đổi bài đã nộp.
-export interface SelfCheckSnapshot {
-  mode: 'self_check';
+// Phần chung của bản chụp tự kiểm tra và bản chụp đánh giá.
+export interface CheckSnapshot {
   compileCommand: string;
   submitFiles: string[];
   rules: CheckRules;
@@ -31,6 +30,11 @@ export interface SelfCheckSnapshot {
   }[];
 }
 
+// Cấu hình của bài tập lớn tại lúc nộp; giảng viên sửa sau đó không đổi bài đã nộp.
+export interface SelfCheckSnapshot extends CheckSnapshot {
+  mode: 'self_check';
+}
+
 export function buildSelfCheckSnapshot(
   assignment: Assignment,
   starterDoc: Pick<DocumentFile, 'storageId' | 'filename'> | null,
@@ -38,6 +42,20 @@ export function buildSelfCheckSnapshot(
 ): SelfCheckSnapshot {
   return {
     mode: 'self_check',
+    ...snapshotCheckConfig(
+      assignment,
+      starterDoc,
+      groups.filter((group) => group.visibility === 'public'),
+    ),
+  };
+}
+
+export function snapshotCheckConfig(
+  assignment: Assignment,
+  starterDoc: Pick<DocumentFile, 'storageId' | 'filename'> | null,
+  groups: TestGroup[],
+): CheckSnapshot {
+  return {
     compileCommand: assignment.compileCommand,
     submitFiles: [...assignment.submitFiles],
     rules: {
@@ -53,17 +71,15 @@ export function buildSelfCheckSnapshot(
             .join(''),
         }
       : null,
-    testGroups: groups
-      .filter((group) => group.visibility === 'public')
-      .map((group) => ({
-        groupId: String(group._id),
-        name: group.name,
-        visibility: group.visibility,
-        kind: group.kind,
-        compileCommand: group.compileCommand ?? assignment.compileCommand,
-        compare: group.compare,
-        storageId: group.storageId,
-      })),
+    testGroups: groups.map((group) => ({
+      groupId: String(group._id),
+      name: group.name,
+      visibility: group.visibility,
+      kind: group.kind,
+      compileCommand: group.compileCommand ?? assignment.compileCommand,
+      compare: group.compare,
+      storageId: group.storageId,
+    })),
   };
 }
 

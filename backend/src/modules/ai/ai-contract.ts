@@ -178,6 +178,38 @@ export interface AssessmentRequest {
     compare: 'exact' | 'trim';
     storageId: string;
   }[];
+  // H1 (M5): chỉ gửi khi `mode = "assessment"`.
+  llmReviewAllowed?: boolean;
+  criteria?: CriterionSnapshot[];
+  outcomes?: OutcomeSnapshot[];
+  outcomeThreshold?: number;
+  policy?: { protectedIdentifiers: string[]; maxCodeLines: number };
+  redactedLines?: Record<string, number[]>; // số dòng đếm từ 1, theo tên file
+}
+
+export type StaticRule =
+  | { kind: 'sanitizer_clean' }
+  | { kind: 'cppcheck_no_errors' }
+  | { kind: 'max_cyclomatic'; max: number };
+
+export type CriterionSnapshot = {
+  code: string;
+  title: string;
+  description: string;
+  levels: string[];
+  outcomeCodes: string[];
+  weight: number;
+  threshold: number;
+} & (
+  | { evidence: 'tests'; config: { groups: string[] } }
+  | { evidence: 'static'; config: { rules: StaticRule[] } }
+  | { evidence: 'review'; config: Record<string, never> }
+);
+
+export interface OutcomeSnapshot {
+  code: string;
+  description: string;
+  courseOutcomeCodes: string[];
 }
 
 export interface AssessmentSummary {
@@ -214,8 +246,8 @@ export interface AssessmentCase {
     | 'output_limit'
     | 'not_run';
   exitCode: number | null;
-  expectedExitCode: number;
-  durationMs: number;
+  expectedExitCode: number | null; // null: case của nhóm ẩn (M5)
+  durationMs: number | null;
   diff: { line: number; expected: string | null; actual: string | null } | null;
   stderr: string | null;
 }
@@ -270,9 +302,93 @@ export interface AssessmentResult {
   };
 }
 
+// Kiểu TS của hợp đồng H2 (kết quả job khi `mode = "assessment"`, M5).
+export type EvidenceRef =
+  | {
+      kind: 'test_group';
+      groupId: string;
+      name: string;
+      visibility: 'public' | 'hidden';
+      passed: number;
+      total: number;
+    }
+  | { kind: 'static_rule'; rule: string; ok: boolean | null; detail: string }
+  | { kind: 'code'; file: string; line: number };
+
+export interface StaticAnalysis {
+  image: string;
+  cppcheck: {
+    status: 'ok' | 'tool_error';
+    reason: null | 'image_missing' | 'tool_failed' | 'unreadable';
+    errorCount: number;
+    warningCount: number;
+    findings: {
+      id: string;
+      severity: string;
+      file: string;
+      line: number;
+      message: string;
+    }[];
+  };
+  lizardStatus: 'ok' | 'tool_error';
+  functions: {
+    file: string;
+    name: string;
+    startLine: number;
+    endLine: number;
+    ccn: number;
+    nloc: number;
+  }[];
+}
+
+export interface CriterionResult {
+  code: string;
+  title: string;
+  evidence: 'tests' | 'static' | 'review';
+  weight: number;
+  threshold: number;
+  outcomeCodes: string[];
+  levels: string[];
+  score: number | null;
+  passed: boolean | null;
+  aiLevel: number | null;
+  aiComment: string | null;
+  evidenceRefs: EvidenceRef[];
+}
+
+export interface ReviewOutcome {
+  status: 'done' | 'skipped' | 'failed';
+  reason:
+    | null
+    | 'not_allowed'
+    | 'disabled'
+    | 'no_targets'
+    | 'invalid_output'
+    | 'provider_unavailable'
+    | 'interrupted';
+  droppedComments: number;
+  model: string | null;
+  traceId: string | null;
+}
+
+export interface OutcomeJobResult extends AssessmentResult {
+  static: StaticAnalysis;
+  criteria: CriterionResult[];
+  review: ReviewOutcome;
+  outcomes: {
+    level: 'assignment' | 'course';
+    code: string;
+    attainment: number | null;
+    met: boolean | null;
+  }[];
+  outcomeDefs: OutcomeSnapshot[];
+  outcomeThreshold: number;
+  suggestions: string[];
+}
+
 export interface AssessmentJobView extends Omit<JobView, 'result'> {
   submissionId: string | null; // null với job `ingestion`
-  result: AssessmentResult | null;
+  result: AssessmentResult | OutcomeJobResult | null;
 }
 
 export interface JobStatsView {

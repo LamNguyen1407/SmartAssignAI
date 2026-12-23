@@ -1,0 +1,160 @@
+import {
+  findPiiLines,
+  normalizeForPii,
+  piiTermsFromLabel,
+  piiTermsFromUser,
+} from './pii-lines';
+
+const NAME = 'Sinh Viên Mẫu';
+const user = (fields: object = {}) => ({
+  name: NAME,
+  username: 'mau',
+  email: 'mau@example.com',
+  phoneNumber: null,
+  ...fields,
+});
+const linesOf = (content: string, terms: string[] = []) =>
+  findPiiLines([{ name: 'a.cpp', content }], terms)['a.cpp'] ?? [];
+
+describe('normalizeForPii', () => {
+  it.each([
+    ['  SINH_VIEN--Mẫu\t', 'sinh vien mau'],
+    ['Đặng đ', 'dang d'],
+    [NAME.normalize('NFD'), 'sinh vien mau'],
+    ['// --- //', ''],
+  ])('turns %j into %j', (text, expected) => {
+    expect(normalizeForPii(text)).toBe(expected);
+  });
+});
+
+describe('piiTermsFromUser', () => {
+  it('takes the full name, a long username, the email name and long digit runs', () => {
+    const terms = piiTermsFromUser(
+      user({
+        username: 'sv.mau01',
+        email: 'mau.0000001@example.com',
+        phoneNumber: '+84 000000002',
+      }),
+    );
+    expect([...terms].sort()).toEqual([
+      '000000002',
+      '0000001',
+      'mau 0000001',
+      'sinh vien mau',
+      'sv mau01',
+    ]);
+  });
+
+  it('skips a one-word name and short account names', () => {
+    expect(piiTermsFromUser(user({ name: 'Mẫu' }))).toEqual([]);
+  });
+});
+
+describe('piiTermsFromLabel', () => {
+  it('takes the label, its digits and its words', () => {
+    expect(piiTermsFromLabel('0000001_Sinh_Vien_Mau').sort()).toEqual([
+      '0000001',
+      '0000001 sinh vien mau',
+      'sinh vien mau',
+    ]);
+  });
+
+  it.each(['file_', 'onlinetext_'])(
+    'drops the LMS suffix assignsubmission_%s',
+    (suffix) => {
+      const terms = piiTermsFromLabel(
+        `Sinh Vien Mau_0000001_assignsubmission_${suffix}`,
+      );
+      expect(terms).toContain('sinh vien mau');
+      expect(terms.join()).not.toContain('assignsubmission');
+    },
+  );
+
+  it('gives nothing for a label without a usable part', () => {
+    expect(piiTermsFromLabel('sv-1')).toEqual([]);
+    expect(piiTermsFromLabel('__')).toEqual([]);
+  });
+});
+
+describe('findPiiLines', () => {
+  it('finds the name with or without accents, in any case', () => {
+    const content = [
+      `// Họ tên: ${NAME}`,
+      'int a;',
+      '// SINH_VIEN_MAU',
+      '/* sinh vien mau */',
+      `string s = "${NAME}";`,
+      'int mau = 1;',
+      'int sinhvienmau;',
+    ].join('\n');
+    expect(linesOf(content, piiTermsFromUser(user()))).toEqual([1, 3, 4, 5]);
+  });
+
+  it('finds a student id as a whole number only', () => {
+    const terms = piiTermsFromUser(user({ username: '0000001' }));
+    expect(linesOf('int x = 10000012;\n// ma 0000001\n', terms)).toEqual([2]);
+  });
+
+  it('finds the student of a class folder by name', () => {
+    const terms = piiTermsFromLabel('0000001_Sinh_Vien_Mau');
+    expect(linesOf(`int a;\n// Bai cua ${NAME}`, terms)).toEqual([2]);
+  });
+
+  it.each([
+    '// Họ và tên: X',
+    '//Họ tên X',
+    '/* MSSV: 1 */',
+    '/** Mã số sinh viên: 1 */ int x;',
+    'int x; // Name: X',
+    'int x; /* a */ int y; // Full name: X',
+    'f("//"); // Student: X',
+    `c = '"'; // Tên sinh viên: X`,
+    `int n = 1'000; // Mã sinh viên: 1`,
+    'f("unclosed // MSSV: 1',
+    '// SINH VIÊN X\r',
+  ])('hides the identity comment %j without any term', (line) => {
+    expect(linesOf(line)).toEqual([1]);
+  });
+
+  it('hides identity lines inside a block comment and stops at its end', () => {
+    const content = [
+      '/*',
+      ' * Bài tập lớn',
+      ' * Student: X',
+      ' MSSV: 1',
+      ' */ int a;',
+      'name = x;',
+    ].join('\n');
+    expect(linesOf(content)).toEqual([3, 4]);
+  });
+
+  it.each([
+    'string name = "a";',
+    'name = x;',
+    'student.print();',
+    '// names of the stations',
+    '// print the name',
+    'cout << "// Name: ";',
+    'cout << "/*";\nname = x;',
+    'cout << "\\"// Name: ";',
+  ])('keeps %j', (code) => {
+    expect(linesOf(code)).toEqual([]);
+  });
+
+  it('gives one key per file that has such lines, none for empty terms', () => {
+    const files = [
+      { name: 'a.cpp', content: 'int a;\n\n' },
+      { name: 'b.h', content: '// MSSV: 1' },
+    ];
+    expect(findPiiLines(files, [])).toEqual({ 'b.h': [1] });
+  });
+
+  it('reads a long hostile line in linear time', () => {
+    const started = Date.now();
+    linesOf('\\"'.repeat(131072));
+    linesOf('"\\'.repeat(131072));
+    linesOf("'".repeat(262144));
+    linesOf('/**/'.repeat(65536));
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+});
