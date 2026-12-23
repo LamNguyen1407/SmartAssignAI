@@ -112,6 +112,7 @@ def test_browser_final_validates_without_ids() -> None:
             ids = {"messageId": data.pop("messageId"), "userMessageId": data.pop("userMessageId")}
             assert ids == {"messageId": MESSAGE_ID, "userMessageId": USER_MESSAGE_ID}
             final = FinalEvent.model_validate(data)
-            assert final.model_dump(mode="json", by_alias=True).keys() == data.keys()
+            dumped = final.model_dump(mode="json", by_alias=True, exclude_unset=True)
+            assert dumped.keys() == data.keys()
         else:
             raise AssertionError(f"sự kiện lạ trong F6: {name}")

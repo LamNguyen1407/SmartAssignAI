@@ -62,3 +62,10 @@ def test_retrieval_settings() -> None:
     for bad in ("abc", "0"):
         with pytest.raises(SettingsError, match="RETRIEVAL_TOP_K"):
             load_settings({**ENV, "RETRIEVAL_TOP_K": bad})
+
+
+def test_aux_thinking() -> None:
+    assert load_settings(ENV).aux_thinking == "low"
+    assert load_settings({**ENV, "AUX_THINKING": "minimal"}).aux_thinking == "minimal"
+    with pytest.raises(SettingsError, match="AUX_THINKING"):
+        load_settings({**ENV, "AUX_THINKING": "none"})

@@ -1,7 +1,7 @@
 """Kiểu dùng chung của lớp gọi LLM: tin nhắn, tuỳ chọn, usage, route và provider."""
 
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, Protocol
 
 
@@ -33,6 +33,19 @@ class Usage:
     llm_calls: int = 0
     model: str = ""
     provider: str = ""
+
+
+def merge_usage(primary: Usage, *others: Usage) -> Usage:
+    """Cộng token và số lời gọi; `model`, `provider` là của `primary`."""
+    parts = (primary, *others)
+    return replace(
+        primary,
+        input_tokens=sum(u.input_tokens for u in parts),
+        output_tokens=sum(u.output_tokens for u in parts),
+        cached_tokens=sum(u.cached_tokens for u in parts),
+        thinking_tokens=sum(u.thinking_tokens for u in parts),
+        llm_calls=sum(u.llm_calls for u in parts),
+    )
 
 
 @dataclass(frozen=True)

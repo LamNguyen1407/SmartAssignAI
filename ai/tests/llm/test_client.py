@@ -14,6 +14,7 @@ from pipelines.llm.types import (
     Prompt,
     StreamInterrupted,
     Usage,
+    merge_usage,
     parse_model_route,
 )
 
@@ -226,3 +227,10 @@ async def test_aclose_closes_provider_stream() -> None:
     assert await stream.__anext__() == "a"
     await stream.aclose()
     assert provider.closed == 1
+
+
+def test_merge_usage() -> None:
+    primary = Usage(10, 2, 0, 1, 1, "m", "gemini")
+    other = Usage(5, 1, 0, 0, 1, "x", "groq")
+    assert merge_usage(primary, other) == Usage(15, 3, 0, 1, 2, "m", "gemini")
+    assert merge_usage(primary) == primary

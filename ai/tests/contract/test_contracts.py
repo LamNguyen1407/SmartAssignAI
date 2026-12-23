@@ -4,12 +4,14 @@ from pathlib import Path
 import httpx
 import pytest
 from conftest import make_settings
+from pydantic import ValidationError
 from sse_helpers import key_paths, parse_sse
 
 from app.api import create_app
 from app.contracts import CONTRACT_MODELS, render_schemas
 from app.deps import build_deps, close_deps
 from jobs.ingestion import IngestionDeps, run_ingestion
+from pipelines.answer.schemas import AnswerChecks, AnswerEventFrame, FinalEvent, StepEvent
 from pipelines.readers import read_document
 
 CONTRACTS = Path(__file__).parents[2] / "contracts" / "v1"
@@ -93,8 +95,6 @@ def test_answer_events_schema_has_the_five_events_of_k6() -> None:
 
 
 def test_f5_stream_frames_validate_and_no_step_follows_final() -> None:
-    from pipelines.answer.schemas import AnswerEventFrame
-
     raw = (CONTRACTS / "examples" / "answer-stream.sse").read_text("utf-8")
     assert raw.endswith("\n\n")
     frames = parse_sse(raw)
@@ -105,3 +105,38 @@ def test_f5_stream_frames_validate_and_no_step_follows_final() -> None:
         AnswerEventFrame.model_validate({"event": name, "data": data})
     final_at = [name for name, _ in frames].index("final")
     assert "step" not in [name for name, _ in frames[final_at:]]
+
+
+def test_f9_retrieval_stream_frames_validate() -> None:
+    raw = (CONTRACTS / "examples" / "answer-stream-retrieval.sse").read_text("utf-8")
+    assert raw.endswith("\n\n")
+    frames = parse_sse(raw)
+    for name, data in frames:
+        AnswerEventFrame.model_validate({"event": name, "data": data})
+    assert [data["name"] for name, data in frames if name == "step"] == [
+        "load_scope",
+        "rewrite_query",
+        "retrieve",
+        "generate",
+        "verify_citations",
+    ]
+    final = FinalEvent.model_validate(dict(frames)["final"])
+    assert final.mode == "retrieval" and final.retrieval is not None
+    assert final.retrieval.unit_refs == ["s8", "s5", "s15", "s26"]
+    dumped = final.model_dump(mode="json", by_alias=True)
+    assert key_paths(dumped) == key_paths(dict(frames)["final"])
+
+
+def test_final_without_retrieval_keeps_the_m1_shape() -> None:
+    f5 = dict(parse_sse((CONTRACTS / "examples" / "answer-stream.sse").read_text("utf-8")))["final"]
+    dumped = FinalEvent.model_validate(f5).model_dump(mode="json", by_alias=True)
+    assert "retrieval" in dumped and dumped["retrieval"] is None
+    assert dumped["checks"]["codeBlocksReviewed"] == 0
+    checks = AnswerChecks(citations_dropped=1, code_blocks_replaced=2)
+    assert checks.code_blocks_reviewed == 0
+
+
+def test_step_names_are_a_closed_set() -> None:
+    assert StepEvent(name="review_code").name == "review_code"
+    with pytest.raises(ValidationError):
+        StepEvent(name="rerank")  # type: ignore[arg-type]

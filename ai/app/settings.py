@@ -26,6 +26,7 @@ class Settings:
     aux_model_primary: str = "gemini:gemini-3.5-flash-lite"
     aux_model_fallback: str = "groq:openai/gpt-oss-20b"
     llm_thinking: str = "low"
+    aux_thinking: str = "low"
     llm_temperature: float = 0.0
     max_answer_tokens: int = 2048
     groq_max_input_tokens: int = 6000
@@ -120,9 +121,10 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     groq_key = raw("GROQ_API_KEY")
     if provider == "real" and "groq" in providers_used and groq_key is None:
         problems.append("GROQ_API_KEY (thiếu khi một route dùng groq)")
-    thinking = raw("LLM_THINKING") or "low"
-    if thinking not in ("minimal", "low", "medium", "high"):
-        problems.append("LLM_THINKING (phải là minimal, low, medium hoặc high)")
+    thinking = {name: raw(name) or "low" for name in ("LLM_THINKING", "AUX_THINKING")}
+    for name, value in thinking.items():
+        if value not in ("minimal", "low", "medium", "high"):
+            problems.append(f"{name} (phải là minimal, low, medium hoặc high)")
     temperature = raw("LLM_TEMPERATURE")
     temperature_value = 0.0
     if temperature is not None:
@@ -166,7 +168,8 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         answer_model_fallback=routes["ANSWER_MODEL_FALLBACK"],
         aux_model_primary=routes["AUX_MODEL_PRIMARY"],
         aux_model_fallback=routes["AUX_MODEL_FALLBACK"],
-        llm_thinking=thinking,
+        llm_thinking=thinking["LLM_THINKING"],
+        aux_thinking=thinking["AUX_THINKING"],
         llm_temperature=temperature_value,
         max_answer_tokens=number("MAX_ANSWER_TOKENS", 2048, int),
         groq_max_input_tokens=number("GROQ_MAX_INPUT_TOKENS", 6000, int),

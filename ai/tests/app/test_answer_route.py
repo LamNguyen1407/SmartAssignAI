@@ -102,7 +102,8 @@ async def test_final_and_memory_frames_have_the_keys_of_fixture_f5(rig: Deps) ->
     async with client_for(rig) as c:
         frames = frames_of(await c.post("/v1/answers/stream", json=body))
     by_name = {name: data for name, data in frames}
-    assert key_paths(by_name["final"]) == key_paths(dict(F5)["final"])
+    m2_keys = {"retrieval", "checks.codeBlocksReviewed"}
+    assert key_paths(by_name["final"]) == key_paths(dict(F5)["final"]) | m2_keys
     assert key_paths(by_name["memory"]) == key_paths(dict(F5)["memory"])
     names = [name for name, _ in frames]
     assert names[-2:] == ["final", "memory"] and "step" not in names[names.index("final") :]
