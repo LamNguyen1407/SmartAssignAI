@@ -102,6 +102,200 @@ describeMongo('Answering under races and crashes (MongoDB)', (uri) => {
     }
   });
 
+  // Thông báo là bản chép nội dung FAQ: sửa hoặc rút FAQ phải tới được người đã nhận.
+  describe('a FAQ entry that changes after the asker was told', () => {
+    const inbox = async (id: string) => {
+      const r = await loop.call(seed.student, 'GET', '/notifications');
+      return r.json.filter((n: any) => n.payload.escalationId === id);
+    };
+    const createFaq = async (): Promise<string> =>
+      (
+        await loop.call(seed.lecturer, 'POST', '/faq', {
+          assignmentId: seed.assignmentA,
+          question: 'Hạn nộp là ngày nào?',
+          answer: 'Bản A',
+        })
+      ).json.id;
+    const link = (id: string, faqEntryId: string) =>
+      loop.call(seed.lecturer, 'POST', `/escalations/${id}/link`, {
+        faqEntryId,
+      });
+    const revise = (faqId: string, text: string) =>
+      loop.call(seed.lecturer, 'POST', `/faq/${faqId}/revise`, {
+        question: 'Hạn nộp là ngày nào?',
+        answer: text,
+      });
+    const retire = (faqId: string) =>
+      loop.call(seed.lecturer, 'POST', `/faq/${faqId}/retire`);
+    const readFaqs = () =>
+      loop.call(seed.colleague, 'GET', `/faq?assignmentId=${seed.assignmentA}`);
+    const markRead = async (id: string) => {
+      const [notice] = await inbox(id);
+      const r = await loop.call(
+        seed.student,
+        'POST',
+        `/notifications/${notice.id}/read`,
+      );
+      expect(r.status).toBe(204);
+    };
+    const expectNotice = async (id: string, text: string, faqId: string) => {
+      const notices = await inbox(id);
+      expect(notices).toHaveLength(1);
+      expect(notices[0].payload).toMatchObject({
+        faq: { id: faqId, question: 'Hạn nộp là ngày nào?', answer: text },
+        note: null,
+      });
+      expect(notices[0].readAt).toBeNull();
+    };
+    const expectWithdrawn = async (id: string) => {
+      const notices = await inbox(id);
+      expect(notices).toHaveLength(1);
+      expect(notices[0].payload).toMatchObject({
+        escalationId: id,
+        status: 'answered',
+        faq: null,
+        note: 'Giảng viên đã rút câu trả lời này.',
+      });
+      expect(notices[0].readAt).toBeNull();
+    };
+
+    it('answer then revise: the notice carries the new text and is unread, once', async () => {
+      const { id } = await seedEscalation(loop, seed);
+      const other = await seedEscalation(loop, seed);
+      const answered = await answer(id, 'Bản A');
+      await answer(other.id, 'Câu khác');
+      await markRead(id);
+      await markRead(other.id);
+
+      const revised = await revise(answered.json.faq.id, 'Bản B');
+      expect(revised.status).toBe(201);
+      await expectNotice(id, 'Bản B', revised.json.id);
+      const [untouched] = await inbox(other.id);
+      expect(untouched.payload.faq.answer).toBe('Câu khác');
+      expect(untouched.readAt).not.toBeNull();
+
+      // Chạy lại không đánh dấu chưa đọc lần nữa.
+      await markRead(id);
+      await retire(answered.json.faq.id);
+      await readFaqs();
+      expect((await inbox(id))[0].readAt).not.toBeNull();
+    });
+
+    it('link then retire: every asker is told the answer was withdrawn', async () => {
+      const faqId = await createFaq();
+      const first = await seedEscalation(loop, seed);
+      const second = await seedEscalation(loop, seed);
+      for (const { id } of [first, second]) {
+        expect((await link(id, faqId)).status).toBe(200);
+        await markRead(id);
+      }
+      expect((await retire(faqId)).status).toBe(200);
+      await expectWithdrawn(first.id);
+      await expectWithdrawn(second.id);
+    });
+
+    it('revised twice: the notice ends on the last text', async () => {
+      const { id } = await seedEscalation(loop, seed);
+      const a = (await answer(id, 'Bản A')).json.faq.id;
+      const b = (await revise(a, 'Bản B')).json.id;
+      const c = (await revise(b, 'Bản C')).json.id;
+      await expectNotice(id, 'Bản C', c);
+    });
+
+    it.each(['revise', 'retire'] as const)(
+      'a crash between %s and the notice is healed by the next GET /faq',
+      async (action) => {
+        const { id } = await seedEscalation(loop, seed);
+        const a = (await answer(id, 'Bản A')).json.faq.id;
+        await markRead(id);
+        const crashed = crashOnce(loop.model(Notification), 'updateMany');
+        const r = await (action === 'revise' ? revise(a, 'Bản B') : retire(a));
+        expect(r.status).toBe(500);
+        expect(crashed()).toBe(true);
+        expect((await inbox(id))[0].payload.faq.answer).toBe('Bản A');
+
+        expect((await readFaqs()).status).toBe(200);
+        if (action === 'retire') return expectWithdrawn(id);
+        const b = await loop.model(FaqEntry).findOne({ revisionOf: a });
+        await expectNotice(id, 'Bản B', String(b._id));
+      },
+    );
+
+    it('a late repair of A → B ends on C when B was revised in between', async () => {
+      const { id } = await seedEscalation(loop, seed);
+      const a = (await answer(id, 'Bản A')).json.faq.id;
+      crashOnce(loop.model(Notification), 'updateMany');
+      expect((await revise(a, 'Bản B')).status).toBe(500);
+      const b = await loop.model(FaqEntry).findOne({ revisionOf: a });
+      const c = (await revise(String(b._id), 'Bản C')).json.id;
+      await readFaqs();
+      await expectNotice(id, 'Bản C', c);
+    });
+
+    it.each(['revise', 'retire'] as const)(
+      '%s after a failed notice: the resumed notice has the current state',
+      async (action) => {
+        const { id } = await seedEscalation(loop, seed);
+        crashOnce(loop.get(NotificationService), 'notify');
+        const a = (await answer(id, 'Bản A')).json.faq.id;
+        const r = await (action === 'revise' ? revise(a, 'Bản B') : retire(a));
+        expect(await inbox(id)).toHaveLength(0);
+        const inserted = jest.spyOn(loop.get(NotificationService), 'notify');
+        await loop.call(seed.colleague, 'GET', '/escalations');
+        // Đúng ngay từ lần chèn, không chèn chữ cũ rồi mới sửa.
+        expect(inserted.mock.lastCall[1].payload.faq).toEqual(
+          action === 'revise'
+            ? expect.objectContaining({ answer: 'Bản B' })
+            : null,
+        );
+        if (action === 'retire') return expectWithdrawn(id);
+        await expectNotice(id, 'Bản B', r.json.id);
+      },
+    );
+
+    it.each(['revise', 'retire'] as const)(
+      '%s that finishes just before the notice of a link is written still reaches the asker',
+      async (action) => {
+        const faqId = await createFaq();
+        const { id } = await seedEscalation(loop, seed);
+        const notifications = loop.get(NotificationService);
+        const notify = notifications.notify.bind(notifications);
+        let changed: { status: number; json: any };
+        jest
+          .spyOn(notifications, 'notify')
+          .mockImplementationOnce(async (...args) => {
+            changed = await (action === 'revise'
+              ? revise(faqId, 'Bản B')
+              : retire(faqId));
+            return notify(...args);
+          });
+        expect((await link(id, faqId)).status).toBe(200);
+        expect(changed.status).toBeLessThan(300);
+        if (action === 'retire') return expectWithdrawn(id);
+        await expectNotice(id, 'Bản B', changed.json.id);
+      },
+    );
+
+    it('link racing revise and retire never leaves a retired text', async () => {
+      for (let round = 0; round < 10; round++) {
+        const faqId = await createFaq();
+        const { id } = await seedEscalation(loop, seed);
+        const [linked, changed] = await Promise.all([
+          link(id, faqId),
+          round % 2 ? revise(faqId, 'Bản B') : retire(faqId),
+        ]);
+        expect(changed.status).toBeLessThan(300);
+        if (linked.status === 409) {
+          expect(await inbox(id)).toHaveLength(0);
+        } else if (round % 2) {
+          await expectNotice(id, 'Bản B', changed.json.id);
+        } else {
+          await expectWithdrawn(id);
+        }
+      }
+    });
+  });
+
   describe('a process that dies between two steps of answer', () => {
     const faq = () => loop.model(FaqEntry);
     const escalations = () => loop.model(Escalation);

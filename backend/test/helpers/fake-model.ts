@@ -93,7 +93,18 @@ const matchValue = (actual: any, expected: any) => {
   });
 };
 
-// Chỉ hỗ trợ $set và $inc ($setOnInsert chỉ có tác dụng khi upsert chèn); không có toán tử thì coi như $set.
+// Đường dẫn có chấm (`payload.faq.id`) như MongoDB; không đi vào mảng.
+const parentOf = (doc: Doc, path: string): [Doc | undefined, string] => {
+  const keys = path.split('.');
+  const last = keys.pop();
+  return [keys.reduce((at, key) => at?.[key], doc), last];
+};
+const valueAt = (doc: Doc, path: string) => {
+  const [parent, key] = parentOf(doc, path);
+  return parent?.[key];
+};
+
+// Chỉ hỗ trợ $set, $unset và $inc ($setOnInsert chỉ có tác dụng khi upsert chèn); không có toán tử thì coi như $set.
 const applyUpdate = (doc: Doc, update: Doc) => {
   const hasOperator = Object.keys(update).some((k) => k.startsWith('$'));
   if (!hasOperator) {
@@ -101,8 +112,17 @@ const applyUpdate = (doc: Doc, update: Doc) => {
     return;
   }
   for (const [op, fields] of Object.entries<any>(update)) {
-    if (op === '$set') Object.assign(doc, fields);
-    else if (op === '$inc') {
+    if (op === '$set') {
+      for (const [path, v] of Object.entries(fields)) {
+        const [parent, key] = parentOf(doc, path);
+        parent[key] = v;
+      }
+    } else if (op === '$unset') {
+      for (const path of Object.keys(fields)) {
+        const [parent, key] = parentOf(doc, path);
+        if (parent) delete parent[key];
+      }
+    } else if (op === '$inc') {
       for (const [k, v] of Object.entries<number>(fields)) {
         doc[k] = (doc[k] ?? 0) + v;
       }
@@ -115,7 +135,7 @@ const matches = (doc: Doc, filter: Doc = {}): boolean =>
   Object.entries(filter).every(([key, value]) =>
     key === '$or'
       ? (value as Doc[]).some((sub) => matches(doc, sub))
-      : matchValue(doc[key], value),
+      : matchValue(valueAt(doc, key), value),
   );
 
 // `_id` và dấu thời gian mà Mongoose tự thêm khi chèn.
@@ -195,6 +215,15 @@ export function fakeModel(docs: Doc[] = []) {
       });
     }
     return query({ acknowledged: true, matchedCount: 0, modifiedCount: 0 });
+  });
+  Model.updateMany = jest.fn((filter, update) => {
+    const matched = docs.filter((doc) => matches(doc, filter));
+    matched.forEach((doc) => applyUpdate(doc, update));
+    return query({
+      acknowledged: true,
+      matchedCount: matched.length,
+      modifiedCount: matched.length,
+    });
   });
   // Chỉ hỗ trợ updateOne và `ordered: false`: op lỗi không chặn op sau, lỗi gom vào
   // `writeErrors`, `code` là của lỗi đầu tiên (như MongoBulkWriteError).

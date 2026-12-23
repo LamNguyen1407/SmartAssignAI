@@ -151,4 +151,28 @@ describe('fakeModel', () => {
     const found = await Model.find({ $or: [{ s: 'open' }, { ids: 'c' }] });
     expect(found).toHaveLength(2);
   });
+
+  it('updateMany changes every match, through dotted paths and $unset', async () => {
+    const Model = fakeModel([
+      { p: { f: { id: 'a' } }, readAt: 1 },
+      { p: { f: { id: 'a' } } },
+      { p: { f: { id: 'b' } }, readAt: 1 },
+      { p: { f: null }, readAt: 1 },
+      { readAt: 1 },
+    ]);
+    const amend = () =>
+      Model.updateMany(
+        { 'p.f.id': 'a' },
+        { $set: { 'p.f': null, 'p.note': 'x' }, $unset: { readAt: 1 } },
+      );
+    expect(await amend()).toMatchObject({ matchedCount: 2 });
+    expect(Model.docs).toEqual([
+      { p: { f: null, note: 'x' } },
+      { p: { f: null, note: 'x' } },
+      { p: { f: { id: 'b' } }, readAt: 1 },
+      { p: { f: null }, readAt: 1 },
+      { readAt: 1 },
+    ]);
+    expect(await amend()).toMatchObject({ matchedCount: 0 });
+  });
 });

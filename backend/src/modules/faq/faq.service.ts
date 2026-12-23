@@ -25,7 +25,8 @@ import {
 } from '../ai/ai-client.service';
 import { JobView } from '../ai/ai-contract';
 import { AssignmentAccess, AuthUser } from '../assignment/assignment-access';
-import { FaqView, toFaqView } from './faq-views';
+import { NotificationService } from '../notification/notification.service';
+import { FaqView, toFaqNotice, toFaqView } from './faq-views';
 
 const CONTEXT_NAME_MAX = 200;
 
@@ -56,6 +57,7 @@ export class FaqService {
     private readonly fileModel: Model<DocumentFile>,
     private readonly access: AssignmentAccess,
     private readonly ai: AiClientService,
+    private readonly notifications: NotificationService,
   ) {}
 
   async create(
@@ -134,13 +136,16 @@ export class FaqService {
     return toFaqView(await this.faqModel.findById(entry._id).exec());
   }
 
-  // Các bước sau khi rút: gỡ khỏi kho, tạo mục thay thế, gửi job của nó. Bước đã xong thì
-  // bỏ qua, nên gọi lại bao nhiêu lần cũng ra một kết quả.
+  // Các bước sau khi rút: gỡ khỏi kho, tạo mục thay thế, sửa thông báo đã gửi, gửi job
+  // của mục mới. Bước đã xong thì bỏ qua, nên gọi lại bao nhiêu lần cũng ra một kết quả.
+  // Thông báo luôn được sửa trước khi ghi dấu cuối (`removedAt` khi rút hẳn, `replacedBy`
+  // khi sửa): chết trước đó thì mục còn trong `UNSETTLED` và lần đọc sau làm lại.
   async settle(
     entry: FaqEntryDocument,
     assignment: AssignmentDocument,
     requestId: string,
   ): Promise<void> {
+    if (!entry.replacement) await this.refreshNotices(String(entry._id));
     if (!entry.removedAt && (await this.removeFromStore(entry, requestId))) {
       await this.faqModel
         .updateOne({ _id: entry._id }, { $set: { removedAt: new Date() } })
@@ -153,12 +158,31 @@ export class FaqService {
       String(entry.retiredBy),
       { revisionOf: String(entry._id) },
     );
+    await this.refreshNotices(String(entry._id));
     if (!entry.replacedBy) {
       await this.faqModel
         .updateOne({ _id: entry._id }, { $set: { replacedBy: revision._id } })
         .exec();
     }
     await this.sendIngestion(revision, assignment, requestId);
+  }
+
+  // Đi từ mục đã báo tới mục đang có hiệu lực, sửa thông báo ở từng chặng; null khi câu
+  // trả lời đã bị rút hẳn. Mỗi chặng đọc lại trạng thái sau khi ghi, và `EscalationService`
+  // gọi lại sau khi chèn thông báo, nên chạy song song thì bên ghi sau luôn thấy bên kia.
+  async refreshNotices(faqId: string): Promise<FaqEntryDocument | null> {
+    let entry = await this.faqModel.findById(faqId).exec();
+    while (entry?.status === 'retired') {
+      const next = await this.findRevision(entry);
+      // Bản sửa chưa được tạo: `settle` tạo xong sẽ gọi lại hàm này.
+      if (!next && entry.replacement) return entry;
+      await this.notifications.amendFaq(
+        String(entry._id),
+        next && toFaqNotice(next),
+      );
+      entry = next;
+    }
+    return entry;
   }
 
   // Kiểm nội dung giảng viên gửi, không ghi gì.

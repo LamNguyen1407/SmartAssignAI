@@ -11,6 +11,7 @@ import {
   LecturerLoopSeed,
   seedLecturerLoop,
 } from '../../../test/helpers/lecturer-loop-app';
+import { NotificationService } from '../notification/notification.service';
 import { FaqController } from './faq.controller';
 import { FaqService } from './faq.service';
 
@@ -45,7 +46,7 @@ describe('FAQ entries (HTTP)', () => {
     }
     loop = await bootLecturerLoop({
       controllers: [FaqController],
-      providers: [FaqService],
+      providers: [FaqService, NotificationService],
     });
     seed = await seedLecturerLoop(loop);
   });

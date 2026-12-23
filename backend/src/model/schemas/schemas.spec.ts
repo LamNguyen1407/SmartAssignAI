@@ -328,6 +328,13 @@ describe('Notification schema', () => {
       expect.objectContaining({ unique: true }),
     ]);
   });
+
+  it('finds the notices that carry a FAQ entry through a sparse index', () => {
+    expect(NotificationSchema.indexes()).toContainEqual([
+      { 'payload.faq.id': 1 },
+      expect.objectContaining({ sparse: true }),
+    ]);
+  });
 });
 
 // Khoá so theo JSON để giữ thứ tự: index ghép phụ thuộc thứ tự khoá.

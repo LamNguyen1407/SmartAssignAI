@@ -18,6 +18,15 @@ import {
 
 const LIST_LIMIT = 50;
 
+export const FAQ_WITHDRAWN_NOTE = 'Giảng viên đã rút câu trả lời này.';
+
+// Nội dung FAQ được chép vào `payload.faq` của `escalation_resolved` (K21).
+export interface FaqNotice {
+  id: string;
+  question: string;
+  answer: string;
+}
+
 export interface NotifyInput {
   kind: NotificationKind;
   assignmentId: string;
@@ -91,6 +100,23 @@ export class NotificationService {
       if (!isDuplicateKeyBulkError(error)) throw error;
     }
     return unique.length;
+  }
+
+  // Mục FAQ đã bị sửa (`next`) hoặc rút (null): thay nội dung trong mọi thông báo đang
+  // chép nó và để chúng thành chưa đọc. Ghi xong thì filter không còn khớp nên gọi lại
+  // không đổi gì thêm.
+  async amendFaq(faqId: string, next: FaqNotice | null): Promise<void> {
+    await this.notificationModel
+      .updateMany(
+        { kind: 'escalation_resolved', 'payload.faq.id': faqId },
+        {
+          $set: next
+            ? { 'payload.faq': next }
+            : { 'payload.faq': null, 'payload.note': FAQ_WITHDRAWN_NOTE },
+          $unset: { readAt: 1 },
+        },
+      )
+      .exec();
   }
 
   // Người hỏi của một câu chuyển; null khi phiên đã bị xoá (C7).

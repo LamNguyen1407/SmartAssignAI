@@ -18,8 +18,11 @@ import { FaqEntry, FaqEntryDocument } from 'src/model/schemas/faqEntry.schema';
 import { Role } from 'src/model/schemas/user.schema';
 import { AssignmentAccess, AuthUser } from '../assignment/assignment-access';
 import { FaqService } from '../faq/faq.service';
-import { FaqView, toFaqView } from '../faq/faq-views';
-import { NotificationService } from '../notification/notification.service';
+import { FaqView, toFaqNotice, toFaqView } from '../faq/faq-views';
+import {
+  FAQ_WITHDRAWN_NOTE,
+  NotificationService,
+} from '../notification/notification.service';
 import { EscalationLecturerView, toLecturerView } from './escalation-views';
 
 const LIST_LIMIT = 200;
@@ -282,6 +285,8 @@ export class EscalationService {
         this.logger.warn(`escalation_asker_missing ${ids}`);
         return true;
       }
+      // Mục có thể đã bị sửa hoặc rút từ lúc câu chuyển được giải quyết.
+      const live = entry && (await this.faq.refreshNotices(String(entry._id)));
       await this.notifications.notify(asker, {
         kind: 'escalation_resolved',
         assignmentId: String(escalation.assignmentId),
@@ -291,16 +296,15 @@ export class EscalationService {
           messageId: String(escalation.messageId),
           sessionId,
           status: escalation.status,
-          faq: entry
-            ? {
-                id: String(entry._id),
-                question: entry.question,
-                answer: entry.answer,
-              }
-            : null,
-          note: escalation.resolutionNote ?? null,
+          faq: live && toFaqNotice(live),
+          note:
+            entry && !live
+              ? FAQ_WITHDRAWN_NOTE
+              : (escalation.resolutionNote ?? null),
         },
       });
+      // Sửa hoặc rút xen vào ngay trước khi chèn thì chưa thấy thông báo này: kiểm lại.
+      if (entry) await this.faq.refreshNotices(String(entry._id));
       return true;
     } catch (error) {
       this.logger.error(

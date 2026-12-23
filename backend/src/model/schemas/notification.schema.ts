@@ -42,3 +42,5 @@ NotificationSchema.index(
   { unique: true },
 );
 NotificationSchema.index({ userId: 1, createdAt: -1 });
+// Tìm các thông báo đang chép một mục FAQ khi mục đó bị sửa hoặc rút.
+NotificationSchema.index({ 'payload.faq.id': 1 }, { sparse: true });

@@ -1,5 +1,6 @@
 import { IngestStatus } from 'src/model/schemas/document.schema';
 import { FaqEntry, FaqStatus } from 'src/model/schemas/faqEntry.schema';
+import { FaqNotice } from '../notification/notification.service';
 
 // Hình của K21 (phụ lục hợp đồng M3).
 export interface FaqView {
@@ -20,6 +21,12 @@ export interface FaqView {
   createdAt: string;
   updatedAt: string;
 }
+
+export const toFaqNotice = (e: FaqEntry & { _id?: unknown }): FaqNotice => ({
+  id: String(e._id),
+  question: e.question,
+  answer: e.answer,
+});
 
 export function toFaqView(
   e: FaqEntry & { _id?: unknown; createdAt?: Date; updatedAt?: Date },

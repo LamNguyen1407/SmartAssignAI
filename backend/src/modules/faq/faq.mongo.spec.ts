@@ -13,6 +13,7 @@ import {
 import { newId } from '../../../test/helpers/fake-model';
 import { describeMongo } from '../../../test/helpers/mongo-test';
 import { AiClientService } from '../ai/ai-client.service';
+import { NotificationService } from '../notification/notification.service';
 import { FaqController } from './faq.controller';
 import { FaqService } from './faq.service';
 
@@ -22,7 +23,10 @@ describeMongo('FAQ revisions under races and crashes (MongoDB)', (uri) => {
 
   beforeAll(async () => {
     loop = await bootLecturerLoop(
-      { controllers: [FaqController], providers: [FaqService] },
+      {
+        controllers: [FaqController],
+        providers: [FaqService, NotificationService],
+      },
       uri,
     );
     seed = await seedLecturerLoop(loop);

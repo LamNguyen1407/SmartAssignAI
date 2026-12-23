@@ -12,6 +12,7 @@ import {
 import { FaqEntry, FaqEntrySchema } from 'src/model/schemas/faqEntry.schema';
 import { AssignmentModule } from '../assignment/assignment.module';
 import { MeModule } from '../me/me.module';
+import { NotificationModule } from '../notification/notification.module';
 import { FaqController } from './faq.controller';
 import { FaqService } from './faq.service';
 
@@ -26,6 +27,7 @@ import { FaqService } from './faq.service';
     // AssignmentModule export AssignmentAccess và AiModule.
     AssignmentModule,
     MeModule,
+    NotificationModule,
   ],
   controllers: [FaqController],
   providers: [FaqService],
