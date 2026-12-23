@@ -185,6 +185,23 @@ def test_finished_normally(report: bytes, finished: bool) -> None:
         b'void quiet() __asm__("__lsan_disable");',
         b'const char* f() asm("__asan_default_options");',
         b'void f() { __asm("nop"); }',
+        b'_Pragma("redefine_extname quiet __lsan_disable") void quiet();',
+        # Lỗi nằm ở tiến trình hay ảnh chương trình khác, hoặc handler đặt thẳng qua nhân.
+        b"void f() { fork(); }",
+        b"void f() { vfork(); }",
+        b"void f() { _Fork(); }",
+        b"void f() { execl(); }",
+        b"void f() { execlp(); }",
+        b"void f() { execle(); }",
+        b"void f() { execv(); }",
+        b"void f() { execve(); }",
+        b"void f() { execvp(); }",
+        b"void f() { execvpe(); }",
+        b"void f() { execveat(); }",
+        b"void f() { fexecve(); }",
+        b"void f() { posix_spawn(); }",
+        b"void f() { posix_spawnp(); }",
+        b"void f() { syscall(); }",
     ],
 )
 def test_interference(source: bytes) -> None:
@@ -198,7 +215,8 @@ def test_ordinary_code_is_not_interference() -> None:
         b'const char* t = "__asan_default_options __SANITIZE_ADDRESS__";\n'
         b"#if __has_include(<map>)\n#endif\n"
         b"int input_sanitizer = 0; int sanitizer_count, my__asan_x, asm_count;\n"
-        b"int main() { exit(input_sanitizer); }\n"
+        b"struct Shape { Shape* clone() const; }; int forks[5], exec, syscalls;\n"
+        b'int main() { system("pause"); popen("ls", "r"); exit(input_sanitizer); }\n'
     )
     assert sanitizer_interference({"a.cpp": source, "b.cpp": b""}) is False
     assert sanitizer_interference({}) is False

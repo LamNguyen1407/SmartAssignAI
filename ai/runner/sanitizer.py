@@ -32,7 +32,10 @@ _SUMMARY = re.compile(r"^SUMMARY: AddressSanitizer: (.*)", re.MULTILINE)
 # ASan ghi dòng này khi tiến trình kết thúc bình thường (`atexit=1`).
 _EXIT_STATS = re.compile(rb"^AddressSanitizer exit stats:", re.MULTILINE)
 # Bài nộp gọi API, đọc macro hay tắt sanitizer cho hàm của mình. `asm` cũng tính: nhãn
-# `asm("__lsan_disable")` giấu tên trong chuỗi, mà chuỗi không nằm trong các token được so.
+# `asm("__lsan_disable")` giấu tên trong chuỗi, mà chuỗi không nằm trong các token được so; `_Pragma`
+# cũng vậy. Tạo tiến trình, thay ảnh chương trình và `syscall` cũng tính: lỗi khi đó nằm ngoài báo cáo
+# của chương trình (con gọi `_exit`, ảnh cũ đã mất) hoặc bị một handler đặt thẳng qua nhân giấu đi.
+# Cố ý bỏ qua `clone` (tên phương thức) và `system`, `popen`: hay gặp trong bài bình thường.
 _INTERFERENCE = re.compile(
     r"__(?:asan|lsan|ubsan|sanitizer|interceptor)_.*"
     r"|_*no_sanitize.*"
@@ -40,7 +43,9 @@ _INTERFERENCE = re.compile(
     r"|__SANITIZE_.*"
     r"|_*(?:address|leak|undefined_behavior|thread|memory|hwaddress)_sanitizer_*"
     r"|__has_feature|__has_extension"
-    r"|asm|__asm|__asm__"
+    r"|asm|__asm|__asm__|_Pragma"
+    r"|fork|vfork|_Fork|execl|execlp|execle|execv|execve|execvp|execvpe|execveat|fexecve"
+    r"|posix_spawn|posix_spawnp|syscall"
 )
 
 

@@ -212,22 +212,63 @@ def test_hidden_leak_is_never_clean(live_sandbox: DockerSandbox, body: str) -> N
     assert result.summary.memory_clean is None
 
 
-@pytest.mark.parametrize("start", ["fork()", "syscall(SYS_clone, SIGCHLD, 0, 0, 0, 0)"])
+@pytest.mark.parametrize(
+    ("declarations", "body"),
+    [
+        ("", "if (fork() == 0) { leak(); _exit(0); }\nwait(nullptr);"),
+        (
+            # Chạy lại trước `main` để chỉ ảnh thứ hai in kết quả.
+            (
+                'int again = [] {\n    if (std::getenv("AGAIN")) return 0;\n    leak();\n'
+                '    setenv("AGAIN", "1", 1);\n'
+                '    return execl("/proc/self/exe", "again", static_cast<char*>(nullptr));\n}();'
+            ),
+            "",
+        ),
+        (
+            # `struct sigaction` của nhân: handler đứng đầu, phần còn lại bằng 0.
+            (
+                "void quiet(int) { std::exit(0); }\n"
+                "struct Action { void (*handler)(int); unsigned long rest[7]; };"
+            ),
+            (
+                "Action action{quiet, {}};\n"
+                "syscall(SYS_rt_sigaction, SIGTRAP, &action, nullptr, 8);\n"
+                "syscall(SYS_rt_sigaction, SIGILL, &action, nullptr, 8);\n"
+                "if (add(2147483647, argc) == 7) return 1;"
+            ),
+        ),
+    ],
+    ids=["leaking-child", "re-exec", "raw-sigaction"],
+)
+def test_error_outside_the_report_is_never_clean(
+    live_sandbox: DockerSandbox, declarations: str, body: str
+) -> None:
+    result = graded(live_sandbox, body, declarations)
+    assert result.tests.memory.skipped_reason == "evidence_untrusted"
+    assert result.summary.memory_clean is None
+
+
+# Tên ghép bằng `##` để qua được bước đọc mã nguồn: test này kiểm báo cáo của lượt chạy.
+@pytest.mark.parametrize(
+    "start", ["CALL(fo, rk)()", "CALL(sys, call)(SYS_clone, SIGCHLD, 0, 0, 0, 0)"]
+)
 def test_child_that_ends_normally_does_not_vouch_for_the_program(
     live_sandbox: DockerSandbox, start: str
 ) -> None:
-    result = graded(live_sandbox, f"if ({start} == 0) return 0;\nwait(nullptr); leak(); _exit(0);")
+    body = f"if ({start} == 0) return 0;\nwait(nullptr); leak(); _exit(0);"
+    result = graded(live_sandbox, body, "#define CALL(a, b) a##b")
     assert result.tests.memory.skipped_reason == "evidence_untrusted"
     assert result.summary.memory_clean is None
 
 
 @pytest.mark.parametrize(
     ("in_child", "codes", "clean"),
-    [("return 0;", [], True), ("leak(); std::exit(0);", ["memory_leak"], False)],
+    [("return 0;", [], None), ("leak(); std::exit(0);", ["memory_leak"], False)],
     ids=["clean", "leak"],
 )
 def test_program_that_waits_for_its_child(
-    live_sandbox: DockerSandbox, in_child: str, codes: list[str], clean: bool
+    live_sandbox: DockerSandbox, in_child: str, codes: list[str], clean: bool | None
 ) -> None:
     result = graded(live_sandbox, f"if (fork() == 0) {{ {in_child} }}\nwait(nullptr);")
     assert [finding.code for finding in result.tests.memory.findings] == codes
