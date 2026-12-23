@@ -66,7 +66,13 @@ function renderDrawer(view: SpecVersionDiffView | Error) {
   });
   render(
     <QueryClientProvider client={client}>
-      <SpecPreviewDrawer assignmentId="a1" documentId={f7.documentId} onClose={() => {}} />
+      <SpecPreviewDrawer
+        assignmentId="a1"
+        currentSpecId={f8.currentSpecId}
+        documentId={f7.documentId}
+        onConfirmed={() => {}}
+        onClose={() => {}}
+      />
     </QueryClientProvider>,
   );
   return fetch;

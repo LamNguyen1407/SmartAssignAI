@@ -24,11 +24,15 @@ function initialIdentifiers(d: SpecVersionDetail): string[] {
 
 function PreviewBody({
   assignmentId,
+  currentSpecId,
   detail,
+  onConfirmed,
   onClose,
 }: {
   assignmentId: string;
+  currentSpecId: string | null;
   detail: SpecVersionDetail;
+  onConfirmed: (noticeWaits: boolean) => void;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -42,12 +46,17 @@ function PreviewBody({
   const hasChangesBox = diff.data?.state === "ready" || diff.data?.state === "unavailable";
   const changeSummary = hasChangesBox ? changes.trim() : "";
 
+  // Nobody is told about the first spec of an assignment, so no notice can wait for it.
+  const isFirstSpec =
+    currentSpecId === null || (detail.isCurrent && diff.data?.state === "none");
+
   const confirm = useMutation({
     mutationFn: () =>
       changeSummary
         ? confirmSpecVersion(assignmentId, detail.documentId, identifiers, changeSummary)
         : confirmSpecVersion(assignmentId, detail.documentId, identifiers),
-    onSuccess: async () => {
+    onSuccess: async (assignment) => {
+      onConfirmed(assignment.status !== "open" && !isFirstSpec);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: assignmentKeys.all }),
       ]);
@@ -126,11 +135,16 @@ function PreviewBody({
 
 export function SpecPreviewDrawer({
   assignmentId,
+  currentSpecId,
   documentId,
+  onConfirmed,
   onClose,
 }: {
   assignmentId: string;
+  currentSpecId: string | null;
   documentId: string | null;
+  // `noticeWaits`: students are told only when this is confirmed again on an open assignment.
+  onConfirmed: (noticeWaits: boolean) => void;
   onClose: () => void;
 }) {
   const detail = useQuery({
@@ -158,7 +172,9 @@ export function SpecPreviewDrawer({
         <PreviewBody
           key={detail.data.documentId}
           assignmentId={assignmentId}
+          currentSpecId={currentSpecId}
           detail={detail.data}
+          onConfirmed={onConfirmed}
           onClose={onClose}
         />
       )}
