@@ -1,0 +1,185 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AssignmentView } from "@/interface/assignment.interface";
+import type { CheckConfigView } from "@/interface/checkConfig.interface";
+import type { SubmissionListItem, SubmissionView } from "@/interface/submission.interface";
+import * as assignments from "@/services/assignment.service";
+import * as checkConfig from "@/services/checkConfig.service";
+import * as submissions from "@/services/submission.service";
+import { readJsonFixture } from "@/test/fixtures";
+import SelfCheckPage from "./page";
+
+const f8 = readJsonFixture<AssignmentView>("assignment-view.json");
+const other: AssignmentView = { ...f8, id: "65f0c0ffee000000000b0009", title: "Bài khác" };
+const config = readJsonFixture<CheckConfigView>("check-config-view.json");
+const list = readJsonFixture<SubmissionListItem[]>("submission-list.json");
+const done = readJsonFixture<SubmissionView>("submission-view-done.json");
+const running: SubmissionView = { ...done, status: "running", stage: "tests", checkResult: null };
+
+// The Radix Select calls these, and jsdom does not implement them.
+beforeAll(() => {
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.releasePointerCapture ??= () => {};
+  Element.prototype.scrollIntoView ??= () => {};
+});
+
+beforeEach(() => {
+  vi.spyOn(assignments, "fetchOpenAssignments").mockResolvedValue([f8, other]);
+  vi.spyOn(checkConfig, "fetchCheckConfig").mockResolvedValue(config);
+  vi.spyOn(submissions, "fetchSelfCheckSubmissions").mockResolvedValue(list);
+  vi.spyOn(submissions, "fetchSelfCheckQuota").mockResolvedValue({
+    used: 1,
+    limit: 10,
+    remaining: 9,
+    resetAt: "2026-12-11T17:00:00.000Z",
+  });
+  vi.spyOn(submissions, "fetchSubmission").mockResolvedValue(done);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+function renderPage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <SelfCheckPage />
+    </QueryClientProvider>,
+  );
+}
+
+async function choose(title: string) {
+  const select = await screen.findByRole("combobox", { name: "Bài tập lớn" });
+  await waitFor(() => expect(select).toBeEnabled());
+  await userEvent.click(select);
+  await userEvent.click(await screen.findByRole("option", { name: new RegExp(title) }));
+}
+
+const history = () => screen.findByRole("list", { name: "Các lần kiểm tra trước" });
+
+async function upload() {
+  await userEvent.upload(
+    await screen.findByLabelText("Chọn tệp bài làm"),
+    new File(["int f();"], "charging.cpp"),
+  );
+}
+
+describe("SelfCheckPage", () => {
+  it("shows the form and the history of the chosen assignment", async () => {
+    renderPage();
+    expect(screen.getByRole("heading", { name: "Tự kiểm tra bài làm" })).toBeInTheDocument();
+    await choose(f8.title);
+    expect(await screen.findByText("Tệp phải nộp: charging.cpp")).toBeInTheDocument();
+    expect(within(await history()).getAllByRole("button")).toHaveLength(2);
+    expect(checkConfig.fetchCheckConfig).toHaveBeenCalledWith(f8.id);
+  });
+
+  it("opens an earlier submission from the history", async () => {
+    renderPage();
+    await choose(f8.title);
+    const item = within(await history()).getAllByRole("button")[1];
+    expect(item).toHaveTextContent("Xong");
+    expect(item).toHaveTextContent("2/3 test");
+    await userEvent.click(item);
+    expect(await screen.findByText("Đạt 2/3 test")).toBeInTheDocument();
+    expect(submissions.fetchSubmission).toHaveBeenCalledWith(list[1].id);
+    expect(item).toHaveAttribute("aria-current", "true");
+  });
+
+  it("polls a submitted check every 2 s, stops when done and refreshes the history", async () => {
+    const queued: SubmissionView = { ...running, status: "queued", stage: "queued" };
+    vi.spyOn(submissions, "submitSelfCheck").mockResolvedValue(queued);
+    vi.mocked(submissions.fetchSubmission).mockResolvedValue(running);
+    const pendingItem: SubmissionListItem = {
+      ...list[1],
+      status: "running",
+      stage: "tests",
+      summary: null,
+    };
+    renderPage();
+    await choose(f8.title);
+    await history();
+    await upload();
+    vi.mocked(submissions.fetchSelfCheckSubmissions).mockResolvedValue([pendingItem]);
+
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole("button", { name: "Kiểm tra bài" }));
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+    expect(screen.getByRole("status")).toHaveTextContent("Chạy test");
+    const before = vi.mocked(submissions.fetchSubmission).mock.calls.length;
+
+    vi.mocked(submissions.fetchSubmission).mockResolvedValue(done);
+    vi.mocked(submissions.fetchSelfCheckSubmissions).mockResolvedValue(list);
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(submissions.fetchSubmission).toHaveBeenCalledTimes(before);
+    await act(async () => vi.advanceTimersByTimeAsync(1100));
+    expect(submissions.fetchSubmission).toHaveBeenCalledTimes(before + 1);
+    expect(screen.getByText("Đạt 2/3 test")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /2\/3 test/ })).toHaveLength(1);
+
+    await act(async () => vi.advanceTimersByTimeAsync(10000));
+    expect(submissions.fetchSubmission).toHaveBeenCalledTimes(before + 1);
+  });
+
+  it("drops the pending result when another assignment is chosen", async () => {
+    vi.mocked(submissions.fetchSubmission).mockResolvedValue(running);
+    renderPage();
+    await choose(f8.title);
+    await userEvent.click(within(await history()).getAllByRole("button")[1]);
+    expect(await screen.findByRole("status")).toHaveTextContent("Chạy test");
+    await choose(other.title);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("does not open a submission that finishes sending after the switch", async () => {
+    let finish: (v: SubmissionView) => void = () => {};
+    vi.spyOn(submissions, "submitSelfCheck").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    renderPage();
+    await choose(f8.title);
+    await upload();
+    await userEvent.click(screen.getByRole("button", { name: "Kiểm tra bài" }));
+    await choose(other.title);
+    await act(async () => finish(running));
+    expect(submissions.fetchSubmission).not.toHaveBeenCalled();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("says when no assignment is open", async () => {
+    vi.mocked(assignments.fetchOpenAssignments).mockResolvedValue([]);
+    renderPage();
+    expect(await screen.findByText("Chưa có bài tập lớn nào đang mở.")).toBeInTheDocument();
+  });
+
+  it("says when there is no earlier check", async () => {
+    vi.mocked(submissions.fetchSelfCheckSubmissions).mockResolvedValue([]);
+    renderPage();
+    await choose(f8.title);
+    expect(await screen.findByText("Chưa có lần kiểm tra nào.")).toBeInTheDocument();
+  });
+
+  it("offers a retry when the configuration cannot be loaded", async () => {
+    vi.mocked(checkConfig.fetchCheckConfig).mockRejectedValueOnce(new Error("SECRET"));
+    renderPage();
+    await choose(f8.title);
+    expect(await screen.findByRole("alert")).not.toHaveTextContent("SECRET");
+    await userEvent.click(screen.getByRole("button", { name: "Thử lại" }));
+    expect(await screen.findByText("Tệp phải nộp: charging.cpp")).toBeInTheDocument();
+  });
+
+  it("offers a retry when the submission cannot be loaded", async () => {
+    vi.mocked(submissions.fetchSubmission).mockRejectedValueOnce(new Error("down"));
+    renderPage();
+    await choose(f8.title);
+    await userEvent.click(within(await history()).getAllByRole("button")[1]);
+    await userEvent.click(await screen.findByRole("button", { name: "Thử lại" }));
+    expect(await screen.findByText("Đạt 2/3 test")).toBeInTheDocument();
+  });
+});

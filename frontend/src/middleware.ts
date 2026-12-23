@@ -10,7 +10,7 @@ export function middleware(req: NextRequest) {
 
   const pathname = req.nextUrl.pathname;
 
-  const protectedRoutes = ["/files", "/chat", "/profile"];
+  const protectedRoutes = ["/files", "/chat", "/profile", "/self-check"];
   const publicRoutes = ["/login", "/register"];
   const adminRoutes = ["/dashboard"];
 

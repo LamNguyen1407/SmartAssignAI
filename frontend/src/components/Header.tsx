@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { Button, Drawer, Dropdown, Avatar, Menu, Space } from "antd";
-import { MenuOutlined, UserOutlined, LogoutOutlined, SettingOutlined } from "@ant-design/icons";
+import { MenuOutlined, UserOutlined, LogoutOutlined, SettingOutlined, MessageOutlined, FileDoneOutlined } from "@ant-design/icons";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { LogoutUser } from "@/services/auth.service";
 import { useMutation } from "@tanstack/react-query";
@@ -35,6 +35,16 @@ const Header = () => {
             label: "Thông tin cá nhân",
             icon: <UserOutlined />,
             disabled: isLogoutPending
+        },
+        {
+            key: "/chat",
+            label: "Hỏi đáp đề bài",
+            icon: <MessageOutlined />,
+        },
+        {
+            key: "/self-check",
+            label: "Tự kiểm tra bài",
+            icon: <FileDoneOutlined />,
         },
         ...((role === 'admin' || role === 'lecture') ? [
             {
