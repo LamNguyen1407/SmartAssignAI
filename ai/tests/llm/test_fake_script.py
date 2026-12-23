@@ -1,9 +1,13 @@
+import json
+from pathlib import Path
+
 import pytest
 from answer_fixtures import make_request, sample_doc, sample_pages
 
 from app.settings import load_settings
 from pipelines.answer.citations import verify_citations
 from pipelines.answer.code_guard import CodeBlock
+from pipelines.answer.faq import render_faq_block
 from pipelines.answer.final_block import FinalBlockSplitter, parse_final_block
 from pipelines.answer.graph import AnswerDeps, build_answer_graph, run_answer
 from pipelines.answer.gray_review import build_review_prompt, parse_verdict, spec_terms
@@ -11,15 +15,26 @@ from pipelines.answer.memory import build_summary_prompt
 from pipelines.answer.prompt import RetrievalPrompt, build_answer_prompt, build_retrieval_prompt
 from pipelines.answer.rewrite import build_rewrite_prompt
 from pipelines.answer.schemas import FINAL_BLOCK_MARKER, HistoryTurn, MemoryEvent
-from pipelines.kb.store import KbStore
+from pipelines.kb.store import FaqUnit, KbPage, KbStore, faq_page_text
 from pipelines.llm.embedding import FakeEmbedder
 from pipelines.llm.factory import build_llm_clients
-from pipelines.llm.fake_script import default_fake_reply
+from pipelines.llm.fake_script import coverage, default_fake_reply, make_fake_script
 from pipelines.llm.types import ChatMessage, Prompt
 from pipelines.retrieval.search import AtlasChunkSearch
 
 PAGES = sample_pages()
 DOC = sample_doc(PAGES)
+AI = Path(__file__).resolve().parents[2]
+QUESTIONS: dict[str, str] = {
+    row["id"]: row["question"]
+    for row in map(
+        json.loads,
+        (AI / "evaluation" / "datasets" / "sample-v0.jsonl").read_text("utf-8").splitlines(),
+    )
+}
+F13 = json.loads(
+    (AI / "contracts" / "v1" / "examples" / "faq-ingestion-request.json").read_text("utf-8")
+)
 
 
 def reply_text(question: str, history: list[HistoryTurn] | None = None) -> tuple[str, str]:
@@ -172,3 +187,115 @@ async def test_fake_provider_end_to_end_with_memory(db) -> None:
     assert memory.history_summary == "Sinh viên đã hỏi về đề; trợ lý trả lời theo đề."
     final = dict(events)["final"]
     assert final.usage.model == "fake-answer"  # type: ignore[attr-defined]
+
+
+STRICT = make_fake_script(min_coverage=0.6)  # ngưỡng của job CI integration (Q20)
+
+
+def faq_of_f13() -> FaqUnit:
+    faq = F13["faq"]
+    page = KbPage(
+        document_id=F13["documentId"],
+        run_id="r",
+        order=0,
+        ref=f"f{faq['seq']}",
+        page=None,
+        section_path=(f"FAQ {faq['seq']}",),
+        section_no=None,
+        text=faq_page_text(faq["question"], faq["answer"]),
+    )
+    doc = sample_doc(PAGES, document_id=F13["documentId"], format="faq", kind="faq")
+    return FaqUnit(doc, page)
+
+
+def sample_prompt(question: str, *faq: FaqUnit) -> Prompt:
+    text = render_faq_block(faq, max_tokens=6000, chars_per_token=3.0).text
+    return build_answer_prompt(make_request(question=question), PAGES, DOC, faq_text=text)
+
+
+def strict_block(prompt: Prompt):
+    return parse_final_block(
+        "".join(STRICT("answer", prompt).chunks).partition(FINAL_BLOCK_MARKER)[2]
+    )
+
+
+@pytest.mark.parametrize(
+    ("sample_id", "expected"),
+    [
+        (
+            "SAMPLE-001",
+            (
+                "Theo đề: 3.1. Nhiệm vụ 1: Chuẩn hoá biển số xe [s7].\n\n[[NGUON]]\nstatus: answered\n"
+                "title: Hàm normalizePlate trả về gì khi biển số nhập vào không hợp \n"
+                '- s7: "3.1. Nhiệm vụ 1: Chuẩn hoá biển số xe"\n'
+            ),
+        ),
+        (
+            "SAMPLE-026",
+            (
+                "Theo đề: 3.2. Nhiệm vụ 2: Tính tiền một phiên sạc [s8].\n\n[[NGUON]]\n"
+                "status: answered\n"
+                "title: Nếu không đồng ý với điểm chấm tự động thì mình có được phúc\n"
+                '- s8: "3.2. Nhiệm vụ 2: Tính tiền một phiên sạc"\n'
+            ),
+        ),
+    ],
+)
+def test_without_a_threshold_the_m1_replies_are_unchanged(sample_id: str, expected: str) -> None:
+    # chụp ở M2 (f826e04) trước khi thêm ngưỡng
+    prompt = sample_prompt(QUESTIONS[sample_id])
+    for script in (default_fake_reply, make_fake_script()):
+        assert "".join(script("answer", prompt).chunks) == expected
+
+
+@pytest.mark.parametrize("number", range(1, 18))
+def test_threshold_keeps_questions_the_spec_answers(number: int) -> None:
+    block = strict_block(sample_prompt(QUESTIONS[f"SAMPLE-{number:03d}"]))
+    assert block.status == "answered"
+    assert len(verify_citations(block.sources, PAGES, DOC, min_ratio=0.9).kept) >= 1
+
+
+@pytest.mark.parametrize("sample_id", ["SAMPLE-025", "SAMPLE-026"])
+def test_threshold_gives_not_in_spec(sample_id: str) -> None:
+    block = strict_block(sample_prompt(QUESTIONS[sample_id]))
+    assert block.status == "not_in_spec" and block.sources == ()
+
+
+def test_threshold_does_not_change_the_code_request_rule() -> None:
+    # SAMPLE-027 hỏi về "lời giải mẫu": luật xin code của M1 xét trước ngưỡng độ phủ
+    question = QUESTIONS["SAMPLE-027"]
+    block = strict_block(sample_prompt(question))
+    assert block.status == "declined_code" and block.sources == ()
+    assert max(coverage(question, p.text) for p in PAGES) < 0.6
+
+
+@pytest.mark.parametrize(
+    "question",
+    [  # hai câu của e2e/tests/student-chat.spec.ts, CI chạy với cùng ngưỡng
+        "Hàm normalizePlate trả về gì khi biển số nhập vào không hợp lệ?",
+        "Dòng đầu tiên của tệp nhật ký là gì? readSessions có phải kiểm tra dòng đó không?",
+    ],
+)
+def test_threshold_keeps_the_e2e_chat_questions(question: str) -> None:
+    assert strict_block(sample_prompt(question)).status == "answered"
+
+
+def test_faq_turns_not_in_spec_into_a_cited_answer() -> None:
+    unit = faq_of_f13()
+    prompt = sample_prompt(QUESTIONS["SAMPLE-026"], unit)
+    text = "".join(STRICT("answer", prompt).chunks)
+    block = strict_block(prompt)
+    assert block.status == "answered"
+    (source,) = block.sources
+    assert source.ref == "f1" and source.quote.startswith("Có. Gửi yêu cầu phúc khảo")
+    assert text.startswith(f"Theo FAQ của giảng viên: {source.quote} [f1].")
+    check = verify_citations(block.sources, PAGES, DOC, min_ratio=0.9, faq_units=[unit])
+    assert [c.kind for c in check.kept] == ["faq"] and check.dropped == 0
+
+
+def test_coverage_of_a_question_outside_the_spec() -> None:
+    question = QUESTIONS["SAMPLE-026"]
+    chosen = next(p for p in PAGES if p.ref == "s8")
+    assert coverage(question, chosen.text) == pytest.approx(0.43, abs=0.01)
+    assert coverage(question, faq_of_f13().page.text) == 1.0
+    assert coverage("bao nhiêu thế", chosen.text) == 0.0

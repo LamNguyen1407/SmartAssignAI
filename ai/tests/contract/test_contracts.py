@@ -129,6 +129,20 @@ def test_f9_retrieval_stream_frames_validate() -> None:
     assert key_paths(dumped) == key_paths(dict(frames)["final"])
 
 
+def test_f18_faq_stream_frames_validate() -> None:
+    raw = (CONTRACTS / "examples" / "answer-stream-faq.sse").read_text("utf-8")
+    assert raw.endswith("\n\n")
+    frames = parse_sse(raw)
+    assert [name for name, _ in frames] == ["step", "step", "delta", "step", "final"]
+    for name, data in frames:
+        AnswerEventFrame.model_validate({"event": name, "data": data})
+    raw_final = dict(frames)["final"]
+    final = FinalEvent.model_validate(raw_final)
+    assert [(c.kind, c.ref, c.section) for c in final.citations] == [("faq", "f1", "FAQ 1")]
+    assert final.checks.faq_units == 1 and final.checks.faq_units_omitted == 0
+    assert final.model_dump(mode="json", by_alias=True) == raw_final
+
+
 def test_final_without_retrieval_keeps_the_m1_shape() -> None:
     f5 = dict(parse_sse((CONTRACTS / "examples" / "answer-stream.sse").read_text("utf-8")))["final"]
     dumped = FinalEvent.model_validate(f5).model_dump(mode="json", by_alias=True)

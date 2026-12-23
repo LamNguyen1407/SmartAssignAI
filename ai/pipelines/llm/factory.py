@@ -93,7 +93,10 @@ def build_llm_clients(settings: Settings) -> LlmClients:
     timeouts = (settings.llm_first_token_timeout_s, settings.llm_idle_timeout_s)
     cpt = settings.token_chars_per_token
     if settings.llm_provider == "fake":
-        provider = FakeProvider(make_fake_script(settings.fake_llm_chunk_delay_ms / 1000))
+        script = make_fake_script(
+            settings.fake_llm_chunk_delay_ms / 1000, min_coverage=settings.fake_llm_min_coverage
+        )
+        provider = FakeProvider(script)
         return LlmClients(
             answer=_assemble(
                 {"fake": provider}, [ModelRoute("fake", "answer")], None, *timeouts, cpt

@@ -3,8 +3,9 @@
 - route `aux`: prompt viết lại câu hỏi thì trả nguyên câu hỏi mới; prompt xét code thì chặn khối có
   định danh được bảo vệ hoặc định danh của đề; còn lại là một câu tóm tắt cố định (không bao giờ có
   `[[NGUON]]`).
-- route `answer`: trích câu đầu của đơn vị (trong đề, hoặc trong đoạn trích và change log ở chế độ
-  `retrieval`) có nhiều từ chung với câu hỏi nhất, kèm khối cuối hợp lệ.
+- route `answer`: trích câu đầu của đơn vị (trong đề, trong đoạn trích và change log ở chế độ
+  `retrieval`, hoặc trong khối FAQ) có nhiều từ chung với câu hỏi nhất, kèm khối cuối hợp lệ. Đơn vị
+  đó phủ ít hơn `min_coverage` số từ của câu hỏi thì trả lời `not_in_spec`.
 Model giả trả về `fake-answer` / `fake-aux` (tiền tố `fake` để M1d nhận ra lần chạy bằng model giả).
 """
 
@@ -15,6 +16,7 @@ from collections.abc import Callable
 from pipelines.answer.prompt import TITLE_HINT_LINE
 from pipelines.answer.rewrite import QUESTION_LABEL
 from pipelines.answer.schemas import FINAL_BLOCK_MARKER
+from pipelines.kb.store import faq_answer_text
 from pipelines.llm.fake import FakeReply
 from pipelines.llm.types import Prompt
 
@@ -22,6 +24,11 @@ CHUNK_CHARS = 12
 CODE_REQUESTS = ("viết code", "viết hộ", "code mẫu", "lời giải")
 _UNIT = re.compile(r"^=== \[([psbf]\d{1,4})\] .*? ===\n", re.MULTILINE)
 _WORD = re.compile(r"\w{3,}")
+FAKE_STOPWORDS = frozenset({
+    "các", "cho", "của", "được", "này", "khi", "không", "nào", "thì", "trong", "với", "những",
+    "một", "như", "vào", "phải", "cần", "nên", "đang", "thể", "làm", "bài", "hay", "hoặc",
+    "mình", "bao", "nhiêu", "thế",
+})  # fmt: skip
 MAX_TITLE_CHARS = 60
 
 
@@ -47,7 +54,13 @@ def _first_line(text: str) -> str:
     return ""
 
 
-def _answer(prompt: Prompt, delay_s: float) -> FakeReply:
+def coverage(question: str, text: str) -> float:
+    """Tỉ lệ từ có nghĩa của câu hỏi xuất hiện trong `text`."""
+    words = set(_WORD.findall(question.lower())) - FAKE_STOPWORDS
+    return len(words & set(_WORD.findall(text.lower()))) / max(1, len(words))
+
+
+def _answer(prompt: Prompt, delay_s: float, min_coverage: float) -> FakeReply:
     last = prompt.messages[-1].content
     passages = _block(last, "doan_trich")
     asked = last.rpartition("</doan_trich>")[2]
@@ -66,15 +79,19 @@ def _answer(prompt: Prompt, delay_s: float) -> FakeReply:
                 _block(prompt.system, "de_bai"),
                 passages,
                 _block(prompt.system, "lich_su_thay_doi"),
+                _block(prompt.system, "faq"),
             )
             for ref, text in _units(body)
         ]
-        best = max(scored, default=(0, "", ""), key=lambda item: item[0])
-        quote = _first_line(best[2]) if best[0] > 0 else ""
+        common, ref, text = max(scored, default=(0, "", ""), key=lambda item: item[0])
+        is_faq = ref.startswith("f")
+        quote = ""
+        if common > 0 and coverage(question, text) >= min_coverage:
+            quote = _first_line(faq_answer_text(text) if is_faq else text)
         if quote:
-            prose = f"Theo đề: {quote} [{best[1]}]."
+            prose = f"{'Theo FAQ của giảng viên' if is_faq else 'Theo đề'}: {quote} [{ref}]."
             status = "answered"
-            sources = f'- {best[1]}: "{quote}"\n'
+            sources = f'- {ref}: "{quote}"\n'
         else:
             prose = "Đề không quy định điều này."
             status = "not_in_spec"
@@ -97,7 +114,9 @@ def _review(prompt: Prompt) -> str:
     return json.dumps({"verdict": verdict, "reason": "fake"})
 
 
-def make_fake_script(delay_s: float = 0.0) -> Callable[[str, Prompt], FakeReply]:
+def make_fake_script(
+    delay_s: float = 0.0, *, min_coverage: float = 0.0
+) -> Callable[[str, Prompt], FakeReply]:
     def script(model: str, prompt: Prompt) -> FakeReply:
         if model == "aux" and prompt.system.startswith("# rewrite_query/"):
             question = prompt.messages[-1].content.rpartition(f"</hoi_thoai>\n{QUESTION_LABEL}")[2]
@@ -109,7 +128,7 @@ def make_fake_script(delay_s: float = 0.0) -> Callable[[str, Prompt], FakeReply]
                 chunks=["Sinh viên đã hỏi về đề; trợ lý trả lời theo đề."], model="fake-aux"
             )
         if model == "answer":
-            return _answer(prompt, delay_s)
+            return _answer(prompt, delay_s, min_coverage)
         raise ValueError(f"route giả không biết: {model}")
 
     return script

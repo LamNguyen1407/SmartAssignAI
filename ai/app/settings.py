@@ -44,7 +44,9 @@ class Settings:
     citation_min_ratio: float = 0.9
     history_token_budget: int = 2000
     history_keep_turns: int = 4
+    faq_prompt_max_tokens: int = 6000
     fake_llm_chunk_delay_ms: int = 30
+    fake_llm_min_coverage: float = 0.0
     langfuse_public_key: str | None = None
     langfuse_secret_key: str | None = None
     langfuse_base_url: str | None = None
@@ -159,6 +161,10 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         timeout_s=number("READER_TIMEOUT_S", defaults.timeout_s, float),
         max_memory_mb=number("READER_MAX_MEMORY_MB", defaults.max_memory_mb or 1024, int),
     )
+    fake_min_coverage = number("FAKE_LLM_MIN_COVERAGE", 0.0, float)
+    if fake_min_coverage > 1:
+        problems.append("FAKE_LLM_MIN_COVERAGE (phải ≤ 1)")
+
     embed_timeout = number("EMBED_TIMEOUT_S", 30.0, float)
     backoff = number("EMBED_RETRY_BACKOFF_S", 2.0, float)
     lease = number("INGEST_LEASE_S", 300, int)
@@ -199,7 +205,9 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         citation_min_ratio=number("CITATION_MIN_RATIO", 0.9, float),
         history_token_budget=number("HISTORY_TOKEN_BUDGET", 2000, int),
         history_keep_turns=number("HISTORY_KEEP_TURNS", 4, int),
+        faq_prompt_max_tokens=number("FAQ_PROMPT_MAX_TOKENS", 6000, int),
         fake_llm_chunk_delay_ms=number("FAKE_LLM_CHUNK_DELAY_MS", 30, int),
+        fake_llm_min_coverage=fake_min_coverage,
         langfuse_public_key=raw("LANGFUSE_PUBLIC_KEY"),
         langfuse_secret_key=raw("LANGFUSE_SECRET_KEY"),
         langfuse_base_url=raw("LANGFUSE_BASE_URL"),

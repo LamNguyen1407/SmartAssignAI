@@ -3,18 +3,20 @@ import json
 import logging
 import time
 from collections.abc import Callable, Sequence
+from pathlib import Path
 
 import anyio
 import pytest
 from answer_fixtures import make_request, sample_doc, sample_pages
 from conftest import RecordingTracer, SearchFixture, make_settings
 from pymongo.errors import OperationFailure
+from sse_helpers import key_paths, parse_sse
 
 from app.logging import JsonFormatter
 from pipelines.answer.code_guard import CODE_REPLACEMENT_VI
 from pipelines.answer.graph import AnswerDeps, build_answer_graph, run_answer
 from pipelines.answer.schemas import EMPTY_ANSWER_VI, FinalEvent, HistoryTurn
-from pipelines.kb.store import KbStore
+from pipelines.kb.store import KbPage, KbStore, faq_page_text
 from pipelines.llm.client import LlmClient
 from pipelines.llm.embedding import FakeEmbedder
 from pipelines.llm.errors import ProviderError
@@ -814,3 +816,100 @@ async def test_review_in_retrieval_knows_names_outside_the_passages(
     ((_, prompt, _),) = rig.aux_provider.calls
     content = prompt.messages[0].content
     assert "findTopPlate" in content and "6.2. Công cụ AI" in content
+
+
+FAQ_QUOTE = "Gửi yêu cầu phúc khảo trên hệ thống trong vòng 3 ngày kể từ khi công bố điểm"
+FAQ_TEXT = (
+    "Có, bạn gửi yêu cầu phúc khảo trên hệ thống [f1].\n\n[[NGUON]]\nstatus: answered\n"
+    f'- f1: "{FAQ_QUOTE}"\n'
+)
+F18 = Path(__file__).parents[2] / "contracts" / "v1" / "examples" / "answer-stream-faq.sse"
+
+
+async def add_faq(kb: KbStore, seq: int = 1, version: int = 1, extra: str = "") -> str:
+    document_id = f"6650a1b2c3d4e5f60123{seq:04d}"
+    text = faq_page_text("Có được phúc khảo không?", f"Có. {FAQ_QUOTE}.{extra}")
+    path = (f"FAQ {seq}",)
+    await kb.insert_pages([KbPage(document_id, "r", 0, f"f{seq}", None, path, None, text)])
+    doc = sample_doc(
+        [], document_id=document_id, version=version, format="faq", active_run_id="r", kind="faq"
+    )
+    assert await kb.activate(doc, expected_run_id=None)
+    return document_id
+
+
+def sent_system(rig: Rig) -> str:
+    return rig.answer_provider.calls[-1][1].system
+
+
+async def test_faq_is_in_the_prompt_and_cited(kb: KbStore) -> None:
+    document_id = await add_faq(kb)
+    rig = Rig(kb, fixed(FAQ_TEXT))
+    final = final_of(await rig.events())
+    assert final.status == "answered" and final.mode == "full_context"
+    (cite,) = final.citations
+    assert (cite.kind, cite.ref, cite.document_id) == ("faq", "f1", document_id)
+    assert (final.checks.faq_units, final.checks.faq_units_omitted) == (1, 0)
+    assert "=== [f1] FAQ 1 (áp dụng từ phiên bản 1) ===" in sent_system(rig)
+    example = dict(parse_sse(F18.read_text("utf-8")))["final"]
+    assert key_paths(final.model_dump(mode="json", by_alias=True)) == key_paths(example)
+
+
+async def test_faq_of_a_later_spec_version_is_left_out(kb: KbStore) -> None:
+    await add_faq(kb, version=2)
+    rig = Rig(kb, fixed(FAQ_TEXT))
+    final = final_of(await rig.events())
+    assert "<faq" not in sent_system(rig)
+    assert final.checks.faq_units == 0 and final.citations == []
+
+
+async def test_retired_faq_is_not_citable(kb: KbStore) -> None:
+    await kb.delete_document(await add_faq(kb))
+    final = final_of(await Rig(kb, fixed(FAQ_TEXT)).events())
+    assert final.citations == [] and final.checks.citations_dropped == 1
+    assert final.status == "low_confidence"
+
+
+async def test_faq_document_is_not_a_spec(kb: KbStore) -> None:
+    document_id = await add_faq(kb)
+    rig = Rig(kb, fixed())
+    events = await rig.events(make_request(spec_document_id=document_id))
+    assert names(events) == ["step(load_scope)", "error"]
+    assert events[-1][1].code == "spec_not_found"  # type: ignore[attr-defined]
+    assert rig.answer_provider.calls == []
+
+
+async def test_faq_counts_toward_the_full_context_budget(search_db: SearchFixture) -> None:
+    kb = KbStore(search_db.db)
+    budget = search_db.doc.spec_tokens + 10
+    before = search_rig(search_db, FAQ_TEXT, full_context_token_budget=budget)
+    assert final_of(await before.events()).mode == "full_context"
+    document_id = await add_faq(kb)
+    try:
+        rig = search_rig(search_db, FAQ_TEXT, full_context_token_budget=budget)
+        final = final_of(await rig.events())
+    finally:
+        await kb.delete_document(document_id)
+    assert final.mode == "retrieval" and final.retrieval is not None
+    assert "<faq>" in sent_system(rig)
+    assert "f1" not in final.retrieval.unit_refs
+    assert final.status == "answered" and [c.kind for c in final.citations] == ["faq"]
+    assert final.checks.faq_units == 1
+
+
+async def test_faq_over_budget_is_counted_and_logged(
+    kb: KbStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    for seq in (1, 2, 3):
+        await add_faq(kb, seq, extra=" Nội dung thêm của mục." * 40)
+    one = len((await kb.load_active_faq_units(sample_doc().assignment_id, 1))[0].page.text) / 3
+    rig = Rig(kb, fixed(FAQ_TEXT), faq_prompt_max_tokens=int(one * 2.5))
+    with caplog.at_level(logging.INFO):
+        final = final_of(await rig.events())
+    assert (final.checks.faq_units, final.checks.faq_units_omitted) == (2, 1)
+    assert "[f1] FAQ 1" not in sent_system(rig) and "[f3] FAQ 3" in sent_system(rig)
+    assert final.citations == []  # f1 không nằm trong prompt nên không trích được
+    (record,) = logged(caplog, "faq_units_omitted")
+    assert record["assignmentId"] == sample_doc().assignment_id
+    assert (record["omitted"], record["included"]) == (1, 2)
+    assert all("phúc khảo" not in JsonFormatter().format(r) for r in caplog.records)
