@@ -7,6 +7,7 @@
 | `mongo` | `127.0.0.1:27017` | MongoDB Atlas local (`mongodb/mongodb-atlas-local:8.0.4`) | không đặt | ≈ 585 MiB (volume đã có dữ liệu test) |
 | `ai-api` | `127.0.0.1:8100` | FastAPI của `ai/`: nhận job nạp đề, stream câu trả lời | `768m` | ≈ 101 MiB |
 | `ai-worker` | không mở cổng | Cùng image với `ai-api`, chạy `python -m jobs.worker`: đọc file từ GridFS, chia đơn vị, embedding | `1536m` | ≈ 101 MiB (lúc nghỉ và khi nạp đề mẫu DOCX, PDF) |
+| `runner` | không mở cổng | Cùng image, chạy `python -m runner`: tự kiểm tra bài nộp trong container sandbox. Chỉ bật bằng `--profile runner` (mục "Chạy `runner`") | `768m` | ≈ 55 MiB lúc nghỉ (2026-12-23) |
 
 Số đo bằng `docker stats --no-stream` với `LLM_PROVIDER=fake`. Bộ đọc chạy trong tiến trình con tự giới hạn 1.024 MiB (`READER_MAX_MEMORY_MB`), nên `ai-worker` được 1.536 MiB; đề mẫu đọc xong dưới một giây nên lần đo không bắt được đỉnh của tiến trình con. Một file đề lớn hay một PDF nén bất thường không ăn được quá giới hạn này.
 
@@ -24,7 +25,7 @@ docker compose version   # phải in ra phiên bản, không báo "'compose' is 
 docker context show      # phải in ra: colima
 ```
 
-VM Colima cần ít nhất 4 CPU và 8 GiB RAM: ba service trên cần khoảng 0,8 GiB lúc mới khởi động, khoảng 2 GiB sau vài lượt test (mục "Search index (M2)"), và tới khoảng 4,3 GiB khi hai service AI chạm giới hạn, VM còn dùng chung với project khác. Tạo VM và đổi CPU/RAM của VM là việc của chủ repo: đổi VM dừng mọi project đang chạy trong đó.
+VM Colima cần ít nhất 4 CPU và 8 GiB RAM: `mongo` và hai service AI cần khoảng 0,8 GiB lúc mới khởi động, khoảng 2 GiB sau vài lượt test (mục "Search index (M2)"), và tới khoảng 4,3 GiB khi hai service AI chạm giới hạn, VM còn dùng chung với project khác. Tạo VM và đổi CPU/RAM của VM là việc của chủ repo: đổi VM dừng mọi project đang chạy trong đó.
 
 Xem VM và RAM đang dùng:
 
@@ -86,6 +87,42 @@ Exit 0 khi cả hai index `queryable` và khớp định nghĩa; 1 khi chưa; 2 
 
 RAM đo ngày 2026-12-23 bằng `docker stats --no-stream smartassign-dev-mongo-1`, sau khi có hai index và sau vài lượt test, E2E: `mongo` ≈ 2,0 GiB, `ai-api` ≈ 104 MiB, `ai-worker` ≈ 104 MiB. `mongo` không đặt giới hạn RAM và giữ cache, nên số này cao hơn lúc mới khởi động.
 
+## Chạy `runner` (M4)
+
+`runner` nhận job tự kiểm tra, biên dịch và chạy code của sinh viên trong container Docker bị khoá. Nó không bật mặc định: `up` không có profile thì bài nộp nằm ở trạng thái "đang chờ". `runner` không tự kéo image của sandbox, kéo một lần:
+
+```bash
+docker pull gcc:14.4.0@sha256:ae5dd864170e7b0829922d8f25a9bf69443d304ef2b86aef6f86b858a4899779
+```
+
+Hai cách chạy, chọn một:
+
+- Trong compose (cần `ai-api` cùng project, vì `ai-api` tạo index của hàng đợi):
+
+  ```bash
+  docker compose -f deploy/compose.dev.yml --profile runner up -d --build --wait
+  docker compose -f deploy/compose.dev.yml --profile runner logs --no-color runner
+  docker compose -f deploy/compose.dev.yml --profile runner stop runner
+  ```
+
+- Trên máy, tiện khi sửa code: `ai/README.md`, mục "Chạy `runner` trên máy với Colima" (`DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"`).
+
+Thiếu image hoặc không gọi được Docker thì container `unhealthy`, không nhận job, log `sandbox_unavailable` nêu lệnh `docker pull` cần chạy.
+
+- **Socket Docker gần như quyền root với daemon.** Container sandbox là anh em của `runner`, nên `runner` phải được nối `/var/run/docker.sock`. Đổi lại nó không mở cổng, không giữ `AI_SERVICE_TOKEN` hay key LLM, bỏ mọi capability, hệ file chỉ đọc. Không thêm biến bí mật nào vào service này.
+- `DOCKER_SOCKET` là đường dẫn phía daemon, tức là trong VM Colima (mặc định `/var/run/docker.sock`), không phải `~/.colima/default/docker.sock` của Mac.
+- `RUNNER_ID` cố định `compose`. Lúc khởi động, `runner` xoá container và volume mang nhãn của chính nó; hai `runner` chạy cùng lúc mà trùng `RUNNER_ID` sẽ xoá đồ của nhau.
+- `stop_grace_period: 120s` phải dài hơn 100 giây `runner` tự cho mình để làm xong job (`SHUTDOWN_S` trong `ai/runner/worker.py`).
+- `mem_limit: 768m`: file khung 20 MiB với 50 nhóm `driver` có đỉnh 88 MiB, thêm 98 MB dữ liệu test thì 181 MiB (`memory.peak` của container, Colima arm64, 2026-12-23). Tiến trình con phân tích S1 được dùng thêm tới 256 MiB. Với bài đó volume tạm trên đĩa VM tới khoảng 2 GiB, xoá khi xong lượt.
+- `healthy` chỉ nói MongoDB, Docker và image dùng được. Vòng lặp chính bị kẹt thì healthcheck không thấy, chỉ có dòng log `runner_stuck`: khởi động lại `runner`.
+
+Mọi container, volume của sandbox mang nhãn `io.smartassign.sandbox=1`. Kiểm không còn gì sót khi không có lượt nào đang chạy (cả hai lệnh không in gì):
+
+```bash
+docker ps -aq --filter label=io.smartassign.sandbox=1
+docker volume ls -q --filter label=io.smartassign.sandbox=1
+```
+
 ## Ngoại lệ cổng 8100 (dev)
 
 Bản thiết kế ghi `ai-api` chỉ nghe trong mạng nội bộ của compose. Compose dev publish `127.0.0.1:8100` để backend chạy trên máy gọi được `ai-api`; ngoại lệ này đã được chủ repo duyệt ngày 2026-12-11 với ba điều kiện:
@@ -117,6 +154,9 @@ docker compose -f deploy/compose.dev.yml config --format json \
 - `AI_SERVICE_URL=http://localhost:8100`
 - `AI_SERVICE_TOKEN=<cùng giá trị với deploy/.env>` (>= 32 ký tự)
 - `USER_REF_SECRET=<chuỗi ngẫu nhiên>` (>= 32 ký tự, `openssl rand -hex 32`)
+- `STUDENT_REF_SECRET=<chuỗi ngẫu nhiên khác>` (>= 32 ký tự, sinh như trên): mã thay cho sinh viên trong bài nộp tự kiểm tra; đổi giá trị thì mã của cùng một sinh viên đổi theo
+- `SELF_CHECK_DAILY_QUOTA=<1–1000>` (mặc định 10): số lần tự kiểm tra mỗi sinh viên mỗi ngày
+- `SUBMIT_FILE_MAX_BYTES`, `TEST_ZIP_MAX_BYTES`, `TEST_ZIP_MAX_ENTRIES`, `TEST_ZIP_MAX_UNCOMPRESSED_BYTES`: giới hạn file nộp và zip của giảng viên; phải bằng giá trị của `runner` trong `deploy/.env` (trống = cùng mặc định ở hai phía)
 - `AI_REQUEST_TIMEOUT_MS=<số ms>`, `AI_STREAM_IDLE_TIMEOUT_MS=<số ms>` (mặc định 100000; phải luôn lớn hơn `ANSWER_DEADLINE_S` x 1000 của ai, mặc định 90 s)
 - `SPEC_MAX_BYTES=<số byte>` (phải bằng `SPEC_MAX_BYTES` trong `deploy/.env`)
 - `CHAT_MAX_CODE_LINES=<1–200>`, `CHAT_HISTORY_MAX_MESSAGES=<1–40>`
@@ -125,7 +165,7 @@ docker compose -f deploy/compose.dev.yml config --format json \
 - `CHAT_QUOTA_EXEMPT_ROLES=<vai trò cách nhau bởi dấu phẩy: user, lecture, admin>` (không đặt = `lecture,admin`). Khác các biến còn lại, đặt chuỗi rỗng (`CHAT_QUOTA_EXEMPT_ROLES=`) nghĩa là **không ai được miễn**, không phải dùng mặc định
 - `TRUST_PROXY_HOPS=<số nguyên không âm>` (0 khi chạy trên máy)
 
-Backend dừng lúc khởi động nếu `AI_SERVICE_TOKEN` hoặc `USER_REF_SECRET` thiếu hay ngắn hơn 32 ký tự; thông báo chỉ nêu tên biến.
+Backend dừng lúc khởi động nếu `AI_SERVICE_TOKEN`, `USER_REF_SECRET` hoặc `STUDENT_REF_SECRET` thiếu hay ngắn hơn 32 ký tự; thông báo chỉ nêu tên biến.
 
 ### Giới hạn theo IP khi triển khai
 
@@ -164,13 +204,13 @@ Chạy lại A0 (pipeline cũ, service `embed`, search index cũ) theo `docs/eva
 ## Dừng
 
 ```bash
-docker compose -f deploy/compose.dev.yml down   # dừng và xoá container, giữ dữ liệu (volume)
+docker compose -f deploy/compose.dev.yml --profile runner down   # dừng và xoá container, giữ dữ liệu (volume)
 ```
 
-Chỉ dừng hai service AI, giữ `mongo` cho test:
+Chỉ dừng các service AI, giữ `mongo` cho test:
 
 ```bash
-docker compose -f deploy/compose.dev.yml stop ai-api ai-worker
+docker compose -f deploy/compose.dev.yml --profile runner stop runner ai-api ai-worker
 ```
 
 Volume `mongo-data` giữ cả dữ liệu của lần đo A0; tài liệu này không hướng dẫn xoá volume.

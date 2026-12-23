@@ -1,4 +1,4 @@
-# Hạ tầng dev của M1: MongoDB Atlas local, ai-api và ai-worker (cùng image build từ ai/).
+# Hạ tầng dev: MongoDB Atlas local, ai-api, ai-worker và runner (cùng image build từ ai/; runner chỉ bật bằng profile).
 # Backend và frontend chạy trên máy như bình thường. Biến của ai-* nội suy từ deploy/.env (mẫu: deploy/.env.example).
 name: smartassign-dev
 
@@ -122,6 +122,65 @@ services:
       # Chỉ lifespan của ai-api tạo index; worker chờ ai-api healthy.
       ai-api:
         condition: service_healthy
+
+  # Chấm tự kiểm tra (M4). Không bật mặc định: `--profile runner` (deploy/README.md, mục "Chạy `runner`").
+  runner:
+    profiles: ["runner"]
+    image: smartassign-dev-ai:local
+    command: ["python", "-m", "runner"]
+    # Socket Docker gần như quyền root với daemon: service này không mở cổng, không giữ token hay key LLM.
+    user: "0:0"
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      # Đường dẫn phía daemon (trong VM Colima), không phải ~/.colima/default/docker.sock của Mac.
+      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+    environment:
+      DOCKER_HOST: unix:///var/run/docker.sock
+      MONGODB_URI: mongodb://mongo:27017/?directConnection=true
+      MONGODB_DB: ${MONGODB_DB:-smartassign}
+      # Cố định: container tạo lại đổi hostname thì runner không nhận ra đồ cũ của chính nó để dọn.
+      RUNNER_ID: ${RUNNER_ID:-compose}
+      RUNNER_LEASE_S: ${RUNNER_LEASE_S:-}
+      RUNNER_MAX_ATTEMPTS: ${RUNNER_MAX_ATTEMPTS:-}
+      RUNNER_POLL_S: ${RUNNER_POLL_S:-}
+      LOG_LEVEL: ${LOG_LEVEL:-}
+      SANDBOX_IMAGE: ${SANDBOX_IMAGE:-}
+      SANDBOX_COMPILE_TIMEOUT_S: ${SANDBOX_COMPILE_TIMEOUT_S:-}
+      SANDBOX_COMPILE_MEMORY_MB: ${SANDBOX_COMPILE_MEMORY_MB:-}
+      SANDBOX_COMPILE_TMPFS_MB: ${SANDBOX_COMPILE_TMPFS_MB:-}
+      SANDBOX_COMPILE_FILE_SIZE_MB: ${SANDBOX_COMPILE_FILE_SIZE_MB:-}
+      SANDBOX_RUN_TIMEOUT_S: ${SANDBOX_RUN_TIMEOUT_S:-}
+      SANDBOX_RUN_MEMORY_MB: ${SANDBOX_RUN_MEMORY_MB:-}
+      SANDBOX_RUN_TMPFS_MB: ${SANDBOX_RUN_TMPFS_MB:-}
+      SANDBOX_SANITIZER_TIME_FACTOR: ${SANDBOX_SANITIZER_TIME_FACTOR:-}
+      SANDBOX_SANITIZER_MEMORY_MB: ${SANDBOX_SANITIZER_MEMORY_MB:-}
+      SANDBOX_CPUS: ${SANDBOX_CPUS:-}
+      SANDBOX_PIDS: ${SANDBOX_PIDS:-}
+      SANDBOX_OUTPUT_LIMIT_BYTES: ${SANDBOX_OUTPUT_LIMIT_BYTES:-}
+      SANDBOX_JOB_TIMEOUT_S: ${SANDBOX_JOB_TIMEOUT_S:-}
+      SUBMIT_FILE_MAX_BYTES: ${SUBMIT_FILE_MAX_BYTES:-}
+      TEST_ZIP_MAX_BYTES: ${TEST_ZIP_MAX_BYTES:-}
+      TEST_ZIP_MAX_ENTRIES: ${TEST_ZIP_MAX_ENTRIES:-}
+      TEST_ZIP_MAX_UNCOMPRESSED_BYTES: ${TEST_ZIP_MAX_UNCOMPRESSED_BYTES:-}
+    restart: unless-stopped
+    # Dài hơn SHUTDOWN_S (100 s) của runner: job đang chạy kịp xong hoặc tự thoát trước SIGKILL.
+    stop_grace_period: 120s
+    mem_limit: 768m
+    depends_on:
+      mongo:
+        condition: service_healthy
+      # Chỉ lifespan của ai-api tạo index của hàng đợi.
+      ai-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-m", "runner", "health"]
+      interval: 15s
+      timeout: 10s
+      retries: 6
+      start_period: 20s
 
 volumes:
   mongo-data:
