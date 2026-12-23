@@ -169,3 +169,14 @@ E2E chạy sandbox Docker thật như M4 (profile `runner`), chỉ LLM là giả
 | Biến | Tiến trình | Giá trị | Hành vi |
 |---|---|---|---|
 | `LLM_PROVIDER` | `ai-worker` | `fake` (mặc định compose) \| `real` | `fake`: client `review` dùng `fake_review_reply` (m5d Task 4), tên model `fake-review`; mọi tiêu chí `review` mức 2, trích dòng đầu chưa bị ẩn của file nộp đầu tiên, một gợi ý không có code |
+
+## Bổ sung sau review 2026-12-24
+
+Các câu dưới đây ghi lại điều code đã làm sau review của m5e, m5f, m5f2 và m5g; chỉ thêm, không đổi điều gì ở các mục trên.
+
+- **H4, `CriterionInput`:** `config.groups`, `config.rules` và `outcomeCodes` không được có mục lặp (id nhóm so không phân biệt hoa thường; hai luật là lặp khi cùng `kind` và cùng `max`; mã so sau khi đưa về NFC) → 400 `invalid_config`.
+- **H4, route nộp bài đánh giá:** `assessment_not_ready` cũng được trả khi bài tập có hơn 50 tiêu chí hoặc khi một mã trong `courseOutcomeCodes` không còn trong `Course.outcomes`.
+- **H4, danh sách bài nộp:** `limit` trên 50 từ người không quản lý bài tập bị cắt về 50; `limit` trên 500 trả 400 cho mọi người; `latestOnly` được áp dụng trước `limit`. Một bài nộp thất bại vẫn tính khi xét `isLatest`.
+- **H4, danh sách bài nộp:** mỗi lần đọc danh sách gửi lại tối đa 50 bài chưa có job và hỏi kết quả của tối đa 50 job, cũ nhất trước.
+- **H4, tải bài cả lớp:** `submissionIds` có một id cho mỗi thư mục được nhận, mới hay dùng lại, theo thứ tự thư mục; thư mục không có file nào (hoặc chỉ có file ẩn) nằm trong `skipped` với lý do `no_files`.
+- **H3, gợi ý chuẩn đầu ra:** gợi ý sai dạng hoặc vượt giới hạn của H1 bị bỏ từng mục, danh sách bị cắt ở mức trần; view không bao giờ lỗi vì gợi ý.
