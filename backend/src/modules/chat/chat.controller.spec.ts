@@ -4,6 +4,7 @@ import { ConfigModule } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
 import * as request from 'supertest';
 import * as cookieParser from 'cookie-parser';
+import { ChatIpThrottlerGuard } from './chat-ip-throttler.guard';
 import { ChatController } from './chat.controller';
 import { ChatStreamService } from './chat-stream.service';
 import { ChatService } from './chat.service';
@@ -55,7 +56,10 @@ describe('ChatController (HTTP)', () => {
         },
         { provide: getModelToken(Message.name), useValue: messageModel },
       ],
-    }).compile();
+    })
+      .overrideGuard(ChatIpThrottlerGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
 
     app = moduleRef.createNestApplication();
     app.use(cookieParser());

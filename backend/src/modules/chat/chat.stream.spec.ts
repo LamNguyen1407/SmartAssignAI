@@ -3,6 +3,7 @@ import { INestApplication, Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
+import { ThrottlerModule } from '@nestjs/throttler';
 import * as cookieParser from 'cookie-parser';
 import { AddressInfo } from 'net';
 import { requestIdMiddleware } from 'src/common/request-id.middleware';
@@ -35,6 +36,7 @@ import { SseParser } from '../ai/sse-parser';
 import { AssignmentAccess } from '../assignment/assignment-access';
 import { ConsentService, LLM_CONSENT_VERSION } from '../me/consent.service';
 import { JwtStrategy } from '../strategies/jwt.strategy';
+import { ChatQuotaService } from './chat-quota.service';
 import { ChatController } from './chat.controller';
 import { ChatService, NEW_SESSION_TITLE } from './chat.service';
 import { ChatStreamService } from './chat-stream.service';
@@ -185,7 +187,13 @@ describe('POST /chat/sessions/:id/messages/stream', () => {
       userRefSecret: USER_REF_SECRET,
     };
     const moduleRef = await Test.createTestingModule({
-      imports: [ConfigModule.forRoot({ ignoreEnvFile: true }), HttpModule],
+      imports: [
+        ConfigModule.forRoot({ ignoreEnvFile: true }),
+        HttpModule,
+        ThrottlerModule.forRoot([
+          { name: 'chat-ip', ttl: 60_000, limit: 1000 },
+        ]),
+      ],
       controllers: [ChatController],
       providers: [
         ChatService,
@@ -195,6 +203,10 @@ describe('POST /chat/sessions/:id/messages/stream', () => {
         AiClientService,
         JwtStrategy,
         { provide: AI_SERVICE_CONFIG, useValue: config },
+        {
+          provide: ChatQuotaService,
+          useValue: { consume: async () => null, refund: jest.fn() },
+        },
         { provide: getModelToken(Assignment.name), useValue: assignmentModel },
         { provide: getModelToken(ChatSession.name), useValue: sessionModel },
         { provide: getModelToken(Message.name), useValue: messageModel },

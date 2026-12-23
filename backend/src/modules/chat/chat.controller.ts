@@ -16,6 +16,7 @@ import { Role } from 'src/model/schemas/user.schema';
 import { Response } from 'express';
 import { RequestWithId } from 'src/common/request-id.middleware';
 import { AskQuestionDto } from 'src/model/dtos/chat/askQuestion.dto';
+import { ChatIpThrottlerGuard } from './chat-ip-throttler.guard';
 import { ChatStreamService } from './chat-stream.service';
 import { expressSseSink } from './sse-sink';
 import { CreateSessionDto } from 'src/model/dtos/chat/createSession.dto';
@@ -42,7 +43,8 @@ export class ChatController {
 
   // Lỗi trước stream ném HttpException nên Nest trả JSON; sau đó sink giữ response.
   // `transform: true` để dto.question là chuỗi đã trim (ValidationPipe toàn cục không transform).
-  @UseGuards(AuthJwtGuard)
+  // Giới hạn IP đứng trước xác thực (K13); chỉ route này bị giới hạn.
+  @UseGuards(ChatIpThrottlerGuard, AuthJwtGuard)
   @Post('sessions/:id/messages/stream')
   async streamAnswer(
     @Param('id') id: string,
