@@ -6,6 +6,8 @@ Kiểm các luồng chính trên stack thật với model giả (`LLM_PROVIDER=f
 - `tests/student-chat.spec.ts` — sinh viên đồng ý gửi dữ liệu cho LLM (backend ghi nhận đúng `LLM_CONSENT_VI.version` của frontend), hỏi một câu, thấy chữ chạy trước rồi mới thấy trích dẫn, tải lại trang vẫn thấy câu hỏi, câu trả lời và trích dẫn; hỏi tiếp câu thứ hai trong cùng phiên: câu trả lời chạy dần, `final` không gợi ý tiêu đề (lịch sử đã tới `ai-api`), tiêu đề phiên giữ nguyên, mọi trích dẫn đọc lại qua `GET /chat/get-messages/:id` có `sectionNo`; bài đã lưu trữ thì phiên chỉ xem và route stream trả 409 `assignment_unavailable`.
 - `tests/student-quota.spec.ts` — sinh viên đã hỏi hết lượt trong ngày (bộ đếm `chatquotas` được chèn sẵn bằng driver) thấy câu báo hết lượt kèm giờ hỏi lại theo giờ Việt Nam, không có nút "Thử lại", và câu hỏi không được lưu.
 - `tests/legacy-session.spec.ts` — phiên trước v2 (chỉ có `courseId`) chỉ xem, route stream trả 409 `session_read_only`.
+- `tests/m3-faq-loop.spec.ts` — tiêu chí xong của M3, chỉ gọi API: sinh viên hỏi câu đề không quy định (`not_in_spec`), chuyển cho giảng viên; giảng viên trả lời thành mục FAQ; sinh viên nhận thông báo, hỏi lại và được trả lời kèm trích dẫn FAQ, chấm "đúng"; thống kê của bài đếm đúng và không chứa câu hỏi.
+- `tests/m3-retrieval.spec.ts` — đề dài hơn `FULL_CONTEXT_TOKEN_BUDGET` nên câu hỏi trên trình duyệt đi qua chế độ `retrieval`; câu đáp FAQ là một đoạn C++ ngắn, model giả chép lại, nên stream có bước `review_code`.
 - `tests/clear-database.spec.ts` — bước dọn database từ chối database không phải E2E. Bản thân test không chạm MongoDB hay backend (URI trỏ cổng 1), nhưng `npx playwright test` luôn khởi động (hoặc dùng lại) backend và frontend (`webServer`) rồi chạy `global-setup.ts` (dọn database E2E, tạo tài khoản qua backend) trước mọi spec, nên chạy riêng spec này vẫn cần đủ stack như các test khác.
 
 Mỗi test tự tạo dữ liệu của mình (môn, bài, sinh viên mới) nên chạy lặp (`--repeat-each`) được. `global-setup.ts` xoá dữ liệu của database E2E bằng `deleteMany` (không drop: backend và `ai-api` đã tạo index trong đó) rồi tạo một `admin` và một `lecture` dùng chung, lưu cookie vào `.auth/` (git bỏ qua). Tên database phải bắt đầu bằng `smartassign_e2e`, không thì bước dọn dừng với lỗi nêu tên database và không xoá gì.
@@ -19,7 +21,10 @@ Máy dev chạy Docker qua Colima (`deploy/README.md`). Mọi lệnh chạy từ
    ```bash
    export AI_SERVICE_TOKEN="$(openssl rand -hex 32)" USER_REF_SECRET="$(openssl rand -hex 32)" JWT_SECRET="$(openssl rand -hex 32)"
    export MONGODB_DB=smartassign_e2e LLM_PROVIDER=fake
+   export FAKE_LLM_MIN_COVERAGE=0.6 FULL_CONTEXT_TOKEN_BUDGET=10000
    ```
+
+   `FAKE_LLM_MIN_COVERAGE=0.6` cho model giả trả `not_in_spec` khi đoạn khớp nhất phủ dưới 60% số từ của câu hỏi; không đặt thì nó luôn trích một đoạn và `m3-faq-loop.spec.ts` fail ngay lượt hỏi đầu. `FULL_CONTEXT_TOKEN_BUDGET=10000` nằm giữa đề mẫu (khoảng 7.600 token ước lượng, vẫn chạy `full_context`) và đề dài của `m3-retrieval.spec.ts` (chạy `retrieval`).
 
 2. Dựng `mongo`, `ai-api`, `ai-worker` (biến shell thắng `deploy/.env`):
 
@@ -61,7 +66,7 @@ cd e2e && npx playwright test --repeat-each 3    # kiểm chập chờn
 ```bash
 docker compose -f deploy/compose.dev.yml stop ai-api ai-worker
 cd ai && .venv/bin/python -c "from pymongo import MongoClient; MongoClient('mongodb://127.0.0.1:27017/?directConnection=true').drop_database('smartassign_e2e')"
-unset AI_SERVICE_TOKEN USER_REF_SECRET JWT_SECRET MONGODB_DB LLM_PROVIDER
+unset AI_SERVICE_TOKEN USER_REF_SECRET JWT_SECRET MONGODB_DB LLM_PROVIDER FAKE_LLM_MIN_COVERAGE FULL_CONTEXT_TOKEN_BUDGET
 ```
 
 Không dùng `docker compose … down -v` (xoá volume dữ liệu).
