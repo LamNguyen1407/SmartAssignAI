@@ -101,6 +101,21 @@ describe('fakeModel', () => {
     });
   });
 
+  it('applies $setOnInsert only when upsert inserts', async () => {
+    const Model = fakeModel();
+    const upsert = () =>
+      Model.updateOne(
+        { k: 1 },
+        { $setOnInsert: { count: 0 } },
+        { upsert: true },
+      );
+    await upsert();
+    expect(Model.docs).toEqual([{ k: 1, count: 0 }]);
+    Model.docs[0].count = 5;
+    await upsert();
+    expect(Model.docs).toEqual([{ k: 1, count: 5 }]);
+  });
+
   it('matches $or and array fields by element', async () => {
     const Model = fakeModel([
       { s: 'open', ids: ['a'] },

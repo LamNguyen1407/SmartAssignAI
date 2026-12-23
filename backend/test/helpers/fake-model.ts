@@ -93,7 +93,7 @@ const matchValue = (actual: any, expected: any) => {
   });
 };
 
-// Chỉ hỗ trợ $set và $inc; không có toán tử thì coi như $set.
+// Chỉ hỗ trợ $set và $inc ($setOnInsert chỉ có tác dụng khi upsert chèn); không có toán tử thì coi như $set.
 const applyUpdate = (doc: Doc, update: Doc) => {
   const hasOperator = Object.keys(update).some((k) => k.startsWith('$'));
   if (!hasOperator) {
@@ -106,7 +106,8 @@ const applyUpdate = (doc: Doc, update: Doc) => {
       for (const [k, v] of Object.entries<number>(fields)) {
         doc[k] = (doc[k] ?? 0) + v;
       }
-    } else throw new Error(`fakeModel: unsupported update operator ${op}`);
+    } else if (op !== '$setOnInsert')
+      throw new Error(`fakeModel: unsupported update operator ${op}`);
   }
 };
 
@@ -169,7 +170,8 @@ export function fakeModel(docs: Doc[] = []) {
       return query({ acknowledged: true, matchedCount: 1, modifiedCount: 1 });
     }
     if (options?.upsert) {
-      docs.push({ ...filter, ...(update.$set ?? update) });
+      const { $setOnInsert, ...rest } = update;
+      docs.push({ ...filter, ...$setOnInsert, ...(rest.$set ?? rest) });
       return query({
         acknowledged: true,
         matchedCount: 0,
