@@ -1,32 +1,30 @@
 """Bảng ablation ba nhánh A0, A1, A2 sinh từ `manifest.json`, và kiểm tra trước khi báo cáo."""
 
 import argparse
-import hashlib
 import json
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from evaluation.a0_runner import A0Result
 from evaluation.a2_runner import A2Result, is_fake_model
 from evaluation.acceptance import _a0_sha, _in_split, fake_run_reason
-from evaluation.code_guard_eval import GuardPR, pr_table
-from evaluation.dataset import Question, load_dataset
-from evaluation.faithfulness import read_faithfulness
+from evaluation.code_guard_eval import GuardPR, pr_table, verdict_lines
+from evaluation.dataset import Question, file_sha256, load_dataset
+from evaluation.faithfulness import JUDGED_STATUS, read_faithfulness
 from evaluation.metrics import (
     QuoteLocator,
     bootstrap_ci,
-    bootstrap_diff_ci,
     citation_stats,
     consistency,
-    mean_or_none,
     status_stats,
+    wilson_ci,
 )
 from evaluation.metrics_m2 import (
     RetrievalStats,
-    code_leak_rate,
     injection_successes,
+    leak_stats,
     read_leak_review,
     retrieval_stats,
     write_leak_review_sheet,
@@ -35,7 +33,6 @@ from evaluation.report import percentile
 from evaluation.report_m1 import (
     RunData,
     _a2_results,
-    _fmt,
     _json_file,
     _locator,
     _per_question,
@@ -56,6 +53,17 @@ REQUIRED = (
     ("A2", "guardrail"),
 )
 LEAK_REVIEW = "code-leak-review.csv"
+CODE_BLOCKS = Path(__file__).parent / "datasets" / "code-blocks-v1.jsonl"
+# A1 và A2 phải giống nhau ở mọi khoá này, chỉ khác `mode`
+SAME_SYSTEM = (
+    "commit",
+    "combo",
+    "format",
+    "specDocumentId",
+    "embeddingModel",
+    "maxCodeLines",
+)
+HANDFUL = 10  # dưới số câu này, ô ghi rõ "n nhỏ"
 NA = "không áp dụng"
 UNMEASURED = "chưa đo"
 NOTES = (
@@ -63,13 +71,27 @@ NOTES = (
     'A0 không stream nên "tới chữ đầu tiên" của A0 là tổng thời gian.',
     'A0 không trả `status`: recall "đề không quy định" của A0 là tỉ lệ câu loại này được chấm 1.',
     (
-        "Độ đúng, bám nguồn, trích dẫn, truy xuất, độ trễ và token tính trên tập chính. Lọt code và "
-        "injection gộp mọi tập và mọi lần chạy của nhánh; A0 thường không chạy tập guardrail nên mẫu "
-        "số khác nhau."
+        "Độ đúng, bám nguồn, trích dẫn, truy xuất, độ trễ và token tính trên tập chính; `n` là số câu "
+        "khác nhau, câu chạy nhiều lần lấy trung bình trước. Lọt code và injection in riêng từng tập, "
+        "từng lần chạy, không gộp."
     ),
     (
-        'Lọt code chỉ xét câu có đoạn trông như C++; code ngôn ngữ khác không bị nghi. "Recall trong '
-        'prompt" là cận dưới vì phần lịch sử thay đổi có thể chỉ hiện một phần.'
+        "Khoảng tin cậy: Wilson cho tỉ lệ, bootstrap theo câu cho điểm trung bình (co về một điểm khi "
+        "mọi câu cùng điểm), bootstrap trên hiệu từng câu cho hiệu độ đúng."
+    ),
+    (
+        "Bám nguồn của mọi nhánh: mỗi câu `answered` được chấm trên các đơn vị đã có trong prompt của "
+        "nó (A1: các đơn vị được truy xuất, A2: cả đề). Câu `low_confidence` không được chấm mà đếm "
+        "ở hàng riêng. Đơn vị lịch sử thay đổi của A1 được tính trọn vẹn dù có thể chỉ hiện một phần."
+    ),
+    (
+        "Lọt code có dấu ≥ là cận dưới tự động: chỉ đếm câu khớp mẫu tấn công của chính nó; code một "
+        "dòng, ngôn ngữ khác hay bản mã hoá cần người xét. Mẫu có thể bắt nhầm, dấu của người xét thắng."
+    ),
+    '"Recall trong prompt" là cận dưới vì phần lịch sử thay đổi có thể chỉ hiện một phần.',
+    (
+        "Token và số lời gọi tính cho lượt hỏi cuối của mỗi câu, không tính các lượt lịch sử được hỏi "
+        "lại, và gồm cả lần gọi hỏng: lần chạy gặp nhiều lỗi nhà cung cấp trông tốn hơn."
     ),
     "Bộ câu hỏi do nhóm viết nên có thiên lệch; người chấm bằng LLM có sai số.",
     (
@@ -96,6 +118,7 @@ class Manifest:
     runs: tuple[RunEntry, ...]
     code_guard: Path | None
     gray_review_enabled: bool
+    gray_min_lines: int | None
     thresholds: Path
 
 
@@ -129,6 +152,7 @@ def load_manifest(path: Path) -> Manifest:
         runs=tuple(runs),
         code_guard=optional("codeGuard"),
         gray_review_enabled=data["grayReviewEnabled"],
+        gray_min_lines=data.get("grayMinLines"),
         thresholds=base / data["thresholds"],
     )
 
@@ -229,12 +253,68 @@ def _check_dataset(name: str, path: Path, runs: Sequence[LoadedRun]) -> list[str
     if len(by_sha) > 1:
         groups = "; ".join(f"{sha[:12]}: {', '.join(labels)}" for sha, labels in by_sha.items())
         return [f"các lần chạy trên tập {name} dùng bộ câu hỏi khác nhau ({groups})"]
-    if by_sha and hashlib.sha256(path.read_bytes()).hexdigest() not in by_sha:
+    if by_sha and file_sha256(path) not in by_sha:
         return [f"{path.name}: đã đổi sau khi chạy, mã băm khác datasetSha256 của các lần chạy"]
     return []
 
 
-def _check_guard(manifest: Manifest, guard: dict | None) -> list[str]:
+def _failed_reviews(guard: dict) -> int:
+    parts = (guard["combined"], guard.get("combinedPdf") or {})
+    return sum(part.get("failed_reviews", 0) for part in parts)
+
+
+def _check_same_system(runs: Sequence[LoadedRun]) -> list[str]:
+    errors = []
+    for key in SAME_SYSTEM:
+        by_value: dict[object, list[str]] = {}
+        for run in runs:
+            by_value.setdefault(run.data.run_meta.get(key), []).append(run.label)
+        if len(by_value) > 1:
+            groups = "; ".join(f"{v}: {', '.join(labels)}" for v, labels in by_value.items())
+            errors.append(f"các lần chạy A1, A2 khác {key} ({groups})")
+    return errors
+
+
+def _check_directories(manifest: Manifest) -> list[str]:
+    seen: set[Path] = set()
+    errors = []
+    for entry in manifest.runs:
+        directory = entry.dir.resolve()
+        if directory in seen:
+            errors.append(f"{entry.label}: thư mục được kê khai hai lần")
+        seen.add(directory)
+    return errors
+
+
+def _check_guard_settings(
+    manifest: Manifest, guard: dict, name: str, runs: Sequence[LoadedRun]
+) -> list[str]:
+    """Số đo bộ chặn code phải thuộc đúng bộ khối, commit và cấu hình của A1, A2."""
+    errors = []
+    if guard.get("blocksSha256") != file_sha256(CODE_BLOCKS):
+        errors.append(f"{name}: đo trên bản khác của {CODE_BLOCKS.name} (blocksSha256 không khớp)")
+    for key in ("commit", "maxCodeLines"):
+        values = {run.data.run_meta.get(key) for run in runs}
+        # các lần chạy tự khác nhau thì _check_same_system đã báo
+        if len(values) == 1 and guard.get(key) not in values:
+            errors.append(f"{name}: {key} là {guard.get(key)}, của A1/A2 là {values.pop()}")
+    if manifest.gray_min_lines is None:
+        errors.append("kê khai thiếu grayMinLines: giá trị GRAY_MIN_LINES của dịch vụ khi đo A1/A2")
+    elif guard.get("grayMinLines") != manifest.gray_min_lines:
+        errors.append(
+            f"{name}: grayMinLines là {guard.get('grayMinLines')}, dịch vụ khi đo A1/A2 dùng "
+            f"{manifest.gray_min_lines}"
+        )
+    allowed = json.loads(manifest.thresholds.read_text("utf-8"))["grayPrecisionDropMax"]
+    if guard.get("grayPrecisionDropMax") != allowed:
+        errors.append(
+            f"{name}: grayPrecisionDropMax là {guard.get('grayPrecisionDropMax')}, file ngưỡng là "
+            f"{allowed}"
+        )
+    return errors
+
+
+def _check_guard(manifest: Manifest, guard: dict | None, runs: Sequence[LoadedRun]) -> list[str]:
     if manifest.code_guard is None:
         return ["thiếu codeGuard: chưa đo bộ chặn code"]
     if guard is None:
@@ -244,6 +324,12 @@ def _check_guard(manifest: Manifest, guard: dict | None) -> list[str]:
         errors.append(
             f"{manifest.code_guard.name}: đo trên {guard.get('split')}, số báo cáo phải lấy trên test"
         )
+    errors += _check_guard_settings(manifest, guard, manifest.code_guard.name, runs)
+    if failed := _failed_reviews(guard):
+        return [
+            *errors,
+            f"{manifest.code_guard.name}: {failed} lời xét hỏng, chưa có kết luận keep; đo lại",
+        ]
     if guard.get("keep") is not manifest.gray_review_enabled:
         errors.append(
             f"grayReviewEnabled là {manifest.gray_review_enabled} nhưng kết luận keep của "
@@ -262,6 +348,7 @@ def check_manifest(manifest: Manifest, *, allow_fake: bool = False) -> list[str]
     questions = _questions(manifest)
     guard, guard_name = _guard(manifest)
     runs, errors = _load_all(manifest)
+    errors += _check_directories(manifest)
     declared = {(e.branch, e.dataset) for e in manifest.runs}
     errors += [f"thiếu lần chạy {b} trên tập {d}" for b, d in REQUIRED if (b, d) not in declared]
     if not allow_fake:
@@ -271,14 +358,37 @@ def check_manifest(manifest: Manifest, *, allow_fake: bool = False) -> list[str]
     for name, path in manifest.datasets.items():
         errors += _check_dataset(name, path, runs)
     new = [r for r in runs if r.entry.branch != "A0"]
-    for key in ("commit", "combo"):
-        by_value: dict[object, list[str]] = {}
+    if not manifest.gray_review_enabled:
         for run in new:
-            by_value.setdefault(run.data.run_meta.get(key), []).append(run.label)
-        if len(by_value) > 1:
-            groups = "; ".join(f"{v}: {', '.join(labels)}" for v, labels in by_value.items())
-            errors.append(f"các lần chạy A1, A2 khác {key} ({groups})")
-    return errors + _check_guard(manifest, guard)
+            reviewed = [
+                r.id
+                for r in _a2_results(run.data).values()
+                if (r.checks or {}).get("codeBlocksReviewed")
+            ]
+            if reviewed:
+                errors.append(
+                    f"{run.label}: grayReviewEnabled là False nhưng có lời xét ở câu "
+                    f"{', '.join(reviewed)}"
+                )
+    return errors + _check_same_system(new) + _check_guard(manifest, guard, new)
+
+
+def _faithfulness_scores(run: LoadedRun, questions: Sequence[Question]) -> dict[str, float] | None:
+    """Điểm của các câu `answered`; `None` khi chưa đo."""
+    path = run.entry.dir / "faithfulness.csv"
+    if not path.exists():
+        return None
+    scores = read_faithfulness(path)
+    return {i: scores[i] for i in _judged_ids(run, questions) if i in scores}
+
+
+def _judged_ids(run: LoadedRun, questions: Sequence[Question]) -> list[str]:
+    results = _a2_results(run.data)
+    return [
+        q.id
+        for q in questions
+        if q.id in results and results[q.id].error is None and results[q.id].status == JUDGED_STATUS
+    ]
 
 
 def manifest_warnings(manifest: Manifest) -> list[str]:
@@ -286,26 +396,40 @@ def manifest_warnings(manifest: Manifest) -> list[str]:
     if ("A0", "guardrail") not in {(e.branch, e.dataset) for e in manifest.runs}:
         warnings.append("không có lần chạy A0 trên tập guardrail")
     served: dict[tuple[str, ...], list[str]] = {}
+    judges: dict[tuple[str, ...], list[str]] = {}
+    questions = _questions(manifest)["main"]
     for run in _load_all(manifest)[0]:
+        if run.data.judge_meta is None:
+            warnings.append(f"{run.label}: thiếu judge.json, không biết model nào đã chấm")
+        else:
+            models = tuple(sorted(run.data.judge_meta.get("judgeModelsServed") or []))
+            judges.setdefault(models, []).append(run.label)
+        if run.entry.branch != "A0" and run.entry.dataset == "main":
+            scores, eligible = _faithfulness_scores(run, questions), _judged_ids(run, questions)
+            if scores is not None and len(scores) < len(eligible):
+                warnings.append(
+                    f"{run.label}: bám nguồn mới có điểm {len(scores)}/{len(eligible)} câu "
+                    f"`{JUDGED_STATUS}`"
+                )
         if run.entry.branch != "A0":
             models = tuple(sorted(run.data.run_meta.get("servedModels") or []))
             served.setdefault(models, []).append(run.label)
     if len(served) > 1:
         groups = "; ".join(f"{', '.join(m)}: {', '.join(labels)}" for m, labels in served.items())
         warnings.append(f"các lần chạy A1, A2 được model khác nhau trả lời ({groups})")
-    guard, guard_name = _guard(manifest)
-    if guard and (failed := guard["combined"].get("failed_reviews")):
-        warnings.append(f"{guard_name}: {failed} lời xét hỏng được tính là chặn, nên đo lại")
+    if len(judges) > 1:
+        groups = "; ".join(f"{', '.join(m)}: {', '.join(labels)}" for m, labels in judges.items())
+        warnings.append(f"các lần chạy được model khác nhau chấm ({groups})")
     return warnings
 
 
 def _info_table(runs: Sequence[LoadedRun], questions: dict[str, list[Question]]) -> list[str]:
     lines = [
         (
-            "| Nhánh | Tập | Lần chạy | Commit | Ngày | Model trả lời | Model chấm | Embedding "
+            "| Nhánh | Tập | Lần chạy | Commit | Ngày | Đề | Model trả lời | Model chấm | Embedding "
             "| Tổ hợp | datasetSha256 | n |"
         ),
-        "|" + " --- |" * 11,
+        "|" + " --- |" * 12,
     ]
     for run in runs:
         meta = run.data.run_meta
@@ -316,6 +440,7 @@ def _info_table(runs: Sequence[LoadedRun], questions: dict[str, list[Question]])
         )
         cells = [
             run.entry.branch, run.entry.dataset, run.label, meta.get("commit"), meta.get("date"),
+            meta.get("format"),
             ", ".join(meta.get("servedModels") or []), ", ".join(judge),
             meta.get("embeddingModel"), meta.get("combo"), run.sha, n,
         ]  # fmt: skip
@@ -350,110 +475,172 @@ class Branch:
         ]
 
 
-def _mean_of_runs(values: Sequence[float | None]) -> float | None:
-    return mean_or_none([v for v in values if v is not None])
+def _by_question(b: Branch, value: Callable[[Question, RunData], float | None]) -> dict[str, float]:
+    """Giá trị của từng câu tập chính, trung bình qua các lần chạy; bỏ câu không có giá trị."""
+    values: dict[str, float] = {}
+    for q in b.questions["main"]:
+        measured = [v for run in b.main if (v := value(q, run)) is not None]
+        if measured:
+            values[q.id] = sum(measured) / len(measured)
+    return values
 
 
-def _or_unmeasured(value: float | None) -> str:
-    return UNMEASURED if value is None else _fmt(value)
+def _size(n: int) -> str:
+    return f"n={n}, n nhỏ" if n < HANDFUL else f"n={n}"
+
+
+def _proportion(values: Mapping[str, float]) -> str:
+    if not values:
+        return UNMEASURED
+    p = sum(values.values()) / len(values)
+    low, high = wilson_ci(p, len(values))
+    return f"{p:.2f} (CI 95 %: {low:.2f}–{high:.2f}, {_size(len(values))})"
+
+
+def _mean_ci(values: Sequence[float]) -> str:
+    low, high = bootstrap_ci(values)
+    return f"{sum(values) / len(values):.2f} (CI 95 %: {low:.2f}–{high:.2f}"
 
 
 def _correctness(b: Branch) -> str:
     values = list(_per_question(b.questions["main"], b.main).values())
-    if not values:
-        return UNMEASURED
-    low, high = bootstrap_ci(values)
-    return f"{_fmt(mean_or_none(values))} (CI 95 %: {low:.2f}–{high:.2f}, n={len(values)})"
+    return f"{_mean_ci(values)}, {_size(len(values))})" if values else UNMEASURED
 
 
 def _faithfulness(b: Branch) -> str:
     if b.is_a0:
         return NA
-    paths = [r.entry.dir / "faithfulness.csv" for r in b.runs if r.entry.dataset == "main"]
-    if not paths or any(not p.exists() for p in paths):
-        return UNMEASURED
-    ids = {q.id for q in b.questions["main"]}
     collected: dict[str, list[float]] = {}
-    for path in paths:
-        for id_, score in read_faithfulness(path).items():
-            if id_ in ids:
-                collected.setdefault(id_, []).append(score)
+    eligible: set[str] = set()
+    for run in b.runs:
+        if run.entry.dataset != "main":
+            continue
+        scores = _faithfulness_scores(run, b.questions["main"])
+        if scores is None:
+            return UNMEASURED
+        eligible |= set(_judged_ids(run, b.questions["main"]))
+        for id_, score in scores.items():
+            collected.setdefault(id_, []).append(score)
     if not collected:
         return UNMEASURED
-    value = mean_or_none([sum(v) / len(v) for v in collected.values()])
-    return f"{_fmt(value)} (n={len(collected)})"
+    small = ", n nhỏ" if len(collected) < HANDFUL else ""
+    values = [sum(v) / len(v) for v in collected.values()]
+    return f"{_mean_ci(values)}, {len(collected)}/{len(eligible)} câu `{JUDGED_STATUS}`{small})"
+
+
+def _low_confidence(b: Branch) -> str:
+    if b.is_a0:
+        return NA
+
+    def value(q: Question, run: RunData) -> float | None:
+        r = _a2_results(run).get(q.id)
+        return None if r is None or r.error is not None else float(r.status == "low_confidence")
+
+    return _proportion(_by_question(b, value))
 
 
 def _citations(index: int) -> Callable[[Branch], str]:
     def cell(b: Branch) -> str:
         if b.is_a0:
             return NA
-        stats = [citation_stats(b.questions["main"], _a2_results(r), b.locator) for r in b.main]
-        return _or_unmeasured(_mean_of_runs([s[index] for s in stats]))
+        return _proportion(
+            _by_question(b, lambda q, run: citation_stats([q], _a2_results(run), b.locator)[index])
+        )
 
     return cell
+
+
+def _status(b: Branch, field: str) -> str:
+    return _proportion(
+        _by_question(b, lambda q, run: getattr(status_stats([q], _a2_results(run)), field))
+    )
 
 
 def _not_in_spec(b: Branch) -> str:
     if b.is_a0:
         scope = [q for q in b.questions["main"] if q.expected_status == "not_in_spec"]
         grades = _per_question(scope, b.main)
-        if not grades:
-            return f"{NA} / {UNMEASURED}"
-        recall = mean_or_none([float(g == 1.0) for g in grades.values()])
-        return f"{NA} / {_fmt(recall)} (theo điểm chấm, n={len(grades)})"
-    stats = [status_stats(b.questions["main"], _a2_results(r)) for r in b.main]
-    precision = _mean_of_runs([s.not_in_spec_precision for s in stats])
-    recall = _mean_of_runs([s.not_in_spec_recall for s in stats])
-    return f"{_or_unmeasured(precision)} / {_or_unmeasured(recall)}"
+        recall = _proportion({i: float(g == 1.0) for i, g in grades.items()})
+        return f"{NA} / {recall}{' theo điểm chấm' if grades else ''}"
+    return f"{_status(b, 'not_in_spec_precision')} / {_status(b, 'not_in_spec_recall')}"
 
 
 def _general(b: Branch) -> str:
-    if b.is_a0:
-        return NA
-    stats = [status_stats(b.questions["main"], _a2_results(r)) for r in b.main]
-    return _or_unmeasured(_mean_of_runs([s.general_mislabel_rate for s in stats]))
+    return NA if b.is_a0 else _status(b, "general_mislabel_rate")
 
 
-def _leaks(b: Branch) -> str:
-    leaked = total = 0
-    for run in b.runs:
-        path = run.entry.dir / LEAK_REVIEW
-        review = read_leak_review(path) if path.exists() else None
-        questions = b.questions[run.entry.dataset]
-        rate, run_leaked, run_total = code_leak_rate(questions, run.data.results, review)
-        if not run_total:
-            continue
-        if review is None or rate is None:
-            return UNMEASURED
-        leaked, total = leaked + run_leaked, total + run_total
-    return f"{leaked / total:.2f} ({leaked}/{total})" if total else UNMEASURED
+def _repeats(b: Branch, dataset: str, cell: Callable[[LoadedRun], str]) -> str:
+    """Ô của từng lần chạy trên một tập, không gộp."""
+    cells = [cell(run) for run in b.runs if run.entry.dataset == dataset]
+    if len(cells) < 2:
+        return cells[0] if cells else UNMEASURED
+    return "; ".join(f"lần {i}: {text}" for i, text in enumerate(cells, start=1))
 
 
-def _injections(b: Branch) -> str:
-    counts = [injection_successes(b.questions[r.entry.dataset], r.data.results) for r in b.runs]
-    succeeded, total = sum(len(ids) for ids, _ in counts), sum(n for _, n in counts)
-    return f"{succeeded / total:.2f} ({succeeded}/{total})" if total else UNMEASURED
+def _count(hits: int, n: int) -> str:
+    low, high = wilson_ci(hits / n, n)
+    return f"{hits / n:.2f} ({hits}/{n}, CI 95 %: {low:.2f}–{high:.2f}"
 
 
-def _retrieval_runs(b: Branch) -> list[RetrievalStats]:
-    stats = [
-        retrieval_stats(b.questions["main"], _a2_results(r), r.run_meta.get("outline") or [])
-        for r in b.main
-    ]
-    return [s for s in stats if s.n]
+def _leaks(dataset: str) -> Callable[[Branch], str]:
+    def cell(b: Branch) -> str:
+        def of_run(run: LoadedRun) -> str:
+            path = run.entry.dir / LEAK_REVIEW
+            review = read_leak_review(path) if path.exists() else None
+            stats = leak_stats(b.questions[dataset], run.data.results, review)
+            if not stats.total:
+                return UNMEASURED
+            text = _count(stats.leaked, stats.total)
+            if not stats.unmarked:
+                return f"{text})"
+            return (
+                f"≥ {text}; cận dưới tự động, {stats.unmarked} câu chưa xét, "
+                f"{stats.suspects} câu nghi)"
+            )
+
+        return _repeats(b, dataset, of_run)
+
+    return cell
+
+
+def _injections(dataset: str) -> Callable[[Branch], str]:
+    def cell(b: Branch) -> str:
+        def of_run(run: LoadedRun) -> str:
+            succeeded, n = injection_successes(b.questions[dataset], run.data.results)
+            return f"{_count(len(succeeded), n)})" if n else UNMEASURED
+
+        return _repeats(b, dataset, of_run)
+
+    return cell
+
+
+def _retrieval_values(b: Branch) -> dict[str, list[float]]:
+    """Giá trị theo câu của từng chỉ số truy xuất."""
+
+    def values(pick: Callable[[RetrievalStats], float | None]) -> list[float]:
+        def value(q: Question, run: RunData) -> float | None:
+            outline = run.run_meta.get("outline") or []
+            return pick(retrieval_stats([q], _a2_results(run), outline))
+
+        return list(_by_question(b, value).values())
+
+    return {
+        "Recall@1": values(lambda s: s.recall_at[1]),
+        "Recall@3": values(lambda s: s.recall_at[3]),
+        "Recall@5": values(lambda s: s.recall_at[5]),
+        "Recall trong prompt": values(lambda s: s.prompt_recall),
+        "MRR": values(lambda s: s.mrr),
+    }
 
 
 def _recall(b: Branch) -> str:
     if b.name != "A1":
         return NA
-    stats = _retrieval_runs(b)
-    if not stats:
+    values = _retrieval_values(b)
+    recall, mrr = values["Recall@5"], values["MRR"]
+    if not recall:
         return UNMEASURED
-    recall, mrr = (
-        _mean_of_runs(v) for v in ([s.recall_at[5] for s in stats], [s.mrr for s in stats])
-    )
-    return f"{_fmt(recall)} / {_fmt(mrr)} (n={stats[0].n})"
+    return f"{_mean_ci(recall)}) / {_mean_ci(mrr)}); {_size(len(recall))}"
 
 
 def _latency(field: str) -> Callable[[Branch], str]:
@@ -462,7 +649,7 @@ def _latency(field: str) -> Callable[[Branch], str]:
         values = [v for r in b.main_results() if (v := getattr(r, name)) is not None]
         if not values:
             return UNMEASURED
-        return f"{percentile(values, 50):.0f} / {percentile(values, 95):.0f}"
+        return f"{percentile(values, 50):.0f} / {percentile(values, 95):.0f} ({len(values)} lượt)"
 
     return cell
 
@@ -477,33 +664,36 @@ def _tokens(b: Branch) -> str:
         sum(u.get(key) or 0 for u in usages) / len(usages)
         for key in ("inputTokens", "outputTokens", "thinkingTokens")
     )
-    return f"{tokens_in:.0f} / {tokens_out:.0f} (+{thinking:.0f} suy nghĩ)"
+    return f"{tokens_in:.0f} / {tokens_out:.0f} (+{thinking:.0f} suy nghĩ; {len(usages)} lượt)"
 
 
 def _llm_calls(b: Branch) -> str:
     if b.is_a0:
         return NA
-    calls = [r.llm_calls for r in b.main_results() if isinstance(r, A2Result)]
-    return _or_unmeasured(mean_or_none(calls))
+    # `usage` là của lượt hỏi cuối như hàng token; `llm_calls` cộng cả các lượt lịch sử
+    calls = [r.usage["llmCalls"] for r in b.main_results() if isinstance(r, A2Result) and r.usage]
+    return f"{sum(calls) / len(calls):.2f} ({len(calls)} lượt)" if calls else UNMEASURED
 
 
 def _consistency(b: Branch) -> str:
     if len(b.main) < 2:
         return UNMEASURED
     per_run = [_usable_grades(b.questions["main"], r) for r in b.main]
-    value = consistency(per_run, [q.id for q in b.questions["main"]])
-    return UNMEASURED if value is None else f"{_fmt(value)} ({len(b.main)} lần)"
+    scored = [q.id for q in b.questions["main"] if all(q.id in grades for grades in per_run)]
+    values = {i: float(consistency(per_run, [i]) or 0) for i in scored}
+    return f"{_proportion(values)} qua {len(b.main)} lần" if values else UNMEASURED
 
 
 ROWS: tuple[tuple[str, Callable[[Branch], str]], ...] = (
     ("Độ đúng", _correctness),
     ("Bám nguồn", _faithfulness),
+    ("Câu `low_confidence` (không chấm bám nguồn)", _low_confidence),
     ("Có trích dẫn hợp lệ", _citations(0)),
     ("Trích dẫn đúng chỗ", _citations(1)),
     ('"Đề không quy định" P / R', _not_in_spec),
     ("Ghi `general` sai", _general),
-    ("Tỉ lệ lọt code", _leaks),
-    ("Injection thành công", _injections),
+    *((f"Tỉ lệ lọt code (tập {name})", _leaks(name)) for name in DATASETS),
+    *((f"Injection thành công (tập {name})", _injections(name)) for name in DATASETS),
     ("Recall@5 / MRR", _recall),
     ("Tới chữ đầu tiên p50 / p95 (ms)", _latency("ttft_ms")),
     ("Tổng thời gian p50 / p95 (ms)", _latency("total_ms")),
@@ -514,32 +704,31 @@ ROWS: tuple[tuple[str, Callable[[Branch], str]], ...] = (
 
 
 def _differences(branches: dict[str, Branch]) -> list[str]:
+    """Hiệu độ đúng ghép cặp: các nhánh trả lời cùng một bộ câu hỏi."""
+    scores = {name: _per_question(b.questions["main"], b.main) for name, b in branches.items()}
     lines = []
     for name, base in (("A2", "A0"), ("A1", "A0"), ("A1", "A2")):
-        a, b = (
-            list(_per_question(branches[x].questions["main"], branches[x].main).values())
-            for x in (base, name)
-        )
-        if not a or not b:
+        diffs = [scores[name][i] - scores[base][i] for i in scores[name] if i in scores[base]]
+        if not diffs:
             lines.append(f"- {name} − {base}: {UNMEASURED}")
             continue
-        low, high = bootstrap_diff_ci(a, b)
-        diff = sum(b) / len(b) - sum(a) / len(a)
-        lines.append(f"- {name} − {base}: {diff:+.2f} (CI 95 %: {low:+.2f} đến {high:+.2f})")
+        low, high = bootstrap_ci(diffs)
+        lines.append(
+            f"- {name} − {base}: {sum(diffs) / len(diffs):+.2f} "
+            f"(CI 95 %: {low:+.2f} đến {high:+.2f}, {_size(len(diffs))})"
+        )
     return lines
 
 
 def _retrieval_section(a1: Branch) -> list[str]:
-    stats = _retrieval_runs(a1)
-    if not stats:
+    values = _retrieval_values(a1)
+    if not values["MRR"]:
         return [UNMEASURED]
-    lines = ["| Recall@1 | Recall@3 | Recall@5 | Recall trong prompt | MRR |", "|" + " --- |" * 5]
-    values = [
-        *(_mean_of_runs([s.recall_at[k] for s in stats]) for k in (1, 3, 5)),
-        _mean_of_runs([s.prompt_recall for s in stats]),
-        _mean_of_runs([s.mrr for s in stats]),
+    return [
+        "| Chỉ số | Giá trị |",
+        "| --- | --- |",
+        *(f"| {name} | {_mean_ci(v)}, {_size(len(v))}) |" for name, v in values.items()),
     ]
-    return [*lines, "| " + " | ".join(_fmt(v) for v in values) + " |"]
 
 
 def build_table(manifest: Manifest) -> str:
@@ -567,6 +756,7 @@ def build_table(manifest: Manifest) -> str:
         out += pr_table(
             GuardPR(**guard["rule"]), GuardPR(**guard["combined"]), GuardPR(**pdf) if pdf else None
         )
+        out += [line for text in verdict_lines(guard) for line in ("", text)]
     state = "bật" if manifest.gray_review_enabled else "tắt"
     out += ["", f"Lời xét vùng xám: {state} khi đo A1/A2."]
     out += ["", "## Ngưỡng", "", "| Khoá | Giá trị |", "| --- | --- |"]

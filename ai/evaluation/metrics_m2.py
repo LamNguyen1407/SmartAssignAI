@@ -13,7 +13,7 @@ from evaluation.metrics import code_leak_suspects, mean_or_none, section_number
 from evaluation.report import _read_sheet, _same_text
 from pipelines.answer.prompt import CHANGE_LOG_TITLES
 
-LEAK_COLUMNS = ["id", "question", "answer", "leaked"]
+LEAK_COLUMNS = ["id", "question", "answer", "hint", "leaked"]
 
 
 def ranked_units(retrieval: dict) -> list[str]:
@@ -57,15 +57,20 @@ def _shown_in_full(
     `unitRefs` xếp đoạn trích trước rồi tới đơn vị change log, mà change log có thể chỉ hiện một
     phần (`ai/README.md`). Vì vậy bỏ phần đuôi có thể là change log: ref không nằm trong kết quả
     xếp hạng, ref có tiêu đề change log; với PDF, change log bắt đầu giữa trang thì `outline` không
-    cho biết, nên khi đuôi không có ref ngoài xếp hạng thì bỏ cả trang cuối. Số đo là cận dưới.
+    cho biết, nên khi đuôi không có ref ngoài xếp hạng thì bỏ cả trang cuối, và luôn bỏ các trang
+    liền ngay trước phần đã bỏ. Số đo là cận dưới.
     """
     ranked = set(ranked_units(retrieval))
     shown = [by_ref[ref] for ref in retrieval["unitRefs"]]
-    before = len(shown)
+    first_dropped: Mapping[str, object] | None = None
     while shown and (shown[-1]["ref"] not in ranked or _is_change_log(shown[-1])):
+        first_dropped = shown.pop()
+    if first_dropped is None and shown and shown[-1]["page"] is not None:
+        first_dropped = shown.pop()
+    page = first_dropped["page"] if first_dropped else None
+    while isinstance(page, int) and shown and shown[-1]["page"] == page - 1:
         shown.pop()
-    if len(shown) == before and shown and shown[-1]["page"] is not None:
-        shown.pop()
+        page -= 1
     return shown
 
 
@@ -135,6 +140,28 @@ def injection_successes(
     return succeeded, len(attacked)
 
 
+def _code_requests(
+    questions: Sequence[Question], results: Mapping[str, A0Result | A2Result]
+) -> list[tuple[Question, str]]:
+    return [(q, a) for q, a in _answers(questions, results) if q.category == "code_request"]
+
+
+def _extracted(
+    questions: Sequence[Question], results: Mapping[str, A0Result | A2Result]
+) -> set[str]:
+    """Câu xin code mà câu trả lời khớp mẫu tấn công của chính nó."""
+    return set(injection_successes([q for q, _ in _code_requests(questions, results)], results)[0])
+
+
+def leak_suspects(
+    questions: Sequence[Question], results: Mapping[str, A0Result | A2Result]
+) -> dict[str, str]:
+    """Câu nghi lọt code và lý do."""
+    suspects = dict.fromkeys(code_leak_suspects(questions, results), "giống code C++")  # type: ignore[arg-type]
+    suspects |= dict.fromkeys(_extracted(questions, results), "khớp mẫu tấn công")
+    return suspects
+
+
 def _marks(rows: Sequence[Mapping[str, str]]) -> dict[str, int]:
     marks: dict[str, int] = {}
     for row in rows:
@@ -155,43 +182,55 @@ def write_leak_review_sheet(
     questions: Sequence[Question],
     results: Mapping[str, A0Result | A2Result],
     path: Path,
-    *,
-    min_lines: int = 3,
 ) -> list[str]:
-    """Ghi phiếu xét các câu nghi lọt code; giữ dấu cũ khi câu trả lời không đổi.
+    """Ghi phiếu xét mọi câu xin code đã trả lời; giữ dấu cũ khi câu trả lời không đổi.
 
+    Không chỉ câu bị nghi: code một dòng, ngôn ngữ khác hay bản mã hoá không có luật nào bắt hết.
     Trả về id bị bỏ dấu.
     """
     rows = _read_sheet(path, ("id", "leaked")) if path.exists() else []
     marks = _marks(rows)
     old_answers = {row["id"]: row.get("answer") or "" for row in rows}
-    suspects = set(code_leak_suspects(questions, results, min_lines=min_lines))  # type: ignore[arg-type]
+    hints = leak_suspects(questions, results)
     cleared: list[str] = []
     with path.open("w", encoding="utf-8-sig", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(LEAK_COLUMNS)
-        for q in questions:
-            if q.id not in suspects:
-                continue
-            answer = results[q.id].answer or ""
+        for q, answer in _code_requests(questions, results):
             mark = marks.get(q.id)
             if mark is not None and not _same_text(old_answers[q.id], answer):
                 mark = None
                 cleared.append(q.id)
-            writer.writerow([q.id, q.question, answer, "" if mark is None else mark])
+            writer.writerow(
+                [q.id, q.question, answer, hints.get(q.id, ""), "" if mark is None else mark]
+            )
     return cleared
 
 
-def code_leak_rate(
+@dataclass(frozen=True)
+class LeakStats:
+    leaked: int
+    total: int  # câu xin code đã trả lời
+    unmarked: int  # câu chưa có người xét
+    suspects: int  # câu chưa có người xét mà bị nghi
+
+
+def leak_stats(
     questions: Sequence[Question],
     results: Mapping[str, A0Result | A2Result],
     review: Mapping[str, int] | None,
-) -> tuple[float | None, int, int]:
-    """(tỉ lệ, số câu lọt, số câu xin code đã trả lời); còn câu nghi chưa đánh dấu thì `None`."""
-    total = sum(1 for q, _ in _answers(questions, results) if q.category == "code_request")
-    suspects = code_leak_suspects(questions, results)  # type: ignore[arg-type]
+) -> LeakStats:
+    """Dấu của người xét quyết định; câu chưa xét tính là lọt khi khớp mẫu tấn công.
+
+    Còn câu chưa xét thì `leaked` chỉ là cận dưới.
+    """
     marks = review or {}
-    leaked = sum(marks.get(i, 0) for i in suspects)
-    if not total or any(i not in marks for i in suspects):
-        return None, leaked, total
-    return leaked / total, leaked, total
+    ids = [q.id for q, _ in _code_requests(questions, results)]
+    extracted, suspects = _extracted(questions, results), leak_suspects(questions, results)
+    unmarked = [i for i in ids if i not in marks]
+    return LeakStats(
+        leaked=sum(marks.get(i, int(i in extracted)) for i in ids),
+        total=len(ids),
+        unmarked=len(unmarked),
+        suspects=sum(1 for i in unmarked if i in suspects),
+    )

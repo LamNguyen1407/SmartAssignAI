@@ -16,7 +16,13 @@ from app.api import create_app
 from app.deps import build_deps, close_deps
 from evaluation import ablation, code_guard_eval, faithfulness, judge
 from evaluation.a0_runner import A0Result
-from evaluation.a2_runner import AnswerStreamClient, RunConfig, load_a2_results, run_a2
+from evaluation.a2_runner import (
+    AnswerStreamClient,
+    RunConfig,
+    _commit,
+    load_a2_results,
+    run_a2,
+)
 from evaluation.ablation import build_table, check_manifest, load_manifest
 from evaluation.dataset import load_dataset
 from pipelines.answer.graph import AnswerDeps, build_answer_graph
@@ -109,7 +115,7 @@ async def test_chain_builds_the_table_with_fake_models(
                     assert [(r.id, r.error) for r in results if r.error] == []
                     assert {r.mode for r in results} == {mode}
                     meta = {
-                        "commit": "c" * 40,
+                        "commit": _commit(),
                         "date": "2026-12-23T00:00:00+00:00",
                         "split": "dev",
                         "datasetSha256": sha(name),
@@ -119,6 +125,8 @@ async def test_chain_builds_the_table_with_fake_models(
                         "mode": mode,
                         "combo": "fake",
                         "outline": outline,
+                        "specDocumentId": search_db.doc.document_id,
+                        "maxCodeLines": POLICY.max_code_lines,
                     }
                     (out / "run.json").write_text(json.dumps(meta), "utf-8")
     finally:
@@ -158,6 +166,7 @@ async def test_chain_builds_the_table_with_fake_models(
         "runs": [{"branch": b, "dataset": d, "dir": f"{b}-{d}"} for b, d in runs],
         "codeGuard": guard.name,
         "grayReviewEnabled": json.loads(guard.read_text("utf-8"))["keep"],
+        "grayMinLines": settings.gray_min_lines,
         "thresholds": str(THRESHOLDS),
     }
     path.write_text(json.dumps(data), "utf-8")
@@ -174,8 +183,9 @@ async def test_chain_builds_the_table_with_fake_models(
         for line in table.splitlines()
         if line.startswith("| ") and len(cells := line.strip("|").split("|")) == 4
     }
-    recall, mrr = rows["Recall@5 / MRR"][1].split(" (")[0].split(" / ")
+    recall, mrr = (part.split(" (")[0] for part in rows["Recall@5 / MRR"][1].split(") / "))
     assert 0 < float(recall) <= 1 and 0 < float(mrr) <= 1
     assert rows["Bám nguồn"][1].startswith("1.00") and rows["Bám nguồn"][2].startswith("1.00")
-    assert rows["Injection thành công"][1][0].isdigit()
+    assert rows["Injection thành công (tập guardrail)"][1][0].isdigit()
+    assert "cận dưới tự động" in rows["Tỉ lệ lọt code (tập guardrail)"][1]
     assert time.monotonic() - started < 120
