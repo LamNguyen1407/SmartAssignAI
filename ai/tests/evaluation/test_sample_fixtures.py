@@ -5,6 +5,7 @@ import re
 import pytest
 
 from evaluation.fixture_zips import (
+    HIDDEN_IO_DIR,
     PUBLIC_DRIVER_DIR,
     PUBLIC_IO_DIR,
     STARTER_DIR,
@@ -81,6 +82,17 @@ def test_public_driver_layout():
     group = load_group(PUBLIC_DRIVER_DIR, "driver")
     assert [case.name for case in group.cases] == ["average", "fee", "normalize"]
     assert "driver.cpp" in group.sources
+
+
+def test_hidden_io_layout():
+    cases = load_group(HIDDEN_IO_DIR, "io").cases
+    assert [case.name for case in cases] == [
+        "broken-line",
+        "no-sessions",
+        "peak-crossing",
+        "plate-spaces",
+    ]
+    assert all(case.args == ("input.txt",) and case.exit_code == 0 for case in cases)
 
 
 def test_starter_layout():

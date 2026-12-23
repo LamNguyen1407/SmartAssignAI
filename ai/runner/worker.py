@@ -34,6 +34,7 @@ from runner.archive import (
 )
 from runner.docker_sandbox import DockerSandbox
 from runner.health import check_health
+from runner.hidden import public_only, redact_hidden
 from runner.models import AssessmentRequest, AssessmentResultView
 from runner.pipeline import CheckInput, GroupInput, LeaseLost, run_self_check
 from runner.sandbox import Sandbox, SandboxUnavailable
@@ -192,6 +193,9 @@ async def _check(claimed: ClaimedJob, deps: RunnerDeps) -> AssessmentResultView:
     groups: list[GroupInput] = []
     remaining_bytes, remaining_cases = MAX_JOB_UNCOMPRESSED_BYTES, MAX_JOB_CASES
     for snapshot in request.test_groups:
+        hidden = snapshot.visibility == "hidden"
+        if hidden and request.mode == "self_check":
+            continue  # không tải cả zip
         try:
             files = await _read_zip(snapshot.storage_id, deps, remaining_bytes)
             group = load_test_group(files, snapshot.kind)
@@ -200,7 +204,9 @@ async def _check(claimed: ClaimedJob, deps: RunnerDeps) -> AssessmentResultView:
             if remaining_cases < 0:
                 raise LayoutError(f"cộng mọi nhóm có quá {MAX_JOB_CASES} case")
         except (ZipRejected, LayoutError) as exc:
-            raise _Rejected("invalid_test_group", f"{snapshot.name}: {exc}") from exc
+            # lý do có thể nêu tên case hay tên file, thứ không được lưu của nhóm ẩn
+            reason = "file test không hợp lệ" if hidden else str(exc)
+            raise _Rejected("invalid_test_group", f"{snapshot.name}: {reason}") from exc
         groups.append(GroupInput(snapshot=snapshot, files=group))
         await beat("rules")
 
@@ -209,19 +215,21 @@ async def _check(claimed: ClaimedJob, deps: RunnerDeps) -> AssessmentResultView:
     def progress(stage: str) -> None:
         asyncio.run_coroutine_threadsafe(beat(stage), loop).result(timeout=_PROGRESS_TIMEOUT_S)
 
-    return await asyncio.to_thread(
+    inp = CheckInput(
+        request=request,
+        submitted=submitted,
+        starter=starter,
+        groups=groups,
+        oversized=oversized,
+    )
+    result = await asyncio.to_thread(
         run_self_check,
-        CheckInput(
-            request=request,
-            submitted=submitted,
-            starter=starter,
-            groups=groups,
-            oversized=oversized,
-        ),
+        public_only(inp) if request.mode == "self_check" else inp,
         deps.sandbox,
         check_config(deps.settings.sandbox),
         progress,
     )
+    return redact_hidden(result)
 
 
 def _parse_request(payload: dict) -> AssessmentRequest:

@@ -10,6 +10,7 @@ FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
 STARTER_DIR = FIXTURES_DIR / "sample-starter"
 PUBLIC_IO_DIR = FIXTURES_DIR / "sample-tests" / "public-io"
 PUBLIC_DRIVER_DIR = FIXTURES_DIR / "sample-tests" / "public-driver"
+HIDDEN_IO_DIR = FIXTURES_DIR / "sample-tests" / "hidden-io"
 
 ARCHIVES = {
     "initial.zip": STARTER_DIR,
