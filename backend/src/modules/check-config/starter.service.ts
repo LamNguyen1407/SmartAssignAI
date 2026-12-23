@@ -1,4 +1,10 @@
-import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { apiError } from 'src/common/api-error';
@@ -69,12 +75,17 @@ export class StarterService {
       },
     );
     // Chỉ bản mang số mới nhất được trỏ tới: lần tải cũ xong sau không ghi đè lần tải mới.
-    await this.assignmentModel
+    const applied = await this.assignmentModel
       .updateOne(
         { _id: assignment._id, starterVersionSeq: doc.version },
         { $set: { currentStarterId: doc._id } },
       )
       .exec();
+    if (applied.matchedCount === 0) {
+      throw new ConflictException(
+        'Có lần tải file khung khác vừa diễn ra, hãy kiểm tra lại rồi tải lên nếu cần',
+      );
+    }
     return toStarterView(doc);
   }
 

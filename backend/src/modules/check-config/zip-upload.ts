@@ -22,8 +22,10 @@ export async function saveFileWithRecord<T>(
   try {
     return await writeRecord(storageId);
   } catch (error) {
-    await storage.delete(storageId).catch(() => {
-      logger.warn(`Không xoá được file GridFS mồ côi storageId=${storageId}`);
+    await storage.delete(storageId).catch((cleanupError) => {
+      logger.warn(
+        `Không xoá được file GridFS mồ côi storageId=${storageId}: ${cleanupError.message}`,
+      );
     });
     throw error;
   }

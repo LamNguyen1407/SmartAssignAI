@@ -29,6 +29,7 @@ describe('Starter kit (HTTP)', () => {
   const courseA = newId();
   const lecturerA = { userId: newId(), role: Role.LECTURE };
   const lecturerB = { userId: newId(), role: Role.LECTURE };
+  const admin = { userId: newId(), role: Role.ADMIN };
   const student = { userId: newId(), role: Role.USER };
   const goodZip = makeZip({
     'initial/main.cpp': 'int main() {}\n',
@@ -119,12 +120,43 @@ describe('Starter kit (HTTP)', () => {
     expect(ctx.storage.files.size).toBe(2);
   });
 
-  it('gives concurrent uploads distinct versions and keeps the newest', async () => {
-    await boot();
-    const results = await Promise.all([upload(goodZip), upload(goodZip)]);
-    expect(results.map((r) => r.status)).toEqual([200, 200]);
-    const newest = results.map((r) => r.body).find((b) => b.version === 2);
-    expect((await starterOfConfig()).documentId).toBe(newest.documentId);
+  describe('when an older upload finishes after a newer one took its version', () => {
+    // Giữ lần tải đầu (version 1) ở bước tạo bản ghi cho tới khi gọi release().
+    const holdFirstUpload = async () => {
+      const create = ctx.documentModel.create.getMockImplementation();
+      let release: () => void;
+      const released = new Promise<void>((resolve) => (release = resolve));
+      const reached = new Promise<void>((resolve) =>
+        ctx.documentModel.create.mockImplementationOnce(async (data) => {
+          resolve();
+          await released;
+          return create(data);
+        }),
+      );
+      const response = upload(goodZip).then((res) => res);
+      await reached;
+      return { response, release };
+    };
+
+    it('keeps the newer starter kit and answers 409 to the older upload', async () => {
+      await boot();
+      const older = await holdFirstUpload();
+      const newer = await upload(goodZip).expect(200);
+      expect(newer.body.version).toBe(2);
+      older.release();
+      expect((await older.response).status).toBe(409);
+      expect(await starterOfConfig()).toEqual(newer.body);
+    });
+
+    it('does not answer 200 when the newer upload failed and nothing was applied', async () => {
+      await boot();
+      const older = await holdFirstUpload();
+      ctx.documentModel.create.mockRejectedValueOnce(new Error('db down'));
+      await upload(goodZip).expect(500);
+      older.release();
+      expect((await older.response).status).toBe(409);
+      expect(await starterOfConfig()).toBeNull();
+    });
   });
 
   it.each([
@@ -180,6 +212,25 @@ describe('Starter kit (HTTP)', () => {
     ctx.documentModel.create.mockRejectedValueOnce(new Error('db down'));
     await upload(goodZip).expect(500);
     expectNothingStored();
+  });
+
+  it('logs why the stored file could not be removed', async () => {
+    await boot();
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    ctx.documentModel.create.mockRejectedValueOnce(new Error('db down'));
+    jest
+      .spyOn(ctx.storage, 'delete')
+      .mockRejectedValueOnce(new Error('gridfs down'));
+    await upload(goodZip).expect(500);
+    const [storageId] = ctx.storage.files.keys();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(storageId));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('gridfs down'));
+  });
+
+  it('lets an admin upload and detach', async () => {
+    await boot();
+    await upload(goodZip, admin).expect(200);
+    await http().delete(url).set('Cookie', authCookie(admin)).expect(204);
   });
 
   it('detaches the starter kit but keeps its file and record', async () => {
