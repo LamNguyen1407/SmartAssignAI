@@ -31,6 +31,9 @@ describe('Test groups (HTTP)', () => {
   const assignB = newId();
   const lecturerA = { userId: newId(), role: Role.LECTURE };
   const lecturerB = { userId: newId(), role: Role.LECTURE };
+  const admin = { userId: newId(), role: Role.ADMIN };
+  // Từng là giảng viên của bài, còn trong lecturerIds nhưng vai trò đã đổi.
+  const demoted = { userId: newId(), role: Role.USER };
   const student = { userId: newId(), role: Role.USER };
   const DRIVER_COMMAND = 'g++ -o driver driver.cpp charging.cpp';
 
@@ -60,7 +63,7 @@ describe('Test groups (HTTP)', () => {
         assignmentSeed({
           _id: assignA,
           courseId: newId(),
-          lecturerIds: [lecturerA.userId],
+          lecturerIds: [lecturerA.userId, demoted.userId],
           compileCommand: contract[0].effectiveCompileCommand,
         }),
         assignmentSeed({
@@ -131,6 +134,8 @@ describe('Test groups (HTTP)', () => {
       (await list(who)).map((g) => g.name);
     expect(await listed(student)).toEqual(['early', 'late']);
     expect(await listed(lecturerB)).toEqual(['early', 'late']);
+    expect(await listed(demoted)).toEqual(['early', 'late']);
+    expect(await listed(admin)).toEqual(['early', 'secret', 'late']);
     expect(await listed(lecturerA)).toEqual(['early', 'secret', 'late']);
   });
 
@@ -431,6 +436,17 @@ describe('Test groups (HTTP)', () => {
     }
     expect(ctx.groupModel.docs).toEqual([before]);
     expect(ctx.storage.files.size).toBe(0);
+  });
+
+  it('lets an admin create, change, replace and delete a group', async () => {
+    await boot();
+    const { id } = (await create({}, undefined, admin).expect(201)).body;
+    await patch(id, { name: 'x' }, admin).expect(200);
+    await replace(id, casesZip(['a']), admin).expect(200);
+    await http()
+      .delete(`${base}/${id}`)
+      .set('Cookie', authCookie(admin))
+      .expect(204);
   });
 
   it('answers 403 to students and lecturers of other assignments', async () => {

@@ -20,6 +20,7 @@ export interface AuthUser {
 }
 
 const isLecturerOf = (user: AuthUser, assignment: Assignment) =>
+  user.role === Role.LECTURE &&
   assignment.lecturerIds.some((id) => String(id) === String(user.userId));
 
 // Quyền theo vai trò và quan hệ với bài (E7): sinh viên chỉ thấy bài `open`;
@@ -34,7 +35,7 @@ export class AssignmentAccess {
   canSee(user: AuthUser, assignment: Assignment): boolean {
     if (user.role === Role.ADMIN) return true;
     if (assignment.status === 'open') return true;
-    return user.role === Role.LECTURE && isLecturerOf(user, assignment);
+    return isLecturerOf(user, assignment);
   }
 
   canManage(user: AuthUser, assignment: Assignment): boolean {
