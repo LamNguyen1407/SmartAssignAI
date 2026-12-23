@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 WORK_ROOT = "/work"
+# Sanitizer ghi báo cáo vào `<REPORT_PATH>.<pid>` khi `env` đặt `log_path` tới đây.
+REPORT_PATH = "/tmp/.san"
 
 
 @dataclass(frozen=True)
@@ -21,7 +23,11 @@ class SandboxLimits:
 
 @dataclass(frozen=True)
 class SandboxRun:
-    """`cwd`, `stdin` tương đối với gốc workspace; `argv[0]` là `g++` hoặc nằm dưới `WORK_ROOT`."""
+    """`cwd`, `stdin` tương đối với gốc workspace; `argv[0]` là `g++` hoặc nằm dưới `WORK_ROOT`.
+
+    `report_only`: bỏ stderr của chương trình, `SandboxResult.stderr` chỉ có file báo cáo ở
+    `REPORT_PATH`. Chương trình cùng người dùng với wrapper nên vẫn cố ý ghi được file đó.
+    """
 
     argv: tuple[str, ...]
     cwd: str
@@ -29,6 +35,7 @@ class SandboxRun:
     stdin: str | None = None
     writable: bool = False
     env: Mapping[str, str] = field(default_factory=dict)
+    report_only: bool = False
 
 
 @dataclass(frozen=True)

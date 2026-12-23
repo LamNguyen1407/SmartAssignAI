@@ -19,6 +19,7 @@ from docker.types import LogConfig, Ulimit
 from requests.exceptions import RequestException
 
 from runner.sandbox import (
+    REPORT_PATH,
     WORK_ROOT,
     SandboxLimits,
     SandboxResult,
@@ -45,10 +46,14 @@ DOCKER_HOST_HINT = "DOCKER_HOST=unix://$HOME/.colima/default/docker.sock"
 
 # Đối số vị trí, không ghép chuỗi: thư mục, giây, stdin, trần byte, rồi lệnh. Output đi qua tmpfs
 # (chịu `ulimit fsize`) để chương trình không ghi thẳng vào log của Docker.
-WRAPPER = (
+_WRAPPER = (
     'cd "$1" || exit 120; t=$2; in=$3; lim=$4; shift 4; '
-    'timeout -k 1 "$t" "$@" <"$in" >/tmp/.out 2>/tmp/.err; rc=$?; '
-    'head -c "$lim" /tmp/.out; head -c "$lim" /tmp/.err >&2; exit $rc'
+    'timeout -k 1 "$t" "$@" <"$in" >/tmp/.out 2>{stderr}; rc=$?; '
+    'head -c "$lim" /tmp/.out; {report} >&2; exit $rc'
+)
+WRAPPER = _WRAPPER.format(stderr="/tmp/.err", report='head -c "$lim" /tmp/.err')
+REPORT_WRAPPER = _WRAPPER.format(
+    stderr="/dev/null", report=f'cat {REPORT_PATH}.* 2>/dev/null | head -c "$lim"'
 )
 # Mã thoát của `timeout`: hết giờ, và phải KILL (128 + 9):
 # https://www.gnu.org/software/coreutils/manual/html_node/timeout-invocation.html
@@ -192,7 +197,7 @@ class DockerSandbox:
             container = self._client.containers.create(
                 self.image,
                 [
-                    *("/bin/sh", "-c", WRAPPER, "sbx"),
+                    *("/bin/sh", "-c", REPORT_WRAPPER if run.report_only else WRAPPER, "sbx"),
                     *(f"{WORK_ROOT}/{run.cwd}", str(limits.wall_s), stdin),
                     str(limits.output_bytes + 1),
                     *run.argv,

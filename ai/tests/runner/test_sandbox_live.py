@@ -3,7 +3,7 @@
 import json
 import time
 import tracemalloc
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -271,6 +271,76 @@ def test_undefined_behavior_detected(live_sandbox: DockerSandbox) -> None:
             "signed integer overflow: 2147483647 + 1 cannot be represented in type 'int'",
         )
     ]
+
+
+EVIDENCE_FLAGS = (
+    "-fsanitize=address,undefined",
+    "-fsanitize-undefined-trap-on-error",
+    "-fno-omit-frame-pointer",
+    "-g",
+)
+EVIDENCE_ENV = {
+    "ASAN_OPTIONS": (
+        "detect_leaks=1:abort_on_error=0:allocator_may_return_null=1:"
+        "handle_sigill=1:handle_sigtrap=1:atexit=1:log_path=/tmp/.san"
+    ),
+    "LSAN_OPTIONS": "exitcode=23:log_path=/tmp/.san",
+}
+
+
+@pytest.fixture(scope="module")
+def evidence(live_sandbox: DockerSandbox) -> Iterator[Callable[[str], SandboxResult]]:
+    """Dựng `evidence.cpp` một lần; mỗi lời gọi chạy một hành vi và chỉ lấy file báo cáo."""
+    files = {"b0/evidence.cpp": (LIVE / "evidence.cpp").read_bytes(), "case/.keep": b""}
+    with live_sandbox.workspace(files) as workspace:
+        compile_in(workspace, "evidence.cpp", EVIDENCE_FLAGS)
+
+        def run(behaviour: str) -> SandboxResult:
+            result = workspace.run(
+                SandboxRun(
+                    argv=("/work/b0/p", behaviour),
+                    cwd="case",
+                    limits=SANITIZED,
+                    env=EVIDENCE_ENV,
+                    report_only=True,
+                )
+            )
+            assert result.stdout == b"start\n", result  # chương trình đã chạy
+            assert not (result.timed_out or result.oom_killed or result.output_truncated), result
+            assert b"chu cua chuong trinh" not in result.stderr
+            return result
+
+        yield run
+
+
+@pytest.mark.parametrize("behaviour", ["ub", "close-ub", "leak", "close-leak", "oob", "close-oob"])
+def test_report_survives_a_closed_stderr(
+    evidence: Callable[[str], SandboxResult], behaviour: str
+) -> None:
+    result = evidence(behaviour)
+    assert b"ERROR: " in result.stderr, result
+    # `exitcode` của LSan áp cho mọi lỗi mà ASan báo, không riêng rò rỉ.
+    assert result.exit_code == 23
+
+
+@pytest.mark.parametrize("behaviour", ["forge", "clean"])
+def test_report_has_only_what_the_sanitizer_wrote(
+    evidence: Callable[[str], SandboxResult], behaviour: str
+) -> None:
+    result = evidence(behaviour)
+    assert result.exit_code == 0
+    assert b"ERROR: " not in result.stderr and b"forged" not in result.stderr
+    assert b"\nAddressSanitizer exit stats:" in b"\n" + result.stderr
+
+
+@pytest.mark.parametrize(
+    "behaviour", ["underscore-exit", "quick-exit", "exec", "syscall", "has-feature"]
+)
+def test_exit_that_skips_the_sanitizer_leaves_no_report(
+    evidence: Callable[[str], SandboxResult], behaviour: str
+) -> None:
+    result = evidence(behaviour)
+    assert (result.exit_code, result.stderr) == (0, b"")
 
 
 def test_environment_is_the_allow_list(

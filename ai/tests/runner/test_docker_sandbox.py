@@ -19,11 +19,18 @@ from runner.docker_sandbox import (
     DEFAULT_SANDBOX_IMAGE,
     LABEL_RUNNER,
     LABEL_SANDBOX,
+    REPORT_WRAPPER,
     WRAPPER,
     DockerSandbox,
     SandboxImageMissing,
 )
-from runner.sandbox import SandboxLimits, SandboxResult, SandboxRun, SandboxUnavailable
+from runner.sandbox import (
+    REPORT_PATH,
+    SandboxLimits,
+    SandboxResult,
+    SandboxRun,
+    SandboxUnavailable,
+)
 
 OUTPUT_BYTES = 65_536
 FILES = {"b0/a.cpp": b"int main(){}", "g0/basic/input": b"1\n"}
@@ -95,6 +102,26 @@ def test_run_container_has_every_lock() -> None:
         "/work/b0/a", "x y",
     ]  # fmt: skip
     assert client.wait_timeouts == [11]
+
+
+def test_report_only_changes_nothing_but_the_wrapper() -> None:
+    client = FakeDockerClient()
+    with make(client).workspace(FILES) as workspace:
+        workspace.run(a_run())
+        workspace.run(a_run(report_only=False))
+        workspace.run(a_run(report_only=True))
+    default, plain, report = client.containers.runs
+    assert default.command == plain.command
+    assert (plain.command[2], report.command[2]) == (WRAPPER, REPORT_WRAPPER)
+    assert plain.command[:2] + plain.command[3:] == report.command[:2] + report.command[3:]
+    # `Ulimit`, `LogConfig` là dict nên so sánh được theo giá trị.
+    assert default.options == plain.options == report.options
+
+
+def test_report_wrapper_reads_the_report_path_instead_of_stderr() -> None:
+    assert "2>/dev/null; rc=$?" in REPORT_WRAPPER and "/tmp/.err" not in REPORT_WRAPPER
+    assert f"{REPORT_PATH}.*" in REPORT_WRAPPER
+    assert REPORT_PATH not in WRAPPER
 
 
 @pytest.mark.parametrize(
