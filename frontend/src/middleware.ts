@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { jwtDecode } from 'jwt-decode'
 import { toast } from "react-toastify";
+import { isProtectedPath } from "@/lib/routes";
 
 export function middleware(req: NextRequest) {
   const accessToken = req.cookies.get("accessToken")?.value || null;
@@ -10,7 +11,6 @@ export function middleware(req: NextRequest) {
 
   const pathname = req.nextUrl.pathname;
 
-  const protectedRoutes = ["/files", "/chat", "/profile", "/self-check"];
   const publicRoutes = ["/login", "/register"];
   const adminRoutes = ["/dashboard"];
 
@@ -21,10 +21,7 @@ export function middleware(req: NextRequest) {
     }
   }
 
-  if (
-    protectedRoutes.some((path) => pathname.startsWith(path)) ||
-    pathname === "/"
-  ) {
+  if (isProtectedPath(pathname)) {
     if (!refreshToken && !accessToken) {
       const loginUrl = new URL("/login", req.url);
       return NextResponse.redirect(loginUrl);
