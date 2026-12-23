@@ -7,7 +7,6 @@ from dataclasses import dataclass, replace
 from datetime import UTC
 
 import pytest
-from answer_fixtures import sample_doc, sample_pages
 from pymongo import AsyncMongoClient
 from pymongo.asynchronous.collection import AsyncCollection
 from pymongo.asynchronous.database import AsyncDatabase
@@ -202,6 +201,9 @@ async def _store_run(kb: KbStore, doc: KbDocument, pages: list[KbPage]) -> None:
 @pytest.fixture(scope="module")
 async def search_db(mongo_uri: str) -> AsyncIterator[SearchFixture]:
     """Đề mẫu ở lượt hiệu lực `r1`, lượt cũ `r0` chưa dọn, và tài liệu khác `B`; đã tìm được."""
+    # import tại đây: test_mongo_marker chép riêng conftest.py ra ngoài thư mục tests
+    from answer_fixtures import sample_doc, sample_pages
+
     client = AsyncMongoClient(mongo_uri, tz_aware=True, tzinfo=UTC)
     database = client[f"t_{uuid.uuid4().hex[:12]}"]
     try:
