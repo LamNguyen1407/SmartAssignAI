@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type APIRequestContext } from '@playwright/test';
 import {
   API_URL,
   MONGODB_URI,
@@ -12,11 +12,26 @@ import {
 import { readFinal } from '../support/sse';
 
 // Tiêu chí xong của M3 (spec mục 17): hỏi → chuyển → giảng viên trả lời → bot trích dẫn FAQ.
+// Rồi rút mục FAQ: phiên mới không còn được trả lời bằng nó.
 // SAMPLE-026 (ai/evaluation/datasets/sample-v0.jsonl:26): đề mẫu không quy định việc phúc khảo.
 const QUESTION = 'Nếu không đồng ý với điểm chấm tự động thì mình có được phúc khảo không?';
 // `faq.answer` của ai/contracts/v1/examples/faq-ingestion-request.json (F13).
 const FAQ_ANSWER =
   'Có. Gửi yêu cầu phúc khảo trên hệ thống trong vòng 3 ngày kể từ khi công bố điểm; giảng viên chấm lại bằng tay.';
+
+async function openSession(api: APIRequestContext, assignmentId: string): Promise<string> {
+  const created = await api.post('/chat/sessions', { data: { assignmentId } });
+  await expectOk(created, 'POST /chat/sessions');
+  return (await created.json()).data._id;
+}
+
+async function ask(api: APIRequestContext, sessionId: string) {
+  const res = await api.post(`/chat/sessions/${sessionId}/messages/stream`, {
+    data: { question: QUESTION },
+  });
+  await expectOk(res, 'POST /chat/sessions/:id/messages/stream');
+  return readFinal(res);
+}
 
 test('a question the spec does not settle comes back answered from the lecturer FAQ', async () => {
   test.setTimeout(300_000);
@@ -24,21 +39,14 @@ test('a question the spec does not settle comes back answered from the lecturer 
   const { assignmentId } = await seedOpenAssignment(API_URL, savedCookies('lecture'), courseId);
   const { cookies } = await seedUser(API_URL, MONGODB_URI, 'student');
   const student = await apiAs(API_URL, cookies);
+  const next = await seedUser(API_URL, MONGODB_URI, 'student');
+  const nextStudent = await apiAs(API_URL, next.cookies);
   const lecturer = await apiAs(API_URL, savedCookies('lecture'));
   try {
     await expectOk(await student.post('/me/llm-consent'), 'POST /me/llm-consent');
-    const created = await student.post('/chat/sessions', { data: { assignmentId } });
-    await expectOk(created, 'POST /chat/sessions');
-    const sessionId = (await created.json()).data._id;
-    const ask = async () => {
-      const res = await student.post(`/chat/sessions/${sessionId}/messages/stream`, {
-        data: { question: QUESTION },
-      });
-      await expectOk(res, 'POST /chat/sessions/:id/messages/stream');
-      return readFinal(res);
-    };
+    const sessionId = await openSession(student, assignmentId);
 
-    const first = await ask();
+    const first = await ask(student, sessionId);
     if (first.status === 'answered') {
       throw new Error('ai-api chưa chạy với FAKE_LLM_MIN_COVERAGE=0.6');
     }
@@ -85,7 +93,7 @@ test('a question the spec does not settle comes back answered from the lecturer 
       payload: { sessionId, faq: { answer: FAQ_ANSWER } },
     });
 
-    const second = await ask();
+    const second = await ask(student, sessionId);
     expect(second.status).toBe('answered');
     expect(second.citations).toContainEqual(
       expect.objectContaining({
@@ -112,8 +120,26 @@ test('a question the spec does not settle comes back answered from the lecturer 
     expect(body.unsectioned).toMatchObject({ questions: 2, escalations: 1 });
     // Thống kê chỉ có số đếm, không chép câu hỏi.
     expect(JSON.stringify(body)).not.toContain(QUESTION);
+
+    // Sinh viên khác, phiên mới: được trả lời bằng FAQ khi mục còn dùng, không còn sau khi rút.
+    await expectOk(await nextStudent.post('/me/llm-consent'), 'POST /me/llm-consent');
+    const beforeRetire = await ask(nextStudent, await openSession(nextStudent, assignmentId));
+    expect(beforeRetire.status).toBe('answered');
+    expect(beforeRetire.citations).toContainEqual(
+      expect.objectContaining({ kind: 'faq', ref: 'f1', documentId: faq.id }),
+    );
+
+    const retired = await lecturer.post(`/faq/${faq.id}/retire`);
+    expect(retired.status()).toBe(200);
+    expect(await retired.json()).toMatchObject({ status: 'retired', removalPending: false });
+
+    const afterRetire = await ask(nextStudent, await openSession(nextStudent, assignmentId));
+    expect(afterRetire.status).toBe('not_in_spec');
+    expect(afterRetire.citations).toEqual([]);
+    expect(afterRetire.checks.faqUnits).toBe(0);
   } finally {
     await student.dispose();
+    await nextStudent.dispose();
     await lecturer.dispose();
   }
 });
