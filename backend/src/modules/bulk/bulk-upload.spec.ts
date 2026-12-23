@@ -288,13 +288,34 @@ describeMongo('BulkUploadService on MongoDB', (uri) => {
     );
     await submissions.init();
   }, 30000);
+  beforeEach(async () => {
+    await submissions.deleteMany({});
+    await boot({ models: { submission: submissions, quota: fakeModel() } });
+  });
   afterAll(async () => {
     await connection?.dropDatabase();
     await connection?.close();
   });
 
+  // Lần lưu file đầu tiên đợi lần thứ hai: cả hai lượt tải đã thấy "chưa có bài nào".
+  const meetAtFirstSave = () => {
+    const save = ctx.storage.save.bind(ctx.storage);
+    let arrived: () => void;
+    const second = new Promise<void>((resolve) => (arrived = resolve));
+    jest
+      .spyOn(ctx.storage, 'save')
+      .mockImplementationOnce(async (...args) => {
+        await second;
+        return save(...args);
+      })
+      .mockImplementationOnce((...args) => {
+        arrived();
+        return save(...args);
+      });
+  };
+
   it('creates each submission once when the same zip is uploaded twice at once', async () => {
-    await boot({ models: { submission: submissions, quota: fakeModel() } });
+    meetAtFirstSave();
     const results = await Promise.all([upload(TWO), upload(TWO)]);
     expect(results[0].created + results[1].created).toBe(2);
     expect(results[0].reused + results[1].reused).toBe(2);
@@ -302,5 +323,26 @@ describeMongo('BulkUploadService on MongoDB', (uri) => {
     expect(await submissions.countDocuments()).toBe(2);
     expect(ctx.storage.files.size).toBe(2);
     expect(sent()).toHaveLength(2);
+  });
+
+  it('keeps both versions when two different zips are uploaded at once', async () => {
+    meetAtFirstSave();
+    const results = await Promise.all([
+      upload({ 'sv-01': 'int a;' }),
+      upload({ 'sv-01': 'int b;' }),
+    ]);
+    expect(results.map(counts)).toEqual(
+      Array(2).fill({ created: 1, reused: 0 }),
+    );
+    expect(await submissions.countDocuments()).toBe(2);
+  });
+
+  it('takes A, B, then A as three submissions', async () => {
+    for (const code of ['int a;', 'int b;', 'int a;']) {
+      expect(counts(await upload({ 'sv-01': code }))).toEqual({
+        created: 1,
+        reused: 0,
+      });
+    }
   });
 });

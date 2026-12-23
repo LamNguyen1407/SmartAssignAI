@@ -172,13 +172,20 @@ describe('readClassZip', () => {
         'sv-01/charging.cpp': 'x'.repeat(2 * MB),
         'sv-02/charging.cpp': 'x'.repeat(MB + 1),
         'sv-03/charging.cpp': 'x'.repeat(MB),
+        'sv-04/charging.cpp': 'x',
       },
-      { declaredSize: { 'sv-01/charging.cpp': 10 } },
+      {
+        declaredSize: {
+          'sv-01/charging.cpp': 10,
+          'sv-04/charging.cpp': MB + 1,
+        },
+      },
     );
     expect(read(zip).map((folder) => folder.skipReason)).toEqual([
       'file_too_large',
       'file_too_large',
       null,
+      'file_too_large',
     ]);
   });
 
