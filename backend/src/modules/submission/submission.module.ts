@@ -65,5 +65,6 @@ import { SubmissionService, submitUploadLimits } from './submission.service';
     SubmissionService,
     AssessmentSubmissionService,
   ],
+  exports: [SELF_CHECK_CONFIG, SubmissionService],
 })
 export class SubmissionModule {}

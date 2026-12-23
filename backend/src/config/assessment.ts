@@ -11,6 +11,18 @@ export interface AssessmentConfig {
 
 export const ASSESSMENT_CONFIG = 'ASSESSMENT_CONFIG';
 
+// busboy coi file đúng bằng giới hạn là vượt, nên cộng 1.
+export function bulkUploadLimits(
+  config: Pick<AssessmentConfig, 'bulkMaxBytes'>,
+) {
+  return {
+    fileSize: config.bulkMaxBytes + 1,
+    files: 1,
+    fields: 1,
+    fieldSize: 64,
+  };
+}
+
 type Env = Record<string, string | undefined>;
 
 // Cấu hình chế độ đánh giá. Mọi biến hỏng được gom vào một lỗi chỉ nêu tên biến.

@@ -16,6 +16,7 @@ import { SubmissionModule } from './modules/submission/submission.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { CriterionModule } from './modules/criterion/criterion.module';
 import { AssessmentModule } from './modules/assessment/assessment.module';
+import { BulkModule } from './modules/bulk/bulk.module';
 
 @Module({
   imports: [
@@ -39,6 +40,7 @@ import { AssessmentModule } from './modules/assessment/assessment.module';
     AdminModule,
     CriterionModule,
     AssessmentModule,
+    BulkModule,
   ],
   controllers: [AppController],
   providers: [AppService, EmailService],

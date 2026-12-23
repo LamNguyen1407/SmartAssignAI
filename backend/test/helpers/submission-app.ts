@@ -34,6 +34,7 @@ import { AssessmentSnapshotService } from 'src/modules/assessment/assessment-sna
 import { AssessmentSubmissionService } from 'src/modules/assessment/assessment-submission.service';
 import { AssignmentAccess } from 'src/modules/assignment/assignment-access';
 import { BulkUploadService } from 'src/modules/bulk/bulk-upload.service';
+import { BulkController } from 'src/modules/bulk/bulk.controller';
 import { CheckConfigService } from 'src/modules/check-config/check-config.service';
 import { TestGroupService } from 'src/modules/check-config/test-group.service';
 import { CriterionService } from 'src/modules/criterion/criterion.service';
@@ -75,6 +76,8 @@ export async function bootSubmissionApp(
     maxSubmissions?: number;
     submissionViewMaxBytes?: number;
     bulkLimits?: Partial<AssessmentConfig>;
+    // Một MulterModule cho mọi controller ở đây; mặc định là giới hạn của route nộp bài.
+    uploadLimits?: object;
     clock?: () => Date;
     models?: { submission: any; quota: any; assessment?: any };
   } = {},
@@ -125,9 +128,11 @@ export async function bootSubmissionApp(
     imports: [
       ConfigModule.forRoot({ ignoreEnvFile: true }),
       HttpModule,
-      MulterModule.register({ limits: submitUploadLimits(config) }),
+      MulterModule.register({
+        limits: opts.uploadLimits ?? submitUploadLimits(config),
+      }),
     ],
-    controllers: [SubmissionController, AssessmentController],
+    controllers: [SubmissionController, AssessmentController, BulkController],
     providers: [
       SubmissionService,
       AssessmentSubmissionService,

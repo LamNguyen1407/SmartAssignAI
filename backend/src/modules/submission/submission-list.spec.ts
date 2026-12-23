@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import * as request from 'supertest';
 import { Role } from 'src/model/schemas/user.schema';
+import { submissionSeed } from '../../../test/helpers/assessment-app';
 import { authCookie } from '../../../test/helpers/auth';
 import { assignmentSeed } from '../../../test/helpers/check-config-app';
 import { readContractJson } from '../../../test/helpers/contract-fixtures';
@@ -184,6 +185,38 @@ describe('GET /assignments/:id/submissions', () => {
     const res = await list().expect(200);
     expect(res.body.map((s: any) => s.status)).toEqual(Array(3).fill('queued'));
     expect(ctx.requestsTo('/v1/assessments')).toHaveLength(1);
+  });
+
+  it('updates at most 50 unfinished submissions per read, oldest first', async () => {
+    const all = Array.from({ length: 60 }, (_, i) =>
+      submissionSeed({
+        assignmentId: assignA,
+        uploadedBy: lecturer.userId,
+        source: 'bulk',
+        studentRef: `bulk-ref-${i}`,
+        jobId: null,
+        createdAt: new Date(START + i * 60_000),
+      }),
+    );
+    await boot(all);
+    const read = () => list(lecturer, 'mode=assessment&limit=500').expect(200);
+    const sentIds = () =>
+      ctx.requestsTo('/v1/assessments').map((r) => r.json.submissionId);
+    const ids = all.map((s) => s._id);
+
+    expect((await read()).body).toHaveLength(60);
+    expect(sentIds()).toEqual(ids.slice(0, 50));
+    await read();
+    expect(sentIds()).toHaveLength(50);
+    const [{ json }] = ctx.requestsTo('/v1/jobs/query');
+    expect(json.ids).toHaveLength(50);
+
+    for (const { _id, jobId } of ctx.submissionModel.docs.slice(0, 50)) {
+      ctx.jobs.set(jobId, { ...FAILED, jobId, submissionId: _id });
+    }
+    await read();
+    await read();
+    expect(sentIds()).toEqual(ids);
   });
 
   it('shows finished results while ai-api takes no new jobs', async () => {

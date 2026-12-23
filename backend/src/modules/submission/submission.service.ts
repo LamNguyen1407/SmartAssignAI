@@ -63,6 +63,8 @@ export const MAX_SUBMISSION_FILES = 10;
 
 const LIST_LIMIT = 50;
 const MANAGER_LIST_LIMIT = 500;
+// Bài chưa gửi được cần mỗi bài một lời gọi ai-api; một lớp có thể có hàng trăm bài như vậy.
+const LIST_SYNC_LIMIT = 50;
 // Danh sách chỉ cần `summary`; `snapshot` phải giữ vì `sync` gửi lại từ nó.
 const LIST_FIELDS =
   '-checkResult.tests -checkResult.compile -checkResult.rules';
@@ -379,7 +381,8 @@ export class SubmissionService {
         .limit(limit)
         .exec();
     const docs = await find();
-    return (await this.sync(docs, requestId)) ? find() : docs;
+    const oldest = docs.filter(isPending).reverse().slice(0, LIST_SYNC_LIMIT);
+    return (await this.sync(oldest, requestId)) ? find() : docs;
   }
 
   // Bài mới nhất của mỗi sinh viên, mới trước. Xếp ở đây vì `$sort` không limit phải giữ cả bản chụp trong bộ nhớ của Mongo.
@@ -422,9 +425,7 @@ export class SubmissionService {
 
   // Trả true nếu có bài đang chờ (có thể đã đổi trong DB, cần đọc lại).
   async sync(docs: Submission[], requestId: string): Promise<boolean> {
-    const pending = docs.filter(
-      (doc) => doc.status === 'queued' || doc.status === 'running',
-    );
+    const pending = docs.filter(isPending);
     if (pending.length === 0) return false;
 
     // Kéo kết quả trước: một bài không gửi được không được che kết quả đã có của bài khác.
@@ -544,6 +545,9 @@ export class SubmissionService {
 
 const invalidMode = () =>
   apiError('invalid_mode', 'mode phải là self_check hoặc assessment');
+
+const isPending = (doc: Submission) =>
+  doc.status === 'queued' || doc.status === 'running';
 
 // Mã sinh viên của bài tự nộp và của bài tải cả lớp là hai tập riêng (D24).
 const studentKey = (doc: Submission) => `${doc.source}:${doc.studentRef}`;
