@@ -14,6 +14,10 @@ import {
   Assignment,
   AssignmentDocument,
 } from 'src/model/schemas/assignment.schema';
+import {
+  ChatSession,
+  ChatSessionDocument,
+} from 'src/model/schemas/chatSession.schema';
 import { Course, CourseDocument } from 'src/model/schemas/course.schema';
 import { DocumentFile, SpecFormat } from 'src/model/schemas/document.schema';
 import {
@@ -22,6 +26,7 @@ import {
   AiServiceUnavailableError,
 } from '../ai/ai-client.service';
 import { IngestionRequest, JobView } from '../ai/ai-contract';
+import { NotificationService } from '../notification/notification.service';
 import { FileStorage } from '../storage/file-storage';
 import { AuthUser } from './assignment-access';
 import { AssignmentService } from './assignment.service';
@@ -142,9 +147,12 @@ export class SpecVersionService {
     private readonly courseModel: Model<CourseDocument>,
     @InjectModel(DocumentFile.name)
     private readonly fileModel: Model<DocumentFile>,
+    @InjectModel(ChatSession.name)
+    private readonly sessionModel: Model<ChatSessionDocument>,
     private readonly storage: FileStorage,
     private readonly ai: AiClientService,
     private readonly assignments: AssignmentService,
+    private readonly notifications: NotificationService,
   ) {}
 
   // Lọc theo assignmentId và kind: documentId của bài khác (hay không phải đề) → 404 (IDOR).
@@ -261,7 +269,10 @@ export class SpecVersionService {
     assignment: AssignmentDocument,
     documentId: string,
     dto: ConfirmSpecDto,
+    user: AuthUser,
+    requestId: string,
   ) {
+    const replacedSpecId = assignment.currentSpecId;
     const doc = await this.findSpecVersion(String(assignment._id), documentId);
     if (doc.ingestStatus !== 'ready') {
       throw apiError(
@@ -280,7 +291,46 @@ export class SpecVersionService {
       )
       .exec();
     if (!updated) throw new NotFoundException('Assignment not found');
+    if (replacedSpecId) {
+      await this.notifyStudents(doc, String(replacedSpecId), requestId);
+    }
     return this.assignments.toViewWithCourse(updated);
+  }
+
+  // Báo cho mọi người có phiên chat của bài khi đề đổi phiên bản (D4). Xác nhận lại bản hiện hành gửi nốt phần lần trước chưa gửi được;
+  // unique index của thông báo chặn bản trùng. Đề đã đổi rồi nên lỗi ở đây chỉ ghi log.
+  private async notifyStudents(
+    doc: DocumentFile,
+    replacedSpecId: string,
+    requestId: string,
+  ): Promise<void> {
+    const assignmentId = String(doc.assignmentId);
+    const documentId = String(doc._id);
+    try {
+      const replaced =
+        replacedSpecId !== documentId ||
+        (await this.fileModel
+          .exists({ assignmentId, kind: 'spec', version: { $lt: doc.version } })
+          .exec());
+      if (!replaced) return;
+      const sessions = await this.sessionModel
+        .find({ assignmentId })
+        .select('userId')
+        .exec();
+      await this.notifications.notifyMany(
+        sessions.map((s) => String(s.userId)),
+        {
+          kind: 'spec_updated',
+          assignmentId,
+          subjectId: documentId,
+          payload: { documentId, version: doc.version, changeSummary: null },
+        },
+      );
+    } catch (error) {
+      this.logger.error(
+        `spec_update_notify_failed ${(error as Error).name} requestId=${requestId} documentId=${documentId}`,
+      );
+    }
   }
 
   async retry(

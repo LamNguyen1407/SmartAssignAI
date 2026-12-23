@@ -104,11 +104,17 @@ export class AssignmentController {
   @HttpCode(200)
   @Post(':id/spec-versions/:documentId/confirm')
   confirmSpec(
-    @Req() req: { assignment },
+    @Req() req: RequestWithId & { user; assignment },
     @Param('documentId') documentId: string,
     @Body() dto: ConfirmSpecDto,
   ) {
-    return this.specVersions.confirm(req.assignment, documentId, dto);
+    return this.specVersions.confirm(
+      req.assignment,
+      documentId,
+      dto,
+      req.user,
+      req.requestId,
+    );
   }
 
   @UseGuards(AuthJwtGuard, RolesGuard, AssignmentManageGuard)

@@ -9,8 +9,10 @@ import * as request from 'supertest';
 import { requestIdMiddleware } from 'src/common/request-id.middleware';
 import { AI_SERVICE_CONFIG, AiServiceConfig } from 'src/config/ai-service';
 import { Assignment } from 'src/model/schemas/assignment.schema';
+import { ChatSession } from 'src/model/schemas/chatSession.schema';
 import { Course } from 'src/model/schemas/course.schema';
 import { DocumentFile } from 'src/model/schemas/document.schema';
+import { Notification } from 'src/model/schemas/notification.schema';
 import { Role, User } from 'src/model/schemas/user.schema';
 import {
   authCookie,
@@ -29,6 +31,8 @@ import { AiClientService } from '../ai/ai-client.service';
 import { JobView } from '../ai/ai-contract';
 import { FileStorage } from '../storage/file-storage';
 import { ConsentService, LLM_CONSENT_VERSION } from '../me/consent.service';
+import { NotificationController } from '../notification/notification.controller';
+import { NotificationService } from '../notification/notification.service';
 import { JwtStrategy } from '../strategies/jwt.strategy';
 import { AssignmentAccess, AssignmentManageGuard } from './assignment-access';
 import { AssignmentController } from './assignment.controller';
@@ -56,6 +60,8 @@ describe('Spec versions (HTTP)', () => {
   let storage: FakeFileStorage;
   let assignmentModel: any;
   let documentModel: any;
+  let sessionModel: any;
+  let notificationModel: any;
   let logged: unknown[][];
   let errorSpy: jest.SpyInstance;
   const jobViews = new Map<string, JobView>();
@@ -118,6 +124,8 @@ describe('Spec versions (HTTP)', () => {
     storage = new FakeFileStorage();
     assignmentModel = fakeModel(assignments as any[]);
     documentModel = fakeModel(documents as any[]);
+    sessionModel = fakeModel();
+    notificationModel = fakeModel();
     const config: AiServiceConfig = {
       baseUrl: ai.url,
       token: TOKEN,
@@ -134,13 +142,14 @@ describe('Spec versions (HTTP)', () => {
         HttpModule,
         MulterModule.register({ limits: specUploadLimits(config) }),
       ],
-      controllers: [AssignmentController],
+      controllers: [AssignmentController, NotificationController],
       providers: [
         AssignmentService,
         AssignmentAccess,
         AssignmentManageGuard,
         SpecVersionService,
         AiClientService,
+        NotificationService,
         ConsentService,
         JwtStrategy,
         { provide: AI_SERVICE_CONFIG, useValue: config },
@@ -162,6 +171,11 @@ describe('Spec versions (HTTP)', () => {
           ),
         },
         { provide: getModelToken(DocumentFile.name), useValue: documentModel },
+        { provide: getModelToken(ChatSession.name), useValue: sessionModel },
+        {
+          provide: getModelToken(Notification.name),
+          useValue: notificationModel,
+        },
       ],
     }).compile();
     app = moduleRef.createNestApplication();
@@ -743,6 +757,91 @@ describe('Spec versions (HTTP)', () => {
       expect(res.body).toEqual(err(503, 'ai_unavailable'));
       expect(storage.files.size).toBe(1);
       expect(documentModel.docs).toHaveLength(1);
+    });
+  });
+
+  describe('confirm notifies students', () => {
+    const student2 = { userId: newId(), role: Role.USER };
+    const elsewhere = { userId: newId(), role: Role.USER };
+    let v1: any;
+    let v2: any;
+
+    async function bootWithSessions(currentSpecId: string | null) {
+      await boot(
+        [v1, v2],
+        [assignmentSeed(assignA, lecturerA.userId, { currentSpecId })],
+      );
+      const session = (userId: string, assignmentId: string) => ({
+        _id: newId(),
+        userId,
+        assignmentId,
+      });
+      sessionModel.docs.push(
+        session(student.userId, assignA),
+        session(student.userId, assignA),
+        session(student2.userId, assignA),
+        session(elsewhere.userId, assignB),
+      );
+    }
+    beforeEach(() => {
+      v1 = readyDoc({ version: 1 });
+      v2 = readyDoc({ version: 2 });
+    });
+
+    const confirm = (doc: any) =>
+      http()
+        .post(`${base()}/${doc._id}/confirm`)
+        .set('Cookie', as(lecturerA))
+        .set('X-Request-Id', REQUEST_ID)
+        .send({ protectedIdentifiers: [] });
+    const recipients = () =>
+      notificationModel.docs.map((n: any) => n.userId).sort();
+    const everyone = [student.userId, student2.userId].sort();
+
+    it('tells every student with a session once', async () => {
+      await bootWithSessions(v1._id);
+      await confirm(v2).expect(200);
+      expect(recipients()).toEqual(everyone);
+      for (const n of notificationModel.docs) {
+        expect(n).toMatchObject({
+          kind: 'spec_updated',
+          assignmentId: assignA,
+          subjectId: v2._id,
+          payload: { documentId: v2._id, version: 2, changeSummary: null },
+        });
+      }
+      const ids = notificationModel.docs.map((n: any) => n._id);
+      await confirm(v2).expect(200);
+      expect(notificationModel.docs.map((n: any) => n._id)).toEqual(ids);
+    });
+
+    it('stays quiet for the first confirmed version, also when it is confirmed again', async () => {
+      await bootWithSessions(null);
+      await confirm(v1).expect(200);
+      await confirm(v1).expect(200);
+      expect(notificationModel.docs).toHaveLength(0);
+    });
+
+    it('stays quiet when the first confirmed version is not the first upload', async () => {
+      await bootWithSessions(null);
+      await confirm(v2).expect(200);
+      expect(notificationModel.docs).toHaveLength(0);
+    });
+
+    it('confirms even when notifying fails, and a second confirm notifies', async () => {
+      await bootWithSessions(v1._id);
+      jest
+        .spyOn(app.get(NotificationService), 'notifyMany')
+        .mockRejectedValueOnce(new Error('crash'));
+      await confirm(v2).expect(200);
+      expect(assignmentModel.docs[0].currentSpecId).toBe(v2._id);
+      expect(notificationModel.docs).toHaveLength(0);
+      const log = JSON.stringify(logged);
+      expect(log).toContain('spec_update_notify_failed');
+      expect(log).toContain(REQUEST_ID);
+
+      await confirm(v2).expect(200);
+      expect(recipients()).toEqual(everyone);
     });
   });
 
