@@ -23,7 +23,7 @@ import {
 import { AssessmentView } from './assessment-view';
 import { AssessmentService } from './assessment.service';
 
-// Vòng đời draft → reviewed → released (H4). Mọi thao tác ghi kèm điều kiện `revision` và `status`,
+// Vòng đời draft → reviewed → released, rút lại thì về reviewed (H4). Mọi thao tác ghi kèm điều kiện `revision` và `status`,
 // nên bản được duyệt, được công bố đúng là bản người gọi đang thấy.
 @Injectable()
 export class AssessmentReviewService {
@@ -137,6 +137,41 @@ export class AssessmentReviewService {
         {
           $set: { status: 'released', releasedBy: user.userId, releasedAt },
           $push: { releases: release },
+          $inc: { revision: 1 },
+        },
+        { new: true },
+      )
+      .exec();
+    if (!updated) throw conflict();
+    return this.assessments.view(updated);
+  }
+
+  // Báo cáo ẩn khỏi sinh viên ngay; muốn sửa thì sửa, duyệt và công bố lại như thường (D11).
+  async withdraw(
+    user: AuthUser,
+    id: string,
+    revision: number,
+  ): Promise<AssessmentView> {
+    const doc = await this.assessments.findForManager(user, id);
+    if (doc.status !== 'released') {
+      throw apiError(
+        'assessment_not_released',
+        'Bản đánh giá chưa công bố nên không có gì để rút lại',
+      );
+    }
+    // Điều kiện `revision` giữ chỉ số này đúng là lần công bố đang có hiệu lực.
+    const last = doc.releases.length - 1;
+    const updated = await this.assessmentModel
+      .findOneAndUpdate(
+        { _id: doc._id, status: 'released', revision },
+        {
+          $set: {
+            status: 'reviewed',
+            releasedAt: null,
+            releasedBy: null,
+            [`releases.${last}.withdrawnAt`]: new Date(),
+            [`releases.${last}.withdrawnBy`]: user.userId,
+          },
           $inc: { revision: 1 },
         },
         { new: true },

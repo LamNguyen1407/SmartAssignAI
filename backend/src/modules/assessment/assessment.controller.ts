@@ -54,4 +54,14 @@ export class AssessmentController {
   ) {
     return this.reviews.release(req.user, id, revision);
   }
+
+  @HttpCode(200)
+  @Post(':id/withdraw')
+  withdraw(
+    @Req() req,
+    @Param('id') id: string,
+    @Body() { revision }: AssessmentActionDto,
+  ) {
+    return this.reviews.withdraw(req.user, id, revision);
+  }
 }

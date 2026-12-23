@@ -168,6 +168,30 @@ describeMongo('Assessments on MongoDB', (uri) => {
     expect(doc.releases[0].criteria).toEqual(doc.criteria);
   });
 
+  it('stores the withdrawal inside the last release only', async () => {
+    await ensure();
+    const target = await url();
+    const act = (action: string, revision: number) =>
+      ctx.post(`${target}/${action}`, { revision }, ctx.lecturer).expect(200);
+    await act('review', 0);
+    await act('release', 1);
+    await act('withdraw', 2);
+    await act('release', 3);
+    const { body } = await act('withdraw', 4);
+    expect(body.status).toBe('reviewed');
+
+    const { releases } = await stored();
+    expect(releases.map(({ number }) => number)).toEqual([1, 2]);
+    for (const release of releases) {
+      expect(release.withdrawnAt).toBeInstanceOf(Date);
+      expect(String(release.withdrawnBy)).toBe(ctx.lecturer.userId);
+      expect(release.criteria).toHaveLength(3);
+    }
+    expect(releases[0].withdrawnAt.getTime()).toBeLessThan(
+      releases[1].releasedAt.getTime() + 1,
+    );
+  });
+
   it('lists with the filters of the lecturer', async () => {
     await ctx.reportJob(submissionId());
     const newer = await submissions.create(
