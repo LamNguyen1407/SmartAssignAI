@@ -37,6 +37,25 @@ class IngestionRequest(_Request):
     context: IngestionContext
 
 
+class FaqContent(_Request):
+    seq: Annotated[int, Field(ge=1, le=9999)]
+    question: Annotated[str, StringConstraints(min_length=1, max_length=2000)]
+    answer: Annotated[str, StringConstraints(min_length=1, max_length=8000)]
+
+
+class FaqIngestionRequest(_Request):
+    kind: Literal["faq"]
+    document_id: ObjectIdStr
+    assignment_id: ObjectIdStr
+    course_id: ObjectIdStr
+    version: Annotated[int, Field(ge=1)]
+    faq: FaqContent
+    context: IngestionContext
+
+
+IngestionBody = Annotated[IngestionRequest | FaqIngestionRequest, Field(discriminator="kind")]
+
+
 class IngestionAccepted(_Model):
     job_id: str
 

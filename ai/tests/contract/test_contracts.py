@@ -22,6 +22,8 @@ EXAMPLE_MODELS = {
     "job-succeeded.json": "job",
     "job-failed.json": "job",
     "answer-request.json": "answer-request",
+    "faq-ingestion-request.json": "faq-ingestion-request",
+    "job-succeeded-faq.json": "job",
 }
 
 

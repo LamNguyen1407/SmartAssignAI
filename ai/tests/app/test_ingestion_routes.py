@@ -17,6 +17,7 @@ TOKEN = "t" * 40
 HEADERS = {"Authorization": f"Bearer {TOKEN}", "X-Request-Id": "req-12345678"}
 EXAMPLES = Path(__file__).parents[2] / "contracts" / "v1" / "examples"
 F1 = json.loads((EXAMPLES / "ingestion-request.json").read_text("utf-8"))
+F13 = json.loads((EXAMPLES / "faq-ingestion-request.json").read_text("utf-8"))
 DOC = F1["documentId"]
 
 
@@ -63,6 +64,41 @@ async def test_invalid_ingestion_bodies_are_422(deps: Deps, patch: dict) -> None
     async with client_for(create_app(deps=deps)) as c:
         r = await c.post("/v1/ingestions", json={**F1, **patch})
         assert r.status_code == 422 and r.json()["code"] == "invalid_request"
+
+
+async def test_faq_request_accepted_and_idempotent(deps: Deps) -> None:
+    async with client_for(create_app(deps=deps)) as c:
+        first = await c.post("/v1/ingestions", json=F13)
+        second = await c.post("/v1/ingestions", json=F13)
+        assert first.status_code == 202 and second.status_code == 202
+        assert first.json() == second.json()
+    job = await deps.queue.get(first.json()["jobId"])
+    assert job is not None and job.document_id == F13["documentId"]
+    assert job.payload == F13 and job.payload["kind"] == "faq"
+
+
+async def _assert_rejected(deps: Deps, body: dict) -> None:
+    async with client_for(create_app(deps=deps)) as c:
+        r = await c.post("/v1/ingestions", json=body)
+    assert r.status_code == 422 and r.json()["code"] == "invalid_request"
+    assert await deps.db.jobs.count_documents({}) == 0
+
+
+async def test_faq_request_rejects_spec_fields(deps: Deps) -> None:
+    await _assert_rejected(deps, {**F13, "storageId": F1["storageId"]})
+
+
+async def test_faq_question_too_long(deps: Deps) -> None:
+    await _assert_rejected(deps, {**F13, "faq": {**F13["faq"], "question": "a" * 2001}})
+
+
+@pytest.mark.parametrize("seq", [0, 10000])
+async def test_faq_seq_out_of_range(deps: Deps, seq: int) -> None:
+    await _assert_rejected(deps, {**F13, "faq": {**F13["faq"], "seq": seq}})
+
+
+async def test_unknown_kind_rejected(deps: Deps) -> None:
+    await _assert_rejected(deps, {**F13, "kind": "starter"})
 
 
 async def test_job_lookup_errors_and_query(deps: Deps) -> None:
