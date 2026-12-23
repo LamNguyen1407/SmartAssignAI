@@ -13,6 +13,7 @@ import {
   specVersionsRefetchInterval,
 } from "@/components/dashboard/assignment/SpecVersionTable";
 import { CheckConfigForm } from "@/components/dashboard/self-check/CheckConfigForm";
+import { StarterUpload } from "@/components/dashboard/self-check/StarterUpload";
 import { ASSIGNMENT_STATUS_LABELS } from "@/const/assignment-labels";
 import { getErrorMessage } from "@/lib/api-error";
 import { assignmentQueryOptions, specVersionsQueryOptions } from "@/services/assignment.keys";
@@ -138,6 +139,13 @@ export default function AssignmentDetailPage() {
           />
 
           <Card title="Tự kiểm tra">{selfCheck}</Card>
+
+          {/* While the configuration loads or fails, the card above says so. */}
+          {checkConfig.data && (
+            <Card title="Bộ khởi đầu">
+              <StarterUpload assignmentId={id} starter={checkConfig.data.starter} />
+            </Card>
+          )}
         </>
       )}
     </div>
