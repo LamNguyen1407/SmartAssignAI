@@ -275,6 +275,25 @@ describe("AnswerEscalationModal", () => {
       expect(send.mock.calls[1][1]).toMatchObject({ answer: typed, acknowledgePersonalData: true });
     });
 
+    // Otherwise the box could confirm words the server never looked at.
+    it("locks the text while the server looks at it", async () => {
+      let refuse: (err: Error) => void = () => {};
+      vi.spyOn(escalations, "answerEscalation").mockImplementation(
+        () =>
+          new Promise((_, reject) => {
+            refuse = reject;
+          }),
+      );
+      renderWith(<AnswerEscalationModal escalation={open} onClose={() => {}} />);
+      setText(await answerBox(), typed);
+      await userEvent.click(submit());
+      await waitFor(async () => expect(await answerBox()).toHaveAttribute("readonly"));
+      expect(await question()).toHaveAttribute("readonly");
+      refuse(found);
+      await screen.findByRole("checkbox", { name: LABEL });
+      expect(await answerBox()).not.toHaveAttribute("readonly");
+    });
+
     it("takes the confirmation back when the text changes, and has the server look again", async () => {
       const send = vi.spyOn(escalations, "answerEscalation").mockRejectedValue(found);
       const box = await sendTyped();

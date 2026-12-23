@@ -137,6 +137,7 @@ export function FaqContentModal({
                 {...field}
                 id={`${id}-question`}
                 autoSize={{ minRows: 2, maxRows: 6 }}
+                readOnly={mutation.isPending}
                 status={errors.question ? "error" : undefined}
                 aria-describedby={errors.question ? errorId(`${id}-question`) : undefined}
                 onChange={(e) => {
@@ -156,6 +157,7 @@ export function FaqContentModal({
                 {...field}
                 id={`${id}-answer`}
                 autoSize={{ minRows: 4, maxRows: 14 }}
+                readOnly={mutation.isPending}
                 status={errors.answer ? "error" : undefined}
                 aria-describedby={errors.answer ? errorId(`${id}-answer`) : undefined}
                 onChange={(e) => {
