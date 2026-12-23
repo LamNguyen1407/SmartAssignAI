@@ -49,7 +49,7 @@ Field JSON camelCase. Lỗi của `ai-api`: `{code, message}` (K1). Lỗi nghi�
 Build = {ok, status: "ok"|"failed"|"time_limit"|"memory_limit"|"output_limit"|"skipped", exitCode: int|null, log, logTruncated}
 ```
 
-- `rules.violations[].code`: `missing_file` (`line = null`, `detail` = tên file), `file_too_large`, `banned_include` (`detail` = đường include kèm dấu, ví dụ `<vector>`), `banned_pattern` (`detail` = mục C8 bị vi phạm, ví dụ `rule:no_main`).
+- `rules.violations[].code`: `missing_file` (`line = null`, `detail` = tên file), `file_too_large`, `banned_include` (`detail` = đường include kèm dấu, ví dụ `<vector>`), `banned_pattern` (`detail` = mục C8 bị vi phạm, ví dụ `rule:no_main`), `analysis_timeout` (thêm sau review M4a-F1, 2026-12-23: file không phân tích xong trong 1.000 ms; `line = null`, `detail` = tên file). Mỗi `detail` ≤ 200 ký tự (cắt bớt). Trần 100 vi phạm áp dụng **sau khi** đã xét `rules_blocked` trên toàn bộ danh sách, và mọi mục `missing_file`/`file_too_large`/`analysis_timeout` được giữ trước các mục khác.
 - `verdict` theo thứ tự ưu tiên khi nhiều điều cùng đúng: `time_limit` > `memory_limit` > `output_limit` > `runtime_error` (chết vì signal: mã thoát 129–192, hoặc không có mã thoát) > `wrong_exit_code` (mọi mã khác khác mong đợi, kể cả 255 của `return -1`) > `wrong_output` > `passed`. Ngoài thứ tự đó, `not_run` là case chưa chạy vì cả lượt hết giờ (C6): `exitCode = null`, `durationMs = 0`, tính là không đạt. Case `passed` khi output khớp theo `compare`, mã thoát bằng `expectedExitCode`, không vượt giới hạn (spec mục 11.1; D7).
 - `cases` sắp theo tên case. `memory.findings[].code`: `memory_leak`, `memory_error`, `undefined_behavior`. Lượt sanitizer không bao giờ quyết định `verdict` (D8).
 - Giới hạn cỡ (D16): `log` ≤ 8.192 byte (giữ phần đầu, `logTruncated`); `stderr` ≤ 1.024 byte và chỉ có khi `verdict ≠ passed`; `diff.expected`/`diff.actual` ≤ 200 ký tự; `diff`/`stderr` chỉ cho 20 case không đạt đầu tiên mỗi nhóm; `findings` ≤ 50, mỗi `summary` ≤ 300 ký tự.
@@ -77,7 +77,7 @@ Build = {ok, status: "ok"|"failed"|"time_limit"|"memory_limit"|"output_limit"|"s
 - **Nhóm `io`:** chỉ `cases/<case>/…`, `<case>` khớp `^[A-Za-z0-9._-]{1,64}$`, 1–200 case. Trong case: `expected` (bắt buộc, ≤ 1.048.576 byte); `args` (tuỳ chọn, một dòng ≤ 1.024 byte, tách bằng `shlex.split`, ≤ 16 đối số); `exit_code` (tuỳ chọn, số nguyên 0–119, mặc định 0; từ 120 trở lên trùng mã của wrapper, `timeout`, shell và signal); `input` (tuỳ chọn, làm stdin); file khác có tên bắt đầu bằng `input` (ví dụ `input.txt`) đặt vào thư mục làm việc của case. Tên khác → `invalid_test_group`. Không có `input` thì stdin là `/dev/null`.
 - **Nhóm `driver`:** thêm `src/<file>` (phẳng, ≥ 1 file); case như `io` nhưng không có `args`: driver nhận đúng một đối số là tên case. Biên dịch bằng `compileCommand` của nhóm trong thư mục build riêng.
 - Thư mục làm việc khi chạy là thư mục của case; `expected` và `exit_code` **không bao giờ** vào sandbox (so ở `runner`).
-- **Một cách đọc cho `args` và `exit_code` (sửa sau review M4c-F3, 2026-12-23; NestJS và `runner` phải nhận và từ chối cùng một tập file):** cả file `args` ≤ 1.024 byte tính cả ký tự xuống dòng cuối, không chứa byte NUL, là UTF-8 hợp lệ; `exit_code` chỉ gồm 1–3 chữ số ASCII, sau đó tuỳ chọn một `\n` hoặc `\r\n`, không BOM, không khoảng trắng đầu, giá trị 0–119.
+- **Một cách đọc cho `args` và `exit_code` (sửa sau review M4c-F3, 2026-12-23; NestJS và `runner` phải nhận và từ chối cùng một tập file):** cả file `args` ≤ 1.024 byte tính cả ký tự xuống dòng cuối (tuỳ chọn đúng một LF hoặc CR LF; CR lẻ là sai), không chứa byte NUL, không chứa dấu gạch chéo ngược (U+005C), là UTF-8 hợp lệ; `exit_code` chỉ gồm 1–3 chữ số ASCII, sau đó tuỳ chọn một `\n` hoặc `\r\n`, không BOM, không khoảng trắng đầu, giá trị 0–119.
 
 ## C7. Lệnh biên dịch
 
@@ -130,13 +130,14 @@ Tách bằng `shlex.split` (Python) / bộ tách chỉ hỗ trợ khoảng trắ
 | `^-l[A-Za-z0-9_+-]+$` | `-lm` |
 | đúng một trong `-fno-elide-constructors`, `-fno-exceptions`, `-fno-rtti`, `-fpermissive` | |
 
-Token không bắt đầu bằng `-` giữ luật cũ. Hai bản cài đặt (Python, TS) cùng dùng đúng các mẫu trên và cùng qua toàn bộ bảng.
+Token không bắt đầu bằng `-` giữ luật cũ. Lệnh chứa dấu gạch chéo ngược (U+005C) ở bất kỳ đâu là sai ở cả hai bản cài đặt (sửa sau review M4a-F6: `shlex` nhận escape còn bộ tách TS thì không). Hai bản cài đặt (Python, TS) cùng dùng đúng các mẫu trên và cùng qua toàn bộ bảng.
 
 ## C8. Quy định S1 (spec mục 11.2, 21)
 
 - `IncludeSpec`: `^<[A-Za-z0-9_./+-]{1,100}>$` hoặc `^"[A-Za-z0-9_./+-]{1,100}"$`, ghi kèm dấu. Danh sách rỗng = không kiểm include. So khớp nguyên văn đường include của `#include` trong file nộp (ngoài comment, chuỗi).
 - `BannedPattern`: `rule:no_main` (định nghĩa hàm tên đúng `main` ở phạm vi ngoài cùng hoặc trong namespace), `rule:no_output` (định danh `cout`, `cerr`, `clog`, `wcout`, `wcerr`, `printf`, `puts`, `putchar`, `fprintf`, `fputs`, `perror`, `vprintf`), hoặc một định danh C++ `^[A-Za-z_][A-Za-z0-9_]{0,63}$` bị cấm xuất hiện ngoài comment, chuỗi.
-- Chỉ kiểm file trong `submitFiles`. Cờ lỗi cú pháp của cây không làm bài bị từ chối. `missing_file`/`file_too_large` làm S2–S3 bị bỏ (`rules_blocked`); vi phạm khác vẫn chạy S2–S3.
+- **Sửa sau review M4a (2026-12-23):** (a) include bị cấm được nhận ra ở mọi dạng mà GCC coi là nạp file: `#include`, `#include_next`, `#import`, digraph `%:include`, chỉ thị bị ngắt bằng dấu gạch chéo ngược + xuống dòng, và sau comment có `*/` bị ngắt dòng kiểu đó — tức là xét sau khi nối dòng như bộ tiền xử lý; (b) định danh bị cấm (kể cả `rule:no_output`) cũng được tìm trong thân `#define` và sau khi nối dòng; (c) một `BannedPattern` dạng định danh khớp cả **từ khoá** C++ (`goto`, `new`, `delete`…) lẫn tên kiểu/macro (`size_t`, `NULL`): mọi token nguyên vẹn ngoài comment và chuỗi; (d) mỗi file được phân tích tối đa 1.000 ms; quá hạn → `analysis_timeout`, xử lý như `missing_file` (S2–S3 bị bỏ, `rules_blocked`); S1 tôn trọng hạn của cả lượt.
+- Chỉ kiểm file trong `submitFiles`. Cờ lỗi cú pháp của cây không làm bài bị từ chối. `missing_file`/`file_too_large`/`analysis_timeout` làm S2–S3 bị bỏ (`rules_blocked`); vi phạm khác vẫn chạy S2–S3.
 
 ## C9. Route NestJS mới (không route M1 nào đổi)
 
