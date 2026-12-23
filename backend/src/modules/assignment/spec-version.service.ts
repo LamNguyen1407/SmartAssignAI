@@ -293,8 +293,8 @@ export class SpecVersionService {
     return toSpecVersionDiffView(doc, previous);
   }
 
-  // Thứ tự (D4): lưu tóm tắt, đổi bản hiện hành, báo sinh viên. Đề mới không bao giờ hiện ra
-  // mà thiếu tóm tắt đã xác nhận; bước nào hỏng thì xác nhận lại làm nốt.
+  // Thứ tự (D4): lưu tóm tắt, đánh dấu cần báo, đổi bản hiện hành, báo sinh viên. Đề mới
+  // không bao giờ hiện ra mà thiếu tóm tắt đã xác nhận; bước nào hỏng thì xác nhận lại làm nốt.
   async confirm(
     assignment: AssignmentDocument,
     documentId: string,
@@ -302,7 +302,6 @@ export class SpecVersionService {
     user: AuthUser,
     requestId: string,
   ) {
-    const replacedSpecId = assignment.currentSpecId;
     const doc = await this.findSpecVersion(String(assignment._id), documentId);
     if (doc.ingestStatus !== 'ready') {
       throw apiError(
@@ -312,6 +311,18 @@ export class SpecVersionService {
     }
     if (dto.changeSummary) {
       doc.changeSummary = await this.saveSummary(doc, dto.changeSummary, user);
+    }
+    if (
+      assignment.currentSpecId &&
+      String(assignment.currentSpecId) !== documentId
+    ) {
+      doc.noticeDueSince = new Date();
+      await this.fileModel
+        .updateOne(
+          { _id: doc._id },
+          { $set: { noticeDueSince: doc.noticeDueSince } },
+        )
+        .exec();
     }
     const updated = await this.assignmentModel
       .findByIdAndUpdate(
@@ -324,8 +335,9 @@ export class SpecVersionService {
       )
       .exec();
     if (!updated) throw new NotFoundException('Assignment not found');
-    if (replacedSpecId) {
-      await this.notifyStudents(doc, String(replacedSpecId), requestId);
+    // Bài đang ẩn: giữ dấu, lần xác nhận sau khi mở lại sẽ báo.
+    if (doc.noticeDueSince && updated.status === 'open') {
+      await this.notifyStudents(doc, requestId);
     }
     return this.assignments.toViewWithCourse(updated);
   }
@@ -351,24 +363,19 @@ export class SpecVersionService {
     return summary;
   }
 
-  // Báo cho mọi người có phiên chat của bài khi đề đổi phiên bản (D4). Xác nhận lại bản
-  // hiện hành gửi nốt phần lần trước chưa gửi được; unique index của thông báo chặn bản trùng. Đề đã đổi rồi nên lỗi ở đây chỉ ghi log.
+  // Báo cho mọi người có phiên chat của bài từ trước khi đề đổi (D4), rồi xoá dấu. Lỗi thì
+  // dấu còn nguyên và xác nhận lại gửi nốt; unique index của thông báo chặn bản trùng.
+  // Đề đã đổi rồi nên lỗi ở đây chỉ ghi log.
   private async notifyStudents(
     doc: DocumentFile,
-    replacedSpecId: string,
     requestId: string,
   ): Promise<void> {
     const assignmentId = String(doc.assignmentId);
     const documentId = String(doc._id);
     try {
-      const replaced =
-        replacedSpecId !== documentId ||
-        (await this.fileModel
-          .exists({ assignmentId, kind: 'spec', version: { $lt: doc.version } })
-          .exec());
-      if (!replaced) return;
+      const { noticeDueSince } = doc;
       const sessions = await this.sessionModel
-        .find({ assignmentId })
+        .find({ assignmentId, createdAt: { $lte: noticeDueSince } })
         .select('userId')
         .exec();
       await this.notifications.notifyMany(
@@ -387,6 +394,13 @@ export class SpecVersionService {
           },
         },
       );
+      // So cả giá trị: không xoá dấu của một lần đổi đề mới hơn.
+      await this.fileModel
+        .updateOne(
+          { _id: doc._id, noticeDueSince },
+          { $set: { noticeDueSince: null } },
+        )
+        .exec();
     } catch (error) {
       this.logger.error(
         `spec_update_notify_failed ${(error as Error).name} requestId=${requestId} documentId=${documentId}`,

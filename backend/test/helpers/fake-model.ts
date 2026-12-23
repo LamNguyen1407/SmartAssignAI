@@ -46,7 +46,7 @@ export function query<T>(result: T) {
     if (Array.isArray(current) && n > 0) current = current.slice(0, n);
     return q;
   });
-  for (const method of ['populate', 'select']) {
+  for (const method of ['populate', 'select', 'lean']) {
     q[method] = jest.fn(() => q);
   }
   return q;
@@ -195,6 +195,29 @@ export function fakeModel(docs: Doc[] = []) {
       });
     }
     return query({ acknowledged: true, matchedCount: 0, modifiedCount: 0 });
+  });
+  // Chỉ hỗ trợ updateOne và `ordered: false`: op lỗi không chặn op sau, lỗi gom vào
+  // `writeErrors`, `code` là của lỗi đầu tiên (như MongoBulkWriteError).
+  Model.bulkWrite = jest.fn(async (ops: Doc[], options?: Doc) => {
+    if (options?.ordered !== false) {
+      throw new Error('fakeModel: bulkWrite supports only ordered: false');
+    }
+    const writeErrors: any[] = [];
+    for (const { updateOne: op } of ops) {
+      try {
+        await Model.updateOne(op.filter, op.update, {
+          upsert: op.upsert,
+        }).exec();
+      } catch (error) {
+        writeErrors.push(error);
+      }
+    }
+    if (writeErrors.length > 0) {
+      throw Object.assign(new Error(writeErrors[0].message), {
+        code: writeErrors[0].code,
+        writeErrors,
+      });
+    }
   });
   Model.findOneAndUpdate = jest.fn((filter, update, options) => {
     if (invalidId(filter?._id)) return rejected(filter._id);

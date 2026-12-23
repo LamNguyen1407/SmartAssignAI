@@ -113,6 +113,30 @@ describe('Notifications', () => {
     ]);
   });
 
+  it('notifyMany reaches everyone else when some writes fail, and reports only real failures', async () => {
+    const carol = newId();
+    const everyone = [alice.userId, bob.userId, carol];
+    const failNext = (error: Error) =>
+      notifications.updateOne.mockReturnValueOnce({
+        exec: () => Promise.reject(error),
+      });
+    const duplicate = Object.assign(new Error('E11000'), { code: 11000 });
+
+    failNext(duplicate);
+    await expect(service.notifyMany(everyone, input())).resolves.toBe(3);
+    expect(notifications.docs).toHaveLength(2);
+
+    // Lỗi trùng khoá đứng trước không được che lỗi thật đứng sau.
+    failNext(duplicate);
+    failNext(new Error('mongo down'));
+    await expect(service.notifyMany(everyone, input())).rejects.toThrow();
+    expect(notifications.docs.map((d: any) => d.userId)).toEqual([
+      bob.userId,
+      carol,
+      carol,
+    ]);
+  });
+
   it('finds the asker of a session, or null when it was deleted', async () => {
     expect(await service.resolveAskerUserId(sessionId)).toBe(alice.userId);
     expect(await service.resolveAskerUserId(newId())).toBeNull();

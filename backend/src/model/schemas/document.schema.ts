@@ -125,6 +125,11 @@ export class DocumentFile extends Document {
 
   @Prop({ type: SchemaFactory.createForClass(ChangeSummary), default: null })
   changeSummary?: ChangeSummary | null;
+
+  // Lúc bản này thay bản trước mà sinh viên chưa được báo; null khi đã báo xong hoặc không
+  // có gì để báo.
+  @Prop({ type: Date, default: null })
+  noticeDueSince?: Date | null;
 }
 
 export const DocumentFileSchema = SchemaFactory.createForClass(DocumentFile);

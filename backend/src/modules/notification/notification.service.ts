@@ -2,7 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, isObjectIdOrHexString } from 'mongoose';
 import { apiError } from 'src/common/api-error';
-import { isDuplicateKeyError } from 'src/common/mongo-errors';
+import {
+  isDuplicateKeyBulkError,
+  isDuplicateKeyError,
+} from 'src/common/mongo-errors';
 import {
   ChatSession,
   ChatSessionDocument,
@@ -32,6 +35,14 @@ export interface NotificationView {
   payload: Record<string, unknown>;
 }
 
+const upsertOf = (userId: string, input: NotifyInput) => {
+  const { kind, assignmentId, subjectId, payload } = input;
+  return {
+    filter: { userId, kind, subjectId },
+    update: { $setOnInsert: { assignmentId, payload } },
+  };
+};
+
 const toView = (
   n: Notification & { _id?: unknown; createdAt?: Date },
 ): NotificationView => ({
@@ -55,14 +66,10 @@ export class NotificationService {
   // Idempotent theo {userId, kind, subjectId}: gọi lại không sinh bản thứ hai, không
   // sửa bản cũ.
   async notify(userId: string, input: NotifyInput): Promise<void> {
-    const { kind, assignmentId, subjectId, payload } = input;
+    const { filter, update } = upsertOf(userId, input);
     try {
       await this.notificationModel
-        .updateOne(
-          { userId, kind, subjectId },
-          { $setOnInsert: { assignmentId, payload } },
-          { upsert: true },
-        )
+        .updateOne(filter, update, { upsert: true })
         .exec();
     } catch (error) {
       // Hai upsert cùng lúc: bên thua đã có bản ghi của bên kia (C12).
@@ -70,9 +77,19 @@ export class NotificationService {
     }
   }
 
+  // Như `notify` cho nhiều người trong một lượt ghi; một người hỏng không chặn người khác.
   async notifyMany(userIds: string[], input: NotifyInput): Promise<number> {
     const unique = [...new Set(userIds)];
-    for (const userId of unique) await this.notify(userId, input);
+    try {
+      await this.notificationModel.bulkWrite(
+        unique.map((userId) => ({
+          updateOne: { ...upsertOf(userId, input), upsert: true },
+        })),
+        { ordered: false, throwOnValidationError: true },
+      );
+    } catch (error) {
+      if (!isDuplicateKeyBulkError(error)) throw error;
+    }
     return unique.length;
   }
 

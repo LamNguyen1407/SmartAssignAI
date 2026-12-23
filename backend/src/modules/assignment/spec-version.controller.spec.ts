@@ -46,6 +46,8 @@ import {
 
 const TOKEN = 'T'.repeat(40);
 const REQUEST_ID = 'test-req-0001';
+// Phiên chat mở từ trước khi đề đổi.
+const SESSION_START = new Date('2026-12-01T08:00:00.000Z');
 
 const err = (statusCode: number, code: string) => ({
   statusCode,
@@ -786,6 +788,7 @@ describe('Spec versions (HTTP)', () => {
         _id: newId(),
         userId,
         assignmentId,
+        createdAt: SESSION_START,
       });
       sessionModel.docs.push(
         session(student.userId, assignA),
@@ -833,11 +836,54 @@ describe('Spec versions (HTTP)', () => {
       expect(notificationModel.docs).toHaveLength(0);
     });
 
-    it('stays quiet when the first confirmed version is not the first upload', async () => {
+    it('stays quiet when the first confirmed version is not the first upload, also when it is confirmed again', async () => {
       await bootWithSessions(null);
       await confirm(v2).expect(200);
       expect(notificationModel.docs).toHaveLength(0);
+      await confirm(v2).expect(200);
+      expect(notificationModel.docs).toHaveLength(0);
     });
+
+    it('sends the lost notices of a rollback to the lowest version on a second confirm', async () => {
+      await bootWithSessions(v2._id);
+      jest
+        .spyOn(app.get(NotificationService), 'notifyMany')
+        .mockRejectedValueOnce(new Error('crash'));
+      await confirm(v1).expect(200);
+      expect(notificationModel.docs).toHaveLength(0);
+      await confirm(v1).expect(200);
+      expect(recipients()).toEqual(everyone);
+    });
+
+    it('does not walk the class again once everyone was told', async () => {
+      await bootWithSessions(v1._id);
+      const notifyMany = jest.spyOn(app.get(NotificationService), 'notifyMany');
+      await confirm(v2).expect(200);
+      await confirm(v2).expect(200);
+      expect(notifyMany).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['archived', 'draft'])(
+      'tells nobody while the assignment is %s; a confirm after reopening tells those who chatted before the change',
+      async (status) => {
+        await bootWithSessions(v1._id);
+        assignmentModel.docs[0].status = status;
+        await confirm(v2).expect(200);
+        expect(assignmentModel.docs[0].currentSpecId).toBe(v2._id);
+        expect(notificationModel.docs).toHaveLength(0);
+
+        // Người này chỉ từng thấy v2.
+        sessionModel.docs.push({
+          _id: newId(),
+          userId: elsewhere.userId,
+          assignmentId: assignA,
+          createdAt: new Date(Date.now() + 1000),
+        });
+        assignmentModel.docs[0].status = 'open';
+        await confirm(v2).expect(200);
+        expect(recipients()).toEqual(everyone);
+      },
+    );
 
     it('confirms even when notifying fails, and a second confirm notifies', async () => {
       await bootWithSessions(v1._id);
@@ -877,6 +923,7 @@ describe('Spec versions (HTTP)', () => {
         _id: newId(),
         userId: student.userId,
         assignmentId: assignA,
+        createdAt: SESSION_START,
       });
     }
     const finishJob = async () => {
