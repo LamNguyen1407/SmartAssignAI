@@ -2,6 +2,10 @@ import pytest
 
 from cpp.compile_command import SANITIZER_FLAGS, CompileCommandError, parse_compile_command
 
+ALL_OPTIONS = (
+    "g++ -Iinclude -DNDEBUG -DMAX_SLOTS=10 -pedantic -pthread -g "
+    "-fno-elide-constructors -o a a.cpp -lm"
+)
 SAMPLE = "g++ -std=c++17 -Wall -Wextra -O2 -o charging main.cpp charging.cpp"
 
 
@@ -11,6 +15,9 @@ SAMPLE = "g++ -std=c++17 -Wall -Wextra -O2 -o charging main.cpp charging.cpp"
     [
         (SAMPLE, "charging"),
         ("g++ -o driver driver.cpp charging.cpp", "driver"),
+        (ALL_OPTIONS, "a"),
+        ("g++ -std=gnu++20 -O0 -Wno-unused-parameter -Werror=return-type -o a a.cpp", "a"),
+        ("g++ -I. -w -Og -g3 -pedantic-errors -fno-rtti -fno-exceptions -o a a.cpp", "a"),
     ],
 )
 def test_valid_commands(command: str, output: str) -> None:
@@ -37,6 +44,19 @@ def test_valid_commands(command: str, output: str) -> None:
         ("g++ --output=b -o a a.cpp", "--output"),
         ("g++ -o -c a.cpp", "-c"),
         ("g++ -o . a.cpp", "tên file chạy"),
+        ("g++ --prefix=./tools/ -o a a.cpp", "--prefix=./tools/"),
+        ("g++ -Wl,-plugin,./x.so -o a a.cpp", "-Wl,-plugin,./x.so"),
+        ("g++ -Xlinker -plugin -o a a.cpp", "-Xlinker"),
+        ("g++ -I/etc -o a a.cpp", "-I/etc"),
+        ("g++ -include/etc/passwd -o a a.cpp", "-include/etc/passwd"),
+        ("g++ -MD -MF/tmp/x -o a a.cpp", "-MD"),
+        ("g++ -fdump-tree-all=/tmp/x -o a a.cpp", "-fdump-tree-all=/tmp/x"),
+        ("g++ -c -o a a.cpp", "-c"),
+        # Ngoài bảng: GCC hiểu `--plugin=` là `-fplugin=`.
+        ("g++ --plugin=./x.so -o a a.cpp", "--plugin=./x.so"),
+        ("g++ -Iinclude/../.. -o a a.cpp", ".."),
+        ("g++ -o a a\\ b.cpp", "\\"),
+        ("g++ -o a 'a\\b.cpp'", "\\"),
         ("g++ -o a 'a.cpp", "nháy"),
         ("g++ a.cpp -o", "-o"),
         ("", "g++"),
