@@ -14,7 +14,12 @@ import {
   AiServiceUnavailableError,
   AiClientService,
 } from './ai-client.service';
-import { IngestionRequest, JobView } from './ai-contract';
+import {
+  AssessmentJobView,
+  AssessmentRequest,
+  IngestionRequest,
+  JobView,
+} from './ai-contract';
 
 const TOKEN = 'T'.repeat(40);
 const REQUEST_ID = 'req-test-0001';
@@ -227,6 +232,102 @@ describe('AiClientService', () => {
       );
       const jobs = await client.queryJobs(['a'], REQUEST_ID);
       expect(jobs).toEqual([succeeded, failed, noDocument]);
+    });
+  });
+
+  describe('createAssessment', () => {
+    const body = () =>
+      readContractJson<AssessmentRequest>(
+        'ai-contract/assessment-request.json',
+      );
+
+    it('sends F-M4-1 verbatim with the token and request id', async () => {
+      const client = await makeClient((req, res) =>
+        sendJson(res, 202, { jobId: '65f0c0ffee000000001a0001', extra: 1 }),
+      );
+      expect(await client.createAssessment(body(), REQUEST_ID)).toEqual({
+        jobId: '65f0c0ffee000000001a0001',
+      });
+      const [recorded] = server.requests;
+      expect(recorded).toMatchObject({
+        method: 'POST',
+        url: '/v1/assessments',
+      });
+      expect(recorded.json).toEqual(body());
+      expect(recorded.headers.authorization).toBe(`Bearer ${TOKEN}`);
+      expect(recorded.headers['x-request-id']).toBe(REQUEST_ID);
+    });
+
+    it('maps 422 to AiServiceRejectedError with its code', async () => {
+      const client = await makeClient((req, res) =>
+        sendJson(res, 422, { code: 'hidden_tests_not_allowed', message: 'x' }),
+      );
+      const err = await catchError(client.createAssessment(body(), REQUEST_ID));
+      expect(err).toBeInstanceOf(AiServiceRejectedError);
+      expect(err).toMatchObject({
+        status: 422,
+        code: 'hidden_tests_not_allowed',
+      });
+      expectNoSecret(err);
+    });
+
+    it.each([
+      [503, {}],
+      [202, {}],
+    ])('maps %i %j to an unavailable error', async (status, response) => {
+      const client = await makeClient((req, res) =>
+        sendJson(res, status, response),
+      );
+      const err = await catchError(client.createAssessment(body(), REQUEST_ID));
+      expect(err).toBeInstanceOf(AiServiceUnavailableError);
+      expect(err).toMatchObject({ reason: 'unavailable' });
+      expectNoSecret(err);
+    });
+  });
+
+  describe('queryAssessmentJobs', () => {
+    it('splits 101 ids into two requests and passes F-M4-2 through', async () => {
+      const job = readContractJson<AssessmentJobView>(
+        'ai-contract/job-assessment-succeeded.json',
+      );
+      const client = await makeClient((req, res) =>
+        sendJson(res, 200, { jobs: req.json.ids.length === 1 ? [job] : [] }),
+      );
+      const ids = Array.from({ length: 101 }, (_, i) => `id${i}`);
+      expect(await client.queryAssessmentJobs(ids, REQUEST_ID)).toEqual([job]);
+      expect(server.requests.map((r) => [r.url, r.json.ids.length])).toEqual([
+        ['/v1/jobs/query', 100],
+        ['/v1/jobs/query', 1],
+      ]);
+    });
+  });
+
+  describe('jobStats', () => {
+    it('gets F-M4-8 without a body', async () => {
+      const stats = readContractJson('ai-contract/job-stats.json');
+      const client = await makeClient((req, res) => sendJson(res, 200, stats));
+      expect(await client.jobStats(REQUEST_ID)).toEqual(stats);
+      expect(server.requests[0]).toMatchObject({
+        method: 'GET',
+        url: '/v1/job-stats',
+        body: '',
+      });
+    });
+
+    it('maps 401 to misconfigured', async () => {
+      const client = await makeClient((req, res) => sendJson(res, 401, {}));
+      const err = await catchError(client.jobStats(REQUEST_ID));
+      expect(err).toMatchObject({ reason: 'misconfigured', status: 401 });
+      expectNoSecret(err);
+    });
+
+    it('refuses a body without a counts array', async () => {
+      const client = await makeClient((req, res) =>
+        sendJson(res, 200, { counts: null }),
+      );
+      const err = await catchError(client.jobStats(REQUEST_ID));
+      expect(err).toBeInstanceOf(AiServiceUnavailableError);
+      expect(err).toMatchObject({ reason: 'unavailable' });
     });
   });
 

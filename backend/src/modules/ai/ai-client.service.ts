@@ -6,7 +6,10 @@ import { AI_SERVICE_CONFIG, AiServiceConfig } from 'src/config/ai-service';
 import {
   AnswerEvent,
   AnswerRequest,
+  AssessmentJobView,
+  AssessmentRequest,
   IngestionRequest,
+  JobStatsView,
   JobView,
 } from './ai-contract';
 import { SseParser } from './sse-parser';
@@ -68,9 +71,48 @@ export class AiClientService {
     body: IngestionRequest,
     requestId: string,
   ): Promise<{ jobId: string }> {
+    return this.createJob('/v1/ingestions', body, requestId);
+  }
+
+  // Gọi lại cùng submissionId trả cùng job (C5), nên gửi lại an toàn.
+  async createAssessment(
+    body: AssessmentRequest,
+    requestId: string,
+  ): Promise<{ jobId: string }> {
+    return this.createJob('/v1/assessments', body, requestId);
+  }
+
+  async queryJobs(ids: string[], requestId: string): Promise<JobView[]> {
+    return this.queryJobBatches<JobView>(ids, requestId);
+  }
+
+  async queryAssessmentJobs(
+    ids: string[],
+    requestId: string,
+  ): Promise<AssessmentJobView[]> {
+    return this.queryJobBatches<AssessmentJobView>(ids, requestId);
+  }
+
+  async jobStats(requestId: string): Promise<JobStatsView> {
+    const data = await this.request<JobStatsView>(
+      'get',
+      '/v1/job-stats',
+      requestId,
+    );
+    if (!Array.isArray(data?.counts)) {
+      throw new AiServiceUnavailableError('unavailable');
+    }
+    return data;
+  }
+
+  private async createJob(
+    path: string,
+    body: IngestionRequest | AssessmentRequest,
+    requestId: string,
+  ): Promise<{ jobId: string }> {
     const data = await this.request<{ jobId?: unknown }>(
       'post',
-      '/v1/ingestions',
+      path,
       requestId,
       body,
     );
@@ -80,11 +122,14 @@ export class AiClientService {
     return { jobId: data.jobId };
   }
 
-  async queryJobs(ids: string[], requestId: string): Promise<JobView[]> {
-    const jobs: JobView[] = [];
+  private async queryJobBatches<T>(
+    ids: string[],
+    requestId: string,
+  ): Promise<T[]> {
+    const jobs: T[] = [];
     for (let i = 0; i < ids.length; i += QUERY_BATCH_SIZE) {
       const batch = ids.slice(i, i + QUERY_BATCH_SIZE);
-      const data = await this.request<{ jobs?: JobView[] }>(
+      const data = await this.request<{ jobs?: T[] }>(
         'post',
         '/v1/jobs/query',
         requestId,
@@ -240,7 +285,7 @@ export class AiClientService {
   }
 
   private async request<T>(
-    method: 'post' | 'delete',
+    method: 'get' | 'post' | 'delete',
     path: string,
     requestId: string,
     data?: unknown,

@@ -154,3 +154,129 @@ export type AnswerEvent =
   | { event: 'final'; data: FinalPayload }
   | { event: 'memory'; data: MemoryPayload }
   | { event: 'error'; data: ErrorPayload };
+
+// Kiểu TS của hợp đồng C2-C4 (POST /v1/assessments, job `assessment`, M4).
+export interface AssessmentRequest {
+  submissionId: string;
+  assignmentId: string;
+  mode: 'self_check' | 'assessment';
+  studentRef: string;
+  files: { name: string; storageId: string; sha256: string; size: number }[];
+  starter: { storageId: string; filename: string } | null;
+  compileCommand: string;
+  submitFiles: string[];
+  rules: { allowedIncludes: string[]; bannedPatterns: string[] };
+  testGroups: {
+    groupId: string;
+    name: string;
+    visibility: 'public' | 'hidden';
+    kind: 'io' | 'driver';
+    compileCommand: string;
+    compare: 'exact' | 'trim';
+    storageId: string;
+  }[];
+}
+
+export interface AssessmentSummary {
+  rulesOk: boolean;
+  compileOk: boolean;
+  testsPassed: number;
+  testsTotal: number;
+  memoryClean: boolean | null; // null: chưa đo được
+}
+
+export interface AssessmentBuild {
+  ok: boolean;
+  status:
+    | 'ok'
+    | 'failed'
+    | 'time_limit'
+    | 'memory_limit'
+    | 'output_limit'
+    | 'skipped';
+  exitCode: number | null;
+  log: string;
+  logTruncated: boolean;
+}
+
+export interface AssessmentCase {
+  name: string;
+  verdict:
+    | 'passed'
+    | 'wrong_output'
+    | 'wrong_exit_code'
+    | 'runtime_error'
+    | 'time_limit'
+    | 'memory_limit'
+    | 'output_limit'
+    | 'not_run';
+  exitCode: number | null;
+  expectedExitCode: number;
+  durationMs: number;
+  diff: { line: number; expected: string | null; actual: string | null } | null;
+  stderr: string | null;
+}
+
+export interface AssessmentGroup {
+  groupId: string;
+  name: string;
+  kind: 'io' | 'driver';
+  visibility: 'public' | 'hidden';
+  status: 'ran' | 'skipped';
+  skippedReason: string | null;
+  build: AssessmentBuild | null;
+  passed: number;
+  total: number;
+  cases: AssessmentCase[];
+}
+
+export interface AssessmentResult {
+  schemaVersion: number;
+  mode: 'self_check' | 'assessment';
+  summary: AssessmentSummary;
+  rules: {
+    ok: boolean;
+    violations: {
+      code: string;
+      file: string;
+      line: number | null;
+      detail: string;
+    }[];
+  };
+  compile: AssessmentBuild & { sanitizer: AssessmentBuild };
+  tests: {
+    groups: AssessmentGroup[];
+    memory: {
+      checked: boolean;
+      detected: boolean;
+      skippedReason: string | null;
+      findings: {
+        code: string;
+        groupId: string;
+        case: string;
+        summary: string;
+      }[];
+    };
+  };
+  environment: {
+    image: string;
+    runTimeLimitMs: number;
+    runMemoryMb: number;
+    outputLimitBytes: number;
+    sanitizerTimeFactor: number;
+  };
+}
+
+export interface AssessmentJobView extends Omit<JobView, 'result'> {
+  submissionId: string | null; // null với job `ingestion`
+  result: AssessmentResult | null;
+}
+
+export interface JobStatsView {
+  counts: {
+    type: string;
+    status: string;
+    count: number;
+    oldestCreatedAt: string;
+  }[];
+}
