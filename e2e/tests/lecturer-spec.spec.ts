@@ -39,7 +39,7 @@ async function pickCourse(page: Page, name: string): Promise<void> {
   await expect(async () => {
     if ((await option.count()) === 0) {
       await dropdown
-        .locator('.rc-virtual-list-holder')
+        .locator('.ant-select-dropdown-list-holder')
         .evaluate((el) => el.scrollBy(0, el.clientHeight / 2));
     }
     await expect(option).toBeVisible({ timeout: 500 });
