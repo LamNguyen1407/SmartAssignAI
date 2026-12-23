@@ -176,11 +176,6 @@ class _Containers(_Collection):
         outcome = self._client.outcomes.pop(0) if is_run else Outcome()
         return self._add(FakeContainer(self._client, image, command, options, outcome))
 
-    def list(self, *, all: bool, filters: dict[str, Any]) -> list[Any]:
-        assert all is True
-        self._client.check("containers.list")
-        return self._matching(filters)
-
     @property
     def runs(self) -> list[FakeContainer]:
         return [c for c in self.created if c.command != ["true"]]
@@ -188,6 +183,12 @@ class _Containers(_Collection):
     @property
     def stagers(self) -> list[FakeContainer]:
         return [c for c in self.created if c.command == ["true"]]
+
+    # Đặt cuối: sau dòng này `list[...]` trong thân class là chính method (Python 3.12 đọc ngay).
+    def list(self, *, all: bool, filters: dict[str, Any]) -> list[Any]:
+        assert all is True
+        self._client.check("containers.list")
+        return self._matching(filters)
 
 
 class _Volumes(_Collection):
