@@ -17,11 +17,27 @@ const K8: Record<string, number> = {
   upstream_unavailable: 503,
 };
 
+// Mười hai mã của C10 trong hợp đồng M4.
+const C10: Record<string, number> = {
+  invalid_compile_command: 400,
+  invalid_submit_files: 400,
+  invalid_rules: 400,
+  invalid_zip: 400,
+  invalid_test_group: 400,
+  visibility_not_supported: 400,
+  invalid_mode: 400,
+  missing_files: 400,
+  unexpected_file: 400,
+  duplicate_file: 400,
+  empty_file: 400,
+  self_check_not_configured: 409,
+};
+
 describe('api-error', () => {
   it('lists exactly the thirteen K8 codes with their HTTP status', () => {
-    expect(Object.keys(ERROR_CODES).sort()).toEqual(Object.keys(K8).sort());
-    expect(Object.keys(K8)).toHaveLength(13);
-    for (const [code, status] of Object.entries(K8)) {
+    const all = { ...K8, ...C10 };
+    expect(Object.keys(ERROR_CODES).sort()).toEqual(Object.keys(all).sort());
+    for (const [code, status] of Object.entries(all)) {
       expect(ERROR_CODES[code as keyof typeof ERROR_CODES]).toBe(status);
     }
   });

@@ -15,6 +15,19 @@ export const ERROR_CODES = {
   upstream_unavailable: 503,
   upstream_rejected: 502,
   llm_consent_required: 409,
+  // C10 (M4)
+  invalid_compile_command: 400,
+  invalid_submit_files: 400,
+  invalid_rules: 400,
+  invalid_zip: 400,
+  invalid_test_group: 400,
+  visibility_not_supported: 400,
+  invalid_mode: 400,
+  missing_files: 400,
+  unexpected_file: 400,
+  duplicate_file: 400,
+  empty_file: 400,
+  self_check_not_configured: 409,
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;
