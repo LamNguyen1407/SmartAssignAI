@@ -1,0 +1,3 @@
+charging.cpp:33:18: runtime error: signed integer overflow: 2147483647 + 1 cannot be represented in type 'int'
+    #0 0x000000401a3c in addMinutes(int, int) /work/b0s/charging.cpp:33
+    #1 0x000000401c90 in main /work/b0s/main.cpp:22

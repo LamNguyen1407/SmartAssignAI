@@ -1,0 +1,14 @@
+
+=================================================================
+==1==ERROR: LeakSanitizer: detected memory leaks
+
+Indirect leak of 32 byte(s) in 1 object(s) allocated from:
+    #0 0xffff8f0a1f3c in operator new(unsigned long) (/usr/local/lib64/libasan.so.8+0xe1f3c)
+    #1 0x000000401a2c in makeNode() /work/b0s/charging.cpp:12
+
+Direct leak of 4000 byte(s) in 1 object(s) allocated from:
+    #0 0xffff8f0a203c in operator new[](unsigned long) (/usr/local/lib64/libasan.so.8+0xe203c)
+    #1 0x000000401b10 in readSessions(char const*) /work/b0s/charging.cpp:27
+    #2 0x000000401c88 in main /work/b0s/main.cpp:18
+
+SUMMARY: AddressSanitizer: 4032 byte(s) leaked in 2 allocation(s).
