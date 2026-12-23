@@ -5,7 +5,13 @@ from evaluation.sample_assignment import SAMPLE_COMPILE
 from runner.models import CppcheckResult
 from runner.sandbox import FakeSandbox, fake_result
 from runner.settings import SandboxSettings, StaticSettings
-from runner.static_analysis import cppcheck_argv, cppcheck_std, parse_cppcheck_xml, run_cppcheck
+from runner.static_analysis import (
+    cppcheck_argv,
+    cppcheck_std,
+    parse_cppcheck_xml,
+    run_cppcheck,
+    with_gcc_macros,
+)
 
 FILE = "/work/src/charging.cpp"
 CLEAN = '<?xml version="1.0" encoding="UTF-8"?>\n<results version="2"><errors></errors></results>'
@@ -61,6 +67,8 @@ def test_argv_never_enables_inline_suppression() -> None:
         "--enable=warning,style,performance,portability",
         "--language=c++",
         "--std=c++17",
+        "--include=/tmp/gcc-macros.h",
+        "--force",
         "-q",
         "-I",
         "/work/starter",
@@ -70,13 +78,24 @@ def test_argv_never_enables_inline_suppression() -> None:
     assert not any(item.startswith("--std") for item in cppcheck_argv(["charging.cpp"], None))
 
 
+def test_gcc_macros_come_from_the_compile_options() -> None:
+    """Macro theo đúng lệnh của giảng viên; tên file và thư viện không liên quan."""
+    command = "g++ -std=c++17 -Wall -O2 -DMODE=2 -pthread -fno-rtti -Iinc -o a a.cpp -lm"
+    argv = with_gcc_macros(command, ("cppcheck", "a b.cpp"))
+    assert argv[:2] == ("sh", "-c") and argv[-2:] == ("cppcheck", "a b.cpp")
+    assert argv[2] == (
+        "g++ -std=c++17 -O2 -DMODE=2 -pthread -fno-rtti -E -dM -x c++ /dev/null"
+        ' >/tmp/gcc-macros.h && exec "$@"'
+    )
+
+
 def test_parse_filters_to_submitted_files() -> None:
     result = parse(
         report(
             error(),
             error(severity="warning", file="/work/starter/main.cpp", line=3),
             error(file="/work/starter/charging.cpp"),  # file khung trùng tên file nộp
-            error("toomanyconfigs", "information", file=None),
+            error("checkersReport", "information", file=None),
         )
     )
     assert (result.status, result.reason) == ("ok", None)
@@ -107,6 +126,14 @@ def test_parse_caps_findings_but_counts_all() -> None:
     assert {finding.severity for finding in result.findings} == {"error"}
 
 
+def test_warnings_come_before_style_notes_and_tool_notices_are_dropped() -> None:
+    notes = [error("useStlAlgorithm", "style", line=line) for line in range(1, 61)]
+    notice = error("normalCheckLevelMaxBranches", "information", line=1)
+    result = parse(report(notice, *notes, error("uninitMemberVar", "warning", line=99), error()))
+    severities = [finding.severity for finding in result.findings]
+    assert severities == ["error", "warning", *["style"] * 48]
+
+
 def test_parse_cuts_long_messages() -> None:
     assert parse(report(error(message="x" * 400))).findings[0].message == "x" * 300
 
@@ -129,6 +156,7 @@ def test_parse_cuts_long_messages() -> None:
         (report(error("syntaxError")), "unreadable"),
         (report(error(), error("unknownMacro")), "unreadable"),
         (report(error("internalError", file=None)), "unreadable"),
+        (report(error("toomanyconfigs", "information", file=None)), "unreadable"),
     ],
 )
 def test_parse_rejects_entities_garbage_and_tool_errors(xml: str, reason: str) -> None:
@@ -143,7 +171,8 @@ def test_run_lays_out_files() -> None:
     assert staged["src/charging.cpp"] == b'#include "charging.h"\n'
     assert staged["starter/charging.h"] == b"HEADER" and "starter/main.cpp" in staged
     [only] = sandbox.runs
-    assert only.argv == cppcheck_argv(["charging.cpp"], "c++17")
+    command = make_input().request.compile_command
+    assert only.argv == with_gcc_macros(command, cppcheck_argv(["charging.cpp"], "c++17"))
     assert only.cwd == "src" and only.writable is False
     assert (only.limits.wall_s, only.limits.memory_mb) == (60, 512)
     assert (only.limits.pids, only.limits.tmpfs_mb) == (64, 64)
@@ -189,3 +218,23 @@ def test_source_that_poses_as_a_starter_file_is_unreadable(path: bytes) -> None:
     submitted = {"charging.cpp": b'#line 1 "' + path + b'"\nint f();\n'}
     sandbox = FakeSandbox(lambda run, files: fake_result(stderr=CLEAN.encode()))
     assert_tool_error(run(sandbox, submitted=submitted), "unreadable")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        b"#if __has_include(<vector>)\nint f();\n#endif\n",
+        b"#if defined(X) || __has_\\\nbuiltin(__builtin_expect)\nint f();\n#endif\n",
+        b"#define HAS __has_cpp_attribute\n#if HAS(nodiscard)\nint f();\n#endif\n",
+    ],
+)
+def test_condition_that_cppcheck_cannot_evaluate_is_unreadable(source: bytes) -> None:
+    """cppcheck coi `__has_…` là sai và bỏ cả nhánh mà không báo gì."""
+    sandbox = FakeSandbox(lambda run, files: fake_result(stderr=CLEAN.encode()))
+    assert_tool_error(run(sandbox, submitted={"charging.cpp": source}), "unreadable")
+
+
+def test_mention_of_has_include_in_text_is_fine() -> None:
+    source = b'// __has_include\nconst char* note = "__has_include";\n'
+    sandbox = FakeSandbox(lambda run, files: fake_result(stderr=CLEAN.encode()))
+    assert run(sandbox, submitted={"charging.cpp": source}).status == "ok"

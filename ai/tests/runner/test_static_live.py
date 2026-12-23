@@ -68,6 +68,33 @@ def test_line_directive_does_not_hide_an_error(
     assert result.error_count == 1 and result.findings[0].file == "charging.cpp", result
 
 
+MANY_CONFIGS = b"".join(b"#ifdef A%d\nint v%d;\n#endif\n" % (n, n) for n in range(14))
+
+
+@pytest.mark.parametrize(
+    "opening",
+    [
+        b"#if __GNUC__ >= 5",
+        b"#if __GNUC_MINOR__ >= 1",
+        b"#if __SIZEOF_INT__ >= 4",
+        b"#if __OPTIMIZE__ > 0",
+        b"#define X __cpp_constexpr\n#if X >= 1",
+        MANY_CONFIGS + b"#ifdef __GNUC__",
+    ],
+)
+def test_condition_true_for_gcc_does_not_hide_an_error(
+    live_static_sandbox: DockerSandbox, opening: bytes
+) -> None:
+    result = cppcheck(live_static_sandbox, opening + b"\n" + OUT_OF_BOUNDS + b"#endif\n")
+    assert [finding.id for finding in result.findings] == ["arrayIndexOutOfBounds"], result
+
+
+def test_guard_against_an_old_gcc_is_not_an_error(live_static_sandbox: DockerSandbox) -> None:
+    guard = b"#if __GNUC__ < 5\n#error old\n#endif\n"
+    result = cppcheck(live_static_sandbox, guard + b"int f() { return 1; }\n")
+    assert (result.status, result.findings) == ("ok", []), result
+
+
 @pytest.mark.anyio
 async def test_exfiltration_leaves_no_trace(
     live_sandbox: DockerSandbox, live_static_sandbox: DockerSandbox

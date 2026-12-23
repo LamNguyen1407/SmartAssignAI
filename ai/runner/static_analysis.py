@@ -7,6 +7,7 @@ from collections.abc import Collection, Sequence
 from pathlib import PurePosixPath
 from typing import Literal
 
+from cpp.scan import Scan
 from runner.models import CppcheckFinding, CppcheckResult
 from runner.pipeline import CheckInput
 from runner.sandbox import WORK_ROOT, Sandbox, SandboxLimits, SandboxRun
@@ -14,10 +15,20 @@ from runner.settings import SandboxSettings, StaticSettings
 
 # cppcheck không đọc được chính bài nộp, nên không có phát hiện nào khác đáng tin.
 TOOL_ERROR_IDS = frozenset(
-    {"syntaxError", "internalAstError", "internalError", "cppcheckError", "unknownMacro"}
+    {
+        "syntaxError",
+        "internalAstError",
+        "internalError",
+        "cppcheckError",
+        "unknownMacro",
+        "toomanyconfigs",  # còn tổ hợp `#ifdef` chưa kiểm
+    }
 )
 _SRC = f"{WORK_ROOT}/src"
 _STARTER = f"{WORK_ROOT}/starter"
+_GCC_MACROS = "/tmp/gcc-macros.h"
+_MACRO_OPTIONS = ("-std=", "-O", "-D", "-pthread", "-f")  # các tuỳ chọn của C7 đổi macro có sẵn
+_SEVERITY_ORDER = {"error": 0, "warning": 1}
 _STD = re.compile(r"-std=(?:c|gnu)\+\+(98|03|11|14|17|20|23)")
 _SPLICE = re.compile(rb"\\\s*?\n")
 _MAX_MESSAGE_CHARS = 300
@@ -38,11 +49,23 @@ def cppcheck_argv(submit_files: Sequence[str], std: str | None) -> tuple[str, ..
         "--enable=warning,style,performance,portability",
         "--language=c++",
         *((f"--std={std}",) if std else ()),
+        f"--include={_GCC_MACROS}",
+        "--force",  # mặc định cppcheck chỉ kiểm 12 tổ hợp `#ifdef`
         "-q",
         "-I",
         _STARTER,
         *(f"{_SRC}/{name}" for name in submit_files),
     )
+
+
+def with_gcc_macros(compile_command: str, argv: Sequence[str]) -> tuple[str, ...]:
+    """Ghi macro có sẵn của GCC ra file trước khi chạy `argv`.
+
+    Không có chúng thì cppcheck coi `#if __GNUC__ >= 5` là sai và im lặng bỏ qua cả nhánh.
+    """
+    options = [item for item in shlex.split(compile_command) if item.startswith(_MACRO_OPTIONS)]
+    dump = shlex.join(["g++", *options, "-E", "-dM", "-x", "c++", "/dev/null"])
+    return ("sh", "-c", f'{dump} >{_GCC_MACROS} && exec "$@"', "sh", *argv)
 
 
 def run_cppcheck(
@@ -51,7 +74,9 @@ def run_cppcheck(
     sources = {
         name: inp.submitted[name] for name in inp.request.submit_files if name in inp.submitted
     }
-    if not sources or any(_poses_as_starter(data) for data in sources.values()):
+    if not sources or any(
+        _poses_as_starter(data) or _asks_the_compiler(data) for data in sources.values()
+    ):
         return _tool_error("unreadable")
     files = {f"src/{name}": data for name, data in sources.items()}
     files |= {f"starter/{path}": data for path, data in inp.starter.items()}
@@ -64,7 +89,8 @@ def run_cppcheck(
         file_size_bytes=base.output_limit_bytes + 1,
         tmpfs_mb=base.run_tmpfs_mb,
     )
-    argv = cppcheck_argv(list(sources), cppcheck_std(inp.request.compile_command))
+    command = inp.request.compile_command
+    argv = with_gcc_macros(command, cppcheck_argv(list(sources), cppcheck_std(command)))
     with sandbox.workspace(files) as workspace:
         result = workspace.run(SandboxRun(argv=argv, cwd="src", limits=limits))
     if (
@@ -99,7 +125,7 @@ def parse_cppcheck_xml(
         ]
     except (ET.ParseError, KeyError, ValueError):
         return _tool_error("tool_failed")
-    findings.sort(key=lambda item: (item.severity != "error", item.file, item.line))
+    findings.sort(key=lambda item: (_SEVERITY_ORDER.get(item.severity, 2), item.file, item.line))
     return CppcheckResult(
         status="ok",
         reason=None,
@@ -111,7 +137,7 @@ def parse_cppcheck_xml(
 
 def _finding(error: ET.Element, allowed_files: Collection[str]) -> CppcheckFinding | None:
     location = error.find("location")
-    if location is None:
+    if location is None or error.attrib["severity"] == "information":  # lời báo của công cụ
         return None
     path = location.attrib["file"]
     if path.startswith(f"{_STARTER}/"):
@@ -134,6 +160,11 @@ def _finding(error: ET.Element, allowed_files: Collection[str]) -> CppcheckFindi
 def _poses_as_starter(source: bytes) -> bool:
     """`#line 1 "/work/starter/…"` sẽ làm mọi phát hiện trong bài bị coi là của file khung."""
     return f'"{_STARTER}/'.encode() in _SPLICE.sub(b"", source)
+
+
+def _asks_the_compiler(source: bytes) -> bool:
+    """cppcheck coi `__has_include(…)`, `__has_builtin(…)`… là sai và im lặng bỏ qua cả nhánh."""
+    return any(word.startswith("__has_") for word in Scan(source, lambda: None).words())
 
 
 def _tool_error(reason: Literal["tool_failed", "unreadable"]) -> CppcheckResult:

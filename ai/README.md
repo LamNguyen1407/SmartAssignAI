@@ -131,4 +131,5 @@ docker build -t smartassign-runner-static:m5 -f ai/runner/static.Dockerfile ai/r
 ```
 
 - Thiếu image này thì `runner` vẫn nhận mọi job và tự kiểm tra không bị ảnh hưởng; bài đánh giá có `static.cppcheck.reason = "image_missing"`, log `static_image_missing`, và `python -m runner health` báo ở `staticImage`.
+- cppcheck nhận macro có sẵn của GCC (theo `-std`, `-O`, `-D`, `-f…` của lệnh biên dịch chính) và kiểm mọi tổ hợp `#ifdef` (`--force`). Bài dùng `__has_include`, `__has_builtin`… ra `unreadable`, vì cppcheck im lặng bỏ qua nhánh đó. Còn sót: nhánh `#if` so sánh macro do header hệ thống định nghĩa (ví dụ `_GLIBCXX_RELEASE >= 5`), hoặc tên `__has_…` ghép bằng `##`, vẫn bị bỏ qua mà kết quả là `ok`.
 - Test với Docker thật của S4 (`tests/runner/test_static_image.py`, `tests/runner/test_static_live.py`) cần image này.
