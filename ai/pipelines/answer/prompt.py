@@ -5,6 +5,7 @@
 """
 
 import re
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 
@@ -27,6 +28,9 @@ CHANGE_LOG_TITLES = (
     "revision history",
 )
 CHANGE_LOG_CUT_VI = "(Phần cũ hơn của lịch sử thay đổi đã được lược bớt.)"
+_PAGE_NUMBER = re.compile(
+    r"\b(?:trang|page)\s+\d+(?:\s*/\s*\d+)?|^\W*\d+(?:\s*/\s*\d+)?\W*$", re.IGNORECASE
+)
 _RETRIEVAL_TAGS = ("doan_trich", "muc_luc", "lich_su_thay_doi")
 
 
@@ -105,6 +109,7 @@ def _change_log_parts(pages: Sequence[KbPage]) -> Iterator[tuple[tuple[str, ...]
     """
     roots = {p.section_path[:1] for p in pages}
     document_title = pages[0].section_path[0] if len(pages) > 1 and _single(roots) else None
+    headers = _running_headers(pages)
     log: str | None = None
     for page in pages:
         if page.page is None:
@@ -113,6 +118,7 @@ def _change_log_parts(pages: Sequence[KbPage]) -> Iterator[tuple[tuple[str, ...]
                 yield path, page
             continue
         lines: dict[str, list[str]] = {}
+        carried = log
         for line in page.text.split("\n"):
             for title in marked_headings(line):
                 if log is not None and _is_subsection(title, log):
@@ -121,7 +127,29 @@ def _change_log_parts(pages: Sequence[KbPage]) -> Iterator[tuple[tuple[str, ...]
             if log is not None:
                 lines.setdefault(log, []).append(line)
         for title, kept in lines.items():
+            # mục kết thúc ở cuối trang trước: phần trên tiêu đề đầu trang này không thuộc mục
+            if title == carried and all(_is_page_furniture(x, headers) for x in kept):
+                continue
             yield (title,), replace(page, text="\n".join(kept))
+
+
+def _header_key(line: str) -> str:
+    """Bỏ số trang để `Trang 3` và `Trang 4` là một; số khác (`bản 3`) giữ nguyên."""
+    return _PAGE_NUMBER.sub("#", line.strip())
+
+
+def _running_headers(pages: Sequence[KbPage]) -> set[str]:
+    """Dòng lặp lại trong ba dòng có chữ đầu tiên của ít nhất nửa số trang PDF."""
+    counts: Counter[str] = Counter()
+    numbered = [page for page in pages if page.page is not None]
+    for page in numbered:
+        top = [line for line in page.text.split("\n") if line.strip()][:3]
+        counts.update({_header_key(line) for line in top})
+    return {key for key, n in counts.items() if n >= 2 and n * 2 >= len(numbered)}
+
+
+def _is_page_furniture(line: str, headers: set[str]) -> bool:
+    return not line.strip() or _header_key(line) in headers
 
 
 def _single(roots: set[tuple[str, ...]]) -> bool:
@@ -138,11 +166,25 @@ def find_change_log(pages: Sequence[KbPage]) -> list[KbPage]:
     return [page for path, page in parts if path == parts[-1][0]]
 
 
+def _unit_head(page: KbPage) -> str:
+    return f"=== [{page.ref}] {_retrieval_safe(unit_label(page))} ===\n"
+
+
+def _unit_blocks(units: Sequence[KbPage]) -> str:
+    return "\n\n".join(_unit_head(p) + _retrieval_safe(p.text) for p in units)
+
+
 def _keep_end(units: Sequence[KbPage], max_chars: int) -> tuple[list[KbPage], bool]:
-    """Giữ phần cuối (bản mới nhất của log ghi từ cũ tới mới), cắt ở đầu dòng; kèm cờ đã cắt."""
+    """Giữ phần cuối (bản mới nhất của log ghi từ cũ tới mới), cắt ở đầu dòng; kèm cờ đã cắt.
+
+    `max_chars` tính cả dòng tên của từng đơn vị và dòng trống ngăn cách.
+    """
     kept: list[KbPage] = []
     left = max_chars
     for unit in reversed(units):
+        left -= len(_unit_head(unit)) + (2 if kept else 0)
+        if left <= 0:
+            return kept[::-1], True
         if len(unit.text) > left:
             tail = unit.text[len(unit.text) - left :]
             for separator in ("\n", " "):
@@ -181,12 +223,6 @@ def build_retrieval_prompt(
 ) -> RetrievalPrompt:
     """`allowed_pages`: đúng phần văn bản model được thấy; trích dẫn chỉ đối chiếu với phần đó."""
 
-    def blocks(units: Sequence[KbPage]) -> str:
-        return "\n\n".join(
-            f"=== [{p.ref}] {_retrieval_safe(unit_label(p))} ===\n{_retrieval_safe(p.text)}"
-            for p in units
-        )
-
     system = f"{SYSTEM_INSTRUCTIONS_VI}\n{RETRIEVAL_SCOPE_VI}\n{outline_block(all_pages)}"
     allowed = {p.ref: p for p in passages}
     change_log, cut = _keep_end(
@@ -194,12 +230,12 @@ def build_retrieval_prompt(
     )
     if change_log:
         note = f"{CHANGE_LOG_CUT_VI}\n" if cut else ""
-        system += f"\n<lich_su_thay_doi>\n{note}{blocks(change_log)}\n</lich_su_thay_doi>"
+        system += f"\n<lich_su_thay_doi>\n{note}{_unit_blocks(change_log)}\n</lich_su_thay_doi>"
         for page in change_log:
             allowed.setdefault(page.ref, page)
     # chữ của hội thoại đi cùng tin nhắn với đoạn trích: không được dựng khối giả
     question = _retrieval_safe(_question_text(req))
-    last = f"<doan_trich>\n{blocks(passages)}\n</doan_trich>\n\n{question}"
+    last = f"<doan_trich>\n{_unit_blocks(passages)}\n</doan_trich>\n\n{question}"
     history = [replace(m, content=_retrieval_safe(m.content)) for m in _history_messages(req)]
     return RetrievalPrompt(
         prompt=Prompt(

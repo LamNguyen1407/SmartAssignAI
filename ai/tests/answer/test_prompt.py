@@ -305,6 +305,45 @@ def test_pdf_change_log_runs_over_pages_and_stops_at_the_next_section() -> None:
     ]
 
 
+def test_page_after_the_change_log_is_not_pulled_in_by_its_running_header() -> None:
+    header = "Trường ĐH X — Kỹ thuật lập trình"
+    for top in (header, "", f"{header}\nTrang {{n}}", f"{header}\n\n{{n}}"):
+        bodies = ("# 1. Mở đầu\nchào", "# 2. Change log\nbản 1.0", "# 3. Nộp bài\nnộp tệp")
+        pages = [
+            page(f"p{n}", f"{top.format(n=n)}\n{body}", page_no=n)
+            for n, body in enumerate(bodies, start=1)
+        ]
+        assert [(p.ref, p.text) for p in find_change_log(pages)] == [
+            ("p2", "# 2. Change log\nbản 1.0")
+        ]
+        assert build_retrieval(pages[:1], pages).unit_refs == ("p1", "p2")
+
+
+def test_change_log_continues_under_a_running_header() -> None:
+    header = "Kỹ thuật lập trình"
+    pages = [
+        page("p1", f"{header}\n# 1. Change log\nbản 1", page_no=1),
+        page("p2", f"{header}\nbản 2", page_no=2),
+        page("p3", f"{header}\nbản 3\n# 2. Nộp bài", page_no=3),
+    ]
+    assert [(p.ref, p.text) for p in find_change_log(pages)] == [
+        ("p1", "# 1. Change log\nbản 1"),
+        ("p2", f"{header}\nbản 2"),
+        ("p3", f"{header}\nbản 3"),
+    ]
+
+
+def test_change_log_budget_counts_the_line_naming_each_unit() -> None:
+    path = ("Đề", "8. Change log")
+    pages = [page("s1", "mở đầu", path=("Đề", "1. Mở đầu"))]
+    pages += [page(f"s{i}", f"bản 1.{i}: sửa", path=(*path, f"1.{i}")) for i in range(2, 76)]
+    result = build_retrieval(pages[:1], pages, change_log_max_tokens=600)
+    shown = block(result.prompt.system, "lich_su_thay_doi")
+    assert len(shown.replace(CHANGE_LOG_CUT_VI, "").strip()) <= 600 * 3
+    assert "bản 1.75: sửa" in shown and "bản 1.2: sửa" not in shown
+    assert CHANGE_LOG_CUT_VI in shown and len(result.unit_refs) > 20
+
+
 def test_long_change_log_keeps_its_newest_entries_and_marks_the_cut() -> None:
     path = ("Đề", "8. Change log")
     pages = [
@@ -313,7 +352,7 @@ def test_long_change_log_keeps_its_newest_entries_and_marks_the_cut() -> None:
         page("s3", "bản 1.1: từ 90.000\nbản 1.2: thành 91.000", path=(*path, "1.1")),
         page("s4", "bản 1.3: mới nhất", path=(*path, "1.3")),
     ]
-    result = build_retrieval(pages[:1], pages, change_log_max_tokens=15)
+    result = build_retrieval(pages[:1], pages, change_log_max_tokens=43)
     shown = block(result.prompt.system, "lich_su_thay_doi")
     assert CHANGE_LOG_CUT_VI in shown
     assert [p.ref for p in result.allowed_pages] == ["s1", "s3", "s4"]
