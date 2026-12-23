@@ -13,7 +13,7 @@ function axiosError(status: number, data: unknown): AxiosError {
   });
 }
 
-// K8 (13 codes), K6 error codes (4), K11 (1), K13 (2), K9 extra codes (2), plus the client-side one.
+// K8 (13 codes), K6 error codes (4), K11 (1), K13 (2), K9 extra codes (2), K23 (10), plus the client-side one.
 const ALL_CODES = [
   "assignment_exists",
   "spec_not_confirmed",
@@ -38,6 +38,17 @@ const ALL_CODES = [
   "network_error",
   "daily_quota_exceeded",
   "ip_rate_limited",
+  // K23 (M3)
+  "message_not_found",
+  "message_not_rateable",
+  "message_not_escalatable",
+  "notification_not_found",
+  "escalation_not_found",
+  "escalation_not_open",
+  "faq_not_found",
+  "faq_retired",
+  "invalid_applies_from_version",
+  "personal_data_found",
 ];
 
 const IP_LIMIT_MESSAGE =
@@ -47,6 +58,12 @@ describe("getErrorMessage", () => {
   it("maps an AxiosError code to its Vietnamese sentence", () => {
     const msg = getErrorMessage(axiosError(409, { statusCode: 409, code: "spec_not_ready", message: "RAW" }));
     expect(msg).toBe(API_ERROR_MESSAGES.spec_not_ready);
+  });
+
+  it("says that an escalation was already handled (K23)", () => {
+    expect(
+      getErrorMessage(axiosError(409, { statusCode: 409, code: "escalation_not_open", message: "RAW" })),
+    ).toBe("Câu hỏi này đã được xử lý");
   });
 
   it("falls back to the HTTP status without a code", () => {

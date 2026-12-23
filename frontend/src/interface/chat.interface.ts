@@ -1,3 +1,5 @@
+import type { MessageFeedback } from "./lecturerLoop.interface";
+
 export enum MessageType {
   USER = "user",
   ASSISTANT = "assistant",
@@ -74,4 +76,5 @@ export interface ChatMessageDto {
   createdAt: string;
   status?: AnswerStatus;
   citations?: Citation[];
+  feedback?: MessageFeedback;
 }

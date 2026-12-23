@@ -53,6 +53,18 @@ export const API_ERROR_MESSAGES: Record<string, string> = {
   daily_quota_exceeded: DAILY_QUOTA_FALLBACK,
   ip_rate_limited: IP_LIMIT_MESSAGE,
   network_error: "Không kết nối được tới máy chủ; hãy kiểm tra mạng rồi thử lại.",
+  // K23 (M3)
+  message_not_found: "Không tìm thấy tin nhắn",
+  message_not_rateable: "Câu trả lời này không hỗ trợ thao tác đó",
+  message_not_escalatable: "Câu trả lời này không hỗ trợ thao tác đó",
+  notification_not_found: "Không tìm thấy thông báo",
+  escalation_not_found: "Không tìm thấy câu hỏi được chuyển",
+  escalation_not_open: "Câu hỏi này đã được xử lý",
+  faq_not_found: "Không tìm thấy mục FAQ",
+  faq_retired: "Mục FAQ này đã được rút",
+  invalid_applies_from_version: "Phiên bản áp dụng không hợp lệ",
+  personal_data_found:
+    "Nội dung có vẻ chứa thông tin cá nhân; hãy kiểm tra lại trước khi lưu",
 };
 
 const STATUS_MESSAGES: Record<number, string> = {
