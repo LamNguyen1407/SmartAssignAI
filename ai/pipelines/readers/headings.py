@@ -5,6 +5,7 @@ from collections.abc import Sequence
 
 _CANDIDATE = re.compile(r"^\s{0,3}(\d{1,2}(?:\.\d{1,2}){0,3})\.?\s+(\S.{1,118})$")
 _SECTION_NO = re.compile(r"^\s*(\d{1,2}(?:\.\d{1,2}){0,3})\.?\s")
+_MARKED_HEADING = re.compile(r"^#+ (\d.*)$", re.MULTILINE)
 _BAD_ENDINGS = (".", ",", ";")
 
 
@@ -64,3 +65,8 @@ def section_no(section_path: Sequence[str]) -> str | None:
         if match:
             return match.group(1)
     return None
+
+
+def marked_headings(page_text: str) -> list[str]:
+    """Các tiêu đề `read_pdf` đã đánh dấu trong văn bản một trang, theo thứ tự đọc."""
+    return _MARKED_HEADING.findall(page_text)

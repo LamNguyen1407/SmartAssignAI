@@ -1,0 +1,7 @@
+{
+  "statusCode": 429,
+  "code": "daily_quota_exceeded",
+  "message": "Bạn đã dùng hết 30 câu hỏi của hôm nay. Lượt hỏi được làm mới lúc 00:00 giờ Việt Nam.",
+  "limit": 30,
+  "resetAt": "2026-12-11T17:00:00.000Z"
+}

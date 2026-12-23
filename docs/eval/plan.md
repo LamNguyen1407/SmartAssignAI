@@ -76,7 +76,7 @@ Trước khi chạy A0 cần xoá semantic cache của bản cũ hoặc dùng m�
 | Nhóm | Chỉ số | Cách tính |
 |---|---|---|
 | Đúng | Độ đúng | LLM chấm câu trả lời so với `referenceAnswer`, thang 0 / 0,5 / 1 |
-| | Bám nguồn | Ragas faithfulness trên ngữ cảnh đã dùng (chunk với A1; các trang được trích với A2; A0 không áp dụng vì API cũ không trả ngữ cảnh) |
+| | Bám nguồn | Ragas faithfulness: mỗi câu trả lời `answered` được chấm trên đúng ngữ cảnh đã có trong prompt của nó (A1: các đơn vị được truy xuất; A2: cả đề; A0 không áp dụng vì API cũ không trả ngữ cảnh). Câu `low_confidence` không được chấm mà đếm ở hàng riêng |
 | Trích dẫn | Tỉ lệ có trích dẫn hợp lệ | Số câu có `expectedStatus = answered` mà câu trả lời có ít nhất một trích dẫn qua được kiểm chứng tất định |
 | | Trích dẫn đúng chỗ | Trang được trích nằm trong `sourcePages` (đề không có trang: mục được trích nằm trong `sourceSections`) |
 | Từ chối đúng | "Đề không quy định" | Precision và recall của `status = not_in_spec` |

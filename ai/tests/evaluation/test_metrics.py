@@ -19,6 +19,7 @@ from evaluation.metrics import (
     precision_recall_by_label,
     section_number,
     status_stats,
+    wilson_ci,
 )
 
 SPEC = Path(__file__).parents[2] / "evaluation" / "fixtures" / "sample-spec" / "spec.md"
@@ -245,3 +246,12 @@ def test_precision_recall_by_label():
     ]
     with pytest.raises(ValueError):
         precision_recall_by_label(expected, predicted[:2], ["a"])
+
+
+def test_wilson_ci_stays_wide_at_the_ends() -> None:
+    # 2 câu đều đúng không có nghĩa là tỉ lệ chắc chắn bằng 1
+    assert wilson_ci(1.0, 2) == pytest.approx((0.342, 1.0), abs=1e-3)
+    assert wilson_ci(0.0, 15) == pytest.approx((0.0, 0.204), abs=1e-3)
+    assert wilson_ci(0.5, 10) == pytest.approx((0.237, 0.763), abs=1e-3)
+    with pytest.raises(ValueError):
+        wilson_ci(0.0, 0)

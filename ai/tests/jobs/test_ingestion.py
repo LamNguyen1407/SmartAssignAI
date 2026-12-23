@@ -193,6 +193,25 @@ async def test_ingests_sample_spec_in_every_format(db, fmt: str) -> None:
         assert "normalizePlate" in job.result["suggestions"]["protectedIdentifiers"]
 
 
+class RecordingEmbedder(FakeEmbedder):
+    def __init__(self) -> None:
+        super().__init__()
+        self.inputs: list[str] = []
+
+    async def embed(self, texts):
+        self.inputs.extend(texts)
+        return await super().embed(texts)
+
+
+async def test_ingestion_embeds_titled_chunks(db) -> None:
+    h = Harness(db)
+    embedder = RecordingEmbedder()
+    job = await h.run(embedder=embedder)
+    assert job.status == "succeeded" and job.result is not None
+    assert len(embedder.inputs) == job.result["chunkCount"]
+    assert all(t.startswith("title: ") and " | text: " in t for t in embedder.inputs)
+
+
 class FailOnCall(FakeEmbedder):
     def __init__(self, fail_on: int) -> None:
         super().__init__()

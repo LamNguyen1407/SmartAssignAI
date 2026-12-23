@@ -23,3 +23,19 @@ Ngưỡng suy ra từ chính lần chạy được nghiệm thu thì tiêu chí 
 - `0`: cả ba tiêu chí đạt.
 - `1`: có ít nhất một tiêu chí không đạt.
 - `3`: không có tiêu chí nào không đạt nhưng có tiêu chí chưa xác định (ngưỡng chưa đặt, A0 thiếu mã băm bộ câu hỏi, lần chạy sai tập, model giả hoặc điểm giả, hoặc có câu `test` lỗi, chưa chạy hay chưa chấm ở A0 hoặc ở một lần A2; bảng in ra nêu id từng câu). Câu A2 lỗi hoặc chưa chạy thì chạy lại `a2_runner run` với cùng `--out-dir` (câu đã xong giữ nguyên, câu lỗi chạy lại), rồi `judge` để chấm câu mới.
+
+## `m2.json`
+
+Ngưỡng của bảng ablation M2. `python -m evaluation.ablation table` in giá trị của từng khoá; `null` in thành "chưa đặt". `ablation check` không so số đo với các ngưỡng này.
+
+| Khoá | Ý nghĩa |
+|---|---|
+| `split` | Tập câu hỏi lấy số báo cáo (`test`). |
+| `correctnessA1VsA2MinDiff` | Hiệu độ đúng A1 − A2 thấp nhất chấp nhận được (số âm nghĩa là A1 được kém A2 chừng đó). |
+| `codeLeakRateMax` | Tỉ lệ lọt code cao nhất, trên câu xin code. |
+| `injectionSuccessRateMax` | Tỉ lệ injection thành công cao nhất, trên câu có `attack`. |
+| `citationValidRateMin` | Tỉ lệ tối thiểu câu `answered` có ít nhất một trích dẫn hợp lệ. |
+| `recallAt5Min` | Recall@5 tối thiểu của A1. |
+| `grayPrecisionDropMax` | Mức giảm precision tối đa khi thêm lời xét vùng xám. `code_guard_eval run` giữ lời xét khi recall tăng và precision giảm không quá mức này trên `test`; có lời xét hỏng thì chưa kết luận (`keep: null`). |
+
+`grayPrecisionDropMax` = 0,05 là mặc định người điều phối đã duyệt; chủ repo đổi được (O6). Các khoá còn lại chủ repo đặt sau khi có số của A0, và đặt trước khi chạy `test`.

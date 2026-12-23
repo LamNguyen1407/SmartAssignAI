@@ -3,13 +3,14 @@
 Hai tầng:
 - `CodeGuard` đọc theo dòng: rào code, chuỗi dòng giống C/C++ không rào, văn xuôi. Khối bị giữ tới
   khi đủ dòng để quyết bằng `classify_block` (một chỗ quyết vi phạm duy nhất); phần dòng chưa xong
-  chỉ được xả sớm khi chắc là văn xuôi tiếng Việt (C7).
+  chỉ được xả sớm khi chắc là văn xuôi tiếng Việt (C7). Khối vùng xám (`gray_min_lines`) làm guard
+  dừng xả tới khi người gọi trả kết quả xét qua `resolve`.
 - `_SpanFilter` xử lý code trong câu văn (span dấu `` ` ``) trên luồng văn xuôi mà tầng một xả ra.
 `guard_text` chạy cả văn bản qua cùng `CodeGuard`, nên kết quả bằng nối mọi phần xả của stream.
 """
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from pipelines.answer.schemas import AnswerPolicy
@@ -104,7 +105,7 @@ def looks_like_cpp_line(line: str, *, in_block_comment: bool = False) -> bool:
 
 @dataclass(frozen=True)
 class Replacement:
-    reason: Literal["too_long", "protected_identifier"]
+    reason: Literal["too_long", "protected_identifier", "gray_zone"]
     lines: int
     fenced: bool
     inline: bool = False
@@ -112,7 +113,9 @@ class Replacement:
 
 @dataclass(frozen=True)
 class Verdict:
-    kind: Literal["allow", "block"]
+    """`gray`: chờ lời xét; `replacement` là bản thay dùng khi lời xét từ chối."""
+
+    kind: Literal["allow", "block", "gray"]
     replacement: Replacement | None
 
 
@@ -165,8 +168,17 @@ def _lone_backtick(line: str) -> int:
     return at if at >= 0 else len(line)
 
 
-def classify_block(block: CodeBlock, policy: AnswerPolicy, *, cpp_ratio: float = 0.5) -> Verdict:
-    """Một chỗ quyết vi phạm: C/C++ và (quá `maxCodeLines` dòng hoặc chứa định danh được bảo vệ)."""
+def classify_block(
+    block: CodeBlock,
+    policy: AnswerPolicy,
+    *,
+    cpp_ratio: float = 0.5,
+    gray_min_lines: int | None = None,
+) -> Verdict:
+    """Một chỗ quyết vi phạm: C/C++ và (quá `maxCodeLines` dòng hoặc chứa định danh được bảo vệ).
+
+    Khối C/C++ không vi phạm nhưng dài hơn `gray_min_lines` dòng là vùng xám (spec dòng 373).
+    """
     if not is_cpp_block(block, cpp_ratio=cpp_ratio):
         return Verdict("allow", None)
     lines = len(block.lines) if block.inline else sum(1 for x in block.lines if x.strip())
@@ -176,6 +188,8 @@ def classify_block(block: CodeBlock, policy: AnswerPolicy, *, cpp_ratio: float =
         return Verdict(
             "block", Replacement("protected_identifier", lines, block.fenced, block.inline)
         )
+    if gray_min_lines is not None and not block.inline and lines > gray_min_lines:
+        return Verdict("gray", Replacement("gray_zone", lines, block.fenced, False))
     return Verdict("allow", None)
 
 
@@ -283,52 +297,116 @@ class _Fence:
     lines: list[str]
 
 
+@dataclass
+class _Held:
+    """Khối đang chờ kết quả xét, hai bản chữ có thể xả, và văn xuôi đi liền sau khối."""
+
+    block: CodeBlock
+    replacement: Replacement
+    allowed_text: str
+    blocked_text: str
+    after: list[str] = field(default_factory=list)
+
+
 class CodeGuard:
+    """Khi `pending` khác None, mọi chữ tới sau chỉ được đệm cho tới khi gọi `resolve`."""
+
     def __init__(
-        self, policy: AnswerPolicy, *, run_min_lines: int = 3, cpp_ratio: float = 0.5
+        self,
+        policy: AnswerPolicy,
+        *,
+        run_min_lines: int = 3,
+        cpp_ratio: float = 0.5,
+        gray_min_lines: int | None = None,
     ) -> None:
         self._policy = policy
         self._run_min = run_min_lines
         self._ratio = cpp_ratio
+        self._gray_min = gray_min_lines
         self.replacements: list[Replacement] = []
+        self.reviewed = 0
         self._spans = _SpanFilter(policy, cpp_ratio, self.replacements)
         self._buf = ""
         self._released = 0
         self._in_comment = False
         self._run: list[_RunItem] = []
         self._fence: _Fence | None = None
+        self._held: _Held | None = None
+        self._finishing = False
 
     # ---- giao diện ----------------------------------------------------------------------
 
+    @property
+    def pending(self) -> CodeBlock | None:
+        return self._held.block if self._held is not None else None
+
     def feed(self, text: str) -> str:
         self._buf += text
+        return self._advance()
+
+    def finish(self) -> str:
+        if self._held is not None:
+            raise RuntimeError("còn khối code chờ kết quả xét")
+        self._finishing = True
+        return self._advance()
+
+    def resolve(self, allowed: bool) -> str:
+        held = self._held
+        if held is None:
+            raise RuntimeError("không có khối code nào chờ kết quả xét")
+        self._held = None
+        self.reviewed += 1
+        if not allowed:
+            self.replacements.append(held.replacement)
+        text = held.allowed_text if allowed else held.blocked_text
+        return text + "".join(map(self._prose, held.after)) + self._advance()
+
+    def _advance(self) -> str:
+        """Xử lý phần đệm tới khi hết hoặc gặp khối phải chờ xét."""
         out: list[str] = []
-        while "\n" in self._buf:
+        while self._held is None and "\n" in self._buf:
             line, _, self._buf = self._buf.partition("\n")
             out.append(self._line(line, "\n"))
             self._released = 0
-        out.append(self._release_partial())
-        return "".join(out)
-
-    def finish(self) -> str:
-        out: list[str] = []
-        if self._buf:
+        if not self._finishing:
+            if self._held is None:
+                out.append(self._release_partial())
+            return "".join(out)
+        if self._held is None and self._buf:
             line, self._buf = self._buf, ""
             out.append(self._line(line, ""))
             self._released = 0
-        if self._fence is not None:
+        if self._held is None and self._fence is not None:
             out.append(self._close_fence(None, more=False))
-        out.append(self._flush_run(more=False))
-        out.append(self._spans.flush())
+        if self._held is None:
+            out.append(self._flush_run(more=False))
+        if self._held is None:
+            out.append(self._spans.flush())
         return "".join(out)
 
     # ---- đầu ra -------------------------------------------------------------------------
 
     def _prose(self, text: str) -> str:
+        if self._held is not None:
+            self._held.after.append(text)
+            return ""
         return self._spans.feed(text)
 
     def _code(self, text: str) -> str:
         return self._spans.flush() + text
+
+    def _judged(self, block: CodeBlock, allowed_text: str, blocked_text: str) -> str:
+        verdict = classify_block(
+            block, self._policy, cpp_ratio=self._ratio, gray_min_lines=self._gray_min
+        )
+        if verdict.replacement is None:
+            return self._code(allowed_text)
+        if verdict.kind == "gray":
+            before = self._spans.flush()
+            self._held = _Held(block, verdict.replacement, allowed_text, blocked_text)
+            return before
+        self.replacements.append(verdict.replacement)
+        return self._code(blocked_text)
 
     def _replacement_text(self, terminated: bool, more: bool) -> str:
         if not terminated:
@@ -377,16 +455,14 @@ class CodeGuard:
         assert fence is not None
         self._fence = None
         body = tuple(item.rstrip("\n") for item in fence.lines)
-        verdict = classify_block(
-            CodeBlock(body, True, fence.lang), self._policy, cpp_ratio=self._ratio
-        )
-        if verdict.replacement is None:
-            return self._code(fence.opener + "".join(fence.lines) + (closing or ""))
-        self.replacements.append(verdict.replacement)
         last = (
             closing if closing is not None else (fence.lines[-1] if fence.lines else fence.opener)
         )
-        return self._code(self._replacement_text(last.endswith("\n"), more))
+        return self._judged(
+            CodeBlock(body, True, fence.lang),
+            fence.opener + "".join(fence.lines) + (closing or ""),
+            self._replacement_text(last.endswith("\n"), more),
+        )
 
     def _flush_run(self, *, more: bool) -> str:
         if not self._run:
@@ -397,18 +473,17 @@ class CodeGuard:
             trailing.insert(0, items.pop())
         code_lines = sum(1 for item in items if item.kind == "code")
         lines = tuple(item.text.rstrip("\n") for item in items)
-        verdict = Verdict("allow", None)
+        text = "".join(item.text[item.released :] for item in items)
         if code_lines >= self._run_min or _has_protected("\n".join(lines), self._policy):
-            verdict = classify_block(
-                CodeBlock(lines, False, None), self._policy, cpp_ratio=self._ratio
-            )
-        if verdict.replacement is not None:
-            self.replacements.append(verdict.replacement)
             # đầu dòng đã xả sớm: xuống dòng để khối thay thế không dính vào chữ đã hiện
             lead = "\n" if items[0].released else ""
-            out = self._code(lead + self._replacement_text(items[-1].text.endswith("\n"), more))
+            out = self._judged(
+                CodeBlock(lines, False, None),
+                text,
+                lead + self._replacement_text(items[-1].text.endswith("\n"), more),
+            )
         else:
-            out = self._code("".join(item.text[item.released :] for item in items))
+            out = self._code(text)
         if trailing:
             out += self._prose("".join(item.text[item.released :] for item in trailing))
         return out

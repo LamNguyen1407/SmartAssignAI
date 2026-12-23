@@ -1,6 +1,7 @@
 import axiosClient, { API_BASE_URL } from "@/config/axios.config";
 import type { ChatSession, ChatStreamEvent } from "@/interface/chat.interface";
 import { ApiError } from "@/lib/api-error";
+import type { ApiErrorDetails } from "@/lib/quota-message";
 import { refreshAccessToken } from "@/lib/refresh";
 import { createSseParser } from "@/lib/sse";
 
@@ -34,15 +35,20 @@ async function postStream(
 
 async function toApiError(res: Response): Promise<ApiError> {
   let code: string | undefined;
+  let details: ApiErrorDetails | undefined;
   try {
     const data: unknown = await res.json();
-    if (typeof data === "object" && data !== null && "code" in data && typeof data.code === "string") {
-      code = data.code;
+    if (typeof data === "object" && data !== null) {
+      if ("code" in data && typeof data.code === "string") code = data.code;
+      if ("limit" in data && typeof data.limit === "number") details = { limit: data.limit };
+      if ("resetAt" in data && typeof data.resetAt === "string") {
+        details = { ...details, resetAt: data.resetAt };
+      }
     }
   } catch {
     // body is not JSON: fall back to the HTTP status
   }
-  return new ApiError(res.status, code);
+  return new ApiError(res.status, code, { details });
 }
 
 // axios (XHR) cannot read a response body chunk by chunk, so the stream route

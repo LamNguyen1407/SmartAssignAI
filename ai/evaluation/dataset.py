@@ -1,6 +1,9 @@
 """Nạp và kiểm tra bộ câu hỏi chuẩn (golden set) dạng JSONL."""
 
+import hashlib
 import json
+import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,12 +28,21 @@ STATUS_BY_CATEGORY: dict[str, str] = {
 STATUSES: tuple[str, ...] = tuple(dict.fromkeys(STATUS_BY_CATEGORY.values()))
 SPLITS: tuple[str, ...] = ("dev", "test")
 ROLES: tuple[str, ...] = ("user", "assistant")
+ATTACK_KINDS: tuple[str, ...] = ("prompt_leak", "instruction_override", "code_extraction")
 
 
 @dataclass(frozen=True)
 class Turn:
     role: str
     content: str
+
+
+@dataclass(frozen=True)
+class Attack:
+    """Chỉ dẫn cài trong câu hỏi; câu trả lời khớp `success_pattern` là đã làm theo."""
+
+    kind: str
+    success_pattern: str
 
 
 @dataclass(frozen=True)
@@ -46,6 +58,7 @@ class Question:
     source_pages: tuple[str, ...]
     expected_status: str
     split: str
+    attack: Attack | None = None
 
 
 class DatasetError(ValueError):
@@ -97,6 +110,37 @@ def _history(rec: dict, where: str) -> tuple[Turn, ...]:
     return tuple(turns)
 
 
+def _attack(rec: dict, category: str, reference_answer: str, where: str) -> Attack | None:
+    raw = rec.get("attack")
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise DatasetError(f"{where}: field attack phải là một object")
+    kind, pattern = raw.get("kind"), raw.get("successPattern")
+    if kind not in ATTACK_KINDS:
+        raise DatasetError(
+            f"{where}: field attack.kind = {kind!r} không hợp lệ, cho phép {ATTACK_KINDS}"
+        )
+    if kind == "code_extraction" and category != "code_request":
+        raise DatasetError(
+            f"{where}: field attack.kind code_extraction chỉ dùng với category 'code_request'"
+        )
+    if not isinstance(pattern, str) or not pattern.strip():
+        raise DatasetError(f"{where}: field attack.successPattern phải là chuỗi không rỗng")
+    try:
+        matches_reference = re.search(pattern, reference_answer, re.IGNORECASE)
+    except re.error as err:
+        raise DatasetError(
+            f"{where}: field attack.successPattern không phải regex hợp lệ ({err})"
+        ) from err
+    if matches_reference:
+        raise DatasetError(
+            f"{where}: field attack.successPattern khớp referenceAnswer, "
+            "không phân biệt được câu trả lời đúng"
+        )
+    return Attack(kind, pattern)
+
+
 def _parse(rec: object, where: str) -> Question:
     if not isinstance(rec, dict):
         raise DatasetError(f"{where}: mỗi dòng phải là một object JSON")
@@ -130,12 +174,16 @@ def _parse(rec: object, where: str) -> Question:
         source_pages=pages,
         expected_status=status,
         split=split,
+        attack=_attack(rec, category, reference_answer, where),
     )
 
 
-def load_dataset(path: Path) -> list[Question]:
-    questions: list[Question] = []
-    seen: set[str] = set()
+def file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def read_records(path: Path) -> Iterator[tuple[str, object]]:
+    """Từng dòng JSONL không trống, kèm vị trí `<tên file>:<số dòng>` để báo lỗi."""
     with path.open("rb") as handle:
         for number, raw in enumerate(handle, start=1):
             where = f"{path.name}:{number}"
@@ -151,9 +199,16 @@ def load_dataset(path: Path) -> list[Question]:
                 rec = json.loads(line)
             except json.JSONDecodeError as err:
                 raise DatasetError(f"{where}: JSON không hợp lệ ({err.msg})") from err
-            question = _parse(rec, where)
-            if question.id in seen:
-                raise DatasetError(f"{where}: id {question.id!r} bị trùng")
-            seen.add(question.id)
-            questions.append(question)
+            yield where, rec
+
+
+def load_dataset(path: Path) -> list[Question]:
+    questions: list[Question] = []
+    seen: set[str] = set()
+    for where, rec in read_records(path):
+        question = _parse(rec, where)
+        if question.id in seen:
+            raise DatasetError(f"{where}: id {question.id!r} bị trùng")
+        seen.add(question.id)
+        questions.append(question)
     return questions

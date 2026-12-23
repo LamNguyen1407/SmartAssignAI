@@ -42,7 +42,14 @@ async def test_chain_runs_with_fake_models_and_never_passes(
         pages = sample_pages()
         await built.kb.insert_pages(pages)
         assert await built.kb.activate(sample_doc(pages), expected_run_id=None)
-        answer_deps = AnswerDeps(kb=built.kb, llm=built.llm, tracer=built.tracer, settings=settings)
+        answer_deps = AnswerDeps(
+            kb=built.kb,
+            llm=built.llm,
+            tracer=built.tracer,
+            settings=settings,
+            embedder=built.embedder,
+            chunk_search=built.chunk_search,
+        )
         deps = replace(built, answer_graph=build_answer_graph(answer_deps))
         questions = [q for q in load_dataset(DATASET) if q.split == "dev"]
         assert len(questions) == 13

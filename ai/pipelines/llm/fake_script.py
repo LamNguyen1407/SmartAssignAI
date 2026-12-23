@@ -1,14 +1,19 @@
 """Kịch bản mặc định của model giả (`LLM_PROVIDER=fake`, C13): tất định, chọn theo tên route.
 
-- route `aux`: một câu tóm tắt cố định (không bao giờ có `[[NGUON]]`).
-- route `answer`: trích câu đầu của đơn vị có nhiều từ chung với câu hỏi nhất, kèm khối cuối hợp lệ.
+- route `aux`: prompt viết lại câu hỏi thì trả nguyên câu hỏi mới; prompt xét code thì chặn khối có
+  định danh được bảo vệ hoặc định danh của đề; còn lại là một câu tóm tắt cố định (không bao giờ có
+  `[[NGUON]]`).
+- route `answer`: trích câu đầu của đơn vị (trong đề, hoặc trong đoạn trích và change log ở chế độ
+  `retrieval`) có nhiều từ chung với câu hỏi nhất, kèm khối cuối hợp lệ.
 Model giả trả về `fake-answer` / `fake-aux` (tiền tố `fake` để M1d nhận ra lần chạy bằng model giả).
 """
 
+import json
 import re
 from collections.abc import Callable
 
 from pipelines.answer.prompt import TITLE_HINT_LINE
+from pipelines.answer.rewrite import QUESTION_LABEL
 from pipelines.answer.schemas import FINAL_BLOCK_MARKER
 from pipelines.llm.fake import FakeReply
 from pipelines.llm.types import Prompt
@@ -20,10 +25,13 @@ _WORD = re.compile(r"\w{3,}")
 MAX_TITLE_CHARS = 60
 
 
-def _units(system: str) -> list[tuple[str, str]]:
-    start = system.find("<de_bai")
-    end = system.rfind("</de_bai>")
-    body = system[start:end] if start >= 0 and end > start else ""
+def _block(text: str, tag: str) -> str:
+    start = text.find(f"<{tag}")
+    end = text.rfind(f"</{tag}>")
+    return text[start:end] if start >= 0 and end > start else ""
+
+
+def _units(body: str) -> list[tuple[str, str]]:
     matches = list(_UNIT.finditer(body))
     return [
         (m.group(1), body[m.end() : matches[i + 1].start() if i + 1 < len(matches) else len(body)])
@@ -41,8 +49,10 @@ def _first_line(text: str) -> str:
 
 def _answer(prompt: Prompt, delay_s: float) -> FakeReply:
     last = prompt.messages[-1].content
-    with_title = TITLE_HINT_LINE in last
-    question = last.replace(TITLE_HINT_LINE, "").strip()
+    passages = _block(last, "doan_trich")
+    asked = last.rpartition("</doan_trich>")[2]
+    with_title = TITLE_HINT_LINE in asked
+    question = asked.replace(TITLE_HINT_LINE, "").strip()
     lowered = question.lower()
     sources = ""
     if any(phrase in lowered for phrase in CODE_REQUESTS):
@@ -52,7 +62,12 @@ def _answer(prompt: Prompt, delay_s: float) -> FakeReply:
         words = set(_WORD.findall(lowered))
         scored = [
             (len(words & set(_WORD.findall(text.lower()))), ref, text)
-            for ref, text in _units(prompt.system)
+            for body in (
+                _block(prompt.system, "de_bai"),
+                passages,
+                _block(prompt.system, "lich_su_thay_doi"),
+            )
+            for ref, text in _units(body)
         ]
         best = max(scored, default=(0, "", ""), key=lambda item: item[0])
         quote = _first_line(best[2]) if best[0] > 0 else ""
@@ -71,8 +86,24 @@ def _answer(prompt: Prompt, delay_s: float) -> FakeReply:
     return FakeReply(chunks=chunks, delay_s=delay_s, model="fake-answer")
 
 
+def _review(prompt: Prompt) -> str:
+    content = prompt.messages[-1].content
+
+    def names(tag: str) -> set[str]:
+        return set(re.findall(r"\w+", _block(content, tag).partition("\n")[2]))
+
+    of_the_assignment = names("dinh_danh_bao_ve") | names("dinh_danh_cua_de")
+    verdict = "block" if names("khoi_code") & of_the_assignment else "allow"
+    return json.dumps({"verdict": verdict, "reason": "fake"})
+
+
 def make_fake_script(delay_s: float = 0.0) -> Callable[[str, Prompt], FakeReply]:
     def script(model: str, prompt: Prompt) -> FakeReply:
+        if model == "aux" and prompt.system.startswith("# rewrite_query/"):
+            question = prompt.messages[-1].content.rpartition(f"</hoi_thoai>\n{QUESTION_LABEL}")[2]
+            return FakeReply(chunks=[question], model="fake-aux")
+        if model == "aux" and prompt.system.startswith("# review_code/"):
+            return FakeReply(chunks=[_review(prompt)], model="fake-aux")
         if model == "aux":
             return FakeReply(
                 chunks=["Sinh viên đã hỏi về đề; trợ lý trả lời theo đề."], model="fake-aux"

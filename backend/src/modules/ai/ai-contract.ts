@@ -96,6 +96,7 @@ export interface AnswerUsage {
 export interface AnswerChecks {
   citationsDropped: number;
   codeBlocksReplaced: number;
+  codeBlocksReviewed?: number; // ai-api trước M2 không gửi
 }
 
 export type AnswerStatusValue =
@@ -105,6 +106,13 @@ export type AnswerStatusValue =
   | 'declined_code'
   | 'out_of_scope'
   | 'low_confidence';
+
+// `ref` đã dùng ở chế độ `retrieval` (K11); chỉ phục vụ đánh giá, không lưu.
+export interface RetrievalPayload {
+  chunkRefs: string[];
+  unitRefs: string[];
+  identifierRefs: string[];
+}
 
 // Field lạ của mốc sau đi theo `final` nguyên vẹn (luật "chỉ thêm", K1).
 export interface FinalPayload {
@@ -116,6 +124,7 @@ export interface FinalPayload {
   traceId: string | null;
   suggestedTitle: string | null;
   checks: AnswerChecks;
+  retrieval?: RetrievalPayload | null;
   [extra: string]: unknown;
 }
 

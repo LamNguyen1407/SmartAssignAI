@@ -1,5 +1,6 @@
 import { AxiosError, AxiosHeaders } from "axios";
 import { describe, expect, it } from "vitest";
+import { readJsonFixture } from "@/test/fixtures";
 import { API_ERROR_MESSAGES, ApiError, getErrorMessage } from "./api-error";
 
 function axiosError(status: number, data: unknown): AxiosError {
@@ -12,7 +13,7 @@ function axiosError(status: number, data: unknown): AxiosError {
   });
 }
 
-// K8 (13 codes), K6 error codes (4), K9 extra codes (2), plus the client-side one.
+// K8 (13 codes), K6 error codes (4), K11 (1), K13 (2), K9 extra codes (2), plus the client-side one.
 const ALL_CODES = [
   "assignment_exists",
   "spec_not_confirmed",
@@ -31,10 +32,16 @@ const ALL_CODES = [
   "provider_unavailable",
   "deadline_exceeded",
   "internal_error",
+  "retrieval_unavailable",
   "upstream_timeout",
   "upstream_incomplete",
   "network_error",
+  "daily_quota_exceeded",
+  "ip_rate_limited",
 ];
+
+const IP_LIMIT_MESSAGE =
+  "Có quá nhiều câu hỏi được gửi từ mạng của bạn trong một phút. Vui lòng đợi khoảng một phút rồi thử lại.";
 
 describe("getErrorMessage", () => {
   it("maps an AxiosError code to its Vietnamese sentence", () => {
@@ -68,6 +75,39 @@ describe("getErrorMessage", () => {
     expect(API_ERROR_MESSAGES.spec_not_retryable).toBe(
       "Lỗi này do chính tệp đề; hãy sửa tệp rồi tải phiên bản mới.",
     );
+  });
+
+  it("explains that retrieval is unavailable", () => {
+    expect(getErrorMessage(new ApiError(0, "retrieval_unavailable"))).toBe(
+      "Chưa tìm được đoạn đề liên quan lúc này; vui lòng thử lại sau ít phút.",
+    );
+  });
+
+  it("explains a used-up daily quota without the server message", () => {
+    const body = readJsonFixture<{ code: string; message: string; limit: number; resetAt: string }>(
+      "quota-exceeded.json",
+    );
+    const msg = getErrorMessage(
+      new ApiError(429, body.code, { details: { limit: body.limit, resetAt: body.resetAt } }),
+    );
+    expect(msg).toBe(
+      "Bạn đã dùng hết 30 câu hỏi của hôm nay. Bạn có thể hỏi tiếp từ 00:00 ngày 12/12 (giờ Việt Nam).",
+    );
+    expect(msg).not.toContain(body.message);
+  });
+
+  it("falls back when the quota reset time is invalid", () => {
+    expect(
+      getErrorMessage(new ApiError(429, "daily_quota_exceeded", { details: { resetAt: "x" } })),
+    ).toBe("Bạn đã dùng hết lượt hỏi của hôm nay. Hãy quay lại vào ngày mai.");
+  });
+
+  it("explains the per-IP limit, with or without a code", () => {
+    const body = readJsonFixture<{ code: string; message: string }>("ip-rate-limited.json");
+    const msg = getErrorMessage(new ApiError(429, body.code));
+    expect(msg).toBe(IP_LIMIT_MESSAGE);
+    expect(msg).not.toContain(body.message);
+    expect(getErrorMessage(new ApiError(429))).toBe(IP_LIMIT_MESSAGE);
   });
 
   it.each(ALL_CODES)("has a message for code %s", (code) => {

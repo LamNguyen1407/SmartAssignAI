@@ -132,7 +132,11 @@ export const useChatStreamStore = create<ChatStreamStore>((set) => {
                   error: {
                     code,
                     message: getErrorMessage(err),
-                    retryable: status === 0 || status >= 500,
+                    // An IP limit clears in a minute; a used-up daily quota does not.
+                    retryable:
+                      status === 0 ||
+                      status >= 500 ||
+                      (status === 429 && code !== "daily_quota_exceeded"),
                   },
                 },
           );

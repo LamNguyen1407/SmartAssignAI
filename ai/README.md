@@ -66,12 +66,12 @@ Xử lý sự cố: job `failed` với `storage_not_found` thường do `MONGODB
 
 ## Trả lời câu hỏi (`POST /v1/answers/stream`)
 
-Stream SSE các sự kiện `step`, `delta`, `final`, `memory`, `error` (hợp đồng `contracts/v1/answer-request.schema.json`, `answer-events.schema.json`; ví dụ `contracts/v1/examples/answer-stream.sse`). Chế độ `full_context`: nạp toàn bộ đề đang active vào prompt, model trả lời kèm khối `[[NGUON]]` cuối, `ai` kiểm trích dẫn bằng so khớp chuỗi và chặn khối code dài.
+Stream SSE các sự kiện `step`, `delta`, `final`, `memory`, `error` (hợp đồng `contracts/v1/answer-request.schema.json`, `answer-events.schema.json`; ví dụ `contracts/v1/examples/answer-stream.sse`, `answer-stream-retrieval.sse`). Đề có `specTokens` không quá `FULL_CONTEXT_TOKEN_BUDGET` thì chạy `full_context`: nạp toàn bộ đề đang active vào prompt. Đề lớn hơn thì chạy `retrieval`: viết lại câu hỏi từ lượt thứ hai, tìm các đơn vị liên quan trên hai search index, đưa mục lục, lịch sử thay đổi và các đoạn đó vào prompt. `modeOverride` ép một chế độ. Ở cả hai, model trả lời kèm khối `[[NGUON]]` cuối, `ai` kiểm trích dẫn bằng so khớp chuỗi trên phần văn bản đã đưa vào prompt và chặn khối code dài. Khối C/C++ dài hơn `GRAY_MIN_LINES` dòng mà chưa tới mức bị chặn được model phụ xét trước khi hiện ra (`step` `review_code`); lời xét từ chối, lỗi hoặc quá `GRAY_REVIEW_TIMEOUT_S` giây thì khối bị thay. `GRAY_REVIEW_ENABLED=false` tắt bước này. `final.retrieval.unitRefs` liệt kê các đơn vị có trong prompt; đơn vị change log có thể chỉ hiện một phần (trang PDF có mục khác, hoặc log dài bị cắt còn phần cuối), nên đừng coi `ref` đó là model đã thấy trọn đơn vị.
 
 - `LLM_PROVIDER=fake` chạy toàn bộ luồng không cần key (câu trả lời tất định, trích câu của đơn vị trùng nhiều từ nhất); `FAKE_LLM_CHUNK_DELAY_MS` chỉnh nhịp stream.
 - Chế độ `real` cần `GEMINI_API_KEY` và `GROQ_API_KEY` (route dự phòng mặc định của model phụ); `python -m app.llm_probe` thăm dò hai nhà cung cấp.
 - Langfuse tuỳ chọn: thiếu `LANGFUSE_PUBLIC_KEY`/`LANGFUSE_SECRET_KEY` thì không trace và `traceId` là `null`.
-- Lỗi trước khi stream trả JSON 4xx (`mode_not_supported`, `invalid_request`, `unauthorized`); lỗi sau đó là sự kiện `error` cuối luồng.
+- Lỗi trước khi stream trả JSON 4xx (`invalid_request`, `unauthorized`); lỗi sau đó là sự kiện `error` cuối luồng. `retrieval_unavailable` với `retryable: true` thường do search index chưa nạp xong chunk mới; `false` là thử lại không giúp gì; xem `reason` và `causeType`, `causeCode`, `causeStatus` ở dòng log `retrieval_unavailable`: `embedding_model_mismatch` là chunk đã embed bằng model khác model hiện tại (tải lên phiên bản đề mới), `embedding_failed` là nhà cung cấp embedding từ chối request (ví dụ API key sai).
 
 ## Đánh giá M1
 

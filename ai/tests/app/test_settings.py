@@ -40,3 +40,78 @@ def test_gemini_key_required_only_for_real_provider() -> None:
     assert load_settings(ENV).gemini_api_key is None
     with pytest.raises(SettingsError, match="LLM_PROVIDER"):
         load_settings({**ENV, "LLM_PROVIDER": "x"})
+
+
+def test_retrieval_settings() -> None:
+    s = load_settings(ENV)
+    assert (s.retrieval_branch_k, s.retrieval_num_candidates, s.retrieval_rrf_k) == (20, 100, 60)
+    assert (s.retrieval_top_k, s.retrieval_context_token_budget) == (8, 4000)
+    changed = load_settings(
+        {
+            **ENV,
+            "RETRIEVAL_BRANCH_K": "30",
+            "RETRIEVAL_NUM_CANDIDATES": "200",
+            "RETRIEVAL_RRF_K": "10",
+            "RETRIEVAL_TOP_K": "12",
+            "RETRIEVAL_CONTEXT_TOKEN_BUDGET": "5000",
+        }
+    )
+    assert changed.retrieval_branch_k == 30 and changed.retrieval_num_candidates == 200
+    assert changed.retrieval_rrf_k == 10 and changed.retrieval_top_k == 12
+    assert changed.retrieval_context_token_budget == 5000
+    for bad in ("abc", "0"):
+        with pytest.raises(SettingsError, match="RETRIEVAL_TOP_K"):
+            load_settings({**ENV, "RETRIEVAL_TOP_K": bad})
+
+
+def test_aux_thinking() -> None:
+    assert load_settings(ENV).aux_thinking == "low"
+    assert load_settings({**ENV, "AUX_THINKING": "minimal"}).aux_thinking == "minimal"
+    with pytest.raises(SettingsError, match="AUX_THINKING"):
+        load_settings({**ENV, "AUX_THINKING": "none"})
+
+
+def test_rewrite_settings() -> None:
+    s = load_settings(ENV)
+    assert (s.rewrite_deadline_s, s.rewrite_max_tokens, s.rewrite_keep_turns) == (8.0, 1024, 4)
+    assert s.retrieval_change_log_max_tokens == 600
+    changed = load_settings(
+        {
+            **ENV,
+            "REWRITE_DEADLINE_S": "2.5",
+            "REWRITE_MAX_TOKENS": "256",
+            "REWRITE_KEEP_TURNS": "2",
+            "RETRIEVAL_CHANGE_LOG_MAX_TOKENS": "100",
+        }
+    )
+    assert (changed.rewrite_deadline_s, changed.rewrite_max_tokens) == (2.5, 256)
+    assert (changed.rewrite_keep_turns, changed.retrieval_change_log_max_tokens) == (2, 100)
+    with pytest.raises(SettingsError, match="REWRITE_KEEP_TURNS"):
+        load_settings({**ENV, "REWRITE_KEEP_TURNS": "0"})
+
+
+def test_gray_review_settings() -> None:
+    s = load_settings(ENV)
+    assert (s.gray_review_enabled, s.gray_min_lines) == (True, 3)
+    assert (s.gray_review_timeout_s, s.gray_review_max_tokens) == (6.0, 1024)
+    changed = load_settings(
+        {
+            **ENV,
+            "GRAY_MIN_LINES": "5",
+            "GRAY_REVIEW_TIMEOUT_S": "2.5",
+            "GRAY_REVIEW_MAX_TOKENS": "256",
+        }
+    )
+    assert (changed.gray_min_lines, changed.gray_review_timeout_s) == (5, 2.5)
+    assert changed.gray_review_max_tokens == 256
+    for text, expected in (
+        ("FALSE", False),
+        ("0", False),
+        ("True", True),
+        ("1", True),
+        (" ", True),
+    ):
+        assert load_settings({**ENV, "GRAY_REVIEW_ENABLED": text}).gray_review_enabled is expected
+    for name, bad in (("GRAY_MIN_LINES", "0"), ("GRAY_REVIEW_ENABLED", "maybe")):
+        with pytest.raises(SettingsError, match=name):
+            load_settings({**ENV, name: bad})

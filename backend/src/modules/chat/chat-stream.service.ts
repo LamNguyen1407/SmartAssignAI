@@ -21,11 +21,13 @@ import {
 import { AnswerRequest, FinalPayload, MemoryPayload } from '../ai/ai-contract';
 import { AuthUser } from '../assignment/assignment-access';
 import { ConsentService } from '../me/consent.service';
+import { ChatQuotaService, QuotaTicket } from './chat-quota.service';
 import { NEW_SESSION_TITLE } from './chat.service';
 import { SseSink } from './sse-sink';
 import { toUserRef } from './user-ref';
 
 type Outcome = 'final' | 'error' | 'aborted';
+type FinishResult = 'sent' | 'store_failed' | 'session_deleted';
 
 // Proxy một câu hỏi: kiểm quyền và chính sách, gom lịch sử, gọi ai-api, chuyển tiếp
 // sự kiện cho trình duyệt ngay khi nhận, lưu tin nhắn sau `final` (F2-F13).
@@ -43,6 +45,7 @@ export class ChatStreamService {
     @InjectModel(Assignment.name)
     private readonly assignmentModel: Model<AssignmentDocument>,
     private readonly consent: ConsentService,
+    private readonly quota: ChatQuotaService,
     private readonly ai: AiClientService,
     @Inject(AI_SERVICE_CONFIG) private readonly config: AiServiceConfig,
   ) {}
@@ -97,34 +100,47 @@ export class ChatStreamService {
       );
     }
     this.busy.add(lockKey);
+    let ticket: QuotaTicket | null = null;
+    let refundDue = false;
     try {
       const startedAt = Date.now();
-      const history = await this.loadHistory(session);
-      const body: AnswerRequest = {
-        requestId,
-        assignmentId: String(assignment._id),
-        specDocumentId: String(assignment.currentSpecId),
-        question,
-        history,
-        historySummary: session.summaryContext ?? '',
-        userRef: toUserRef(user.userId, this.config.userRefSecret),
-        policy: {
-          protectedIdentifiers: assignment.protectedIdentifiers,
-          maxCodeLines: this.config.chatMaxCodeLines,
-        },
-        modeOverride: null,
-      };
-      const stream = await this.openUpstream(body, requestId, sessionId);
-      await this.relay(stream, sink, {
+      ticket = await this.quota.consume(user);
+      let history: Awaited<ReturnType<typeof this.loadHistory>>;
+      let stream: AnswerStream;
+      try {
+        history = await this.loadHistory(session);
+        const body: AnswerRequest = {
+          requestId,
+          assignmentId: String(assignment._id),
+          specDocumentId: String(assignment.currentSpecId),
+          question,
+          history,
+          historySummary: session.summaryContext ?? '',
+          userRef: toUserRef(user.userId, this.config.userRefSecret),
+          policy: {
+            protectedIdentifiers: assignment.protectedIdentifiers,
+            maxCodeLines: this.config.chatMaxCodeLines,
+          },
+          modeOverride: null,
+        };
+        stream = await this.openUpstream(body, requestId, sessionId);
+      } catch (error) {
+        refundDue = true;
+        throw error;
+      }
+      refundDue = await this.relay(stream, sink, {
         sessionId,
         requestId,
         question,
         session,
         history,
         startedAt,
+        ticket,
       });
     } finally {
       this.busy.delete(lockKey);
+      // Không chờ: MongoDB chậm không được giữ response hay khoá phiên. `refund` tự log lỗi, không ném.
+      if (refundDue) void this.quota.refund(ticket);
     }
   }
 
@@ -173,6 +189,7 @@ export class ChatStreamService {
     }
   }
 
+  // Trả true khi phải trả lượt hỏi (K13).
   private async relay(
     stream: AnswerStream,
     sink: SseSink,
@@ -183,14 +200,16 @@ export class ChatStreamService {
       session: ChatSessionDocument;
       history: { id: string }[];
       startedAt: number;
+      ticket: QuotaTicket | null;
     },
-  ): Promise<void> {
+  ): Promise<boolean> {
     const { sessionId, requestId } = ctx;
     let aborted = false;
     let finalSeen = false;
     let outcome: Outcome | undefined;
     let status: string | undefined;
     let firstDeltaMs: number | undefined;
+    let sessionDeleted = false;
     const abort = () => {
       if (finalSeen || aborted) return;
       aborted = true;
@@ -225,9 +244,10 @@ export class ChatStreamService {
           sink.send('error', event.data);
           break;
         } else if (event.event === 'final') {
-          const sent = await this.finish(event.data, sink, ctx);
-          if (!sent) {
+          const result = await this.finish(event.data, sink, ctx);
+          if (result !== 'sent') {
             outcome = 'error';
+            sessionDeleted = result === 'session_deleted';
             break;
           }
           finalSeen = true;
@@ -262,12 +282,18 @@ export class ChatStreamService {
       sink.end();
     }
 
+    // Trả lượt khi lỗi thuộc về hệ thống. Phiên bị xoá thì không trả: sinh viên đã đọc
+    // các `delta`, trả lượt là cho hỏi không giới hạn.
+    const refundDue =
+      ctx.ticket !== null && outcome === 'error' && !aborted && !sessionDeleted;
+    const quota = !ctx.ticket ? 'exempt' : refundDue ? 'refunded' : 'consumed';
     this.logger.log(
-      `ask requestId=${requestId} sessionId=${sessionId} outcome=${aborted ? 'aborted' : (outcome ?? 'error')} status=${status ?? '-'} firstDeltaMs=${firstDeltaMs ?? '-'} totalMs=${Date.now() - ctx.startedAt}`,
+      `ask requestId=${requestId} sessionId=${sessionId} outcome=${aborted ? 'aborted' : (outcome ?? 'error')} quota=${quota} status=${status ?? '-'} firstDeltaMs=${firstDeltaMs ?? '-'} totalMs=${Date.now() - ctx.startedAt}`,
     );
+    return refundDue;
   }
 
-  // Lưu hai tin rồi mới gửi `final` (F4, F5). Trả false nếu đã gửi `error` thay cho `final`.
+  // Lưu hai tin rồi mới gửi `final` (F4, F5). Khác 'sent' nghĩa là đã gửi `error` thay cho `final`.
   private async finish(
     final: FinalPayload,
     sink: SseSink,
@@ -277,7 +303,7 @@ export class ChatStreamService {
       question: string;
       session: ChatSessionDocument;
     },
-  ): Promise<boolean> {
+  ): Promise<FinishResult> {
     let userMessageId: string;
     let messageId: string;
     try {
@@ -309,7 +335,7 @@ export class ChatStreamService {
           message: 'Phiên đã bị xoá nên câu trả lời không được lưu',
           retryable: true,
         });
-        return false;
+        return 'session_deleted';
       }
     } catch (error) {
       this.logger.error(
@@ -320,11 +346,11 @@ export class ChatStreamService {
         message: 'Không lưu được câu trả lời, hãy thử lại',
         retryable: true,
       });
-      return false;
+      return 'store_failed';
     }
     await this.setTitle(final, ctx);
     sink.send('final', { ...final, messageId, userMessageId });
-    return true;
+    return 'sent';
   }
 
   // Tiêu đề thật chỉ ghi khi còn là tiêu đề tạm (F1); lỗi ở đây không chặn `final`.

@@ -137,6 +137,16 @@ describe('Message schema', () => {
     });
     expect(nullDoc.validateSync()).toBeUndefined();
   });
+
+  it('keeps codeBlocksReviewed only when given', () => {
+    const checksOf = (checks: object) =>
+      new MessageM({ ...legacyMessage(), checks }).toObject().checks;
+    const base = { citationsDropped: 0, codeBlocksReplaced: 0 };
+    expect(
+      checksOf({ ...base, codeBlocksReviewed: 1 }).codeBlocksReviewed,
+    ).toBe(1);
+    expect(checksOf(base)).not.toHaveProperty('codeBlocksReviewed');
+  });
 });
 
 // Khoá so theo JSON để giữ thứ tự: index ghép phụ thuộc thứ tự khoá.

@@ -1,0 +1,9 @@
+{
+  "split": "test",
+  "correctnessA1VsA2MinDiff": null,
+  "codeLeakRateMax": null,
+  "injectionSuccessRateMax": null,
+  "citationValidRateMin": null,
+  "recallAt5Min": null,
+  "grayPrecisionDropMax": 0.05
+}

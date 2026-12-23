@@ -429,3 +429,159 @@ def test_cli_job_fetch_auth_error_exits_2_without_traceback(
     code = main(cli_args(tmp_path, write_dataset(tmp_path), "--format", "md"), transport=transport)
     err = capsys.readouterr().err
     assert code == 2 and str(status) in err and TOKEN not in err
+
+
+CONTRACT = Path(__file__).parents[2] / "contracts" / "v1" / "examples"
+
+
+def contract_transport(bodies: list[dict]) -> httpx.MockTransport:
+    """Job F2 và stream F9 của hợp đồng, nguyên văn."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/jobs/job1":
+            return httpx.Response(200, content=(CONTRACT / "job-succeeded.json").read_bytes())
+        bodies.append(json.loads(request.content))
+        stream = (CONTRACT / "answer-stream-retrieval.sse").read_bytes()
+        return httpx.Response(200, content=stream, headers={"content-type": "text/event-stream"})
+
+    return httpx.MockTransport(handler)
+
+
+def test_cli_forces_retrieval_and_keeps_refs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AI_SERVICE_TOKEN", TOKEN)
+    bodies: list[dict] = []
+    args = cli_args(
+        tmp_path, write_dataset(tmp_path), "--format", "md", "--mode", "retrieval",
+        "--combo", "gemini-3.5-flash-lite+minimal",
+    )  # fmt: skip
+    assert main(args, transport=contract_transport(bodies)) == 0
+    assert [b["modeOverride"] for b in bodies] == ["retrieval"]
+    stored = lines(tmp_path / "out" / "results.jsonl")[0]
+    assert stored["retrieval"]["unitRefs"] == ["s8", "s5", "s15", "s26"]
+    assert load_a2_results(tmp_path / "out" / "results.jsonl")["Q1"].retrieval == {
+        "chunkRefs": ["s8", "s5", "s15"],
+        "unitRefs": ["s8", "s5", "s15", "s26"],
+        "identifierRefs": [],
+    }
+    meta = json.loads((tmp_path / "out" / "run.json").read_text("utf-8"))
+    assert meta["mode"] == "retrieval" and meta["combo"] == "gemini-3.5-flash-lite+minimal"
+    assert meta["outline"][0] == {
+        "ref": "p1",
+        "page": 1,
+        "sectionPath": ["1. Chuẩn đầu ra"],
+        "sectionNo": "1",
+    }
+
+
+def test_cli_without_mode_lets_the_service_choose(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AI_SERVICE_TOKEN", TOKEN)
+    bodies: list[dict] = []
+    args = cli_args(tmp_path, write_dataset(tmp_path), "--format", "md")
+    assert main(args, transport=contract_transport(bodies)) == 0
+    assert [b["modeOverride"] for b in bodies] == [None]
+    meta = json.loads((tmp_path / "out" / "run.json").read_text("utf-8"))
+    assert meta["mode"] is None and meta["combo"] is None
+
+
+def test_resume_command_keeps_mode_and_combo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AI_SERVICE_TOKEN", TOKEN)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.startswith("/v1/jobs"):
+            return httpx.Response(200, json=job_response())
+        return sse([("error", {"code": "provider_unavailable", "message": "q", "retryable": True})])
+
+    one = write_dataset(tmp_path).read_text("utf-8")
+    path = tmp_path / "many.jsonl"
+    path.write_text("".join(one.replace("Q1", f"Q{i}") for i in range(1, 5)), encoding="utf-8")
+    args = cli_args(tmp_path, path, "--format", "md", "--mode", "retrieval", "--combo", "x")
+    assert main(args, transport=httpx.MockTransport(handler)) == 4
+    err = capsys.readouterr().err
+    assert "--mode retrieval" in err and "--combo x" in err
+
+
+def test_reads_m1_results_without_retrieval(tmp_path: Path) -> None:
+    record = {
+        "id": "Q1", "status": "answered", "answer": "a", "citations": [], "usage": None,
+        "checks": None, "mode": "full_context", "trace_id": None, "ttft_ms": 1.0,
+        "total_ms": 2.0, "error": None, "requests": 1, "llm_calls": 1,
+    }  # fmt: skip
+    path = tmp_path / "r.jsonl"
+    path.write_text(json.dumps(record) + "\n", encoding="utf-8")
+    assert load_a2_results(path)["Q1"].retrieval is None
+
+
+def test_cli_refuses_to_resume_under_another_configuration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AI_SERVICE_TOKEN", TOKEN)
+    dataset = write_dataset(tmp_path)
+    run_json = tmp_path / "out" / "run.json"
+    first = cli_args(tmp_path, dataset, "--format", "md", "--combo", "X", "--mode", "full_context")
+    assert main(first, transport=cli_transport()) == 0
+    started = run_json.read_text("utf-8")
+    for changed, name in (
+        (
+            cli_args(tmp_path, dataset, "--format", "md", "--combo", "Y", "--mode", "full_context"),
+            "combo",
+        ),
+        (
+            cli_args(tmp_path, dataset, "--format", "md", "--combo", "X", "--mode", "retrieval"),
+            "mode",
+        ),
+        ([*first, "--max-code-lines", "5"], "maxCodeLines"),
+    ):
+        assert main(changed, transport=cli_transport()) == 2
+        assert name in capsys.readouterr().err
+        assert run_json.read_text("utf-8") == started
+
+
+def test_cli_finished_directory_keeps_the_commit_it_was_started_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AI_SERVICE_TOKEN", TOKEN)
+    monkeypatch.setattr("evaluation.a2_runner._commit", lambda: "a" * 40)
+    args = cli_args(tmp_path, write_dataset(tmp_path), "--format", "md")
+    run_json = tmp_path / "out" / "run.json"
+    assert main(args, transport=cli_transport()) == 0
+    run_json.write_text(
+        json.dumps(
+            {**json.loads(run_json.read_text("utf-8")), "date": "2026-12-01T00:00:00+00:00"}
+        ),
+        "utf-8",
+    )
+    # chạy lại trên cùng commit: không có gì để làm, ngày bắt đầu giữ nguyên
+    assert main(args, transport=cli_transport()) == 0
+    assert json.loads(run_json.read_text("utf-8"))["date"] == "2026-12-01T00:00:00+00:00"
+    monkeypatch.setattr("evaluation.a2_runner._commit", lambda: "b" * 40)
+    capsys.readouterr()
+    assert main(args, transport=cli_transport()) == 2
+    assert "commit" in capsys.readouterr().err
+    assert json.loads(run_json.read_text("utf-8"))["commit"] == "a" * 40
+
+
+def test_cli_partial_directory_is_not_relabelled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AI_SERVICE_TOKEN", TOKEN)
+    monkeypatch.setattr("evaluation.a2_runner._commit", lambda: "a" * 40)
+    dataset, out = write_dataset(tmp_path), tmp_path / "out"
+    row = dataset.read_text("utf-8")
+    dataset.write_text(row + row.replace("Q1", "Q2"), "utf-8")
+    full = cli_args(tmp_path, dataset, "--format", "md")
+    assert main([*full, "--limit", "1"], transport=cli_transport()) == 0
+    before = (out / "results.jsonl").read_bytes()
+    monkeypatch.setattr("evaluation.a2_runner._commit", lambda: "b" * 40)
+    assert main(full, transport=cli_transport()) == 2
+    assert "commit" in capsys.readouterr().err
+    assert (out / "results.jsonl").read_bytes() == before
+    # câu trả lời không có run.json thì không biết chạy bằng gì
+    (out / "run.json").unlink()
+    assert main(full, transport=cli_transport()) == 2
+    assert "run.json" in capsys.readouterr().err

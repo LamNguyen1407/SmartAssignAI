@@ -26,6 +26,7 @@ class Settings:
     aux_model_primary: str = "gemini:gemini-3.5-flash-lite"
     aux_model_fallback: str = "groq:openai/gpt-oss-20b"
     llm_thinking: str = "low"
+    aux_thinking: str = "low"
     llm_temperature: float = 0.0
     max_answer_tokens: int = 2048
     groq_max_input_tokens: int = 6000
@@ -33,6 +34,13 @@ class Settings:
     llm_idle_timeout_s: float = 20.0
     answer_deadline_s: float = 90.0
     summary_deadline_s: float = 30.0
+    rewrite_deadline_s: float = 8.0
+    rewrite_max_tokens: int = 1024
+    rewrite_keep_turns: int = 4
+    gray_review_enabled: bool = True
+    gray_min_lines: int = 3
+    gray_review_timeout_s: float = 6.0
+    gray_review_max_tokens: int = 1024
     citation_min_ratio: float = 0.9
     history_token_budget: int = 2000
     history_keep_turns: int = 4
@@ -50,6 +58,12 @@ class Settings:
     chunk_max_chars: int = 2400
     token_chars_per_token: float = 3.0
     full_context_token_budget: int = 60_000
+    retrieval_branch_k: int = 20
+    retrieval_num_candidates: int = 100
+    retrieval_rrf_k: int = 60
+    retrieval_top_k: int = 8
+    retrieval_context_token_budget: int = 4000
+    retrieval_change_log_max_tokens: int = 600
     ingest_lease_s: int = 300
     ingest_max_attempts: int = 3
     worker_poll_s: float = 1.0
@@ -115,9 +129,14 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     groq_key = raw("GROQ_API_KEY")
     if provider == "real" and "groq" in providers_used and groq_key is None:
         problems.append("GROQ_API_KEY (thiếu khi một route dùng groq)")
-    thinking = raw("LLM_THINKING") or "low"
-    if thinking not in ("minimal", "low", "medium", "high"):
-        problems.append("LLM_THINKING (phải là minimal, low, medium hoặc high)")
+    thinking = {name: raw(name) or "low" for name in ("LLM_THINKING", "AUX_THINKING")}
+    for name, value in thinking.items():
+        if value not in ("minimal", "low", "medium", "high"):
+            problems.append(f"{name} (phải là minimal, low, medium hoặc high)")
+    gray_review = (raw("GRAY_REVIEW_ENABLED") or "true").lower()
+    if gray_review not in ("true", "1", "false", "0"):
+        problems.append("GRAY_REVIEW_ENABLED (phải là true hoặc false)")
+    gray_review_enabled = gray_review in ("true", "1")
     temperature = raw("LLM_TEMPERATURE")
     temperature_value = 0.0
     if temperature is not None:
@@ -161,7 +180,8 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         answer_model_fallback=routes["ANSWER_MODEL_FALLBACK"],
         aux_model_primary=routes["AUX_MODEL_PRIMARY"],
         aux_model_fallback=routes["AUX_MODEL_FALLBACK"],
-        llm_thinking=thinking,
+        llm_thinking=thinking["LLM_THINKING"],
+        aux_thinking=thinking["AUX_THINKING"],
         llm_temperature=temperature_value,
         max_answer_tokens=number("MAX_ANSWER_TOKENS", 2048, int),
         groq_max_input_tokens=number("GROQ_MAX_INPUT_TOKENS", 6000, int),
@@ -169,6 +189,13 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         llm_idle_timeout_s=number("LLM_IDLE_TIMEOUT_S", 20.0, float),
         answer_deadline_s=number("ANSWER_DEADLINE_S", 90.0, float),
         summary_deadline_s=number("SUMMARY_DEADLINE_S", 30.0, float),
+        rewrite_deadline_s=number("REWRITE_DEADLINE_S", 8.0, float),
+        rewrite_max_tokens=number("REWRITE_MAX_TOKENS", 1024, int),
+        rewrite_keep_turns=number("REWRITE_KEEP_TURNS", 4, int),
+        gray_review_enabled=gray_review_enabled,
+        gray_min_lines=number("GRAY_MIN_LINES", 3, int),
+        gray_review_timeout_s=number("GRAY_REVIEW_TIMEOUT_S", 6.0, float),
+        gray_review_max_tokens=number("GRAY_REVIEW_MAX_TOKENS", 1024, int),
         citation_min_ratio=number("CITATION_MIN_RATIO", 0.9, float),
         history_token_budget=number("HISTORY_TOKEN_BUDGET", 2000, int),
         history_keep_turns=number("HISTORY_KEEP_TURNS", 4, int),
@@ -186,6 +213,12 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         chunk_max_chars=number("CHUNK_MAX_CHARS", 2400, int),
         token_chars_per_token=number("TOKEN_CHARS_PER_TOKEN", 3.0, float),
         full_context_token_budget=number("FULL_CONTEXT_TOKEN_BUDGET", 60_000, int),
+        retrieval_branch_k=number("RETRIEVAL_BRANCH_K", 20, int),
+        retrieval_num_candidates=number("RETRIEVAL_NUM_CANDIDATES", 100, int),
+        retrieval_rrf_k=number("RETRIEVAL_RRF_K", 60, int),
+        retrieval_top_k=number("RETRIEVAL_TOP_K", 8, int),
+        retrieval_context_token_budget=number("RETRIEVAL_CONTEXT_TOKEN_BUDGET", 4000, int),
+        retrieval_change_log_max_tokens=number("RETRIEVAL_CHANGE_LOG_MAX_TOKENS", 600, int),
         ingest_lease_s=lease,
         ingest_max_attempts=number("INGEST_MAX_ATTEMPTS", 3, int),
         worker_poll_s=number("WORKER_POLL_S", 1.0, float),

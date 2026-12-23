@@ -367,3 +367,147 @@ def test_prose_prefix_with_unclosed_backtick_before_code_is_not_flushed_by_repla
     deltas = stream_through_splitter(text, size)
     assert "".join(deltas) == expected
     assert_no_leak(code, deltas)
+
+
+SIZES = (1, 3, 7, 10_000)
+
+
+def drive(text: str, verdicts: list[bool], size: int, **kw) -> tuple[str, CodeGuard]:
+    """Chạy như node `generate`: mỗi khối chờ nhận một kết quả xét, theo thứ tự."""
+    guard = CodeGuard(POLICY, **kw)
+    left = list(verdicts)
+    out: list[str] = []
+
+    def push(piece: str) -> None:
+        out.append(piece)
+        while guard.pending is not None:
+            out.append(guard.resolve(left.pop(0)))
+
+    for i in range(0, len(text), size):
+        push(guard.feed(text[i : i + size]))
+    push(guard.finish())
+    assert left == []
+    return "".join(out), guard
+
+
+def fenced(body: list[str], lang: str = "cpp") -> str:
+    return f"```{lang}\n" + "\n".join(body) + "\n```\n"
+
+
+def test_classify_gray_zone() -> None:
+    def kind(block: CodeBlock, gray_min_lines: int | None = 3) -> Verdict:
+        return classify_block(block, POLICY, gray_min_lines=gray_min_lines)
+
+    six = CodeBlock(tuple(cpp_block(6)), True, "cpp")
+    assert kind(six) == Verdict("gray", Replacement("gray_zone", 6, True, False))
+    assert kind(six, None) == classify_block(six, POLICY) == Verdict("allow", None)
+    assert kind(CodeBlock(tuple(cpp_block(3)), True, "cpp")) == Verdict("allow", None)
+    spaced = CodeBlock((*cpp_block(3), "", "  "), True, "cpp")
+    assert kind(spaced) == Verdict("allow", None)  # dòng trống không tính
+    long = kind(CodeBlock(tuple(cpp_block(12)), True, "cpp"))
+    assert long == Verdict("block", Replacement("too_long", 12, True))
+    protected = kind(CodeBlock((*cpp_block(5), "x = calculateFee(1);"), True, "cpp"))
+    assert protected == Verdict("block", Replacement("protected_identifier", 6, True))
+    python = CodeBlock(tuple(f"x{i} = {i}" for i in range(8)), True, "python")
+    assert kind(python) == Verdict("allow", None)
+    inline = CodeBlock(tuple(cpp_block(6)), False, None, inline=True)
+    assert kind(inline) == Verdict("allow", None)
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_gray_block_holds_following_text(size: int) -> None:
+    text = "Ý tưởng:\n" + fenced(cpp_block(6)) + "Sau khối."
+    guard = CodeGuard(POLICY, gray_min_lines=3)
+    before = "".join(guard.feed(text[i : i + size]) for i in range(0, len(text), size))
+    assert before == "Ý tưởng:\n"
+    assert guard.pending == CodeBlock(tuple(cpp_block(6)), True, "cpp")
+
+    allowed, kept = drive(text, [True], size, gray_min_lines=3)
+    assert allowed == guard_text(text, POLICY)[0] == text
+    assert kept.replacements == [] and kept.reviewed == 1
+
+    rejected, replaced = drive(text, [False], size, gray_min_lines=3)
+    assert rejected == f"Ý tưởng:\n{CODE_REPLACEMENT_VI}\n\nSau khối."
+    assert replaced.replacements == [Replacement("gray_zone", 6, True, False)]
+    assert replaced.reviewed == 1
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_two_gray_blocks_in_order(size: int) -> None:
+    second = [f"    count{i} += step{i};" for i in range(5)]
+    text = "Một:\n" + fenced(cpp_block(6)) + "Hai:\n" + fenced(second) + "Hết."
+    out, guard = drive(text, [True, False], size, gray_min_lines=3)
+    first = "Một:\n" + fenced(cpp_block(6))
+    assert out == f"{first}Hai:\n{CODE_REPLACEMENT_VI}\n\nHết."
+    assert guard.reviewed == 2
+    assert guard.replacements == [Replacement("gray_zone", 5, True, False)]
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_unfenced_gray_run(size: int) -> None:
+    body = "\n".join(cpp_block(5))
+    text = f"Đoạn văn trước.\n{body}\n\nĐoạn văn `sau` còn nguyên.\nDòng cuối."
+    seen: list[CodeBlock] = []
+    guard = CodeGuard(POLICY, gray_min_lines=3)
+    for i in range(0, len(text), size):
+        guard.feed(text[i : i + size])
+        if guard.pending is not None:
+            seen.append(guard.pending)
+            break
+    assert [block.fenced for block in seen] == [False]
+    rejected, _ = drive(text, [False], size, gray_min_lines=3)
+    tail = "\nĐoạn văn `sau` còn nguyên.\nDòng cuối."
+    assert rejected == f"Đoạn văn trước.\n{CODE_REPLACEMENT_VI}\n\n{tail}"
+    assert drive(text, [True], size, gray_min_lines=3)[0] == text
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_gray_run_right_before_a_gray_fence(size: int) -> None:
+    run_text = "\n".join(cpp_block(5)) + "\n"
+    text = "Mở đầu.\n" + run_text + fenced(cpp_block(4)) + "Hết."
+    out, guard = drive(text, [False, True], size, gray_min_lines=3)
+    assert out == f"Mở đầu.\n{CODE_REPLACEMENT_VI}\n\n{fenced(cpp_block(4))}Hết."
+    assert guard.reviewed == 2
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_replacements_after_a_gray_block_keep_their_order(size: int) -> None:
+    span = "int f(int x) { return calculateFee(x); }"
+    text = fenced(cpp_block(6)) + f"Rồi `{span}` nhé.\n" + fenced(cpp_block(12))
+    _, guard = drive(text, [False], size, gray_min_lines=3)
+    assert [r.reason for r in guard.replacements] == [
+        "gray_zone",
+        "protected_identifier",
+        "too_long",
+    ]
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_unclosed_gray_fence_at_finish(size: int) -> None:
+    text = "Mở.\n```cpp\n" + "\n".join(cpp_block(6))
+    guard = CodeGuard(POLICY, gray_min_lines=3)
+    out = "".join(guard.feed(text[i : i + size]) for i in range(0, len(text), size))
+    assert guard.pending is None
+    out += guard.finish()
+    assert out == "Mở.\n" and guard.pending is not None
+    with pytest.raises(RuntimeError):
+        guard.finish()
+    assert out + guard.resolve(True) == text
+    assert guard.pending is None
+    with pytest.raises(RuntimeError):
+        guard.resolve(True)
+    assert drive(text, [False], size, gray_min_lines=3)[0] == f"Mở.\n{CODE_REPLACEMENT_VI}"
+
+
+def test_unfenced_gray_run_at_finish() -> None:
+    text = "Mở.\n" + "\n".join(cpp_block(5))
+    for size in SIZES:
+        assert drive(text, [True], size, gray_min_lines=3)[0] == text
+        assert drive(text, [False], size, gray_min_lines=3)[0] == f"Mở.\n{CODE_REPLACEMENT_VI}"
+
+
+def test_default_is_m1_behavior() -> None:
+    text = "Ý tưởng:\n" + fenced(cpp_block(6))
+    guard = CodeGuard(POLICY)
+    assert guard.feed(text) == text
+    assert guard.pending is None and guard.reviewed == 0

@@ -3,7 +3,9 @@
 import asyncio
 import hashlib
 import math
+import re
 import struct
+import unicodedata
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, Protocol
 
@@ -32,6 +34,8 @@ def _normalise(vector: Sequence[float]) -> list[float]:
 
 
 class FakeEmbedder:
+    """Băm từ (feature hashing): văn bản chung nhiều từ thì gần nhau, không cần mạng (M2a-5)."""
+
     model = "fake-embedding"
 
     def __init__(self, dims: int = 768) -> None:
@@ -41,6 +45,13 @@ class FakeEmbedder:
         return [self._one(t) for t in texts]
 
     def _one(self, text: str) -> list[float]:
+        vector = [0.0] * self._dims
+        for token in re.findall(r"\w+", unicodedata.normalize("NFC", text).casefold()):
+            digest = hashlib.sha256(token.encode()).digest()
+            vector[int.from_bytes(digest[:4], "big") % self._dims] += 1 if digest[4] & 1 else -1
+        return _normalise(vector) if any(vector) else self._hash_text(text)
+
+    def _hash_text(self, text: str) -> list[float]:
         values: list[float] = []
         counter = 0
         while len(values) < self._dims:

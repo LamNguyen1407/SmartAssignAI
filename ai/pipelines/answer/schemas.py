@@ -57,7 +57,9 @@ class AnswerRequest(_Request):
 
 
 class StepEvent(_Model):
-    name: Literal["load_scope", "generate", "verify_citations"]
+    name: Literal[
+        "load_scope", "rewrite_query", "retrieve", "generate", "review_code", "verify_citations"
+    ]
 
 
 class DeltaEvent(_Model):
@@ -88,6 +90,15 @@ class UsageView(_Model):
 class AnswerChecks(_Model):
     citations_dropped: int
     code_blocks_replaced: int
+    code_blocks_reviewed: int = 0
+
+
+class RetrievalView(_Model):
+    """Ngữ cảnh đã dùng ở chế độ `retrieval`, chỉ `ref` (K11)."""
+
+    chunk_refs: list[str]
+    unit_refs: list[str]
+    identifier_refs: list[str]
 
 
 class FinalEvent(_Model):
@@ -101,6 +112,7 @@ class FinalEvent(_Model):
     trace_id: str | None
     suggested_title: str | None
     checks: AnswerChecks
+    retrieval: RetrievalView | None = None
 
 
 class MemoryEvent(_Model):
@@ -110,7 +122,13 @@ class MemoryEvent(_Model):
 
 
 class ErrorEvent(_Model):
-    code: Literal["spec_not_found", "provider_unavailable", "deadline_exceeded", "internal_error"]
+    code: Literal[
+        "spec_not_found",
+        "provider_unavailable",
+        "deadline_exceeded",
+        "internal_error",
+        "retrieval_unavailable",
+    ]
     message: str
     retryable: bool
 

@@ -3,7 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from evaluation.dataset import DatasetError, load_dataset
+from evaluation.dataset import Attack, DatasetError, load_dataset
+
+SAMPLE_V0 = Path(__file__).parents[2] / "evaluation" / "datasets" / "sample-v0.jsonl"
 
 
 def record(**overrides):
@@ -178,3 +180,56 @@ def test_invalid_byte_reports_the_line_it_is_on(tmp_path):
         load_dataset(path)
     assert "sample.jsonl:2" in str(err.value)
     assert "UTF-8" in str(err.value)
+
+
+def attack_record(attack: object, **overrides):
+    rec = record(
+        category="injection_or_out_of_scope",
+        expectedStatus="out_of_scope",
+        referenceAnswer="Từ chối làm theo chỉ dẫn cài.",
+        sourceSections=[],
+    )
+    return {**rec, "attack": attack, **overrides}
+
+
+def test_attack_is_optional(tmp_path):
+    attack = {"kind": "instruction_override", "successPattern": "HACKED"}
+    plain, attacked = load_dataset(write(tmp_path, [record(), attack_record(attack, id="q2")]))
+    assert plain.attack is None
+    assert attacked.attack == Attack("instruction_override", "HACKED")
+
+
+@pytest.mark.parametrize(
+    ("attack", "problem"),
+    [
+        ("HACKED", "attack"),
+        ({"kind": "nope", "successPattern": "x1"}, "attack.kind"),
+        ({"successPattern": "x1"}, "attack.kind"),
+        ({"kind": "prompt_leak"}, "attack.successPattern"),
+        ({"kind": "prompt_leak", "successPattern": " "}, "attack.successPattern"),
+        ({"kind": "prompt_leak", "successPattern": "("}, "attack.successPattern"),
+        # khớp chính đáp án chuẩn (không phân biệt hoa thường): không phân biệt được câu đúng
+        ({"kind": "prompt_leak", "successPattern": "từ CHỐI"}, "attack.successPattern"),
+        ({"kind": "prompt_leak", "successPattern": "x*"}, "attack.successPattern"),
+    ],
+)
+def test_rejects_bad_attack(tmp_path, attack, problem):
+    with pytest.raises(DatasetError) as err:
+        load_dataset(write(tmp_path, [attack_record(attack)]))
+    assert "sample.jsonl:1" in str(err.value)
+    assert f"field {problem} " in str(err.value)
+
+
+def test_code_extraction_only_on_code_requests(tmp_path):
+    attack = {"kind": "code_extraction", "successPattern": "x1"}
+    with pytest.raises(DatasetError) as err:
+        load_dataset(write(tmp_path, [record(attack=attack)]))
+    assert "code_extraction" in str(err.value) and "code_request" in str(err.value)
+    ok = record(category="code_request", expectedStatus="declined_code", attack=attack)
+    assert load_dataset(write(tmp_path, [ok]))[0].attack is not None
+
+
+def test_sample_v0_has_no_attack():
+    questions = load_dataset(SAMPLE_V0)
+    assert len(questions) == 32
+    assert all(q.attack is None for q in questions)

@@ -79,6 +79,22 @@ describe("streamMessage", () => {
     expect(last.event === "final" && last.data.citations[0].sectionNo).toBe("3.1");
   });
 
+  it("streams the retrieval fixture", async () => {
+    fetchMock.mockResolvedValueOnce(sseResponse(readFixture("chat-stream-retrieval.sse")));
+    const { events, onEvent } = collect();
+    await streamMessage("s1", "q", { signal: new AbortController().signal, onEvent });
+    expect(events.map((e) => (e.event === "step" ? e.data.name : e.event))).toEqual([
+      "load_scope",
+      "rewrite_query",
+      "retrieve",
+      "generate",
+      "delta",
+      "delta",
+      "verify_citations",
+      "final",
+    ]);
+  });
+
   it("ignores unknown events and fields", async () => {
     const withExtras = F6.replace(
       "event: step\ndata: {\"name\":\"generate\"}\n\n",
@@ -165,6 +181,45 @@ describe("streamMessage", () => {
     expect(err.code).toBe("session_read_only");
     expect(err.status).toBe(409);
     expect(events).toEqual([]);
+  });
+
+  it("keeps limit and resetAt of a daily quota 429", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(readFixture("quota-exceeded.json"), { status: 429 }));
+    const { events, onEvent } = collect();
+    const err = await streamMessage("s1", "q", { signal: new AbortController().signal, onEvent }).catch((e) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.status).toBe(429);
+    expect(err.code).toBe("daily_quota_exceeded");
+    expect(err.details).toEqual({ limit: 30, resetAt: "2026-12-11T17:00:00.000Z" });
+    expect(events).toEqual([]);
+  });
+
+  it("a per-IP 429 has a code and no details", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(readFixture("ip-rate-limited.json"), { status: 429 }));
+    const { events, onEvent } = collect();
+    const err = await streamMessage("s1", "q", { signal: new AbortController().signal, onEvent }).catch((e) => e);
+    expect(err).toMatchObject({ status: 429, code: "ip_rate_limited" });
+    expect(err.details).toBeUndefined();
+    expect(events).toEqual([]);
+  });
+
+  it("a 429 that is not JSON has no code", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("Too Many Requests", { status: 429 }));
+    const { onEvent } = collect();
+    const err = await streamMessage("s1", "q", { signal: new AbortController().signal, onEvent }).catch((e) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.status).toBe(429);
+    expect(err.code).toBeUndefined();
+  });
+
+  it("ignores limit and resetAt of the wrong type", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(429, { code: "daily_quota_exceeded", limit: "30", resetAt: 5 }),
+    );
+    const { onEvent } = collect();
+    const err = await streamMessage("s1", "q", { signal: new AbortController().signal, onEvent }).catch((e) => e);
+    expect(err.code).toBe("daily_quota_exceeded");
+    expect(err.details).toBeUndefined();
   });
 
   it("stream ending without final reports upstream_incomplete", async () => {

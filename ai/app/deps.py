@@ -1,12 +1,15 @@
 """Phụ thuộc dùng chung của `ai-api` và `ai-worker`."""
 
+import logging
 from dataclasses import dataclass
 from datetime import UTC
 from typing import Any
 
 from pymongo import AsyncMongoClient
 from pymongo.asynchronous.database import AsyncDatabase
+from pymongo.errors import PyMongoError
 
+from app.logging import log_event
 from app.settings import Settings
 from app.tracing import Tracer, build_tracer
 from jobs.ingestion import FileSource, GridFsFileSource
@@ -15,6 +18,10 @@ from pipelines.answer.graph import AnswerDeps, build_answer_graph
 from pipelines.kb.store import KbStore
 from pipelines.llm.embedding import Embedder, build_embedder
 from pipelines.llm.factory import LlmClients, build_llm_clients
+from pipelines.retrieval.indexes import EMBEDDING_DIMS, ensure_search_indexes
+from pipelines.retrieval.search import AtlasChunkSearch, ChunkSearch
+
+logger = logging.getLogger("ai.deps")
 
 
 @dataclass
@@ -29,6 +36,7 @@ class Deps:
     llm: LlmClients
     tracer: Tracer
     answer_graph: Any
+    chunk_search: ChunkSearch
 
 
 async def build_deps(settings: Settings, *, create_indexes: bool = True) -> Deps:
@@ -37,6 +45,10 @@ async def build_deps(settings: Settings, *, create_indexes: bool = True) -> Deps
     kb = KbStore(db)
     llm = build_llm_clients(settings)
     tracer = build_tracer(settings)
+    embedder = build_embedder(settings)
+    chunk_search = AtlasChunkSearch(
+        db["kbchunks"], num_candidates=settings.retrieval_num_candidates
+    )
     deps = Deps(
         settings=settings,
         client=client,
@@ -46,21 +58,39 @@ async def build_deps(settings: Settings, *, create_indexes: bool = True) -> Deps
             db, lease_s=settings.ingest_lease_s, max_attempts=settings.ingest_max_attempts
         ),
         files=GridFsFileSource(db, settings.gridfs_bucket),
-        embedder=build_embedder(settings),
+        embedder=embedder,
         llm=llm,
         tracer=tracer,
         answer_graph=build_answer_graph(
-            AnswerDeps(kb=kb, llm=llm, tracer=tracer, settings=settings)
+            AnswerDeps(
+                kb=kb,
+                llm=llm,
+                tracer=tracer,
+                settings=settings,
+                embedder=embedder,
+                chunk_search=chunk_search,
+            )
         ),
+        chunk_search=chunk_search,
     )
     if create_indexes:
         try:
             await deps.kb.ensure_indexes()
             await deps.queue.ensure_indexes()
+            await _ensure_search_indexes(db)
         except BaseException:
             await client.close()
             raise
     return deps
+
+
+async def _ensure_search_indexes(db: AsyncDatabase) -> None:
+    """Atlas từ chối (hết hạn mức index) không chặn khởi động: `full_context` không cần index."""
+    try:
+        await ensure_search_indexes(db["kbchunks"], dims=EMBEDDING_DIMS)
+    except PyMongoError as error:
+        code = getattr(error, "code", None) or type(error).__name__
+        log_event(logger, "search_index_ensure_failed", code=code)
 
 
 async def close_deps(deps: Deps) -> None:

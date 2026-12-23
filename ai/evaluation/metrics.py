@@ -1,5 +1,6 @@
 """Hàm chỉ số thuần cho đánh giá giai đoạn 1 (D6): không I/O, không gọi mạng."""
 
+import math
 import random
 import re
 from collections.abc import Mapping, Sequence
@@ -61,6 +62,15 @@ def bootstrap_diff_ci(
         )
     ]
     return _interval(diffs, alpha)
+
+
+def wilson_ci(p: float, n: int, *, z: float = 1.96) -> tuple[float, float]:
+    """Khoảng Wilson 95 % của một tỉ lệ; khác bootstrap, không co về một điểm khi p là 0 hoặc 1."""
+    if n <= 0:
+        raise ValueError("wilson_ci cần ít nhất một quan sát")
+    centre = (p + z * z / (2 * n)) / (1 + z * z / n)
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+    return max(0.0, centre - half), min(1.0, centre + half)
 
 
 def cohen_kappa(a: Sequence[float], b: Sequence[float]) -> float:

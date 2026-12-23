@@ -3,6 +3,7 @@ import { INestApplication, Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
+import { ThrottlerModule } from '@nestjs/throttler';
 import * as cookieParser from 'cookie-parser';
 import { AddressInfo } from 'net';
 import { requestIdMiddleware } from 'src/common/request-id.middleware';
@@ -35,6 +36,7 @@ import { SseParser } from '../ai/sse-parser';
 import { AssignmentAccess } from '../assignment/assignment-access';
 import { ConsentService, LLM_CONSENT_VERSION } from '../me/consent.service';
 import { JwtStrategy } from '../strategies/jwt.strategy';
+import { ChatQuotaService } from './chat-quota.service';
 import { ChatController } from './chat.controller';
 import { ChatService, NEW_SESSION_TITLE } from './chat.service';
 import { ChatStreamService } from './chat-stream.service';
@@ -45,6 +47,8 @@ const USER_REF_SECRET = 'S'.repeat(32);
 const REQUEST_ID = 'test-req-0001';
 const F5 = readContractFixture('ai-contract/answer-stream.sse');
 const F6 = readContractFixture('browser-contract/chat-stream.sse');
+const F9 = readContractFixture('ai-contract/answer-stream-retrieval.sse');
+const F10 = readContractFixture('browser-contract/chat-stream-retrieval.sse');
 const QUESTION = 'Hàm normalizePlate trả về gì khi biển số không hợp lệ?';
 
 interface Frame {
@@ -183,7 +187,13 @@ describe('POST /chat/sessions/:id/messages/stream', () => {
       userRefSecret: USER_REF_SECRET,
     };
     const moduleRef = await Test.createTestingModule({
-      imports: [ConfigModule.forRoot({ ignoreEnvFile: true }), HttpModule],
+      imports: [
+        ConfigModule.forRoot({ ignoreEnvFile: true }),
+        HttpModule,
+        ThrottlerModule.forRoot([
+          { name: 'chat-ip', ttl: 60_000, limit: 1000 },
+        ]),
+      ],
       controllers: [ChatController],
       providers: [
         ChatService,
@@ -193,6 +203,10 @@ describe('POST /chat/sessions/:id/messages/stream', () => {
         AiClientService,
         JwtStrategy,
         { provide: AI_SERVICE_CONFIG, useValue: config },
+        {
+          provide: ChatQuotaService,
+          useValue: { consume: async () => null, refund: jest.fn() },
+        },
         { provide: getModelToken(Assignment.name), useValue: assignmentModel },
         { provide: getModelToken(ChatSession.name), useValue: sessionModel },
         { provide: getModelToken(Message.name), useValue: messageModel },
@@ -365,6 +379,46 @@ describe('POST /chat/sessions/:id/messages/stream', () => {
         '"userMessageId":"665f00000000000000000703"',
       );
     expect(normalized).toBe(F6);
+  });
+
+  it('browser stream matches the retrieval fixture', async () => {
+    aiHandler = async (_req, res) => {
+      sseHeaders(res);
+      await writeChunks(res, F9, { chunkBytes: 7 });
+      res.end();
+    };
+    await boot();
+    const r = await ask();
+    const normalized = r.text
+      .replace(
+        /"messageId":"[0-9a-f]{24}"/,
+        '"messageId":"665f00000000000000000706"',
+      )
+      .replace(
+        /"userMessageId":"[0-9a-f]{24}"/,
+        '"userMessageId":"665f00000000000000000705"',
+      );
+    expect(normalized).toBe(F10);
+  });
+
+  it('stores codeBlocksReviewed but not retrieval', async () => {
+    let upstream = F9.replace(
+      '"codeBlocksReviewed":0',
+      '"codeBlocksReviewed":1',
+    );
+    aiHandler = async (_req, res) => {
+      sseHeaders(res);
+      await writeChunks(res, upstream);
+      res.end();
+    };
+    await boot();
+    await ask();
+    const reviewed = stored()[1];
+    expect(reviewed.checks.codeBlocksReviewed).toBe(1);
+    expect(reviewed).not.toHaveProperty('retrieval');
+    upstream = F5;
+    await ask();
+    expect(stored()[3].checks).not.toHaveProperty('codeBlocksReviewed');
   });
 
   it('forwards the first delta before final', async () => {

@@ -1,0 +1,5 @@
+{
+  "statusCode": 429,
+  "code": "ip_rate_limited",
+  "message": "Có quá nhiều yêu cầu từ mạng của bạn, hãy thử lại sau ít phút."
+}

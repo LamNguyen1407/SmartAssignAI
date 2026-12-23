@@ -32,6 +32,8 @@ export class Citation {
 export class AnswerChecks {
   @Prop({ default: 0 }) citationsDropped: number;
   @Prop({ default: 0 }) codeBlocksReplaced: number;
+  // Không default: tin trước M2 giữ nguyên (K12).
+  @Prop() codeBlocksReviewed?: number;
 }
 
 @Schema({ timestamps: true })

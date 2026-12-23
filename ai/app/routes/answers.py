@@ -15,8 +15,6 @@ router = APIRouter(prefix="/v1", dependencies=[Depends(require_service_token)])
 
 async def checked_request(body: AnswerRequest, request: Request) -> AnswerRequest:
     """Lỗi trước khi stream trả JSON 4xx (C10); thân lỗi không chép giá trị đầu vào."""
-    if body.mode_override == "retrieval":
-        raise ApiError(422, "mode_not_supported", "Chế độ retrieval chưa được hỗ trợ")
     if body.request_id != request.headers.get("x-request-id"):
         raise ApiError(422, "invalid_request", "requestId: khác X-Request-Id")
     return body
@@ -27,7 +25,14 @@ async def stream_answer(
     request: Request, body: Annotated[AnswerRequest, Depends(checked_request)]
 ) -> AsyncIterator[ServerSentEvent]:
     deps = request.app.state.deps
-    answer_deps = AnswerDeps(kb=deps.kb, llm=deps.llm, tracer=deps.tracer, settings=deps.settings)
+    answer_deps = AnswerDeps(
+        kb=deps.kb,
+        llm=deps.llm,
+        tracer=deps.tracer,
+        settings=deps.settings,
+        embedder=deps.embedder,
+        chunk_search=deps.chunk_search,
+    )
     async for name, payload in run_answer(body, answer_deps, deps.answer_graph):
         # raw_data + by_alias: `data=<BaseModel>` ra tên field snake_case (spike ai-llm F2)
         yield ServerSentEvent(event=name, raw_data=payload.model_dump_json(by_alias=True))

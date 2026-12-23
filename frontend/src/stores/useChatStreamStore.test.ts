@@ -152,6 +152,39 @@ describe("useChatStreamStore", () => {
     expect(useChatStreamStore.getState().streams.s1.error?.retryable).toBe(true);
   });
 
+  it("a used-up daily quota is not retryable, and asking again sends a new request", async () => {
+    streamMock.mockRejectedValue(
+      new ApiError(429, "daily_quota_exceeded", {
+        details: { limit: 30, resetAt: "2026-12-11T17:00:00.000Z" },
+      }),
+    );
+    const onSettled = vi.fn();
+    useChatStreamStore.getState().ask("s1", "q", onSettled);
+    await vi.waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
+    const s = useChatStreamStore.getState().streams.s1;
+    expect(s.phase).toBe("error");
+    expect(s.error).toEqual({
+      code: "daily_quota_exceeded",
+      message:
+        "Bạn đã dùng hết 30 câu hỏi của hôm nay. Bạn có thể hỏi tiếp từ 00:00 ngày 12/12 (giờ Việt Nam).",
+      retryable: false,
+    });
+    expect(streamMock).toHaveBeenCalledTimes(1);
+
+    useChatStreamStore.getState().ask("s1", "q", onSettled);
+    await vi.waitFor(() => expect(onSettled).toHaveBeenCalledTimes(2));
+    expect(streamMock).toHaveBeenCalledTimes(2);
+    expect(useChatStreamStore.getState().streams.s1.phase).toBe("error");
+  });
+
+  it.each([["ip_rate_limited"], [undefined]])("a 429 with code %s is retryable", async (code) => {
+    streamMock.mockRejectedValue(new ApiError(429, code));
+    const onSettled = vi.fn();
+    useChatStreamStore.getState().ask("s1", "q", onSettled);
+    await vi.waitFor(() => expect(onSettled).toHaveBeenCalled());
+    expect(useChatStreamStore.getState().streams.s1.error?.retryable).toBe(true);
+  });
+
   it("stop aborts and marks stopped", async () => {
     let signal!: AbortSignal;
     streamMock.mockImplementation(

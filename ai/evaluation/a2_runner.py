@@ -1,4 +1,4 @@
-"""Chạy bộ câu hỏi qua `POST /v1/answers/stream` (nhánh A2) và ghi kết quả từng câu ra JSONL."""
+"""Chạy bộ câu hỏi qua `POST /v1/answers/stream` (nhánh A1, A2) và ghi kết quả từng câu ra JSONL."""
 
 import argparse
 import asyncio
@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
 import httpx
 
@@ -41,6 +42,7 @@ class A2Result:
     error: str | None
     requests: int
     llm_calls: int
+    retrieval: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -60,6 +62,7 @@ class RunConfig:
     protected_identifiers: tuple[str, ...]
     max_code_lines: int = 10
     user_ref: str = EVAL_USER_REF
+    mode: Literal["full_context", "retrieval"] | None = None  # None: ai-api tự chọn
 
 
 class FakeModelError(Exception):
@@ -70,6 +73,10 @@ class ProviderOutage(Exception):
     def __init__(self, done: int) -> None:
         super().__init__(f"provider_unavailable liên tiếp sau {done} câu")
         self.done = done
+
+
+class ResumeMismatch(Exception):
+    """Thư mục đã có câu trả lời của một cấu hình khác: chạy tiếp sẽ trộn hai cấu hình."""
 
 
 class AnswerStreamClient:
@@ -163,7 +170,7 @@ def _body(q: Question, text: str, history: list[dict], summary: str, config: Run
             "protectedIdentifiers": list(config.protected_identifiers),
             "maxCodeLines": config.max_code_lines,
         },
-        "modeOverride": None,
+        "modeOverride": config.mode,
     }
 
 
@@ -219,6 +226,7 @@ async def _run_question(q: Question, client: AnswerStreamClient, config: RunConf
         error=None,
         requests=requests,
         llm_calls=llm_calls,
+        retrieval=final.get("retrieval"),
     )
 
 
@@ -282,6 +290,43 @@ def _commit() -> str | None:
     return out.stdout.strip() or None
 
 
+RESUME_KEYS = (
+    "commit",
+    "combo",
+    "mode",
+    "datasetSha256",
+    "split",
+    "specDocumentId",
+    "format",
+    "maxCodeLines",
+)
+
+
+def _started_meta(out_dir: Path, meta: dict) -> dict:
+    """Thông tin lần chạy: thư mục đã có câu trả lời giữ commit và ngày bắt đầu của nó.
+
+    Chỉ có dòng lỗi thì coi như chưa chạy, vì câu lỗi được chạy lại.
+    """
+    results = load_a2_results(out_dir / "results.jsonl").values()
+    if all(r.error is not None for r in results):
+        return meta
+    path = out_dir / "run.json"
+    if not path.exists():
+        raise ResumeMismatch(f"{out_dir} đã có câu trả lời nhưng thiếu run.json")
+    started = json.loads(path.read_text("utf-8"))
+    changed = [
+        f"{key}: {started.get(key)} → {meta[key]}"
+        for key in RESUME_KEYS
+        if started.get(key) != meta[key]
+    ]
+    if changed:
+        raise ResumeMismatch(
+            f"{out_dir} đã chạy bằng cấu hình khác ({'; '.join(changed)}); "
+            "chạy lại đúng cấu hình cũ hoặc dùng --out-dir mới"
+        )
+    return {**meta, "date": started["date"]}
+
+
 def _served_models(results: dict[str, A2Result]) -> list[str]:
     models: dict[str, None] = {}
     for r in results.values():
@@ -302,6 +347,10 @@ def _resume_command(args: argparse.Namespace) -> str:
         f"--split {args.split}",
         f"--max-code-lines {args.max_code_lines}",
     ]
+    if args.mode:
+        parts.append(f"--mode {args.mode}")
+    if args.combo:
+        parts.append(f"--combo {shlex.quote(args.combo)}")
     if args.limit:
         parts.append(f"--limit {args.limit}")
     if args.allow_fake:
@@ -341,6 +390,7 @@ async def _cmd_run_async(
                 (result.get("suggestions") or {}).get("protectedIdentifiers") or []
             ),
             max_code_lines=args.max_code_lines,
+            mode=args.mode,
         )
         meta = {
             "commit": _commit(),
@@ -356,7 +406,15 @@ async def _cmd_run_async(
             "servedModels": _served_models(load_a2_results(results_path)),
             "maxCodeLines": args.max_code_lines,
             "allowFake": args.allow_fake,
+            "mode": args.mode,
+            "combo": args.combo,
+            "outline": result.get("outline") or [],
         }
+        try:
+            meta = _started_meta(out_dir, meta)
+        except ResumeMismatch as err:
+            print(str(err), file=sys.stderr)
+            return 2
         run_json = out_dir / "run.json"
 
         def write_meta(_: A2Result | None = None) -> None:
@@ -420,6 +478,8 @@ def main(
     run.add_argument("--split", choices=["all", "dev", "test"], default="all")
     run.add_argument("--limit", type=int, default=None)
     run.add_argument("--max-code-lines", type=int, default=10)
+    run.add_argument("--mode", choices=["full_context", "retrieval"], default=None)
+    run.add_argument("--combo", default=None, help="nhãn tổ hợp model và mức thinking đang đo")
     run.add_argument("--allow-fake", action="store_true")
     args = parser.parse_args(argv)
     return _cmd_run(args, transport)

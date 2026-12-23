@@ -9,6 +9,11 @@
         "codeBlocksReplaced": {
           "title": "Codeblocksreplaced",
           "type": "integer"
+        },
+        "codeBlocksReviewed": {
+          "default": 0,
+          "title": "Codeblocksreviewed",
+          "type": "integer"
         }
       },
       "required": [
@@ -122,7 +127,8 @@
             "spec_not_found",
             "provider_unavailable",
             "deadline_exceeded",
-            "internal_error"
+            "internal_error",
+            "retrieval_unavailable"
           ],
           "title": "Code",
           "type": "string"
@@ -186,6 +192,17 @@
           ],
           "title": "Mode",
           "type": "string"
+        },
+        "retrieval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RetrievalView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "status": {
           "enum": [
@@ -296,12 +313,48 @@
       "title": "MemoryFrame",
       "type": "object"
     },
+    "RetrievalView": {
+      "description": "Ngữ cảnh đã dùng ở chế độ `retrieval`, chỉ `ref` (K11).",
+      "properties": {
+        "chunkRefs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Chunkrefs",
+          "type": "array"
+        },
+        "identifierRefs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Identifierrefs",
+          "type": "array"
+        },
+        "unitRefs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Unitrefs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "chunkRefs",
+        "unitRefs",
+        "identifierRefs"
+      ],
+      "title": "RetrievalView",
+      "type": "object"
+    },
     "StepEvent": {
       "properties": {
         "name": {
           "enum": [
             "load_scope",
+            "rewrite_query",
+            "retrieve",
             "generate",
+            "review_code",
             "verify_citations"
           ],
           "title": "Name",
