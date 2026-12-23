@@ -108,7 +108,10 @@ describe('findPiiLines', () => {
     'NGUYENVANMAU_0000001',
     'nguyenvanmau',
     '0000001NguyenVanMau',
-    'NguyenVan_Mau_0000001_assignsubmission_file_',
+    '0000001_NguyenVanMau_BTL',
+    'BTL_NguyenVanMau_0000001',
+    '0000001_nguyenvanmau_btl',
+    'NguyenVanMau_TranThiMau',
   ])('finds the name of the folder %j however it is spaced', (label) => {
     const content = [
       '// Author: Nguyễn Văn Mẫu',
@@ -120,6 +123,24 @@ describe('findPiiLines', () => {
     ].join('\n');
     expect(linesOf(content, piiTermsFromLabel(label))).toEqual([1, 3, 4]);
   });
+
+  // `NguyenVan` là một term riêng nên cả `nguyen + van` cũng bị ẩn: thà ẩn thừa.
+  it('finds the name of a folder that joins only part of it', () => {
+    const terms = piiTermsFromLabel(
+      'NguyenVan_Mau_0000001_assignsubmission_file_',
+    );
+    const content =
+      '// Nguyễn Văn Mẫu\nint a;\n// NGUYEN_VAN_MAU\nint mau = nguyen + van;\nint mau;';
+    expect(linesOf(content, terms)).toEqual([1, 3, 4]);
+  });
+
+  it.each(['0000001_LeVanMy_BTL', 'BTL_LêVănMỹ_0000001'])(
+    'finds a short name joined by capitals in the folder %j',
+    (label) => {
+      const content = '// Author: Lê Văn Mỹ\nint my = le + 1;\n// LeVanMy';
+      expect(linesOf(content, piiTermsFromLabel(label))).toEqual([1, 3]);
+    },
+  );
 
   it('finds a name written without separators for such a folder', () => {
     const terms = piiTermsFromLabel('0000001_NguyenVanMau');

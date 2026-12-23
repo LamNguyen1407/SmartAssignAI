@@ -2,10 +2,13 @@
 // prompt (spec mục 12.2). Chỉ NestJS biết tên nên phải tìm ở đây.
 
 const MIN_TERM_LENGTH = 5;
+// Âm tiết tiếng Việt dài nhất 7 chữ, nên từ dài hơn là nhiều từ viết liền.
+const MIN_JOINED_LENGTH = 8;
 const DIGIT_RUN = /\d{5,}/g;
 const LMS_SUFFIX = / assignsubmission (?:file|onlinetext)$/;
 const LETTERS = /^\p{L}+$/u;
 const LETTER_RUN = /\p{L}+/gu;
+const INNER_CAPITAL = /\p{Ll}\p{Lu}/u;
 
 // Chú thích mở đầu bằng một nhãn này bị ẩn dù không biết tên người nộp.
 const IDENTITY_LABELS = [
@@ -37,6 +40,8 @@ export function normalizeForPii(text: string): string {
 
 const digitRuns = (text: string): string[] => text.match(DIGIT_RUN) ?? [];
 
+const letterRuns = (text: string): string[] => text.match(LETTER_RUN) ?? [];
+
 const longEnough = (term: string) => term.length >= MIN_TERM_LENGTH;
 
 export function piiTermsFromUser(user: {
@@ -57,6 +62,15 @@ export function piiTermsFromUser(user: {
   return [...new Set(terms)];
 }
 
+// Từ viết liền trong tên thư mục, có thể là cả họ tên: `NguyenVanMau`, `LeVanMy`.
+const joinedWords = (label: string, text: string): string[] => [
+  ...letterRuns(text).filter((word) => word.length >= MIN_JOINED_LENGTH),
+  ...letterRuns(label.normalize('NFC'))
+    .filter((word) => INNER_CAPITAL.test(word))
+    .map(normalizeForPii)
+    .filter(longEnough),
+];
+
 // `label` là tên thư mục bài nộp do LMS đặt, thường gồm họ tên và mã số.
 export function piiTermsFromLabel(label: string): string[] {
   const text = normalizeForPii(label).replace(LMS_SUFFIX, '');
@@ -64,7 +78,7 @@ export function piiTermsFromLabel(label: string): string[] {
   for (const word of text.split(' ')) {
     if (LETTERS.test(word)) names[names.length - 1].push(word);
     // Mã số viết liền tên: `0000001NguyenVanMau`.
-    else names.push(...(word.match(LETTER_RUN) ?? []).map((run) => [run]), []);
+    else names.push(...letterRuns(word).map((run) => [run]), []);
   }
   const terms = [
     ...[text].filter(longEnough),
@@ -73,6 +87,8 @@ export function piiTermsFromLabel(label: string): string[] {
     ...names
       .filter((words) => words.length >= 2 || words.some(longEnough))
       .map((words) => words.join(' ')),
+    // Đứng riêng thành term, vì cạnh nó có thể là từ khác: `NguyenVanMau_BTL`.
+    ...joinedWords(label, text),
   ];
   return [...new Set(terms)];
 }
