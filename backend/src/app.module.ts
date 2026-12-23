@@ -12,6 +12,7 @@ import { UserModule } from './modules/user/user.module';
 import { AssignmentModule } from './modules/assignment/assignment.module';
 import { MeModule } from './modules/me/me.module';
 import { CheckConfigModule } from './modules/check-config/check-config.module';
+import { SubmissionModule } from './modules/submission/submission.module';
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { CheckConfigModule } from './modules/check-config/check-config.module';
     AssignmentModule,
     MeModule,
     CheckConfigModule,
+    SubmissionModule,
   ],
   controllers: [AppController],
   providers: [AppService, EmailService],
