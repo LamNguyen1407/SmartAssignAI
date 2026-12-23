@@ -150,6 +150,17 @@ describe('DocumentFile schema', () => {
     expect(doc.language).toBe('vi');
   });
 
+  it('keeps the suggested outcomes, and defaults them to an empty list', () => {
+    const suggestedOutcomes = [{ code: 'CĐR1', description: 'Phân rã hàm' }];
+    const stored = (ingestSummary: object) =>
+      new DocumentM({ ...legacyDocument(), ingestSummary }).toObject()
+        .ingestSummary.suggestedOutcomes;
+    expect(stored({ unitCount: 1, suggestedOutcomes })).toEqual(
+      suggestedOutcomes,
+    );
+    expect(stored({ unitCount: 1 })).toEqual([]);
+  });
+
   it('keeps a warning count of null', () => {
     const doc = new DocumentM({
       ...legacyDocument(),

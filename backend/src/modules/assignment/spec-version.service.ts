@@ -516,6 +516,10 @@ export class SpecVersionService {
           })),
           suggestedProtectedIdentifiers:
             result.suggestions?.protectedIdentifiers ?? [],
+          suggestedOutcomes: (result.suggestions?.outcomes ?? []).map((o) => ({
+            code: o.code,
+            description: o.description,
+          })),
         },
       };
     } else if (job.status === 'failed') {

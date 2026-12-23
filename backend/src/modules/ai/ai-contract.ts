@@ -36,7 +36,10 @@ export interface IngestionResult {
   tokenEstimate: string;
   outline: OutlineEntry[];
   warnings: { code: string; count: number | null }[]; // null: cảnh báo không đếm được
-  suggestions: { protectedIdentifiers: string[] };
+  suggestions: {
+    protectedIdentifiers: string[];
+    outcomes?: { code: string; description: string }[]; // ai-api trước M5 không gửi
+  };
   embeddingModel: string;
 }
 

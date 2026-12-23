@@ -34,6 +34,12 @@ export class OutlineItem {
 }
 
 @Schema({ _id: false })
+export class SuggestedOutcome {
+  @Prop() code: string;
+  @Prop() description: string;
+}
+
+@Schema({ _id: false })
 export class IngestSummary {
   @Prop() unitCount: number;
   @Prop() specTokens: number;
@@ -42,6 +48,9 @@ export class IngestSummary {
   outline: OutlineItem[];
   @Prop({ type: [String], default: [] })
   suggestedProtectedIdentifiers: string[];
+  // Chỉ ra trình duyệt qua GET /assignments/:id/outcomes (D46).
+  @Prop({ type: [SchemaFactory.createForClass(SuggestedOutcome)], default: [] })
+  suggestedOutcomes: SuggestedOutcome[];
 }
 
 @Schema({ timestamps: true })

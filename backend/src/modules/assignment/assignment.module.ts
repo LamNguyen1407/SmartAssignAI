@@ -7,6 +7,7 @@ import {
   AssignmentSchema,
 } from 'src/model/schemas/assignment.schema';
 import { Course, CourseSchema } from 'src/model/schemas/course.schema';
+import { Criterion, CriterionSchema } from 'src/model/schemas/criterion.schema';
 import {
   DocumentFile,
   DocumentFileSchema,
@@ -16,6 +17,8 @@ import { AiModule } from '../ai/ai.module';
 import { MeModule } from '../me/me.module';
 import { StorageModule } from '../storage/storage.module';
 import { AssignmentAccess, AssignmentManageGuard } from './assignment-access';
+import { AssignmentOutcomesController } from './assignment-outcomes.controller';
+import { AssignmentOutcomesService } from './assignment-outcomes.service';
 import { AssignmentController } from './assignment.controller';
 import { AssignmentService } from './assignment.service';
 import { SpecVersionService, specUploadLimits } from './spec-version.service';
@@ -27,6 +30,7 @@ import { SpecVersionService, specUploadLimits } from './spec-version.service';
       { name: Course.name, schema: CourseSchema },
       { name: User.name, schema: UserSchema },
       { name: DocumentFile.name, schema: DocumentFileSchema },
+      { name: Criterion.name, schema: CriterionSchema },
     ]),
     // FileInterceptor trộn tuỳ chọn của module này (giới hạn kích thước, số file, số field).
     MulterModule.registerAsync({
@@ -40,12 +44,13 @@ import { SpecVersionService, specUploadLimits } from './spec-version.service';
     MeModule,
     StorageModule,
   ],
-  controllers: [AssignmentController],
+  controllers: [AssignmentController, AssignmentOutcomesController],
   providers: [
     AssignmentService,
     AssignmentAccess,
     AssignmentManageGuard,
     SpecVersionService,
+    AssignmentOutcomesService,
   ],
   // M1f import AssignmentModule để có AssignmentAccess và AiClientService.
   exports: [AssignmentAccess, AiModule],
