@@ -186,6 +186,15 @@ describe('GET /submissions/:id', () => {
     expect(ctx.quotaModel.docs.map((d: any) => d.count)).toEqual([2, 3]);
   });
 
+  it('does not hide a database error behind the ai-api handling', async () => {
+    jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    await boot({ status: 'queued', stage: null, jobId: null });
+    ctx.submissionModel.updateOne.mockImplementationOnce(() => ({
+      exec: () => Promise.reject(new Error('mongo down')),
+    }));
+    await read().expect(500);
+  });
+
   it.each([
     ['with a job', {}],
     ['without a job', { status: 'queued', stage: null, jobId: null }],

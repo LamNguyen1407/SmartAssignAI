@@ -48,6 +48,9 @@ import { canonicalJson, sha256Hex } from './snapshot-hash';
 export const MAX_SUBMISSION_FILES = 10;
 
 const LIST_LIMIT = 50;
+// Danh sách chỉ cần `summary`; `snapshot` phải giữ vì `sync` gửi lại từ nó.
+const LIST_FIELDS =
+  '-checkResult.tests -checkResult.compile -checkResult.rules';
 const MONGO_DUPLICATE_KEY = 11000;
 
 export interface SubmissionView {
@@ -234,6 +237,7 @@ export class SubmissionService {
     const find = () =>
       this.submissionModel
         .find(filter)
+        .select(LIST_FIELDS)
         .sort({ createdAt: -1 })
         .limit(LIST_LIMIT)
         .exec();
@@ -281,30 +285,40 @@ export class SubmissionService {
     );
     if (pending.length === 0) return false;
 
+    // Kéo kết quả trước: một bài không gửi được không được che kết quả đã có của bài khác.
+    // ai-api đang không dùng được thì dừng: gọi tiếp chỉ bắt người đọc chờ thêm.
     const withJob = pending.filter((doc) => doc.jobId);
+    if (withJob.length > 0 && !(await this.pullJobs(withJob, requestId))) {
+      return true;
+    }
     for (const doc of pending.filter((doc) => !doc.jobId)) {
       const { createdAt } = doc as Submission & { createdAt: Date };
       const ticket = {
         userId: String(doc.uploadedBy),
         day: quotaDay(createdAt).day, // ngày nộp, không phải ngày đọc
       };
-      // ai-api đang không dùng được: gọi tiếp chỉ bắt người đọc chờ thêm.
       if (!(await this.send(doc, ticket, requestId))) return true;
     }
-    if (withJob.length === 0) return true;
+    return true;
+  }
 
+  // Trả false khi ai-api không dùng được (bài giữ dữ liệu đang có, không 500).
+  private async pullJobs(
+    docs: Submission[],
+    requestId: string,
+  ): Promise<boolean> {
     let jobs: AssessmentJobView[];
     try {
       jobs = await this.ai.queryAssessmentJobs(
-        withJob.map((doc) => doc.jobId),
+        docs.map((doc) => doc.jobId),
         requestId,
       );
     } catch (error) {
       logAiError(this.logger, error, `requestId=${requestId} jobs/query`);
-      return true; // trả dữ liệu đang có, không 500
+      return error instanceof AiServiceRejectedError;
     }
     const byId = new Map(jobs.map((job) => [job.jobId, job]));
-    for (const doc of withJob) {
+    for (const doc of docs) {
       const job = byId.get(doc.jobId);
       if (job?.submissionId === String(doc._id)) await this.applyJob(doc, job);
     }

@@ -186,6 +186,42 @@ describe('GET /assignments/:id/submissions', () => {
     expect(ctx.requestsTo('/v1/assessments')).toHaveLength(1);
   });
 
+  it('shows finished results while ai-api takes no new jobs', async () => {
+    const finished = submission({ status: 'running', stage: 'rules' });
+    const unsent = submission(
+      { status: 'queued', stage: null, jobId: null },
+      1,
+    );
+    await boot([finished, unsent]);
+    ctx.jobs.set(finished.jobId, {
+      ...SUCCEEDED,
+      jobId: finished.jobId,
+      submissionId: finished._id,
+    });
+    const respond = ctx.ai.handler;
+    ctx.ai.handler = (req, res) =>
+      req.url === '/v1/assessments'
+        ? sendJson(res, 503, {})
+        : respond(req, res);
+    const res = await list().expect(200);
+    expect(res.body.map((s: any) => [s.id, s.status])).toEqual([
+      [unsent._id, 'queued'],
+      [finished._id, 'done'],
+    ]);
+    expect(ctx.requestsTo('/v1/assessments')).toHaveLength(1);
+  });
+
+  it('sends nothing after the job query found ai-api down', async () => {
+    await boot([
+      submission({ status: 'running', stage: 'rules' }),
+      submission({ status: 'queued', stage: null, jobId: null }, 1),
+    ]);
+    ctx.ai.handler = (req, res) => sendJson(res, 503, {});
+    await list().expect(200);
+    expect(ctx.requestsTo('/v1/jobs/query')).toHaveLength(1);
+    expect(ctx.requestsTo('/v1/assessments')).toHaveLength(0);
+  });
+
   it('shows the stored state when ai-api is down', async () => {
     await boot([submission({ status: 'running', stage: 'rules' })]);
     await ctx.stopAi();

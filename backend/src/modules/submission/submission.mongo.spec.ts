@@ -13,9 +13,13 @@ import {
 import { Role } from 'src/model/schemas/user.schema';
 import { authCookie } from '../../../test/helpers/auth';
 import { assignmentSeed } from '../../../test/helpers/check-config-app';
+import { readContractJson } from '../../../test/helpers/contract-fixtures';
+import { sendJson } from '../../../test/helpers/fake-ai-server';
 import { newId } from '../../../test/helpers/fake-model';
 import { describeMongo, randomDbName } from '../../../test/helpers/mongo-test';
 import { bootSubmissionApp } from '../../../test/helpers/submission-app';
+
+const SUCCEEDED = readContractJson('ai-contract/job-assessment-succeeded.json');
 
 describeMongo('Submissions on MongoDB', (uri) => {
   let connection: Connection;
@@ -136,5 +140,57 @@ describeMongo('Submissions on MongoDB', (uri) => {
     );
     expect(plan).toContain('IXSCAN');
     expect(plan).not.toContain('COLLSCAN');
+  });
+
+  it('keeps a finished submission when an older running answer arrives late', async () => {
+    await boot(10);
+    const userId = newId();
+    const { id } = (await submit(userId, 'int late;')).body;
+    const { jobId } = await submissions.findById(id).exec();
+    ctx.ai.handler = async (req, res) => {
+      // Lượt đọc khác ghi kết quả trong lúc lượt này còn chờ ai-api.
+      await submissions.updateOne(
+        { _id: id },
+        { $set: { status: 'done', stage: 'done' } },
+      );
+      sendJson(res, 200, {
+        jobs: [
+          {
+            ...SUCCEEDED,
+            jobId,
+            submissionId: id,
+            status: 'running',
+            stage: 'compile',
+            result: null,
+          },
+        ],
+      });
+    };
+    const res = await request(ctx.app.getHttpServer())
+      .get(`/submissions/${id}`)
+      .set('Cookie', authCookie({ userId, role: Role.USER }))
+      .expect(200);
+    expect(ctx.requestsTo('/v1/jobs/query')).toHaveLength(1);
+    expect(res.body).toMatchObject({ status: 'done', stage: 'done' });
+  });
+
+  it('lists the summary without loading the details of the result', async () => {
+    await boot(10);
+    const userId = newId();
+    const { id } = (await submit(userId, 'int list;')).body;
+    await submissions.updateOne(
+      { _id: id },
+      { $set: { status: 'done', checkResult: SUCCEEDED.result } },
+    );
+    const find = jest.spyOn(submissions, 'find');
+    const res = await request(ctx.app.getHttpServer())
+      .get(`/assignments/${assignA}/submissions?mode=self_check`)
+      .set('Cookie', authCookie({ userId, role: Role.USER }))
+      .expect(200);
+    expect(res.body).toMatchObject([{ id, summary: SUCCEEDED.result.summary }]);
+    const [loaded] = await find.mock.results[0].value.clone().exec();
+    expect(loaded.checkResult.tests).toBeUndefined();
+    expect(loaded.checkResult.compile).toBeUndefined();
+    expect(loaded.checkResult.rules).toBeUndefined();
   });
 });
