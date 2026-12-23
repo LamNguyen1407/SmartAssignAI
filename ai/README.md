@@ -66,12 +66,12 @@ Xử lý sự cố: job `failed` với `storage_not_found` thường do `MONGODB
 
 ## Trả lời câu hỏi (`POST /v1/answers/stream`)
 
-Stream SSE các sự kiện `step`, `delta`, `final`, `memory`, `error` (hợp đồng `contracts/v1/answer-request.schema.json`, `answer-events.schema.json`; ví dụ `contracts/v1/examples/answer-stream.sse`). Chế độ `full_context`: nạp toàn bộ đề đang active vào prompt, model trả lời kèm khối `[[NGUON]]` cuối, `ai` kiểm trích dẫn bằng so khớp chuỗi và chặn khối code dài.
+Stream SSE các sự kiện `step`, `delta`, `final`, `memory`, `error` (hợp đồng `contracts/v1/answer-request.schema.json`, `answer-events.schema.json`; ví dụ `contracts/v1/examples/answer-stream.sse`, `answer-stream-retrieval.sse`). Đề có `specTokens` không quá `FULL_CONTEXT_TOKEN_BUDGET` thì chạy `full_context`: nạp toàn bộ đề đang active vào prompt. Đề lớn hơn thì chạy `retrieval`: viết lại câu hỏi từ lượt thứ hai, tìm các đơn vị liên quan trên hai search index, đưa mục lục, lịch sử thay đổi và các đoạn đó vào prompt. `modeOverride` ép một chế độ. Ở cả hai, model trả lời kèm khối `[[NGUON]]` cuối, `ai` kiểm trích dẫn bằng so khớp chuỗi trên các đơn vị đã đưa vào prompt và chặn khối code dài.
 
 - `LLM_PROVIDER=fake` chạy toàn bộ luồng không cần key (câu trả lời tất định, trích câu của đơn vị trùng nhiều từ nhất); `FAKE_LLM_CHUNK_DELAY_MS` chỉnh nhịp stream.
 - Chế độ `real` cần `GEMINI_API_KEY` và `GROQ_API_KEY` (route dự phòng mặc định của model phụ); `python -m app.llm_probe` thăm dò hai nhà cung cấp.
 - Langfuse tuỳ chọn: thiếu `LANGFUSE_PUBLIC_KEY`/`LANGFUSE_SECRET_KEY` thì không trace và `traceId` là `null`.
-- Lỗi trước khi stream trả JSON 4xx (`mode_not_supported`, `invalid_request`, `unauthorized`); lỗi sau đó là sự kiện `error` cuối luồng.
+- Lỗi trước khi stream trả JSON 4xx (`invalid_request`, `unauthorized`); lỗi sau đó là sự kiện `error` cuối luồng. `retrieval_unavailable` với `retryable: true` thường do search index chưa nạp xong chunk mới; `false` là chunk đã embed bằng model khác model hiện tại, cần tải lên phiên bản đề mới.
 
 ## Đánh giá M1
 

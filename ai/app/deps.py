@@ -45,6 +45,10 @@ async def build_deps(settings: Settings, *, create_indexes: bool = True) -> Deps
     kb = KbStore(db)
     llm = build_llm_clients(settings)
     tracer = build_tracer(settings)
+    embedder = build_embedder(settings)
+    chunk_search = AtlasChunkSearch(
+        db["kbchunks"], num_candidates=settings.retrieval_num_candidates
+    )
     deps = Deps(
         settings=settings,
         client=client,
@@ -54,15 +58,20 @@ async def build_deps(settings: Settings, *, create_indexes: bool = True) -> Deps
             db, lease_s=settings.ingest_lease_s, max_attempts=settings.ingest_max_attempts
         ),
         files=GridFsFileSource(db, settings.gridfs_bucket),
-        embedder=build_embedder(settings),
+        embedder=embedder,
         llm=llm,
         tracer=tracer,
         answer_graph=build_answer_graph(
-            AnswerDeps(kb=kb, llm=llm, tracer=tracer, settings=settings)
+            AnswerDeps(
+                kb=kb,
+                llm=llm,
+                tracer=tracer,
+                settings=settings,
+                embedder=embedder,
+                chunk_search=chunk_search,
+            )
         ),
-        chunk_search=AtlasChunkSearch(
-            db["kbchunks"], num_candidates=settings.retrieval_num_candidates
-        ),
+        chunk_search=chunk_search,
     )
     if create_indexes:
         try:

@@ -6,7 +6,7 @@ from pathlib import Path
 import httpx
 import pytest
 from answer_fixtures import sample_doc, sample_pages
-from conftest import RecordingTracer, make_settings
+from conftest import RecordingTracer, SearchFixture, make_settings
 from sse_helpers import key_paths, parse_sse
 
 from app.api import create_app
@@ -21,6 +21,7 @@ TOKEN = "t" * 40
 EXAMPLES = Path(__file__).parents[2] / "contracts" / "v1" / "examples"
 F4 = json.loads((EXAMPLES / "answer-request.json").read_text("utf-8"))
 F5 = parse_sse((EXAMPLES / "answer-stream.sse").read_text("utf-8"))
+F9 = parse_sse((EXAMPLES / "answer-stream-retrieval.sse").read_text("utf-8"))
 HEADERS = {"Authorization": f"Bearer {TOKEN}", "X-Request-Id": F4["requestId"]}
 
 
@@ -41,12 +42,20 @@ async def rig(db, mongo_uri: str, recording_tracer: RecordingTracer):
     pages = sample_pages()
     await built.kb.insert_pages(pages)
     assert await built.kb.activate(sample_doc(pages), expected_run_id=None)
-    answer_deps = AnswerDeps(kb=built.kb, llm=built.llm, tracer=recording_tracer, settings=settings)
-    deps: Deps = replace(
-        built, tracer=recording_tracer, answer_graph=build_answer_graph(answer_deps)
-    )
-    yield deps
+    yield with_tracer(built, recording_tracer)
     await close_deps(built)
+
+
+def with_tracer(built: Deps, tracer: RecordingTracer) -> Deps:
+    answer_deps = AnswerDeps(
+        kb=built.kb,
+        llm=built.llm,
+        tracer=tracer,
+        settings=built.settings,
+        embedder=built.embedder,
+        chunk_search=built.chunk_search,
+    )
+    return replace(built, tracer=tracer, answer_graph=build_answer_graph(answer_deps))
 
 
 def client_for(deps: Deps, headers: dict[str, str] | None = None) -> httpx.AsyncClient:
@@ -109,12 +118,28 @@ async def test_final_and_memory_frames_have_the_keys_of_fixture_f5(rig: Deps) ->
     assert names[-2:] == ["final", "memory"] and "step" not in names[names.index("final") :]
 
 
-async def test_retrieval_mode_is_rejected_before_streaming(rig: Deps) -> None:
-    async with client_for(rig) as c:
-        response = await c.post("/v1/answers/stream", json={**F4, "modeOverride": "retrieval"})
-    assert response.status_code == 422
-    assert response.json()["code"] == "mode_not_supported"
-    assert response.headers["content-type"].startswith("application/json")
+async def test_retrieval_mode_streams_the_frames_of_fixture_f9(
+    search_db: SearchFixture, mongo_uri: str, recording_tracer: RecordingTracer
+) -> None:
+    settings = make_settings(
+        mongodb_uri=mongo_uri, mongodb_db=search_db.db.name, fake_llm_chunk_delay_ms=1
+    )
+    built = await build_deps(settings)
+    try:
+        async with client_for(with_tracer(built, recording_tracer)) as c:
+            response = await c.post("/v1/answers/stream", json={**F4, "modeOverride": "retrieval"})
+    finally:
+        await close_deps(built)
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    frames = frames_of(response)
+    for name, data in frames:
+        AnswerEventFrame.model_validate({"event": name, "data": data})
+    steps = [d["name"] for n, d in frames if n == "step"]
+    assert steps == [d["name"] for n, d in F9 if n == "step"]
+    final = dict(frames)["final"]
+    assert key_paths(final) == key_paths(dict(F9)["final"])
+    assert final["mode"] == "retrieval" and final["usage"]["llmCalls"] == 2
 
 
 async def test_request_id_must_match_header(rig: Deps) -> None:

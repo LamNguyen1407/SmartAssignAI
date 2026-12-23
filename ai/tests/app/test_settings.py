@@ -69,3 +69,22 @@ def test_aux_thinking() -> None:
     assert load_settings({**ENV, "AUX_THINKING": "minimal"}).aux_thinking == "minimal"
     with pytest.raises(SettingsError, match="AUX_THINKING"):
         load_settings({**ENV, "AUX_THINKING": "none"})
+
+
+def test_rewrite_settings() -> None:
+    s = load_settings(ENV)
+    assert (s.rewrite_deadline_s, s.rewrite_max_tokens, s.rewrite_keep_turns) == (8.0, 1024, 4)
+    assert s.retrieval_change_log_max_tokens == 600
+    changed = load_settings(
+        {
+            **ENV,
+            "REWRITE_DEADLINE_S": "2.5",
+            "REWRITE_MAX_TOKENS": "256",
+            "REWRITE_KEEP_TURNS": "2",
+            "RETRIEVAL_CHANGE_LOG_MAX_TOKENS": "100",
+        }
+    )
+    assert (changed.rewrite_deadline_s, changed.rewrite_max_tokens) == (2.5, 256)
+    assert (changed.rewrite_keep_turns, changed.retrieval_change_log_max_tokens) == (2, 100)
+    with pytest.raises(SettingsError, match="REWRITE_KEEP_TURNS"):
+        load_settings({**ENV, "REWRITE_KEEP_TURNS": "0"})
