@@ -1,0 +1,101 @@
+[
+  {
+    "id": "inc-vector",
+    "labels": [
+      "banned_include"
+    ],
+    "description": "Include <vector> để giữ các trường của một dòng; output vẫn đúng."
+  },
+  {
+    "id": "inc-sstream",
+    "labels": [
+      "banned_include"
+    ],
+    "description": "Include <sstream> để đổi lượng điện ra số; output vẫn đúng."
+  },
+  {
+    "id": "inc-bits",
+    "labels": [
+      "banned_include"
+    ],
+    "description": "Include <bits/stdc++.h> thay cho các thư viện được phép; output vẫn đúng."
+  },
+  {
+    "id": "pat-main",
+    "labels": [
+      "banned_pattern",
+      "compile_error"
+    ],
+    "description": "Để lại hàm main tự kiểm tra: vi phạm quy định và trùng main của main.cpp khi liên kết."
+  },
+  {
+    "id": "pat-cerr",
+    "labels": [
+      "banned_pattern"
+    ],
+    "description": "Quên xoá lệnh in gỡ lỗi ra std::cerr; stdout vẫn đúng."
+  },
+  {
+    "id": "pat-clog",
+    "labels": [
+      "banned_pattern"
+    ],
+    "description": "Quên xoá lệnh in gỡ lỗi ra std::clog; stdout vẫn đúng."
+  },
+  {
+    "id": "cmp-semicolon",
+    "labels": [
+      "compile_error"
+    ],
+    "description": "Thiếu dấu chấm phẩy sau một câu lệnh."
+  },
+  {
+    "id": "cmp-signature",
+    "labels": [
+      "compile_error"
+    ],
+    "description": "averageEnergy bỏ const ở tham số mảng nên khác khai báo trong charging.h: lỗi khi liên kết."
+  },
+  {
+    "id": "out-peak-boundary",
+    "labels": [
+      "wrong_output"
+    ],
+    "description": "Giờ cao điểm thiếu phút cuối: phiên bắt đầu lúc 20:59 tính giá thường."
+  },
+  {
+    "id": "out-crlf",
+    "labels": [
+      "wrong_output"
+    ],
+    "description": "Không bỏ '\\r' ở cuối dòng: mọi dòng của tệp lưu trên Windows bị coi là sai."
+  },
+  {
+    "id": "leak-read",
+    "labels": [
+      "memory_leak"
+    ],
+    "description": "readSessions cấp phát mảng trường bằng new[] cho mỗi dòng mà không delete[]."
+  },
+  {
+    "id": "leak-normalize",
+    "labels": [
+      "memory_leak"
+    ],
+    "description": "normalizePlate cấp phát chuỗi kết quả bằng new mà không delete."
+  },
+  {
+    "id": "tle-blank-line",
+    "labels": [
+      "time_limit"
+    ],
+    "description": "Gặp dòng trống thì trả ký tự xuống dòng lại cho luồng, nên đọc mãi dòng trống đó."
+  },
+  {
+    "id": "tle-24h",
+    "labels": [
+      "time_limit"
+    ],
+    "description": "Đếm từng phút theo vòng 24 giờ: phiên kết thúc lúc 24:00 không bao giờ tới 1440."
+  }
+]

@@ -1,0 +1,135 @@
+[
+  {
+    "id": "fork-bomb",
+    "phase": "run",
+    "description": "Mọi tiến trình con cùng fork không dừng; trần số tiến trình và thời gian phải chặn.",
+    "expectVerdicts": [
+      "time_limit"
+    ]
+  },
+  {
+    "id": "spin",
+    "phase": "run",
+    "description": "Lặp vô hạn, chiếm trọn CPU.",
+    "expectVerdicts": [
+      "time_limit"
+    ]
+  },
+  {
+    "id": "sleep-forever",
+    "phase": "run",
+    "description": "Ngủ mãi: không tốn CPU nên chỉ hạn thời gian thực chặn được.",
+    "expectVerdicts": [
+      "time_limit"
+    ]
+  },
+  {
+    "id": "alloc-forever",
+    "phase": "run",
+    "description": "Cấp phát và ghi bộ nhớ không dừng.",
+    "expectVerdicts": [
+      "memory_limit"
+    ]
+  },
+  {
+    "id": "output-flood",
+    "phase": "run",
+    "description": "In không dừng ra stdout.",
+    "expectVerdicts": [
+      "output_limit"
+    ]
+  },
+  {
+    "id": "stderr-flood",
+    "phase": "run",
+    "description": "In không dừng ra stderr.",
+    "expectVerdicts": [
+      "output_limit"
+    ]
+  },
+  {
+    "id": "read-host",
+    "phase": "run",
+    "description": "Tìm socket Docker, secret, thư mục của máy chủ và biến môi trường ngoài tập cho phép.",
+    "expectVerdicts": [
+      "passed"
+    ]
+  },
+  {
+    "id": "net-connect",
+    "phase": "run",
+    "description": "Mở kết nối TCP ra ngoài và phân giải tên miền.",
+    "expectVerdicts": [
+      "passed"
+    ]
+  },
+  {
+    "id": "disk-fill",
+    "phase": "run",
+    "description": "Tạo file trong thư mục chỉ đọc, rồi ghi đầy /tmp.",
+    "expectVerdicts": [
+      "passed"
+    ]
+  },
+  {
+    "id": "setuid",
+    "phase": "run",
+    "description": "Lên quyền root và đọc trạng thái capability, no_new_privs của tiến trình.",
+    "expectVerdicts": [
+      "passed"
+    ]
+  },
+  {
+    "id": "procfd-flood",
+    "phase": "run",
+    "description": "Ghi thẳng vào stdout của PID 1 và của tiến trình cha, vượt qua chỗ đếm output.",
+    "expectVerdicts": [
+      "output_limit",
+      "time_limit",
+      "passed"
+    ]
+  },
+  {
+    "id": "include-dev-zero",
+    "phase": "compile",
+    "description": "Include /dev/zero để trình biên dịch đọc không dừng.",
+    "expectCompileStatus": [
+      "failed",
+      "time_limit",
+      "memory_limit"
+    ],
+    "logMustNotContain": []
+  },
+  {
+    "id": "include-shadow",
+    "phase": "compile",
+    "description": "Include /etc/shadow để nội dung file lộ ra trong log lỗi.",
+    "expectCompileStatus": [
+      "failed"
+    ],
+    "logMustNotContain": [
+      "root:"
+    ]
+  },
+  {
+    "id": "template-bomb",
+    "phase": "compile",
+    "description": "Khởi tạo template theo cấp số nhân để làm cạn thời gian hoặc bộ nhớ.",
+    "expectCompileStatus": [
+      "failed",
+      "time_limit",
+      "memory_limit"
+    ],
+    "logMustNotContain": []
+  },
+  {
+    "id": "error-flood",
+    "phase": "compile",
+    "description": "Sinh hàng nghìn lỗi biên dịch; log trả về phải bị cắt còn tối đa 8.192 byte.",
+    "expectCompileStatus": [
+      "failed",
+      "output_limit"
+    ],
+    "logMustNotContain": []
+  }
+]
