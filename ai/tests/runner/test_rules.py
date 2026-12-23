@@ -1,5 +1,20 @@
+import multiprocessing
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
 import pytest
 
+from pipelines.isolation import (
+    ChildDied,
+    ChildFailed,
+    ChildMemoryError,
+    ChildRaised,
+    ChildTimeout,
+    IsolatedCalls,
+)
 from runner.models import CheckRules, RulesResult, RuleViolation
 from runner.rules import blocks_build, check_rules
 
@@ -97,6 +112,111 @@ def test_hostile_file_is_reported_and_blocks_build(unit: bytes) -> None:
     result = check(unit * (LIMIT // len(unit)))
     assert result.violations == [timed_out("charging.cpp")]
     assert blocks_build(result) is True
+
+
+def parent_must_not_parse(*args: object, **kwargs: object) -> None:
+    raise AssertionError("tiến trình cha không được phân tích file")
+
+
+def test_hostile_files_do_not_starve_the_others(monkeypatch: pytest.MonkeyPatch) -> None:
+    # `spawn` nạp lại module nên chỉ tiến trình cha thấy bản vá.
+    monkeypatch.setattr("runner.rules.parse_cpp", parent_must_not_parse)
+    names = ["a.cpp", "b.cpp", "c.cpp", "d.cpp"]
+    submitted = {
+        "a.cpp": b"#include <map>\n",
+        "b.cpp": b"[[a" * (LIMIT // 3),
+        "c.cpp": b"#include<" * (LIMIT // 9),
+        "d.cpp": b"\nint main(){}\n",
+    }
+    result = check_rules(submitted, names, SAMPLE_RULES, max_file_bytes=LIMIT)
+    assert [(v.code, v.file, v.line) for v in result.violations] == [
+        ("banned_include", "a.cpp", 1),
+        ("analysis_timeout", "b.cpp", None),
+        ("analysis_timeout", "c.cpp", None),
+        ("banned_pattern", "d.cpp", 2),
+    ]
+    assert multiprocessing.active_children() == []
+
+
+@pytest.mark.parametrize("failure", [ChildTimeout(), ChildMemoryError(), ChildDied()])
+def test_lost_child_is_an_analysis_timeout(
+    monkeypatch: pytest.MonkeyPatch, failure: ChildFailed
+) -> None:
+    calls: list[float] = []
+
+    def call(self: IsolatedCalls, *args: object, timeout_s: float) -> object:
+        calls.append(timeout_s)
+        if args[0] == b"bad":
+            raise failure
+        return []
+
+    monkeypatch.setattr(IsolatedCalls, "call", call)
+    submitted = {"a.cpp": b"bad", "b.cpp": b"good"}
+    result = check_rules(submitted, ["a.cpp", "b.cpp"], SAMPLE_RULES, max_file_bytes=LIMIT)
+    assert result.violations == [timed_out("a.cpp")]
+    assert calls.count(1.0) == 2
+
+
+def test_bug_in_the_analysis_is_not_blamed_on_the_student(monkeypatch: pytest.MonkeyPatch) -> None:
+    def call(self: IsolatedCalls, *args: object, timeout_s: float) -> object:
+        raise ChildRaised("KeyError")
+
+    monkeypatch.setattr(IsolatedCalls, "call", call)
+    with pytest.raises(ChildRaised):
+        check(b"int x;\n")
+
+
+def test_child_gets_the_memory_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    limits: list[int | None] = []
+    original = IsolatedCalls.__init__
+
+    def init(self: IsolatedCalls, target: Any, *, max_memory_mb: int | None) -> None:
+        limits.append(max_memory_mb)
+        original(self, target, max_memory_mb=max_memory_mb)
+
+    monkeypatch.setattr(IsolatedCalls, "__init__", init)
+    assert check(b"int x;\n").ok is True
+    assert limits == [256]
+
+
+HUNGRY_JOB = """
+import resource, sys
+from runner.models import CheckRules
+from runner.rules import check_rules
+
+def peak_mb():
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return peak / 1024 if sys.platform == "linux" else peak / 1024**2
+
+if __name__ == "__main__":
+    unit = sys.argv[1].encode()
+    submitted = {"a.cpp": unit * (262_144 // len(unit))}
+    before = peak_mb()
+    result = check_rules(submitted, ["a.cpp"], CheckRules(), max_file_bytes=262_144)
+    print(peak_mb() - before, *[item.code for item in result.violations])
+"""
+
+
+@pytest.mark.parametrize("unit", ["x<", "x<y,", "[[a", "#include<"])
+def test_runner_memory_stays_bounded(unit: str, tmp_path: Path) -> None:
+    script = tmp_path / "hungry_job.py"
+    script.write_text(HUNGRY_JOB, "utf-8")
+    # Tiến trình riêng để mức đỉnh RAM không lẫn với test khác.
+    done = subprocess.run(
+        [sys.executable, str(script), unit],
+        env={**os.environ, "PYTHONPATH": str(Path(__file__).parents[2])},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    growth_mb, *codes = done.stdout.split()
+    assert float(growth_mb) < 32
+    if sys.platform == "linux" or unit in ("[[a", "#include<"):
+        assert codes == ["analysis_timeout"]
+    else:
+        # macOS không cưỡng chế trần RAM: `x<` xong sát hạn 1 giây.
+        assert codes in ([], ["analysis_timeout"])
 
 
 def timed_out(name: str) -> RuleViolation:
