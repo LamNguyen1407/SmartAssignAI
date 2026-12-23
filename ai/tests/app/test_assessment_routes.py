@@ -85,6 +85,17 @@ async def test_invalid_body(deps: Deps, patch: dict) -> None:
     assert r.status_code == 422 and r.json()["code"] == "invalid_request"
 
 
+@pytest.mark.parametrize("token", [None, "Bearer x"])
+async def test_requires_the_service_token(deps: Deps, token: str | None) -> None:
+    headers = {"X-Request-Id": "req-12345678"} | ({"Authorization": token} if token else {})
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(create_app(deps=deps)), base_url="http://t"
+    ) as c:
+        r = await c.post("/v1/assessments", json=REQUEST, headers=headers)
+    assert r.status_code == 401 and r.json()["code"] == "unauthorized"
+    assert await deps.db.jobs.count_documents({}) == 0
+
+
 async def test_payload_carries_request_id(deps: Deps) -> None:
     async with client_for(create_app(deps=deps)) as c:
         await c.post("/v1/assessments", json=REQUEST)
