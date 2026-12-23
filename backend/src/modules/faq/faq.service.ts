@@ -6,6 +6,7 @@ import { isDuplicateKeyError } from 'src/common/mongo-errors';
 import { findPersonalData } from 'src/common/personal-data';
 import { CreateFaqDto } from 'src/model/dtos/faq/createFaq.dto';
 import { ListFaqDto } from 'src/model/dtos/faq/listFaq.dto';
+import { ReviseFaqDto } from 'src/model/dtos/faq/reviseFaq.dto';
 import {
   Assignment,
   AssignmentDocument,
@@ -30,6 +31,15 @@ const CONTEXT_NAME_MAX = 200;
 
 const truncate = (text: string, max: number) =>
   Array.from(text).slice(0, max).join('');
+
+// Mục đã rút mà chưa gỡ khỏi kho, hoặc chưa có mục thay thế (C5a).
+const UNSETTLED = {
+  status: 'retired',
+  $or: [
+    { removedAt: { $exists: false } },
+    { replacement: { $exists: true }, replacedBy: { $exists: false } },
+  ],
+};
 
 @Injectable()
 export class FaqService {
@@ -81,6 +91,74 @@ export class FaqService {
     const { entry, assignment } = await this.load(user, id);
     await this.sync([assignment], requestId);
     return toFaqView(await this.faqModel.findById(entry._id).exec());
+  }
+
+  // Mục FAQ bất biến: một chuyển trạng thái nguyên tử rút mục cũ và giữ nội dung mới,
+  // rồi `settle` làm các bước còn lại (C5). Trả mục mới.
+  async revise(
+    user: AuthUser,
+    id: string,
+    dto: ReviseFaqDto,
+    requestId: string,
+  ): Promise<FaqView> {
+    const { entry, assignment } = await this.load(user, id);
+    if (entry.status === 'published') {
+      const replacement = await this.prepare(assignment, dto);
+      if (!(await this.markRetired(entry, user, { replacement }))) {
+        throw this.alreadyRetired();
+      }
+    } else if (!(await this.isUnfinishedRevisionOf(user, entry))) {
+      throw this.alreadyRetired();
+    }
+    await this.settle(
+      await this.faqModel.findById(entry._id).exec(),
+      assignment,
+      requestId,
+    );
+    return toFaqView(await this.findRevision(entry));
+  }
+
+  // Gọi lại được: mục đã rút thì chỉ làm nốt việc còn dở.
+  async retire(
+    user: AuthUser,
+    id: string,
+    requestId: string,
+  ): Promise<FaqView> {
+    const { entry, assignment } = await this.load(user, id);
+    if (entry.status === 'published') await this.markRetired(entry, user);
+    await this.settle(
+      await this.faqModel.findById(entry._id).exec(),
+      assignment,
+      requestId,
+    );
+    return toFaqView(await this.faqModel.findById(entry._id).exec());
+  }
+
+  // Các bước sau khi rút: gỡ khỏi kho, tạo mục thay thế, gửi job của nó. Bước đã xong thì
+  // bỏ qua, nên gọi lại bao nhiêu lần cũng ra một kết quả.
+  async settle(
+    entry: FaqEntryDocument,
+    assignment: AssignmentDocument,
+    requestId: string,
+  ): Promise<void> {
+    if (!entry.removedAt && (await this.removeFromStore(entry, requestId))) {
+      await this.faqModel
+        .updateOne({ _id: entry._id }, { $set: { removedAt: new Date() } })
+        .exec();
+    }
+    if (!entry.replacement) return;
+    const revision = await this.ensureEntry(
+      assignment,
+      entry.replacement,
+      String(entry.retiredBy),
+      { revisionOf: String(entry._id) },
+    );
+    if (!entry.replacedBy) {
+      await this.faqModel
+        .updateOne({ _id: entry._id }, { $set: { replacedBy: revision._id } })
+        .exec();
+    }
+    await this.sendIngestion(revision, assignment, requestId);
   }
 
   // Kiểm nội dung giảng viên gửi, không ghi gì.
@@ -229,6 +307,23 @@ export class FaqService {
     requestId: string,
   ): Promise<void> {
     const byId = new Map(assignments.map((a) => [String(a._id), a]));
+    // Trước khi gửi job: bản sửa chỉ được nạp sau khi mục cũ đã gỡ.
+    const unsettled = await this.faqModel
+      .find({ assignmentId: { $in: [...byId.keys()] }, ...UNSETTLED })
+      .exec();
+    await Promise.all(
+      unsettled.map((entry) =>
+        this.settle(
+          entry,
+          byId.get(String(entry.assignmentId)),
+          requestId,
+        ).catch((error) =>
+          this.logger.error(
+            `faq_settle_failed ${(error as Error).name} requestId=${requestId} faqId=${String(entry._id)}`,
+          ),
+        ),
+      ),
+    );
     const pending = await this.faqModel
       .find({
         assignmentId: { $in: [...byId.keys()] },
@@ -316,6 +411,66 @@ export class FaqService {
       })
       .exec();
     return !!found;
+  }
+
+  // false khi mục không còn `published`: người khác đã rút hoặc sửa trước.
+  private async markRetired(
+    entry: FaqEntryDocument,
+    user: AuthUser,
+    extra: { replacement?: FaqContent } = {},
+  ): Promise<boolean> {
+    const { matchedCount } = await this.faqModel
+      .updateOne(
+        { _id: entry._id, status: 'published' },
+        {
+          $set: {
+            status: 'retired',
+            retiredAt: new Date(),
+            retiredBy: user.userId,
+            ...extra,
+          },
+        },
+      )
+      .exec();
+    return matchedCount > 0;
+  }
+
+  private findRevision(entry: FaqEntryDocument) {
+    return this.faqModel.findOne({ revisionOf: String(entry._id) }).exec();
+  }
+
+  // Lần sửa trước của chính người này đứt giữa chừng: chưa có mục mới, hoặc mục mới chưa gửi.
+  private async isUnfinishedRevisionOf(
+    user: AuthUser,
+    entry: FaqEntryDocument,
+  ): Promise<boolean> {
+    if (!entry.replacement || String(entry.retiredBy) !== user.userId) {
+      return false;
+    }
+    if (!entry.replacedBy) return true;
+    const revision = await this.findRevision(entry);
+    return (
+      revision?.status === 'published' &&
+      revision.ingestStatus === 'queued' &&
+      !revision.ingestJobId
+    );
+  }
+
+  private async removeFromStore(
+    entry: FaqEntryDocument,
+    requestId: string,
+  ): Promise<boolean> {
+    try {
+      await this.ai.deleteDocument(String(entry._id), requestId);
+      return true;
+    } catch (error) {
+      this.logAiError('faq_removal_deferred', error, requestId, entry);
+      return false;
+    }
+  }
+
+  private alreadyRetired() {
+    return apiError('faq_retired', 'Mục FAQ này đã được rút hoặc sửa');
   }
 
   private async load(user: AuthUser, id: string) {

@@ -252,6 +252,7 @@ export async function seedLecturerLoop(loop: LecturerLoop) {
       username: name,
       email: `${name}@example.com`,
       password: 'x',
+      gender: 'other',
       role: u.role,
       llmConsentAt: new Date(),
       llmConsentVersion: LLM_CONSENT_VERSION,
@@ -308,3 +309,26 @@ export async function seedLecturerLoop(loop: LecturerLoop) {
 }
 
 export type LecturerLoopSeed = Awaited<ReturnType<typeof seedLecturerLoop>>;
+
+// Giả tiến trình chết: lần gọi kế tiếp của `method` ném `Error('crash')`, các lần sau
+// chạy thật. Hàm trả về cho biết lỗi đã xảy ra chưa.
+export function crashOnce(
+  target: any,
+  method: string,
+  when: (...args: any[]) => boolean = () => true,
+): () => boolean {
+  const original = target[method].bind(target);
+  let crashed = false;
+  jest.spyOn(target, method).mockImplementation((...args: any[]) => {
+    if (!crashed && when(...args)) {
+      crashed = true;
+      throw new Error('crash');
+    }
+    return original(...args);
+  });
+  return () => crashed;
+}
+
+// Chết ngay trước lần `updateOne` ghi `field`.
+export const crashOnSet = (model: any, field: string) =>
+  crashOnce(model, 'updateOne', (_filter, update) => field in update.$set);

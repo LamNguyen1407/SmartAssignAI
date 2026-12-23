@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Param,
   Post,
   Query,
@@ -14,6 +15,7 @@ import { RolesGuard } from 'src/common/guards/roles.guard';
 import { RequestWithId } from 'src/common/request-id.middleware';
 import { CreateFaqDto } from 'src/model/dtos/faq/createFaq.dto';
 import { ListFaqDto } from 'src/model/dtos/faq/listFaq.dto';
+import { ReviseFaqDto } from 'src/model/dtos/faq/reviseFaq.dto';
 import { Role } from 'src/model/schemas/user.schema';
 import { AuthJwtGuard } from '../guards/jwt.guard';
 import { LlmConsentGuard } from '../me/llm-consent.guard';
@@ -43,5 +45,21 @@ export class FaqController {
   @Get(':id')
   get(@Req() req: RequestWithId & { user }, @Param('id') id: string) {
     return this.faq.get(req.user, id, req.requestId);
+  }
+
+  @UseGuards(LlmConsentGuard)
+  @Post(':id/revise')
+  revise(
+    @Req() req: RequestWithId & { user },
+    @Param('id') id: string,
+    @Body(new ValidationPipe({ transform: true })) dto: ReviseFaqDto,
+  ) {
+    return this.faq.revise(req.user, id, dto, req.requestId);
+  }
+
+  @HttpCode(200)
+  @Post(':id/retire')
+  retire(@Req() req: RequestWithId & { user }, @Param('id') id: string) {
+    return this.faq.retire(req.user, id, req.requestId);
   }
 }
