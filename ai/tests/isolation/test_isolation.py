@@ -1,0 +1,80 @@
+import multiprocessing
+import resource
+import sys
+
+import isolated_targets
+import pytest
+
+from pipelines import isolation
+from pipelines.isolation import (
+    ChildDied,
+    ChildMemoryError,
+    ChildRaised,
+    ChildTimeout,
+    IsolatedCalls,
+)
+
+LINUX_ONLY = pytest.mark.skipif(sys.platform != "linux", reason="RLIMIT_AS chỉ đặt trên Linux")
+
+
+def test_calls_share_one_child_until_closed() -> None:
+    with IsolatedCalls(isolated_targets.child_pid, max_memory_mb=None) as child:
+        assert multiprocessing.active_children() == []
+        first = child.call("a", timeout_s=30)
+        second = child.call(b"x" * 300_000, timeout_s=30)
+        assert [process.pid for process in multiprocessing.active_children()] == [first[0]]
+    assert (first[0], first[1], second[1]) == (second[0], "a", b"x" * 300_000)
+    assert multiprocessing.active_children() == []
+
+
+@pytest.mark.parametrize(
+    ("how", "timeout_s", "error"),
+    [
+        ("hang", 0.2, ChildTimeout),
+        ("exit", 30, ChildDied),
+        ("abort", 30, ChildDied),
+        ("memory", 30, ChildMemoryError),
+        ("raise", 30, ChildRaised),
+    ],
+)
+def test_failed_child_is_killed_and_replaced(
+    how: str, timeout_s: float, error: type[Exception]
+) -> None:
+    with IsolatedCalls(isolated_targets.misbehave, max_memory_mb=None) as child:
+        old_pid = child.call("ok", timeout_s=30)
+        with pytest.raises(error):
+            child.call(how, timeout_s=timeout_s)
+        assert multiprocessing.active_children() == []
+        assert child.call("ok", timeout_s=30) != old_pid
+
+
+def test_raised_error_carries_only_the_type_name() -> None:
+    with (
+        IsolatedCalls(isolated_targets.misbehave, max_memory_mb=None) as child,
+        pytest.raises(ChildRaised) as caught,
+    ):
+        child.call("raise", timeout_s=30)
+    assert str(caught.value) == "RuntimeError"
+
+
+def test_memory_limit_is_set_on_linux_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[int, tuple[int, int]]] = []
+    monkeypatch.setattr(resource, "setrlimit", lambda kind, value: calls.append((kind, value)))
+    monkeypatch.setattr(sys, "platform", "darwin")
+    isolation.limit_memory(256)
+    assert calls == []
+    monkeypatch.setattr(sys, "platform", "linux")
+    isolation.limit_memory(None)
+    isolation.limit_memory(256)
+    assert calls == [(resource.RLIMIT_AS, (256 * 1024**2, 256 * 1024**2))]
+
+
+@LINUX_ONLY
+def test_child_runs_under_the_limit() -> None:
+    with IsolatedCalls(isolated_targets.address_space_limit, max_memory_mb=256) as child:
+        assert child.call(timeout_s=30) == 256 * 1024**2
+    with (
+        IsolatedCalls(isolated_targets.allocate, max_memory_mb=256) as child,
+        pytest.raises(ChildMemoryError),
+    ):
+        child.call(1024**3, timeout_s=30)
