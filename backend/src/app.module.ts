@@ -15,6 +15,7 @@ import { MessageModule } from './modules/message/message.module';
 import { EscalationModule } from './modules/escalation/escalation.module';
 import { FaqModule } from './modules/faq/faq.module';
 import { NotificationModule } from './modules/notification/notification.module';
+import { ReportModule } from './modules/report/report.module';
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { NotificationModule } from './modules/notification/notification.module';
     NotificationModule,
     FaqModule,
     EscalationModule,
+    ReportModule,
   ],
   controllers: [AppController],
   providers: [AppService, EmailService],

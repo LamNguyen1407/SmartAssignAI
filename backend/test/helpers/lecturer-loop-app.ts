@@ -34,6 +34,7 @@ import {
   EscalationSchema,
 } from 'src/model/schemas/escalation.schema';
 import { FaqEntry, FaqEntrySchema } from 'src/model/schemas/faqEntry.schema';
+import { Message, MessageSchema } from 'src/model/schemas/message.schema';
 import {
   Notification,
   NotificationSchema,
@@ -71,6 +72,7 @@ const SCHEMAS = [
   { name: DocumentFile.name, schema: DocumentFileSchema },
   { name: Escalation.name, schema: EscalationSchema },
   { name: FaqEntry.name, schema: FaqEntrySchema },
+  { name: Message.name, schema: MessageSchema },
   { name: Notification.name, schema: NotificationSchema },
   { name: User.name, schema: UserSchema },
 ];
@@ -110,7 +112,7 @@ function fakeAi() {
 }
 
 // App HTTP của vòng giảng viên (FAQ, câu chuyển, thông báo) với ai-api giả, trên model
-// giả hoặc trên MongoDB thật khi có `uri`. Dùng chung cho các spec của M3c.
+// giả hoặc trên MongoDB thật khi có `uri`. Dùng chung cho các spec của M3.
 export async function bootLecturerLoop(
   parts: Required<Pick<ModuleMetadata, 'controllers' | 'providers'>>,
   uri?: string,
