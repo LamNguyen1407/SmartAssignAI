@@ -40,3 +40,25 @@ def test_gemini_key_required_only_for_real_provider() -> None:
     assert load_settings(ENV).gemini_api_key is None
     with pytest.raises(SettingsError, match="LLM_PROVIDER"):
         load_settings({**ENV, "LLM_PROVIDER": "x"})
+
+
+def test_retrieval_settings() -> None:
+    s = load_settings(ENV)
+    assert (s.retrieval_branch_k, s.retrieval_num_candidates, s.retrieval_rrf_k) == (20, 100, 60)
+    assert (s.retrieval_top_k, s.retrieval_context_token_budget) == (8, 4000)
+    changed = load_settings(
+        {
+            **ENV,
+            "RETRIEVAL_BRANCH_K": "30",
+            "RETRIEVAL_NUM_CANDIDATES": "200",
+            "RETRIEVAL_RRF_K": "10",
+            "RETRIEVAL_TOP_K": "12",
+            "RETRIEVAL_CONTEXT_TOKEN_BUDGET": "5000",
+        }
+    )
+    assert changed.retrieval_branch_k == 30 and changed.retrieval_num_candidates == 200
+    assert changed.retrieval_rrf_k == 10 and changed.retrieval_top_k == 12
+    assert changed.retrieval_context_token_budget == 5000
+    for bad in ("abc", "0"):
+        with pytest.raises(SettingsError, match="RETRIEVAL_TOP_K"):
+            load_settings({**ENV, "RETRIEVAL_TOP_K": bad})

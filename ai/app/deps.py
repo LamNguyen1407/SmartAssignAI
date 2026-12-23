@@ -19,6 +19,7 @@ from pipelines.kb.store import KbStore
 from pipelines.llm.embedding import Embedder, build_embedder
 from pipelines.llm.factory import LlmClients, build_llm_clients
 from pipelines.retrieval.indexes import EMBEDDING_DIMS, ensure_search_indexes
+from pipelines.retrieval.search import AtlasChunkSearch, ChunkSearch
 
 logger = logging.getLogger("ai.deps")
 
@@ -35,6 +36,7 @@ class Deps:
     llm: LlmClients
     tracer: Tracer
     answer_graph: Any
+    chunk_search: ChunkSearch
 
 
 async def build_deps(settings: Settings, *, create_indexes: bool = True) -> Deps:
@@ -57,6 +59,9 @@ async def build_deps(settings: Settings, *, create_indexes: bool = True) -> Deps
         tracer=tracer,
         answer_graph=build_answer_graph(
             AnswerDeps(kb=kb, llm=llm, tracer=tracer, settings=settings)
+        ),
+        chunk_search=AtlasChunkSearch(
+            db["kbchunks"], num_candidates=settings.retrieval_num_candidates
         ),
     )
     if create_indexes:

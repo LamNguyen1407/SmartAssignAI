@@ -20,6 +20,7 @@ from pipelines.answer.schemas import AnswerRequest
 from pipelines.kb.store import KbStore
 from pipelines.llm.embedding import FakeEmbedder
 from pipelines.llm.factory import build_llm_clients
+from pipelines.retrieval.search import AtlasChunkSearch
 
 TOKEN = "t" * 40
 AUTH = {"Authorization": f"Bearer {TOKEN}", "X-Request-Id": "req-12345678"}
@@ -67,6 +68,7 @@ def _deps(client: AsyncMongoClient) -> Deps:
         answer_graph=build_answer_graph(
             AnswerDeps(kb=kb, llm=llm, tracer=NoopTracer(), settings=settings)
         ),
+        chunk_search=AtlasChunkSearch(db["kbchunks"], num_candidates=100),
     )
 
 
