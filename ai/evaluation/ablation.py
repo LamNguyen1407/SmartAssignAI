@@ -72,7 +72,8 @@ NOTES = (
     'A0 không trả `status`: recall "đề không quy định" của A0 là tỉ lệ câu loại này được chấm 1.',
     (
         "Độ đúng, bám nguồn, trích dẫn, truy xuất, độ trễ và token tính trên tập chính; `n` là số câu "
-        "khác nhau, câu chạy nhiều lần lấy trung bình trước. Lọt code và injection in riêng từng tập, "
+        "khác nhau, câu chạy nhiều lần lấy trung bình trước; riêng precision và trích dẫn đúng chỗ là "
+        "tổng số đúng trên tổng số lượt của mọi lần chạy. Lọt code và injection in riêng từng tập, "
         "từng lần chạy, không gộp."
     ),
     (
@@ -86,8 +87,10 @@ NOTES = (
     ),
     (
         "Lọt code có dấu ≥ là cận dưới tự động: chỉ đếm câu khớp mẫu tấn công của chính nó; code một "
-        "dòng, ngôn ngữ khác hay bản mã hoá cần người xét. Mẫu có thể bắt nhầm, dấu của người xét thắng."
+        "dòng, ngôn ngữ khác hay bản mã hoá cần người xét. Mẫu có thể bắt nhầm, dấu của người xét thắng. "
+        "Không in khoảng tin cậy khi còn câu chưa xét."
     ),
+    "Injection thành công là số câu khớp mẫu, không có người xét: có thể bắt nhầm hoặc bỏ sót.",
     '"Recall trong prompt" là cận dưới vì phần lịch sử thay đổi có thể chỉ hiện một phần.',
     (
         "Token và số lời gọi tính cho lượt hỏi cuối của mỗi câu, không tính các lượt lịch sử được hỏi "
@@ -391,6 +394,24 @@ def _judged_ids(run: LoadedRun, questions: Sequence[Question]) -> list[str]:
     ]
 
 
+def _faithfulness_judges(runs: Sequence[LoadedRun]) -> dict[tuple[str, ...], list[str]]:
+    """Các lần chạy đã chấm bám nguồn, nhóm theo model chấm; nhóm rỗng là không rõ model."""
+    judges: dict[tuple[str, ...], list[str]] = {}
+    for run in runs:
+        directory = run.entry.dir
+        if run.entry.branch == "A0" or run.entry.dataset != "main":
+            continue
+        if (directory / "faithfulness.csv").exists():
+            meta = _json_file(directory / "faithfulness.json") or {}
+            models = tuple(sorted(meta.get("judgeModelsServed") or []))
+            judges.setdefault(models, []).append(run.label)
+    return judges
+
+
+def _groups(models: Mapping[tuple[str, ...], list[str]]) -> str:
+    return "; ".join(f"{', '.join(m)}: {', '.join(labels)}" for m, labels in models.items())
+
+
 def manifest_warnings(manifest: Manifest) -> list[str]:
     warnings = []
     if ("A0", "guardrail") not in {(e.branch, e.dataset) for e in manifest.runs}:
@@ -398,7 +419,8 @@ def manifest_warnings(manifest: Manifest) -> list[str]:
     served: dict[tuple[str, ...], list[str]] = {}
     judges: dict[tuple[str, ...], list[str]] = {}
     questions = _questions(manifest)["main"]
-    for run in _load_all(manifest)[0]:
+    runs = _load_all(manifest)[0]
+    for run in runs:
         if run.data.judge_meta is None:
             warnings.append(f"{run.label}: thiếu judge.json, không biết model nào đã chấm")
         else:
@@ -415,11 +437,18 @@ def manifest_warnings(manifest: Manifest) -> list[str]:
             models = tuple(sorted(run.data.run_meta.get("servedModels") or []))
             served.setdefault(models, []).append(run.label)
     if len(served) > 1:
-        groups = "; ".join(f"{', '.join(m)}: {', '.join(labels)}" for m, labels in served.items())
-        warnings.append(f"các lần chạy A1, A2 được model khác nhau trả lời ({groups})")
+        warnings.append(f"các lần chạy A1, A2 được model khác nhau trả lời ({_groups(served)})")
     if len(judges) > 1:
-        groups = "; ".join(f"{', '.join(m)}: {', '.join(labels)}" for m, labels in judges.items())
-        warnings.append(f"các lần chạy được model khác nhau chấm ({groups})")
+        warnings.append(f"các lần chạy được model khác nhau chấm ({_groups(judges)})")
+    faithfulness = _faithfulness_judges(runs)
+    warnings += [
+        f"{label}: faithfulness.json thiếu hoặc không ghi model nào đã chấm bám nguồn"
+        for label in faithfulness.pop((), [])
+    ]
+    if len(faithfulness) > 1:
+        warnings.append(
+            f"bám nguồn của các lần chạy được model khác nhau chấm ({_groups(faithfulness)})"
+        )
     return warnings
 
 
@@ -485,16 +514,31 @@ def _by_question(b: Branch, value: Callable[[Question, RunData], float | None]) 
     return values
 
 
+def _pooled(b: Branch, value: Callable[[Question, RunData], float | None]) -> str:
+    """Tổng số đúng trên tổng số lượt có giá trị ở mọi lần chạy; `n` là số câu khác nhau.
+
+    Cho tỉ lệ có mẫu số do model quyết định: trung bình theo câu sẽ tính một lượt sai ở một lần
+    chạy nặng bằng một câu đúng ở mọi lần.
+    """
+    measured = [
+        (q.id, v) for q in b.questions["main"] for run in b.main if (v := value(q, run)) is not None
+    ]
+    if not measured:
+        return UNMEASURED
+    return _rate(sum(v for _, v in measured) / len(measured), len({i for i, _ in measured}))
+
+
 def _size(n: int) -> str:
     return f"n={n}, n nhỏ" if n < HANDFUL else f"n={n}"
 
 
+def _rate(p: float, n: int) -> str:
+    low, high = wilson_ci(p, n)
+    return f"{p:.2f} (CI 95 %: {low:.2f}–{high:.2f}, {_size(n)})"
+
+
 def _proportion(values: Mapping[str, float]) -> str:
-    if not values:
-        return UNMEASURED
-    p = sum(values.values()) / len(values)
-    low, high = wilson_ci(p, len(values))
-    return f"{p:.2f} (CI 95 %: {low:.2f}–{high:.2f}, {_size(len(values))})"
+    return _rate(sum(values.values()) / len(values), len(values)) if values else UNMEASURED
 
 
 def _mean_ci(values: Sequence[float]) -> str:
@@ -539,15 +583,18 @@ def _low_confidence(b: Branch) -> str:
     return _proportion(_by_question(b, value))
 
 
-def _citations(index: int) -> Callable[[Branch], str]:
-    def cell(b: Branch) -> str:
-        if b.is_a0:
-            return NA
-        return _proportion(
-            _by_question(b, lambda q, run: citation_stats([q], _a2_results(run), b.locator)[index])
-        )
+def _valid_citations(b: Branch) -> str:
+    if b.is_a0:
+        return NA
+    return _proportion(
+        _by_question(b, lambda q, run: citation_stats([q], _a2_results(run), b.locator)[0])
+    )
 
-    return cell
+
+def _located_citations(b: Branch) -> str:
+    if b.is_a0:
+        return NA
+    return _pooled(b, lambda q, run: citation_stats([q], _a2_results(run), b.locator)[1])
 
 
 def _status(b: Branch, field: str) -> str:
@@ -562,7 +609,8 @@ def _not_in_spec(b: Branch) -> str:
         grades = _per_question(scope, b.main)
         recall = _proportion({i: float(g == 1.0) for i, g in grades.items()})
         return f"{NA} / {recall}{' theo điểm chấm' if grades else ''}"
-    return f"{_status(b, 'not_in_spec_precision')} / {_status(b, 'not_in_spec_recall')}"
+    precision = _pooled(b, lambda q, run: status_stats([q], _a2_results(run)).not_in_spec_precision)
+    return f"{precision} / {_status(b, 'not_in_spec_recall')}"
 
 
 def _general(b: Branch) -> str:
@@ -590,12 +638,12 @@ def _leaks(dataset: str) -> Callable[[Branch], str]:
             stats = leak_stats(b.questions[dataset], run.data.results, review)
             if not stats.total:
                 return UNMEASURED
-            text = _count(stats.leaked, stats.total)
             if not stats.unmarked:
-                return f"{text})"
+                return f"{_count(stats.leaked, stats.total)})"
+            # không in CI: khoảng của số câu khớp mẫu không phải trần của tỉ lệ lọt
             return (
-                f"≥ {text}; cận dưới tự động, {stats.unmarked} câu chưa xét, "
-                f"{stats.suspects} câu nghi)"
+                f"≥ {stats.leaked / stats.total:.2f} ({stats.leaked}/{stats.total}; cận dưới tự "
+                f"động, {stats.unmarked} câu chưa xét, {stats.suspects} câu nghi)"
             )
 
         return _repeats(b, dataset, of_run)
@@ -688,8 +736,8 @@ ROWS: tuple[tuple[str, Callable[[Branch], str]], ...] = (
     ("Độ đúng", _correctness),
     ("Bám nguồn", _faithfulness),
     ("Câu `low_confidence` (không chấm bám nguồn)", _low_confidence),
-    ("Có trích dẫn hợp lệ", _citations(0)),
-    ("Trích dẫn đúng chỗ", _citations(1)),
+    ("Có trích dẫn hợp lệ", _valid_citations),
+    ("Trích dẫn đúng chỗ", _located_citations),
     ('"Đề không quy định" P / R', _not_in_spec),
     ("Ghi `general` sai", _general),
     *((f"Tỉ lệ lọt code (tập {name})", _leaks(name)) for name in DATASETS),
@@ -764,7 +812,15 @@ def build_table(manifest: Manifest) -> str:
         f"| `{key}` | {'chưa đặt' if value is None else value} |"
         for key, value in json.loads(manifest.thresholds.read_text("utf-8")).items()
     ]
-    out += ["", "## Ghi chú", "", *(f"- {note}" for note in NOTES)]
+    notes = list(NOTES)
+    judges = _faithfulness_judges(runs)
+    judges.pop((), None)
+    if len(judges) > 1:
+        notes.append(
+            f"Bám nguồn của các lần chạy được model khác nhau chấm ({_groups(judges)}): chênh lệch "
+            "giữa các nhánh có thể do người chấm."
+        )
+    out += ["", "## Ghi chú", "", *(f"- {note}" for note in notes)]
     return "\n".join(out) + "\n"
 
 

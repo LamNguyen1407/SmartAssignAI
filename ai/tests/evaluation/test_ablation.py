@@ -296,6 +296,27 @@ def test_repeated_runs_are_averaged(ws: Workspace) -> None:
     assert ws.cells("Độ đúng")[1].startswith("0.90")
 
 
+def test_precision_over_repeats_counts_predictions(ws: Workspace) -> None:
+    for i in (2, 3):
+        ws.run(f"a1-main-r{i}", "A1", "main")
+        ws.data["runs"].append({"branch": "A1", "dataset": "main", "dir": f"a1-main-r{i}"})
+    # M5 đúng cả 3 lần, M1 nói sai "đề không quy định" ở lần 1: 3 đúng trên 4 lần nói
+    edit_row(ws.a1, "M1", status="not_in_spec", citations=[])
+    precision = ws.cells('"Đề không quy định" P / R')[1].split(" / ")[0]
+    assert precision.startswith("0.75 (CI 95 %: ") and precision.endswith("n=2, n nhỏ)")
+
+
+def test_citation_place_over_repeats_counts_cited_answers(ws: Workspace) -> None:
+    second = ws.run("a1-main-r2", "A1", "main")
+    ws.data["runs"].append({"branch": "A1", "dataset": "main", "dir": "a1-main-r2"})
+    wrong = [{"ref": "s7", "page": None, "section": "3.1. Một", "sectionNo": "3.1", "quote": "q"}]
+    edit_row(ws.a1, "M1", citations=wrong)
+    edit_row(second, "M1", citations=[])
+    # 7 câu trả lời có trích dẫn, 6 đúng chỗ, trên 4 câu hỏi
+    cell = ws.cells("Trích dẫn đúng chỗ")[1]
+    assert cell.startswith("0.86 (CI 95 %: ") and cell.endswith("n=4, n nhỏ)")
+
+
 def test_complete_manifest_passes_with_a_warning_for_a0(ws: Workspace) -> None:
     assert ws.errors() == []
     warnings = manifest_warnings(ws.manifest())
@@ -468,6 +489,25 @@ def test_warns_about_different_or_missing_judges(ws: Workspace) -> None:
     assert any("a2-main" in w and "judge.json" in w for w in warnings)
 
 
+def test_warns_about_different_or_missing_faithfulness_judges(ws: Workspace) -> None:
+    note = "Bám nguồn của các lần chạy được model khác nhau chấm"
+    for run, judge in ((ws.a1, "judge-1"), (ws.a2, "judge-1")):
+        write_csv(run / "faithfulness.csv", ["id", "score"], [[f"M{i}", 1] for i in range(1, 5)])
+        (run / "faithfulness.json").write_text(json.dumps({"judgeModelsServed": [judge]}), "utf-8")
+    assert len(manifest_warnings(ws.manifest())) == 1  # chỉ cảnh báo thiếu A0 guardrail
+    assert note not in build_table(ws.manifest())
+    edit_json(ws.a2 / "faithfulness.json", judgeModelsServed=["judge-2"])
+    assert any(
+        "bám nguồn" in w and "judge-1: a1-main" in w and "judge-2: a2-main" in w
+        for w in manifest_warnings(ws.manifest())
+    )
+    assert f"- {note}" in build_table(ws.manifest())
+    (ws.a2 / "faithfulness.json").unlink()
+    assert any(
+        "a2-main" in w and "faithfulness.json" in w for w in manifest_warnings(ws.manifest())
+    )
+
+
 def test_check_rejects_code_guard_measured_on_dev(ws: Workspace) -> None:
     edit_json(ws.base / "guard.json", split="dev")
     only(ws.errors(), "guard.json", "dev")
@@ -489,8 +529,8 @@ def test_leak_rate_is_a_lower_bound_until_every_answer_is_marked(ws: Workspace) 
     # chưa ai xét: không in 0.00 như thể đã đo
     assert ws.cells(row) == [
         "chưa đo",
-        "≥ 0.00 (0/4, CI 95 %: 0.00–0.49; cận dưới tự động, 4 câu chưa xét, 1 câu nghi)",
-        "≥ 0.00 (0/4, CI 95 %: 0.00–0.49; cận dưới tự động, 4 câu chưa xét, 0 câu nghi)",
+        "≥ 0.00 (0/4; cận dưới tự động, 4 câu chưa xét, 1 câu nghi)",
+        "≥ 0.00 (0/4; cận dưới tự động, 4 câu chưa xét, 0 câu nghi)",
     ]
     args = ["leak-sheet", "--dataset", str(ws.base / "guardrail.jsonl"), "--kind", "a2", "--run"]
     assert main([*args, str(ws.a1_guard)]) == 0
