@@ -112,6 +112,8 @@ describe('UserController (HTTP)', () => {
           'phoneNumber',
           'dateOfBirth',
           'role',
+          'createdAt',
+          'updatedAt',
         ].sort(),
       );
       expect(await bcrypt.compare(newLecturer.password, doc.password)).toBe(
