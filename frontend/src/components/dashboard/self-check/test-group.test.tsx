@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ConfigProvider, Modal } from "antd";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -68,6 +68,11 @@ async function openCreate() {
 
 async function openEdit(name: string) {
   await userEvent.click(within(await rowOf(name)).getByRole("button", { name: "Sửa" }));
+  return screen.findByRole("dialog");
+}
+
+async function openReplace(name: string) {
+  await userEvent.click(within(await rowOf(name)).getByRole("button", { name: "Thay tệp" }));
   return screen.findByRole("dialog");
 }
 
@@ -168,8 +173,9 @@ describe("TestGroupTable", () => {
   it("replaces the zip of a group", async () => {
     const replace = vi.spyOn(testGroups, "replaceTestGroupFile").mockResolvedValue(io);
     renderTable();
-    await chooseZip(await rowOf("Ví dụ trong đề"), file("new.zip"));
+    await chooseZip(await openReplace("Ví dụ trong đề"), file("new.zip"));
     await waitFor(() => expect(testGroups.fetchTestGroups).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(replace).toHaveBeenCalledTimes(1);
     expect(replace.mock.calls[0].slice(0, 2)).toEqual(["a1", io.id]);
     expect(replace.mock.calls[0][2].name).toBe("new.zip");
@@ -178,9 +184,50 @@ describe("TestGroupTable", () => {
   it("does not send a replacement that is not a zip", async () => {
     const replace = vi.spyOn(testGroups, "replaceTestGroupFile");
     renderTable();
-    await chooseZip(await rowOf("Ví dụ trong đề"), file("new.rar"));
+    await chooseZip(await openReplace("Ví dụ trong đề"), file("new.rar"));
     expect(await screen.findByText("Chỉ nhận tệp .zip.")).toBeInTheDocument();
     expect(replace).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Ví dụ trong đề", /^args/, /src\//],
+    ["Kiểm hàm", /src\//, /^args/],
+  ])("shows the zip guide of the kind when replacing the file of %s", async (name, has, lacks) => {
+    renderTable();
+    const dialog = await openReplace(name);
+    const items = within(dialog).getAllByRole("listitem").map((li) => li.textContent ?? "");
+    expect(items.some((text) => has.test(text))).toBe(true);
+    expect(items.some((text) => lacks.test(text))).toBe(false);
+  });
+
+  it("refreshes the list when the group is already gone", async () => {
+    vi.spyOn(testGroups, "deleteTestGroup").mockRejectedValue(new ApiError(404));
+    renderTable();
+    const row = await rowOf("Ví dụ trong đề");
+    vi.mocked(testGroups.fetchTestGroups).mockResolvedValue([driver]);
+    await userEvent.click(within(row).getByRole("button", { name: "Xoá" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Xoá" }));
+    expect(await screen.findByText("Không tìm thấy")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Ví dụ trong đề")).not.toBeInTheDocument());
+    // The old error does not stay above a later action.
+    await openCreate();
+    expect(screen.queryByText("Không tìm thấy")).not.toBeInTheDocument();
+  });
+
+  it.each(["edit", "replace"])("refreshes the list when %s answers 404", async (action) => {
+    vi.spyOn(testGroups, "updateTestGroup").mockRejectedValue(new ApiError(404));
+    vi.spyOn(testGroups, "replaceTestGroupFile").mockRejectedValue(new ApiError(404));
+    renderTable();
+    if (action === "edit") {
+      const dialog = await openEdit("Ví dụ trong đề");
+      await userEvent.type(within(dialog).getByLabelText("Tên nhóm"), " 2");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Lưu" }));
+    } else {
+      await chooseZip(await openReplace("Ví dụ trong đề"), file("new.zip"));
+    }
+    expect(await screen.findByText("Không tìm thấy")).toBeInTheDocument();
+    await waitFor(() => expect(testGroups.fetchTestGroups).toHaveBeenCalledTimes(2));
   });
 
   it("explains a replacement the server refuses", async () => {
@@ -188,8 +235,12 @@ describe("TestGroupTable", () => {
       new ApiError(400, "invalid_test_group"),
     );
     renderTable();
-    await chooseZip(await rowOf("Ví dụ trong đề"), file("new.zip"));
-    expect(await screen.findByText(API_ERROR_MESSAGES.invalid_test_group)).toBeInTheDocument();
+    const dialog = await openReplace("Ví dụ trong đề");
+    await chooseZip(dialog, file("new.zip"));
+    expect(
+      await within(dialog).findByText(API_ERROR_MESSAGES.invalid_test_group),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText("Hướng dẫn về tệp zip")).toBeInTheDocument();
   });
 });
 
@@ -198,7 +249,6 @@ describe("TestGroupFormModal", () => {
     const create = vi.spyOn(testGroups, "createTestGroup").mockResolvedValue(io);
     renderTable();
     const dialog = await openCreate();
-    expect(within(dialog).getByText(/tối đa 200 case/)).toBeInTheDocument();
     await userEvent.type(within(dialog).getByLabelText("Tên nhóm"), "Ví dụ mới");
     await chooseZip(dialog, file("io.zip"));
     await userEvent.click(within(dialog).getByRole("button", { name: "Thêm" }));
@@ -216,6 +266,85 @@ describe("TestGroupFormModal", () => {
     expect(body).not.toHaveProperty("visibility");
     expect(body.file.name).toBe("io.zip");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("explains every file and limit of an io zip (C6)", async () => {
+    renderTable();
+    const dialog = await openCreate();
+    const guide = within(dialog).getByRole("list").textContent ?? "";
+    for (const part of [
+      "cases/<tên>/",
+      "expected",
+      "args",
+      "1.024 byte",
+      "16 đối số",
+      "exit_code",
+      "0–119",
+      "input.txt",
+      "10 MB",
+      "2.000 mục",
+      "200 case",
+      "50 nhóm",
+    ]) {
+      expect(guide).toContain(part);
+    }
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Chương trình kiểm" }));
+    const driverGuide = within(dialog).getByRole("list").textContent ?? "";
+    expect(driverGuide).toContain("src/");
+    expect(driverGuide).toContain("input.txt");
+    expect(driverGuide).not.toContain("16 đối số");
+  });
+
+  it("drops the missing-command error when the kind becomes io", async () => {
+    renderTable();
+    const dialog = await openCreate();
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Chương trình kiểm" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Thêm" }));
+    expect(await within(dialog).findByText(REQUIRED)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Vào/ra" }));
+    // Let the revalidation finish: it clears the error before it decides.
+    await new Promise((r) => setTimeout(r, 200));
+    expect(within(dialog).queryByText(REQUIRED)).not.toBeInTheDocument();
+  });
+
+  it("refuses a name or a command that is too long instead of cutting it", async () => {
+    const create = vi.spyOn(testGroups, "createTestGroup");
+    renderTable();
+    const dialog = await openCreate();
+    for (const [label, value] of [
+      ["Tên nhóm", "a".repeat(101)],
+      ["Lệnh biên dịch riêng", `g++ -o a ${"a".repeat(2_000)}.cpp`],
+    ]) {
+      const input = within(dialog).getByLabelText(label);
+      expect(input).not.toHaveAttribute("maxlength");
+      fireEvent.change(input, { target: { value } });
+    }
+    await chooseZip(dialog, file("io.zip"));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Thêm" }));
+    expect(await within(dialog).findByText("Tên nhóm dài 1–100 ký tự")).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText("Lệnh biên dịch dài tối đa 2.000 ký tự"),
+    ).toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("sends only what was changed", async () => {
+    const update = vi.spyOn(testGroups, "updateTestGroup").mockResolvedValue(driver);
+    renderTable();
+    const dialog = await openEdit("Kiểm hàm");
+    await userEvent.type(within(dialog).getByLabelText("Tên nhóm"), " 2");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Lưu" }));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(update).toHaveBeenCalledWith("a1", driver.id, { name: "Kiểm hàm 2" });
+  });
+
+  it("closes without a request when nothing was changed", async () => {
+    const update = vi.spyOn(testGroups, "updateTestGroup");
+    renderTable();
+    const dialog = await openEdit("Kiểm hàm");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Lưu" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(update).not.toHaveBeenCalled();
   });
 
   it("needs a name and a valid zip", async () => {
@@ -279,11 +408,7 @@ describe("TestGroupFormModal", () => {
     await userEvent.clear(command);
     await userEvent.click(within(dialog).getByRole("button", { name: "Lưu" }));
     await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
-    expect(update).toHaveBeenCalledWith("a1", io.id, {
-      name: "Ví dụ trong đề",
-      compare: "trim",
-      compileCommand: null,
-    });
+    expect(update).toHaveBeenCalledWith("a1", io.id, { compileCommand: null });
   });
 
   it("does not remove the command of a driver group", async () => {

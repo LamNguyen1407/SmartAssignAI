@@ -38,10 +38,13 @@ function renderCard(current: StarterView | null) {
       <StarterUpload assignmentId="a1" starter={current} />
     </QueryClientProvider>,
   );
-  const input = container.querySelector('input[type="file"]') as HTMLInputElement;
   return {
     invalidate,
-    choose: (f: File) => userEvent.upload(input, f, { applyAccept: false }),
+    // Looked up each time: the input is replaced after an upload.
+    choose: (f: File) =>
+      userEvent.upload(container.querySelector('input[type="file"]') as HTMLInputElement, f, {
+        applyAccept: false,
+      }),
   };
 }
 
@@ -125,6 +128,32 @@ describe("StarterUpload", () => {
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Gỡ" }));
     await waitFor(() => expect(screen.queryByText(/Đã tải lên/)).not.toBeInTheDocument());
+  });
+
+  it.each(["a wrong file", "a failed removal"])(
+    "drops the uploaded message after %s",
+    async (cause) => {
+      vi.spyOn(checkConfig, "uploadStarter").mockResolvedValue(starter);
+      vi.spyOn(checkConfig, "deleteStarter").mockRejectedValue(new ApiError(0, "network_error"));
+      const { choose } = renderCard(starter);
+      await choose(file("initial.zip", 100));
+      expect(await screen.findByText(/Đã tải lên/)).toBeInTheDocument();
+      if (cause === "a wrong file") {
+        await choose(file("a.rar", 10));
+      } else {
+        await userEvent.click(screen.getByRole("button", { name: "Gỡ" }));
+        const dialog = await screen.findByRole("dialog");
+        await userEvent.click(within(dialog).getByRole("button", { name: "Gỡ" }));
+      }
+      expect(await screen.findByRole("alert")).toBeInTheDocument();
+      expect(screen.queryByText(/Đã tải lên/)).not.toBeInTheDocument();
+    },
+  );
+
+  it("states the limits of the zip", () => {
+    renderCard(null);
+    expect(screen.getByText(/tối đa 200 tệp/)).toBeInTheDocument();
+    expect(screen.getByText(/2\.000 mục/)).toBeInTheDocument();
   });
 
   it("explains a failed removal", async () => {

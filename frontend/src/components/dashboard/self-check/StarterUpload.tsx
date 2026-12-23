@@ -8,6 +8,7 @@ import type { StarterView } from "@/interface/checkConfig.interface";
 import { getErrorMessage } from "@/lib/api-error";
 import { checkConfigKeys } from "@/services/checkConfig.keys";
 import { deleteStarter, uploadStarter } from "@/services/checkConfig.service";
+import { ZipCommonRules } from "./ZipGuide";
 
 export const ZIP_MAX_BYTES = 10_485_760;
 
@@ -40,11 +41,11 @@ export function StarterUpload({
   });
   const remove = useMutation({
     mutationFn: () => deleteStarter(assignmentId),
-    onMutate: () => setError(null),
-    onSuccess: () => {
-      upload.reset();
-      return refresh();
+    onMutate: () => {
+      setError(null);
+      upload.reset(); // its success message no longer applies
     },
+    onSuccess: refresh,
     onError: (err) => setError(getErrorMessage(err)),
   });
 
@@ -66,6 +67,13 @@ export function StarterUpload({
       <p className="m-0 text-sm text-gray-500">
         Các tệp khung phát cho sinh viên; tệp sinh viên nộp được đặt chồng lên khi biên dịch.
       </p>
+      <div className="text-sm text-gray-500">
+        <p className="m-0 font-medium">Hướng dẫn về tệp zip</p>
+        <ul className="m-0 list-disc pl-5">
+          <li>Bộ khởi đầu có tối đa 200 tệp.</li>
+          <ZipCommonRules />
+        </ul>
+      </div>
       {starter ? (
         <div className="flex flex-wrap items-center gap-3">
           <span className="min-w-0">
@@ -97,6 +105,7 @@ export function StarterUpload({
           const problem = validateZipFile(file);
           if (problem) {
             setError(problem);
+            upload.reset();
             return Upload.LIST_IGNORE;
           }
           return true;
@@ -114,7 +123,7 @@ export function StarterUpload({
         <p className="ant-upload-text">
           {starter ? "Chọn tệp zip để thay bộ khởi đầu" : "Chọn tệp zip của bộ khởi đầu"}
         </p>
-        <p className="ant-upload-hint">Một tệp .zip, tối đa 200 tệp bên trong và 10 MB.</p>
+        <p className="ant-upload-hint">Một tệp .zip, tối đa 10 MB.</p>
       </Upload.Dragger>
       <div role="status" className="text-sm">
         {upload.isPending && (

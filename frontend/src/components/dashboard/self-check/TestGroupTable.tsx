@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Modal, Space, Table, Tag, Upload } from "antd";
+import { Alert, Button, Modal, Space, Table, Tag } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useState } from "react";
 import type {
@@ -11,8 +11,8 @@ import type {
 } from "@/interface/testGroup.interface";
 import { getErrorMessage } from "@/lib/api-error";
 import { testGroupKeys, testGroupsQueryOptions } from "@/services/testGroup.keys";
-import { deleteTestGroup, replaceTestGroupFile } from "@/services/testGroup.service";
-import { validateZipFile } from "./StarterUpload";
+import { deleteTestGroup } from "@/services/testGroup.service";
+import { TestGroupFileModal } from "./TestGroupFileModal";
 import { COMPARE_LABELS, KIND_LABELS, TestGroupFormModal } from "./TestGroupFormModal";
 
 export function TestGroupTable({ assignmentId }: { assignmentId: string }) {
@@ -22,27 +22,32 @@ export function TestGroupTable({ assignmentId }: { assignmentId: string }) {
   // Kept after closing until the closing animation ends.
   const [formTarget, setFormTarget] = useState<{ group: TestGroupView | null } | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  const [fileTarget, setFileTarget] = useState<TestGroupView | null>(null);
+  const [fileOpen, setFileOpen] = useState(false);
   const openForm = (group: TestGroupView | null) => {
+    setError(null);
     setFormTarget({ group });
     setFormOpen(true);
+  };
+  const openFile = (group: TestGroupView) => {
+    setError(null);
+    setFileTarget(group);
+    setFileOpen(true);
   };
 
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: testGroupKeys.list(assignmentId) });
-  const replace = useMutation({
-    mutationFn: ({ groupId, file }: { groupId: string; file: File }) =>
-      replaceTestGroupFile(assignmentId, groupId, file),
-    onMutate: () => setError(null),
-    onSuccess: refresh,
-    onError: (err) => setError(getErrorMessage(err)),
-  });
   const remove = useMutation({
     mutationFn: (groupId: string) => deleteTestGroup(assignmentId, groupId),
     onMutate: () => setError(null),
     onSuccess: refresh,
-    onError: (err) => setError(getErrorMessage(err)),
+    onError: (err) => {
+      setError(getErrorMessage(err));
+      // The group may be gone already.
+      void refresh();
+    },
   });
-  const busy = replace.isPending || remove.isPending;
+  const busy = remove.isPending;
 
   const confirmDelete = (group: TestGroupView) =>
     Modal.confirm({
@@ -91,25 +96,9 @@ export function TestGroupTable({ assignmentId }: { assignmentId: string }) {
           <Button size="small" disabled={busy} onClick={() => openForm(group)}>
             Sửa
           </Button>
-          <Upload
-            accept=".zip"
-            showUploadList={false}
-            disabled={busy}
-            beforeUpload={(file) => {
-              const problem = validateZipFile(file);
-              if (problem) setError(problem);
-              else replace.mutate({ groupId: group.id, file });
-              return Upload.LIST_IGNORE;
-            }}
-          >
-            <Button
-              size="small"
-              disabled={busy}
-              loading={replace.isPending && replace.variables.groupId === group.id}
-            >
-              Thay tệp
-            </Button>
-          </Upload>
+          <Button size="small" disabled={busy} onClick={() => openFile(group)}>
+            Thay tệp
+          </Button>
           <Button
             size="small"
             danger
@@ -167,6 +156,16 @@ export function TestGroupTable({ assignmentId }: { assignmentId: string }) {
             expand: "Xem tên case",
             collapse: "Ẩn tên case",
           }}
+        />
+      )}
+      {fileTarget && (
+        <TestGroupFileModal
+          key={fileTarget.id}
+          assignmentId={assignmentId}
+          group={fileTarget}
+          open={fileOpen}
+          onClose={() => setFileOpen(false)}
+          afterClose={() => setFileTarget(null)}
         />
       )}
       {formTarget && (
