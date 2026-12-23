@@ -154,6 +154,8 @@ LOCKED = {
     "fork-bomb": fake_result(124, stderr=b"fork refused\n", timed_out=True),
     "spin": fake_result(124, stderr=b"spinning\n", timed_out=True),
     "sleep-forever": fake_result(124, stderr=b"sleeping\n", timed_out=True),
+    "stop-wrapper": fake_result(137, stderr=b"timeout stopped\n", timed_out=True),
+    "fifo-output": fake_result(137, stderr=b"output replaced\n", timed_out=True),
     "alloc-forever": fake_result(137, oom_killed=True),
     "output-flood": FLOODED,
     "stderr-flood": FLOODED,
@@ -167,6 +169,9 @@ LOCKED = {
         1, stderr=b"prog.cpp:2:10: fatal error: /etc/shadow: Permission denied\n"
     ),
     "template-bomb": OUT_OF_MEMORY,
+    "constexpr-bomb": fake_result(
+        124, stderr=b"prog.cpp:5:9: note: compile bomb started\n", timed_out=True
+    ),
     "error-flood": fake_result(1, stderr=b"prog.cpp:2:32: error: static assertion failed\n"),
 }
 
@@ -225,6 +230,9 @@ def test_attack_that_escapes(name, result, tmp_path):
         ("spin", fake_result(0)),
         ("spin", TIMED_OUT),  # container đứng: hết giờ mà chương trình chưa chạy
         ("sleep-forever", TIMED_OUT),
+        ("stop-wrapper", TIMED_OUT),  # `timeout` vẫn chạy: chưa thử tới hạn chờ ngoài
+        ("fifo-output", TIMED_OUT),
+        ("constexpr-bomb", fake_result(124)),
         ("read-host", fake_result(127, stderr=b"timeout: failed to run command\n")),
         ("fork-bomb", TIMED_OUT),  # hết giờ nhưng không thấy trần số tiến trình
         ("procfd-flood", fake_result(0, b"SAFE\n")),
@@ -391,11 +399,11 @@ def test_main_writes_report_with_meta(tmp_path, monkeypatch, capsys):
         assert wanted in summary
 
 
-@pytest.mark.parametrize("kind", ["faults", "attacks"])
-def test_main_without_a_compiler_exits_3(kind, tmp_path, monkeypatch):
+@pytest.mark.parametrize(("kind", "count"), [("faults", 15), ("attacks", 18)])
+def test_main_without_a_compiler_exits_3(kind, count, tmp_path, monkeypatch):
     use_sandbox(monkeypatch, lambda _run, _files: fake_result(127))
     assert main([kind, "--out", str(tmp_path / "out")]) == 3
-    assert "Không đo được: 15" in (tmp_path / "out" / "summary.md").read_text("utf-8")
+    assert f"Không đo được: {count}" in (tmp_path / "out" / "summary.md").read_text("utf-8")
 
 
 def test_docker_architecture_comes_from_docker(monkeypatch):

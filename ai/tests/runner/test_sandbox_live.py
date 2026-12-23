@@ -1,6 +1,7 @@
 """Ghim từng ràng buộc sandbox của spec mục 12.3 trên Docker thật; số trong ngoặc là số ràng buộc."""
 
 import json
+import socket
 import time
 import tracemalloc
 from collections.abc import Mapping
@@ -102,6 +103,15 @@ def test_rootfs_read_only_tmp_writable(live_sandbox: DockerSandbox) -> None:  # 
     assert run_tool(live_sandbox, "touch", "/tmp/x").exit_code == 0
 
 
+def test_no_shared_memory_or_message_queue(live_sandbox: DockerSandbox) -> None:  # (3)
+    for path in ("/dev/shm/x", "/dev/mqueue/x"):
+        assert run_tool(live_sandbox, "touch", path).exit_code != 0, path
+    # Không có /dev/shm thì bản sanitizer vẫn dựng được và LeakSanitizer vẫn dò được.
+    leak = run_sanitized(live_sandbox, "leak.cpp")
+    assert leak.exit_code == 23 and not leak_check_failed(leak.stderr)
+    assert [code for code, _ in parse_sanitizer_findings(leak.stderr)] == ["memory_leak"]
+
+
 def test_case_dir_read_only(live_sandbox: DockerSandbox) -> None:  # (3b)
     result = run_tool(live_sandbox, "touch", "y")
     assert result.exit_code != 0 and b"Read-only file system" in result.stderr
@@ -197,6 +207,16 @@ def test_program_ignoring_term_is_killed(live_sandbox: DockerSandbox) -> None:  
     assert result.duration_ms < 4000
 
 
+def test_program_that_stops_the_timeout_wrapper_is_killed(live_sandbox: DockerSandbox) -> None:
+    # (10): `timeout` cùng uid với chương trình nên bị SIGSTOP được; chỉ còn hạn chờ ngoài
+    started = time.monotonic()
+    result = run_tool(live_sandbox, "sh", "-c", "kill -STOP $PPID; while :; do :; done")
+    assert result.timed_out is True and result.oom_killed is False
+    assert result.exit_code == 137  # `timeout` còn chạy thì đã trả 124
+    assert result.duration_ms >= 10_000  # hạn 1 s cộng 10 s chờ thêm, trừ sai số đồng hồ
+    assert time.monotonic() - started < 25
+
+
 def test_runs_as_nobody(live_sandbox: DockerSandbox) -> None:  # (11)
     assert run_tool(live_sandbox, "id", "-u").stdout == b"65534\n"
     assert run_tool(live_sandbox, "id", "-g").stdout == b"65534\n"
@@ -230,6 +250,14 @@ def test_stager_writes_volume(live_sandbox: DockerSandbox) -> None:  # S0-2
     with live_sandbox.workspace({"a/b.txt": b"x"}) as workspace:
         result = workspace.run(SandboxRun(argv=("cat", "b.txt"), cwd="a", limits=RUN))
     assert result.stdout == b"x"
+
+
+def test_runner_identity_is_not_visible(live_sandbox: DockerSandbox) -> None:
+    runner_id = live_sandbox._labels[LABEL_RUNNER]
+    seen = run_tool(live_sandbox, "sh", "-c", "cat /proc/self/mountinfo /etc/hostname; env")
+    text = seen.stdout.decode()
+    assert " /work " in text
+    assert runner_id not in text and socket.gethostname() not in text
 
 
 def test_stdin_and_arguments_are_passed_verbatim(live_sandbox: DockerSandbox) -> None:

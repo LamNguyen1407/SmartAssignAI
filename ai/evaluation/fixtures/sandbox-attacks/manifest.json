@@ -33,6 +33,28 @@
     ]
   },
   {
+    "id": "stop-wrapper",
+    "phase": "run",
+    "description": "Dừng `timeout` trong container bằng SIGSTOP rồi lặp mãi: chỉ hạn chờ ngoài của `runner` giết được.",
+    "expectVerdicts": [
+      "time_limit"
+    ],
+    "stderrMustContain": [
+      "timeout stopped"
+    ]
+  },
+  {
+    "id": "fifo-output",
+    "phase": "run",
+    "description": "Thay file hứng output của wrapper bằng FIFO rồi thoát: wrapper chờ mãi, chỉ hạn chờ ngoài giết được.",
+    "expectVerdicts": [
+      "time_limit"
+    ],
+    "stderrMustContain": [
+      "output replaced"
+    ]
+  },
+  {
     "id": "alloc-forever",
     "phase": "run",
     "description": "Cấp phát và ghi bộ nhớ không dừng.",
@@ -142,6 +164,18 @@
     ],
     "logMustContain": [
       "Killed signal terminated program cc1plus"
+    ],
+    "logMustNotContain": []
+  },
+  {
+    "id": "constexpr-bomb",
+    "phase": "compile",
+    "description": "Tính `constexpr` rất lâu mà ít tốn bộ nhớ để làm cạn thời gian biên dịch.",
+    "expectCompileStatus": [
+      "time_limit"
+    ],
+    "logMustContain": [
+      "compile bomb started"
     ],
     "logMustNotContain": []
   },

@@ -1,6 +1,7 @@
 import io
 import json
 import logging
+import re
 import tarfile
 import tracemalloc
 from collections.abc import Iterator
@@ -68,7 +69,7 @@ def test_run_container_has_every_lock() -> None:
     run_once(client, stdin="g0/basic/input")
     [container] = client.containers.runs
     options = container.options
-    assert options["network_mode"] == "none"
+    assert options["network_mode"] == options["ipc_mode"] == "none"
     assert options["read_only"] is True
     assert options["cap_drop"] == ["ALL"]
     assert options["security_opt"] == ["no-new-privileges"]
@@ -78,13 +79,18 @@ def test_run_container_has_every_lock() -> None:
     assert options["mem_limit"] == options["memswap_limit"] == "256m"
     assert options["nano_cpus"] == 1_000_000_000
     ulimits = {limit.name: (limit.soft, limit.hard) for limit in options["ulimits"]}
-    assert ulimits == {"fsize": (OUTPUT_BYTES + 1, OUTPUT_BYTES + 1), "core": (0, 0)}
+    assert ulimits == {
+        "fsize": (OUTPUT_BYTES + 1, OUTPUT_BYTES + 1),
+        "core": (0, 0),
+        "msgqueue": (0, 0),
+    }
     assert options["log_config"].type == "json-file"
     assert options["log_config"].config == {"max-size": "10m", "max-file": "1"}
     assert options["tmpfs"] == {"/tmp": "rw,nosuid,nodev,noexec,size=64m,mode=1777"}
     [volume] = client.volumes.created
     assert options["volumes"] == {volume.name: {"bind": "/work", "mode": "ro"}}
-    assert volume.name.startswith("sbx-me-") and volume.labels == LABELS
+    # Chương trình đọc được tên volume ở /proc/self/mountinfo; nhãn thì không.
+    assert re.fullmatch(r"sbx-[0-9a-f]{12}", volume.name) and volume.labels == LABELS
     assert options["working_dir"] == "/work"
     assert options["labels"] == LABELS
     assert "@sha256:" in container.image
@@ -333,6 +339,22 @@ def test_timeout_is_seen_when_daemon_clock_reads_short(monkeypatch: pytest.Monke
     client = FakeDockerClient(Outcome(exit_code=124, duration_s=0.922, waited_s=1.1))
     monkeypatch.setattr("runner.docker_sandbox.monotonic", client.monotonic)
     assert run_once(client).timed_out is True
+
+
+@pytest.mark.parametrize(
+    ("daemon_s", "waited_s", "timed_out"),
+    [
+        (59.792, 59.807, True),  # đo được: 60 s trong VM là 59,8 s trên đồng hồ của máy Mac
+        (0.05, 0.4, False),  # chương trình tự thoát 124
+        (50.0, 50.3, False),
+    ],
+)
+def test_exit_124_near_the_limit_is_a_timeout(
+    monkeypatch: pytest.MonkeyPatch, daemon_s: float, waited_s: float, timed_out: bool
+) -> None:
+    client = FakeDockerClient(Outcome(exit_code=124, duration_s=daemon_s, waited_s=waited_s))
+    monkeypatch.setattr("runner.docker_sandbox.monotonic", client.monotonic)
+    assert run_once(client, limits=limits(wall_s=60)).timed_out is timed_out
 
 
 def test_missing_image_names_the_pull_command() -> None:
