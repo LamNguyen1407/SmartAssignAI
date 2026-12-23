@@ -2,10 +2,10 @@
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pipelines.answer.prompt import fence_safe
-from pipelines.kb.store import FaqUnit
+from pipelines.kb.store import FAQ_ANSWER_MARK, FaqUnit
 from pipelines.kb.tokens import estimate_tokens
 
 _PROMPT_TAGS = (
@@ -17,6 +17,8 @@ _PROMPT_TAGS = (
     "tom_tat_hoi_thoai",
 )
 _UNIT_HEAD = re.compile(r"^=== \[", re.MULTILINE)
+# cả hai cách mã hoá chữ "á" (dựng sẵn và tổ hợp)
+_ANSWER_LABEL = re.compile("(đ(?:\u00e1|a\u0301)p)\\s*:", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -31,7 +33,9 @@ EMPTY_FAQ = FaqBlock("", (), 0)
 
 def _unit_text(unit: FaqUnit) -> str:
     """Chữ của FAQ là dữ liệu: không đóng, mở được khối nào và không dựng được đơn vị giả."""
-    text = unit.page.text
+    question, mark, answer = unit.page.text.partition(FAQ_ANSWER_MARK)
+    # luật của prompt coi chữ sau "Đáp:" là lời giảng viên, mà câu hỏi là chữ của sinh viên
+    text = _ANSWER_LABEL.sub(r"\1 -", question) + mark + answer
     for tag in _PROMPT_TAGS:
         text = fence_safe(text, tag)
     text = _UNIT_HEAD.sub("== [", text)
@@ -54,6 +58,6 @@ def render_faq_block(
             break
         blocks = longer
     if not blocks:
-        return FaqBlock("", (), len(units))
+        return replace(EMPTY_FAQ, omitted=len(units))
     omitted = len(units) - len(blocks)
     return FaqBlock(_wrap(blocks), tuple(units[omitted:]), omitted)

@@ -42,6 +42,12 @@ def match_score(quote: str, text: str) -> float:
     return _score_normalized(normalize_for_match(quote), normalize_for_match(text))
 
 
+def _is_whole_answer(quote: str, answer: str) -> bool:
+    """Câu đáp FAQ có thể chỉ là "Có.": trích trọn nó là hợp lệ dù ngắn hơn ngưỡng."""
+    bare = quote.rstrip(" .!")
+    return bool(bare) and bare == answer.rstrip(" .!")
+
+
 @dataclass(frozen=True)
 class CitationCheck:
     kept: tuple[Citation, ...]
@@ -79,10 +85,15 @@ def verify_citations(
     for source in sources:
         quote = normalize_for_match(source.quote)
         found = by_ref.get(source.ref)
-        if len(quote) < min_quote_chars or found is None:
+        if found is None:
             dropped += 1
             continue
         page, source_doc, text = found
+        if len(quote) < min_quote_chars and not (
+            source.ref.startswith("f") and _is_whole_answer(quote, text)
+        ):
+            dropped += 1
+            continue
         if _score_normalized(quote, text) < min_ratio:
             dropped += 1
             continue

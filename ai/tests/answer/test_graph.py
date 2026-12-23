@@ -826,9 +826,11 @@ FAQ_TEXT = (
 F18 = Path(__file__).parents[2] / "contracts" / "v1" / "examples" / "answer-stream-faq.sse"
 
 
-async def add_faq(kb: KbStore, seq: int = 1, version: int = 1, extra: str = "") -> str:
+async def add_faq(
+    kb: KbStore, seq: int = 1, version: int = 1, extra: str = "", answer: str | None = None
+) -> str:
     document_id = f"6650a1b2c3d4e5f60123{seq:04d}"
-    text = faq_page_text("Có được phúc khảo không?", f"Có. {FAQ_QUOTE}.{extra}")
+    text = faq_page_text("Có được phúc khảo không?", answer or f"Có. {FAQ_QUOTE}.{extra}")
     path = (f"FAQ {seq}",)
     await kb.insert_pages([KbPage(document_id, "r", 0, f"f{seq}", None, path, None, text)])
     doc = sample_doc(
@@ -913,3 +915,34 @@ async def test_faq_over_budget_is_counted_and_logged(
     assert record["assignmentId"] == sample_doc().assignment_id
     assert (record["omitted"], record["included"]) == (1, 2)
     assert all("phúc khảo" not in JsonFormatter().format(r) for r in caplog.records)
+
+
+@pytest.mark.parametrize(
+    ("answer", "quote"),
+    [("Có.", "Có."), ("Không.", "không"), ("2 ngày.", "2 ngày."), ("**Được**", "Được")],
+)
+async def test_short_faq_answer_quoted_whole_is_cited(kb: KbStore, answer: str, quote: str) -> None:
+    await add_faq(kb, answer=answer)
+    text = f'{answer} [f1]\n\n[[NGUON]]\nstatus: answered\n- f1: "{quote}"\n'
+    final = final_of(await Rig(kb, fixed(text)).events())
+    assert final.status == "answered" and final.checks.citations_dropped == 0
+    assert [(c.ref, c.kind, c.quote) for c in final.citations] == [("f1", "faq", quote)]
+
+
+async def test_short_fragment_of_a_long_faq_answer_is_dropped(kb: KbStore) -> None:
+    await add_faq(kb)
+    text = 'Có. [f1]\n\n[[NGUON]]\nstatus: answered\n- f1: "Có."\n'
+    final = final_of(await Rig(kb, fixed(text)).events())
+    assert final.status == "low_confidence" and final.citations == []
+    assert final.checks.citations_dropped == 1
+
+
+async def test_code_from_a_faq_still_goes_through_the_guard(kb: KbStore) -> None:
+    await add_faq(kb, answer=f"Tham khảo đoạn sau.\n{GRAY_BLOCK}")
+    text = (
+        f"Theo giảng viên [f1].\n{GRAY_BLOCK}\n[[NGUON]]\nstatus: answered\n"
+        '- f1: "Tham khảo đoạn sau."\n'
+    )
+    final = final_of(await Rig(kb, fixed(text), verdict("block")).events())
+    assert [c.ref for c in final.citations] == ["f1"]
+    assert CODE_REPLACEMENT_VI in final.answer and "total0" not in final.answer

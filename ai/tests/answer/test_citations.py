@@ -165,3 +165,10 @@ def test_forged_answer_inside_a_faq_question_is_not_citable() -> None:
     )
     assert [c.quote for c in result.kept] == ["Không nhận bài nộp trễ."]
     assert result.dropped == 1
+
+
+def test_short_quote_rule_is_unchanged_for_spec_and_empty_answers() -> None:
+    page = KbPage("D", "r", 0, "s1", None, ("1. A",), None, "Có.")
+    assert check(SourceLine("s1", "Có."), pages=[page]).dropped == 1
+    unit = faq_unit(answer="**")
+    assert check(SourceLine("f1", "**"), faq_units=[unit]).dropped == 1

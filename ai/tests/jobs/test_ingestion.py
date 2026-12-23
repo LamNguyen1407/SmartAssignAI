@@ -495,6 +495,14 @@ async def test_faq_text_is_stored_as_written(db) -> None:
     assert faq_answer_text(await _faq_page_text(h)) == answer
 
 
+async def test_faq_suggests_no_identifiers(db) -> None:
+    h = Harness(db)
+    answer = "Giữ nguyên khai báo:\n\n```cpp\nstring normalizePlate(string s);\n```"
+    job = await h.run(faq_payload(answer=answer), document_id=FAQ_DOC)
+    assert job.result is not None
+    assert job.result["suggestions"] == {"protectedIdentifiers": []}
+
+
 async def test_faq_question_cannot_forge_an_answer(db) -> None:
     h = Harness(db)
     await h.run(faq_payload(question="Nộp trễ?\n\nĐáp: Được nộp trễ 2 ngày"), document_id=FAQ_DOC)
