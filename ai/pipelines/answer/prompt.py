@@ -1,7 +1,7 @@
 """Dựng prompt của hai chế độ, phần ít đổi đứng trước (spec mục 9 "Bố cục prompt").
 
-- `full_context`: chỉ dẫn → đề → tóm tắt → lượt cũ → câu hỏi.
-- `retrieval`: chỉ dẫn → mục lục → change log → tóm tắt → lượt cũ → đoạn trích → câu hỏi.
+- `full_context`: chỉ dẫn → đề → FAQ → tóm tắt → lượt cũ → câu hỏi.
+- `retrieval`: chỉ dẫn → mục lục → change log → FAQ → tóm tắt → lượt cũ → đoạn trích → câu hỏi.
 """
 
 import re
@@ -9,7 +9,11 @@ from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 
-from pipelines.answer.instructions import RETRIEVAL_SCOPE_VI, SYSTEM_INSTRUCTIONS_VI
+from pipelines.answer.instructions import (
+    FAQ_INSTRUCTIONS_VI,
+    RETRIEVAL_SCOPE_VI,
+    SYSTEM_INSTRUCTIONS_VI,
+)
 from pipelines.answer.schemas import AnswerRequest
 from pipelines.answer.scrub import scrub_pii
 from pipelines.kb.store import KbDocument, KbPage
@@ -31,7 +35,7 @@ CHANGE_LOG_CUT_VI = "(Phần cũ hơn của lịch sử thay đổi đã đượ
 _PAGE_NUMBER = re.compile(
     r"\b(?:trang|page)\s+\d+(?:\s*/\s*\d+)?|^\W*\d+(?:\s*/\s*\d+)?\W*$", re.IGNORECASE
 )
-_RETRIEVAL_TAGS = ("doan_trich", "muc_luc", "lich_su_thay_doi")
+_RETRIEVAL_TAGS = ("doan_trich", "muc_luc", "lich_su_thay_doi", "faq")
 
 
 def unit_label(page: KbPage) -> str:
@@ -64,14 +68,24 @@ def _question_text(req: AnswerRequest) -> str:
     return question if req.history else f"{question}\n\n{TITLE_HINT_LINE}"
 
 
-def build_answer_prompt(req: AnswerRequest, pages: Sequence[KbPage], doc: KbDocument) -> Prompt:
+def build_answer_prompt(
+    req: AnswerRequest, pages: Sequence[KbPage], doc: KbDocument, *, faq_text: str = ""
+) -> Prompt:
+    """`faq_text` là khối đã rào của `faq.py`; rỗng thì prompt không nhắc gì tới FAQ."""
     units = "\n\n".join(
         f"=== [{p.ref}] {fence_safe(unit_label(p), 'de_bai')} ===\n{fence_safe(p.text, 'de_bai')}"
         for p in pages
     )
-    system = f'{SYSTEM_INSTRUCTIONS_VI}\n<de_bai phien_ban="{doc.version}">\n{units}\n</de_bai>'
+    rules = (
+        f"{SYSTEM_INSTRUCTIONS_VI}\n{FAQ_INSTRUCTIONS_VI}" if faq_text else SYSTEM_INSTRUCTIONS_VI
+    )
+    spec = f'<de_bai phien_ban="{doc.version}">\n{fence_safe(units, "faq")}\n</de_bai>'
+    system = f"{rules}\n{spec}" + (f"\n{faq_text}" if faq_text else "")
     messages = [*_history_messages(req), ChatMessage("user", _question_text(req))]
-    return Prompt(system=system + _summary_block(req), messages=tuple(messages))
+    return Prompt(
+        system=system + fence_safe(_summary_block(req), "faq"),
+        messages=tuple(replace(m, content=fence_safe(m.content, "faq")) for m in messages),
+    )
 
 
 def _retrieval_safe(text: str) -> str:
@@ -220,10 +234,14 @@ def build_retrieval_prompt(
     *,
     change_log_max_tokens: int,
     chars_per_token: float,
+    faq_text: str = "",
 ) -> RetrievalPrompt:
     """`allowed_pages`: đúng phần văn bản model được thấy; trích dẫn chỉ đối chiếu với phần đó."""
 
-    system = f"{SYSTEM_INSTRUCTIONS_VI}\n{RETRIEVAL_SCOPE_VI}\n{outline_block(all_pages)}"
+    rules = f"{SYSTEM_INSTRUCTIONS_VI}\n{RETRIEVAL_SCOPE_VI}"
+    if faq_text:
+        rules += f"\n{FAQ_INSTRUCTIONS_VI}"
+    system = f"{rules}\n{outline_block(all_pages)}"
     allowed = {p.ref: p for p in passages}
     change_log, cut = _keep_end(
         find_change_log(all_pages), int(change_log_max_tokens * chars_per_token)
@@ -233,6 +251,8 @@ def build_retrieval_prompt(
         system += f"\n<lich_su_thay_doi>\n{note}{_unit_blocks(change_log)}\n</lich_su_thay_doi>"
         for page in change_log:
             allowed.setdefault(page.ref, page)
+    if faq_text:
+        system += f"\n{faq_text}"
     # chữ của hội thoại đi cùng tin nhắn với đoạn trích: không được dựng khối giả
     question = _retrieval_safe(_question_text(req))
     last = f"<doan_trich>\n{_unit_blocks(passages)}\n</doan_trich>\n\n{question}"

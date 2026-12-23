@@ -8,7 +8,7 @@ from difflib import SequenceMatcher
 
 from pipelines.answer.final_block import SourceLine
 from pipelines.answer.schemas import MODEL_STATUSES, Citation
-from pipelines.kb.store import KbDocument, KbPage
+from pipelines.kb.store import FaqUnit, KbDocument, KbPage, faq_answer_text
 
 _MARKUP = re.compile(r"[`*_#|>\"“”]")
 _SPACES = re.compile(r"\s+")
@@ -62,8 +62,17 @@ def verify_citations(
     min_ratio: float,
     min_quote_chars: int = 8,
     max_citations: int = 5,
+    faq_units: Sequence[FaqUnit] = (),
 ) -> CitationCheck:
-    by_ref = {page.ref: (page, normalize_for_match(page.text)) for page in pages}
+    """`ref` của FAQ chỉ đối chiếu với phần đáp: câu hỏi là chữ của sinh viên (K20)."""
+    by_ref = {
+        page.ref: (page, doc, normalize_for_match(page.text))
+        for page in pages
+        if not page.ref.startswith("f")
+    }
+    for unit in faq_units:
+        answer = normalize_for_match(faq_answer_text(unit.page.text))
+        by_ref[unit.page.ref] = (unit.page, unit.document, answer)
     kept: list[Citation] = []
     seen: set[tuple[str, str]] = set()
     dropped = 0
@@ -73,7 +82,7 @@ def verify_citations(
         if len(quote) < min_quote_chars or found is None:
             dropped += 1
             continue
-        page, text = found
+        page, source_doc, text = found
         if _score_normalized(quote, text) < min_ratio:
             dropped += 1
             continue
@@ -83,14 +92,14 @@ def verify_citations(
         seen.add(key)
         kept.append(
             Citation(
-                document_id=doc.document_id,
-                version=doc.version,
+                document_id=source_doc.document_id,
+                version=source_doc.version,
                 ref=source.ref,
                 page=page.page,
                 section=_section(page),
                 section_no=page.section_no,
                 quote=source.quote,
-                kind="spec",
+                kind="faq" if source.ref.startswith("f") else "spec",
             )
         )
     return CitationCheck(kept=tuple(kept), dropped=dropped)

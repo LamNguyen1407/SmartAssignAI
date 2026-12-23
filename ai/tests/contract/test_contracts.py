@@ -125,7 +125,7 @@ def test_f9_retrieval_stream_frames_validate() -> None:
     final = FinalEvent.model_validate(dict(frames)["final"])
     assert final.mode == "retrieval" and final.retrieval is not None
     assert final.retrieval.unit_refs == ["s8", "s5", "s15", "s26"]
-    dumped = final.model_dump(mode="json", by_alias=True)
+    dumped = final.model_dump(mode="json", by_alias=True, exclude_unset=True)
     assert key_paths(dumped) == key_paths(dict(frames)["final"])
 
 
@@ -134,6 +134,7 @@ def test_final_without_retrieval_keeps_the_m1_shape() -> None:
     dumped = FinalEvent.model_validate(f5).model_dump(mode="json", by_alias=True)
     assert "retrieval" in dumped and dumped["retrieval"] is None
     assert dumped["checks"]["codeBlocksReviewed"] == 0
+    assert dumped["checks"]["faqUnits"] == 0
     checks = AnswerChecks(citations_dropped=1, code_blocks_replaced=2)
     assert checks.code_blocks_reviewed == 0
 
