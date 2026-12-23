@@ -21,7 +21,7 @@ export function AnswerEscalationModal({
       okText="Lưu và trả lời"
       assignmentId={escalation.assignmentId}
       initial={{ question: escalation.question, answer: "" }}
-      save={(content) => answerEscalation(escalation.id, content)}
+      save={async (content) => (await answerEscalation(escalation.id, content)).faq}
       refresh={() => {
         void queryClient.invalidateQueries({ queryKey: escalationKeys.all });
         void queryClient.invalidateQueries({ queryKey: faqKeys.all });

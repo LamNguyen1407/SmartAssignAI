@@ -6,6 +6,7 @@ import { useState } from "react";
 import { describeIngestCode } from "@/const/ingest-codes";
 import type { SpecVersionDetail } from "@/interface/assignment.interface";
 import { getErrorMessage } from "@/lib/api-error";
+import { charCount } from "@/lib/text-length";
 import {
   assignmentKeys,
   specDiffQueryOptions,
@@ -114,7 +115,7 @@ function PreviewBody({
       <Button
         type="primary"
         loading={confirm.isPending}
-        disabled={detail.ingestStatus !== "ready" || changeSummary.length > CHANGE_SUMMARY_MAX}
+        disabled={detail.ingestStatus !== "ready" || charCount(changeSummary) > CHANGE_SUMMARY_MAX}
         onClick={() => confirm.mutate()}
       >
         Xác nhận phiên bản này

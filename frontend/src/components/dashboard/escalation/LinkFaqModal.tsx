@@ -79,6 +79,7 @@ export function LinkFaqModal({
                   placeholder="Chọn mục FAQ trả lời câu hỏi này…"
                   notFoundContent={faq.isPending ? "Đang tải…" : "Bài này chưa có mục FAQ nào."}
                   status={errors.faqEntryId ? "error" : undefined}
+                  aria-invalid={errors.faqEntryId !== undefined}
                   aria-describedby={errors.faqEntryId ? errorId(id) : undefined}
                   options={(faq.data ?? []).map((f) => ({
                     value: f.id,

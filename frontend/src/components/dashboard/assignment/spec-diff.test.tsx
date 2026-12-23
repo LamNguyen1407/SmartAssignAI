@@ -157,9 +157,38 @@ describe("SpecPreviewDrawer with a previous version", () => {
     renderDrawer(diff);
     fireEvent.change(await summaryBox(), { target: { value: "a".repeat(4001) } });
     expect(await screen.findByText("Tóm tắt dài tối đa 4.000 ký tự.")).toBeInTheDocument();
+    expect(await summaryBox()).toHaveAttribute("aria-invalid", "true");
     expect(confirmButton()).toBeDisabled();
     await userEvent.click(confirmButton());
     expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("counts the summary in characters as the server does, not in UTF-16 units", async () => {
+    const text = "𝑛".repeat(4000);
+    renderDrawer(diff);
+    fireEvent.change(await summaryBox(), { target: { value: text } });
+    await userEvent.click(confirmButton());
+    await waitFor(() => expect(confirm.mock.calls).toEqual([["a1", f7.documentId, IDENTIFIERS, text]]));
+  });
+
+  it("explains a changed section that carries no words", async () => {
+    renderDrawer({ ...diff, sections: [{ ...diff.sections[0], ops: [] }] });
+    const section = (await screen.findByText(diff.sections[0].newTitle!)).closest("section")!;
+    expect(within(section).getByText(/^Không có phần chữ nào để hiện/)).toBeInTheDocument();
+  });
+
+  it("shows two changed sections that have the same heading", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const example = { ...diff.sections[0], oldTitle: "Ví dụ", newTitle: "Ví dụ" };
+    renderDrawer({ ...diff, sections: [example, example] });
+    expect(await screen.findAllByText("Ví dụ")).toHaveLength(2);
+    expect(logged.mock.calls.flat().join(" ")).not.toContain("same key");
+  });
+
+  it("shows a ready diff without the previous version", async () => {
+    renderDrawer({ ...diff, previous: null });
+    expect(await screen.findByText(diff.sections[0].newTitle!)).toBeInTheDocument();
+    expect(await summaryBox()).toHaveValue(DRAFT);
   });
 
   it("asks for an own summary when the versions cannot be compared", async () => {

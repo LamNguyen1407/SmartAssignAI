@@ -204,6 +204,34 @@ describe("AnswerEscalationModal", () => {
     await userEvent.click(submit());
     expect(await screen.findByText("Nhập câu trả lời.")).toBeInTheDocument();
     expect(screen.getByText("Nhập số phiên bản từ 1 trở lên.")).toBeInTheDocument();
+    expect(await answerBox()).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("spinbutton", { name: /Áp dụng từ phiên bản/ })).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(await question()).not.toHaveAttribute("aria-invalid", "true");
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("accepts a question the student could send: the limits count characters, not UTF-16 units", async () => {
+    const long = "𝑛".repeat(2000);
+    const send = vi
+      .spyOn(escalations, "answerEscalation")
+      .mockResolvedValue({ escalation: open, faq });
+    renderWith(<AnswerEscalationModal escalation={{ ...open, question: long }} onClose={() => {}} />);
+    setText(await answerBox(), "Gửi trong 3 ngày.");
+    await userEvent.click(submit());
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  });
+
+  it("refuses a question of 2.001 characters", async () => {
+    const send = vi.spyOn(escalations, "answerEscalation");
+    renderWith(<AnswerEscalationModal escalation={open} onClose={() => {}} />);
+    setText(await question(), "a".repeat(2001));
+    setText(await answerBox(), "a".repeat(8001));
+    await userEvent.click(submit());
+    expect(await screen.findByText("Câu hỏi dài tối đa 2.000 ký tự.")).toBeInTheDocument();
+    expect(screen.getByText("Câu trả lời dài tối đa 8.000 ký tự.")).toBeInTheDocument();
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -319,6 +347,7 @@ describe("LinkFaqModal", () => {
     renderWith(<LinkFaqModal escalation={open} onClose={onClose} />);
     await userEvent.click(screen.getByRole("button", { name: "Gắn mục FAQ" }));
     expect(await screen.findByText("Chọn một mục FAQ.")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Mục FAQ" })).toHaveAttribute("aria-invalid", "true");
     expect(link).not.toHaveBeenCalled();
 
     await userEvent.click(screen.getByRole("combobox", { name: "Mục FAQ" }));
@@ -352,6 +381,7 @@ describe("CloseEscalationModal", () => {
     const { invalidate } = renderWith(<CloseEscalationModal escalation={open} onClose={onClose} />);
     await userEvent.click(screen.getByRole("button", { name: "Đóng câu hỏi" }));
     expect(await screen.findByText("Nhập ghi chú.")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /Ghi chú/ })).toHaveAttribute("aria-invalid", "true");
     expect(close).not.toHaveBeenCalled();
     await userEvent.type(screen.getByRole("textbox", { name: /Ghi chú/ }), " Đã giải đáp trên lớp ");
     await userEvent.click(screen.getByRole("button", { name: "Đóng câu hỏi" }));

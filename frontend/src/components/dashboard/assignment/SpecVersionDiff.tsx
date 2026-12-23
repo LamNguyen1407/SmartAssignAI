@@ -6,6 +6,7 @@ import { Fragment, useId } from "react";
 import { FormField, errorId } from "@/components/dashboard/FormField";
 import type { VersionDiffSection } from "@/interface/lecturerLoop.interface";
 import { getErrorMessage } from "@/lib/api-error";
+import { charCount } from "@/lib/text-length";
 import { specDiffQueryOptions } from "@/services/assignment.keys";
 import { diffSegments, type DiffSegment } from "./diff-segments";
 
@@ -46,6 +47,12 @@ function SectionDiff({ section }: { section: VersionDiffSection }) {
         <span className="font-medium">{sectionTitle(section)}</span>
         <Tag color={tag.color}>{tag.label}</Tag>
       </div>
+      {section.ops.length === 0 && (
+        <p className="m-0 text-sm text-gray-500">
+          Không có phần chữ nào để hiện: mục chỉ đổi tên hoặc số thứ tự, hoặc đoạn thay đổi quá dài.
+          Hãy đối chiếu trong tệp đề.
+        </p>
+      )}
       <p className="m-0 text-sm break-words whitespace-pre-wrap">
         {diffSegments(section.ops).map((segment, i) => (
           // The parts never move, so the index is a stable key.
@@ -102,7 +109,7 @@ export function SpecVersionDiff({
     );
   }
 
-  const tooLong = value.trim().length > CHANGE_SUMMARY_MAX;
+  const tooLong = charCount(value.trim()) > CHANGE_SUMMARY_MAX;
   return (
     <div className="flex flex-col gap-3">
       {state === "unavailable" ? (
@@ -121,8 +128,9 @@ export function SpecVersionDiff({
               title="Đề thay đổi nhiều nên danh sách dưới đây chỉ hiện một phần"
             />
           )}
-          {sections.map((s) => (
-            <SectionDiff key={`${s.oldKey}|${s.newKey}`} section={s} />
+          {sections.map((s, i) => (
+            // Headings can repeat in a spec, and the list never changes order.
+            <SectionDiff key={i} section={s} />
           ))}
           <p className="m-0 text-sm text-gray-500">{unchangedCount} mục không đổi.</p>
         </>
@@ -138,6 +146,7 @@ export function SpecVersionDiff({
           onChange={(e) => onChange(e.target.value)}
           autoSize={{ minRows: 3, maxRows: 10 }}
           status={tooLong ? "error" : undefined}
+          aria-invalid={tooLong}
           aria-describedby={tooLong ? errorId(id) : undefined}
         />
         <p className="m-0 text-xs text-gray-500">

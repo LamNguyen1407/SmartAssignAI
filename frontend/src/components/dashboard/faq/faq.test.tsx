@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AxiosError, AxiosHeaders } from "axios";
+import { toast } from "react-toastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import FaqPage from "@/app/(dashboard)/dashboard/assignment/[id]/faq/page";
 import axiosClient from "@/config/axios.config";
@@ -179,6 +180,27 @@ describe("FaqPage", () => {
         appliesFromVersion: 1,
       }),
     );
+  });
+
+  // K21: a repeat after an interrupted attempt returns the text stored the first time.
+  it.each([
+    ["Trong 3 ngày.", true],
+    ["Trong 7 ngày.", false],
+  ])("server kept %j for a sent \"Trong 7 ngày.\": warns %s", async (stored, warns) => {
+    vi.spyOn(faqs, "fetchFaq").mockResolvedValue([faq]);
+    vi.spyOn(faqs, "reviseFaq").mockResolvedValue({ ...faq, answer: stored });
+    const warning = vi.spyOn(toast, "warning");
+    renderPage();
+    await userEvent.click(within(await rowOf(faq.question)).getByRole("button", { name: "Sửa" }));
+    await screen.findByRole("textbox", { name: "Câu hỏi" });
+    setText("Câu trả lời", "Trong 7 ngày.");
+    await userEvent.click(screen.getByRole("button", { name: "Lưu mục FAQ" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    if (warns) {
+      expect(warning).toHaveBeenCalledWith(expect.stringContaining("nội dung của lần gửi trước"));
+    } else {
+      expect(warning).not.toHaveBeenCalled();
+    }
   });
 
   it("explains a revision of an entry retired meanwhile and loads the list again", async () => {

@@ -9,11 +9,16 @@ import { z } from "zod";
 import { FormField, errorId } from "@/components/dashboard/FormField";
 import type { EscalationLecturerView } from "@/interface/lecturerLoop.interface";
 import { getErrorMessage } from "@/lib/api-error";
+import { charCount } from "@/lib/text-length";
 import { escalationKeys } from "@/services/escalation.keys";
 import { closeEscalation } from "@/services/escalation.service";
 
 const schema = z.object({
-  note: z.string().trim().min(1, "Nhập ghi chú.").max(1000, "Ghi chú dài tối đa 1.000 ký tự."),
+  note: z
+    .string()
+    .trim()
+    .min(1, "Nhập ghi chú.")
+    .refine((v) => charCount(v) <= 1000, "Ghi chú dài tối đa 1.000 ký tự."),
 });
 
 export function CloseEscalationModal({
@@ -63,6 +68,7 @@ export function CloseEscalationModal({
                 id={id}
                 autoSize={{ minRows: 3, maxRows: 8 }}
                 status={errors.note ? "error" : undefined}
+                aria-invalid={errors.note !== undefined}
                 aria-describedby={errors.note ? errorId(id) : undefined}
               />
             )}

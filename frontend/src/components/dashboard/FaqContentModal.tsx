@@ -5,11 +5,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Input, InputNumber, Modal, Skeleton } from "antd";
 import { useId, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
+import { toast } from "react-toastify";
 import { z } from "zod";
 import { LlmConsentCard } from "@/components/chat/LlmConsentCard";
-import type { PersonalDataKind } from "@/interface/lecturerLoop.interface";
+import type { FaqView, PersonalDataKind } from "@/interface/lecturerLoop.interface";
 import { API_ERROR_MESSAGES, getErrorMessage } from "@/lib/api-error";
 import { personalDataKinds } from "@/lib/personal-data-error";
+import { charCount } from "@/lib/text-length";
 import { assignmentQueryOptions } from "@/services/assignment.keys";
 import { consentKeys, llmConsentQueryOptions } from "@/services/consent.service";
 import { FormField, errorId } from "./FormField";
@@ -20,12 +22,16 @@ const PERSONAL_DATA_NOTICE =
 
 const VERSION_ERROR = "Nhập số phiên bản từ 1 trở lên.";
 const schema = z.object({
-  question: z.string().trim().min(1, "Nhập câu hỏi.").max(2000, "Câu hỏi dài tối đa 2.000 ký tự."),
+  question: z
+    .string()
+    .trim()
+    .min(1, "Nhập câu hỏi.")
+    .refine((v) => charCount(v) <= 2000, "Câu hỏi dài tối đa 2.000 ký tự."),
   answer: z
     .string()
     .trim()
     .min(1, "Nhập câu trả lời.")
-    .max(8000, "Câu trả lời dài tối đa 8.000 ký tự."),
+    .refine((v) => charCount(v) <= 8000, "Câu trả lời dài tối đa 8.000 ký tự."),
   // undefined: untouched, so the current version applies.
   appliesFromVersion: z.number(VERSION_ERROR).int(VERSION_ERROR).min(1, VERSION_ERROR).optional(),
 });
@@ -49,7 +55,7 @@ export function FaqContentModal({
   okText: string;
   assignmentId: string;
   initial: { question: string; answer: string; appliesFromVersion?: number };
-  save: (content: FaqContent) => Promise<unknown>;
+  save: (content: FaqContent) => Promise<FaqView>;
   refresh: () => void; // called after a success and after an error
   onClose: () => void;
 }) {
@@ -70,7 +76,15 @@ export function FaqContentModal({
 
   const mutation = useMutation({
     mutationFn: (content: FaqContent) => save(content),
-    onSuccess: onClose,
+    onSuccess: (stored, sent) => {
+      // K21: a repeat after an interrupted attempt keeps the text of the first one.
+      if (stored.question !== sent.question || stored.answer !== sent.answer) {
+        toast.warning(
+          "Hệ thống đã lưu nội dung của lần gửi trước, khác với nội dung vừa nhập. Hãy xem lại mục FAQ và bấm Sửa nếu cần.",
+        );
+      }
+      onClose();
+    },
     onError: (err) => {
       const kinds = personalDataKinds(err);
       if (kinds) {
@@ -139,6 +153,7 @@ export function FaqContentModal({
                 autoSize={{ minRows: 2, maxRows: 6 }}
                 readOnly={mutation.isPending}
                 status={errors.question ? "error" : undefined}
+                aria-invalid={errors.question !== undefined}
                 aria-describedby={errors.question ? errorId(`${id}-question`) : undefined}
                 onChange={(e) => {
                   field.onChange(e);
@@ -159,6 +174,7 @@ export function FaqContentModal({
                 autoSize={{ minRows: 4, maxRows: 14 }}
                 readOnly={mutation.isPending}
                 status={errors.answer ? "error" : undefined}
+                aria-invalid={errors.answer !== undefined}
                 aria-describedby={errors.answer ? errorId(`${id}-answer`) : undefined}
                 onChange={(e) => {
                   field.onChange(e);
@@ -184,6 +200,7 @@ export function FaqContentModal({
                 precision={0}
                 value={field.value === undefined ? currentVersion : field.value}
                 status={errors.appliesFromVersion ? "error" : undefined}
+                aria-invalid={errors.appliesFromVersion !== undefined}
                 aria-describedby={errors.appliesFromVersion ? errorId(`${id}-version`) : undefined}
               />
             )}
