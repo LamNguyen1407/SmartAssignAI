@@ -15,4 +15,8 @@ class NoopObserver {
 globalThis.ResizeObserver ??= NoopObserver as unknown as typeof ResizeObserver;
 globalThis.IntersectionObserver ??= NoopObserver as unknown as typeof IntersectionObserver;
 
+// Nor does it lay anything out, so there is nothing to scroll to. Some files run in
+// the node environment, which has no Element.
+if (typeof Element !== "undefined") Element.prototype.scrollIntoView ??= () => {};
+
 afterEach(() => cleanup());

@@ -1,0 +1,333 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { ConfigProvider } from "antd";
+import { toast } from "react-toastify";
+import Swal from "sweetalert2";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AssessmentCriterionView, AssessmentView } from "@/interface/assessment.interface";
+import { API_ERROR_MESSAGES } from "@/lib/api-error";
+import * as assessments from "@/services/assessment.service";
+import * as submissions from "@/services/submission.service";
+import { axiosError } from "@/test/axios-error";
+import { readJsonFixture } from "@/test/fixtures";
+import { AssessmentReviewPanel } from "./AssessmentReviewPanel";
+
+vi.mock("@/services/assessment.service");
+vi.mock("@/services/submission.service");
+
+const view = readJsonFixture<AssessmentView>("assessment-view-draft.json");
+const conflict = axiosError(409, { statusCode: 409, code: "assessment_conflict", message: "RAW" });
+
+function withCriteria(
+  changes: Record<string, Partial<AssessmentCriterionView>>,
+  rest: Partial<AssessmentView> = {},
+): AssessmentView {
+  return {
+    ...view,
+    ...rest,
+    criteria: view.criteria.map((c) => ({ ...c, ...changes[c.code] })),
+  };
+}
+
+beforeEach(() => {
+  vi.spyOn(toast, "error").mockReturnValue("t");
+});
+afterEach(() => {
+  Swal.close();
+  vi.resetAllMocks();
+});
+
+function renderPanel(v = view) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <AssessmentReviewPanel view={v} />
+      </ConfigProvider>
+    </QueryClientProvider>,
+  );
+}
+const button = (name: string) => screen.getByRole("button", { name });
+const card = (code: string) => screen.getByRole("region", { name: new RegExp(`^${code} `) });
+
+async function chooseLevel3() {
+  fireEvent.mouseDown(screen.getByLabelText("Mức của R1"));
+  fireEvent.click(await screen.findByTitle(/^Mức 3: /));
+}
+
+describe("AssessmentReviewPanel saving", () => {
+  it("sends only the chosen level and the revision", async () => {
+    vi.mocked(assessments.patchAssessment).mockResolvedValue(
+      withCriteria({ R1: { lecturerLevel: 3, effectiveScore: 1 } }, { revision: 1 }),
+    );
+    renderPanel();
+    expect(button("Lưu")).toBeDisabled();
+    await chooseLevel3();
+    expect(button("Đánh dấu đã duyệt")).toBeDisabled();
+    expect(screen.getByText("Lưu thay đổi trước")).toBeInTheDocument();
+    await userEvent.click(button("Lưu"));
+    await waitFor(() => expect(assessments.patchAssessment).toHaveBeenCalledTimes(1));
+    expect(assessments.patchAssessment).toHaveBeenCalledWith(view.id, {
+      revision: 0,
+      criteria: [{ code: "R1", lecturerLevel: 3 }],
+    });
+    // The next action uses the new revision.
+    await waitFor(() => expect(button("Đánh dấu đã duyệt")).toBeEnabled());
+    vi.mocked(assessments.reviewAssessment).mockResolvedValue({
+      ...view,
+      status: "reviewed",
+      revision: 2,
+    });
+    await userEvent.click(button("Đánh dấu đã duyệt"));
+    await waitFor(() =>
+      expect(assessments.reviewAssessment).toHaveBeenCalledWith(view.id, 1),
+    );
+    await waitFor(() => expect(button("Công bố")).toBeEnabled());
+  });
+
+  it("keeps what was typed where the other lecturer changed nothing", async () => {
+    vi.mocked(assessments.patchAssessment).mockRejectedValueOnce(conflict);
+    vi.mocked(assessments.fetchAssessment).mockResolvedValue(
+      withCriteria({ R1: { lecturerLevel: 1 } }, { revision: 5 }),
+    );
+    renderPanel();
+    await chooseLevel3();
+    await userEvent.type(screen.getByLabelText("Nhận xét của S1"), "Đang gõ");
+    await userEvent.click(button("Lưu"));
+    expect(await screen.findByText(API_ERROR_MESSAGES.assessment_conflict)).toBeInTheDocument();
+    expect(screen.getByText(/Phần bạn đang sửa ở R1 đã bị bỏ/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Nhận xét của S1")).toHaveValue("Đang gõ");
+    expect(assessments.patchAssessment).toHaveBeenCalledTimes(1);
+
+    vi.mocked(assessments.patchAssessment).mockResolvedValue({ ...view, revision: 6 });
+    await userEvent.click(button("Lưu"));
+    await waitFor(() => expect(assessments.patchAssessment).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(assessments.patchAssessment).mock.calls[1][1]).toEqual({
+      revision: 5,
+      criteria: [{ code: "S1", lecturerComment: "Đang gõ" }],
+    });
+  });
+
+  it("keeps the text when saving fails for another reason", async () => {
+    vi.mocked(assessments.patchAssessment).mockRejectedValue(axiosError(503, {}));
+    renderPanel();
+    await userEvent.type(screen.getByLabelText("Nhận xét của S1"), "Đang gõ");
+    await userEvent.click(button("Lưu"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(screen.getByLabelText("Nhận xét của S1")).toHaveValue("Đang gõ");
+    expect(button("Lưu")).toBeEnabled();
+    expect(assessments.fetchAssessment).not.toHaveBeenCalled();
+  });
+
+  it("says that saving a reviewed assessment makes it a draft again", async () => {
+    vi.mocked(assessments.patchAssessment).mockResolvedValue({ ...view, revision: 3 });
+    renderPanel({ ...view, status: "reviewed", revision: 2 });
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "Ẩn gợi ý này với sinh viên" }),
+    );
+    await userEvent.click(button("Lưu"));
+    expect(
+      await screen.findByText("Bản đánh giá trở về nháp, cần duyệt lại"),
+    ).toBeInTheDocument();
+    expect(vi.mocked(assessments.patchAssessment).mock.calls[0][1]).toEqual({
+      revision: 2,
+      suggestions: [{ index: 0, hidden: true }],
+    });
+  });
+});
+
+describe("AssessmentReviewPanel releasing", () => {
+  it("asks before it releases", async () => {
+    vi.mocked(assessments.releaseAssessment).mockResolvedValue({ ...view, status: "released" });
+    renderPanel({ ...view, status: "reviewed", revision: 2 });
+    await userEvent.click(button("Công bố"));
+    expect(
+      await screen.findByText(/Sinh viên sẽ thấy báo cáo. Muốn sửa sau đó thì phải rút lại\./),
+    ).toBeInTheDocument();
+    expect(assessments.releaseAssessment).not.toHaveBeenCalled();
+    await userEvent.click(Swal.getConfirmButton() as HTMLElement);
+    await waitFor(() => expect(assessments.releaseAssessment).toHaveBeenCalledWith(view.id, 2));
+  });
+
+  it("does not release when the lecturer cancels", async () => {
+    renderPanel({ ...view, status: "reviewed" });
+    await userEvent.click(button("Công bố"));
+    await screen.findByText(/Sinh viên sẽ thấy báo cáo/);
+    await userEvent.click(Swal.getCancelButton() as HTMLElement);
+    await waitFor(() => expect(Swal.isVisible()).toBe(false));
+    expect(assessments.releaseAssessment).not.toHaveBeenCalled();
+  });
+
+  it("does not release a class upload and says why", () => {
+    renderPanel({ ...view, status: "reviewed", source: "bulk" });
+    expect(button("Công bố")).toBeDisabled();
+    expect(screen.getByText("Bài tải lên cả lớp chỉ dùng cho báo cáo lớp")).toBeInTheDocument();
+  });
+
+  it("is read-only once released and can be withdrawn after a confirmation", async () => {
+    vi.mocked(assessments.withdrawAssessment).mockResolvedValue({
+      ...view,
+      status: "reviewed",
+      revision: 4,
+    });
+    renderPanel({
+      ...view,
+      status: "released",
+      revision: 3,
+      releases: [
+        { number: 1, releasedAt: "2026-12-24T09:00:00.000Z", withdrawnAt: "2026-12-24T10:00:00.000Z" },
+        { number: 2, releasedAt: "2026-12-24T11:00:00.000Z", withdrawnAt: null },
+      ],
+    });
+    const fields = [
+      ...screen.getAllByRole("textbox"),
+      ...screen.getAllByRole("combobox"),
+      ...screen.getAllByRole("spinbutton"),
+      ...screen.getAllByRole("checkbox"),
+    ];
+    expect(fields.length).toBeGreaterThan(6);
+    for (const field of fields) expect(field).toBeDisabled();
+    expect(button("Công bố")).toBeDisabled();
+    const releases = screen.getByRole("region", { name: "Các lần công bố" });
+    expect(within(releases).getByText("Lần 2")).toBeInTheDocument();
+
+    await userEvent.click(button("Rút lại công bố"));
+    expect(
+      await screen.findByText("Sinh viên sẽ không còn thấy báo cáo cho tới khi bạn công bố lại."),
+    ).toBeInTheDocument();
+    await userEvent.click(Swal.getConfirmButton() as HTMLElement);
+    await waitFor(() => expect(assessments.withdrawAssessment).toHaveBeenCalledWith(view.id, 3));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Rút lại công bố" })).not.toBeInTheDocument(),
+    );
+  });
+});
+
+describe("AssessmentReviewPanel missing evidence", () => {
+  const partly = withCriteria(
+    {
+      R1: { score: null, passed: null, aiLevel: null, aiComment: null, effectiveScore: null, effectivePassed: null },
+      S1: {
+        score: 0.5,
+        effectiveScore: 0.5,
+        evidenceRefs: [
+          {
+            kind: "static_rule",
+            rule: "cppcheck_no_errors",
+            ok: null,
+            detail: "cppcheck không đọc được bài",
+          },
+          { kind: "static_rule", rule: "max_cyclomatic", ok: true, detail: "" },
+        ],
+      },
+    },
+    {
+      status: "reviewed",
+      review: {
+        status: "failed",
+        reason: "provider_unavailable",
+        droppedComments: 2,
+        model: null,
+        traceId: null,
+      },
+    },
+  );
+
+  it("says that the model did not read the code and that comments were dropped", () => {
+    renderPanel(partly);
+    expect(
+      screen.getByText(
+        "Mô hình không đọc được bài này: Nhà cung cấp mô hình không phản hồi. Các tiêu chí đọc code chưa có điểm.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("2 nhận xét của AI bị loại vì trích dẫn sai"),
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("provider_unavailable");
+  });
+
+  it("marks a criterion without a score, not as 0%", () => {
+    renderPanel(partly);
+    expect(within(card("R1")).getByText("Chưa đủ bằng chứng")).toBeInTheDocument();
+    // Not preceded by a digit: the threshold is 50%.
+    expect(card("R1").textContent).not.toMatch(/(?<!\d)0%|NaN/);
+  });
+
+  it("marks a static rule that could not be checked", () => {
+    renderPanel(partly);
+    const s1 = within(card("S1"));
+    expect(s1.getByText("Chưa đủ bằng chứng")).toBeInTheDocument();
+    expect(s1.getAllByText(/cppcheck không đọc được bài/).length).toBeGreaterThan(0);
+    expect(
+      s1.getByText("Luật chưa đánh giá được đang tính là không đạt"),
+    ).toBeInTheDocument();
+  });
+
+  it("lists both criteria before a release, which stays possible", async () => {
+    renderPanel(partly);
+    await userEvent.click(button("Công bố"));
+    const text = (await screen.findByText(/Các tiêu chí sau chưa đủ bằng chứng:/)).textContent;
+    expect(text).toContain("R1");
+    expect(text).toContain("S1");
+    expect(Swal.getConfirmButton()).toBeEnabled();
+  });
+
+  it("warns about code that tampers with the memory checker", () => {
+    const { tests } = view.evidence;
+    renderPanel({
+      ...view,
+      evidence: {
+        ...view.evidence,
+        tests: {
+          ...tests,
+          memory: { ...tests.memory, checked: false, skippedReason: "evidence_untrusted" },
+        },
+      },
+    });
+    expect(
+      within(card("S1")).getByText(
+        "Bài có mã can thiệp vào công cụ kiểm bộ nhớ, cần xem code",
+      ),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("AssessmentReviewPanel evidence", () => {
+  it("shows the cases of a hidden group with their verdict only", async () => {
+    renderPanel();
+    const t1 = within(card("T1"));
+    expect(t1.getByText("3/4 test đạt")).toBeInTheDocument();
+    await userEvent.click(t1.getByText("hidden-io"));
+    const row = t1.getByText("plate-spaces").closest("li") as HTMLElement;
+    expect(within(row).getByText("Sai kết quả")).toBeInTheDocument();
+    expect(card("T1").textContent).not.toMatch(/null|NaN/);
+  });
+
+  it("opens the cited line of the submitted file", async () => {
+    vi.mocked(submissions.fetchSubmissionFile).mockResolvedValue({
+      name: "charging.cpp",
+      content: "#include <string>\n\nstd::string normalizePlate() {\n",
+    });
+    renderPanel();
+    await userEvent.click(within(card("R1")).getByRole("button", { name: "charging.cpp, dòng 3" }));
+    const line = (await screen.findByText("std::string normalizePlate() {")).closest("tr");
+    expect(submissions.fetchSubmissionFile).toHaveBeenCalledWith(view.submissionId, 0);
+    expect(line).toHaveAttribute("data-highlighted", "true");
+    expect(within(line as HTMLElement).getByText("3")).toBeInTheDocument();
+  });
+
+  it("shows model and student text as plain text", () => {
+    const html = "<img src=x onerror=alert(1)>";
+    renderPanel(
+      withCriteria(
+        { R1: { aiComment: html } },
+        { suggestions: [{ aiText: html, lecturerText: null, hidden: false }] },
+      ),
+    );
+    expect(screen.getAllByText(html)).toHaveLength(2);
+    expect(document.querySelector('img[src="x"]')).toBeNull();
+  });
+});

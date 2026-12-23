@@ -1,0 +1,67 @@
+import { Alert } from "antd";
+import { BUILD_STATUS_LABELS, violationText } from "@/const/self-check-labels";
+import type { AssessmentView } from "@/interface/assessment.interface";
+import { reviewReasonText } from "@/lib/assessment";
+
+// What the lecturer has to know before reading the criteria.
+export function ReviewNotices({ view }: { view: AssessmentView }) {
+  const { review, evidence, criteria } = view;
+  const unread = criteria.some((c) => c.evidence === "review")
+    ? " Các tiêu chí đọc code chưa có điểm."
+    : "";
+  const { violations } = evidence.rules;
+  const { compile } = evidence;
+  return (
+    <>
+      {review.status === "failed" && (
+        <Alert
+          type="warning"
+          showIcon
+          title={`Mô hình không đọc được bài này: ${reviewReasonText(review.reason)}.${unread}`}
+        />
+      )}
+      {review.status === "skipped" && (
+        <Alert
+          type="info"
+          showIcon
+          title={`Mô hình không đọc bài này: ${reviewReasonText(review.reason)}.${unread}`}
+        />
+      )}
+      {review.droppedComments > 0 && (
+        <Alert
+          type="info"
+          showIcon
+          title={`${review.droppedComments} nhận xét của AI bị loại vì trích dẫn sai`}
+        />
+      )}
+      {violations.length > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          title="Bài vi phạm quy định"
+          description={
+            <ul className="m-0 pl-4 break-words">
+              {violations.map((violation, i) => (
+                <li key={i}>{violationText(violation)}</li>
+              ))}
+            </ul>
+          }
+        />
+      )}
+      {!compile.ok && (
+        <Alert
+          type="warning"
+          showIcon
+          title={`Biên dịch: ${BUILD_STATUS_LABELS[compile.status]}`}
+          description={
+            compile.log ? (
+              <pre className="m-0 max-h-60 overflow-auto text-xs break-words whitespace-pre-wrap">
+                {compile.log}
+              </pre>
+            ) : undefined
+          }
+        />
+      )}
+    </>
+  );
+}
