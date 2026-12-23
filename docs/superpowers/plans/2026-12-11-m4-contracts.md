@@ -77,6 +77,7 @@ Build = {ok, status: "ok"|"failed"|"time_limit"|"memory_limit"|"output_limit"|"s
 - **Nhóm `io`:** chỉ `cases/<case>/…`, `<case>` khớp `^[A-Za-z0-9._-]{1,64}$`, 1–200 case. Trong case: `expected` (bắt buộc, ≤ 1.048.576 byte); `args` (tuỳ chọn, một dòng ≤ 1.024 byte, tách bằng `shlex.split`, ≤ 16 đối số); `exit_code` (tuỳ chọn, số nguyên 0–119, mặc định 0; từ 120 trở lên trùng mã của wrapper, `timeout`, shell và signal); `input` (tuỳ chọn, làm stdin); file khác có tên bắt đầu bằng `input` (ví dụ `input.txt`) đặt vào thư mục làm việc của case. Tên khác → `invalid_test_group`. Không có `input` thì stdin là `/dev/null`.
 - **Nhóm `driver`:** thêm `src/<file>` (phẳng, ≥ 1 file); case như `io` nhưng không có `args`: driver nhận đúng một đối số là tên case. Biên dịch bằng `compileCommand` của nhóm trong thư mục build riêng.
 - Thư mục làm việc khi chạy là thư mục của case; `expected` và `exit_code` **không bao giờ** vào sandbox (so ở `runner`).
+- **Một cách đọc cho `args` và `exit_code` (sửa sau review M4c-F3, 2026-12-23; NestJS và `runner` phải nhận và từ chối cùng một tập file):** cả file `args` ≤ 1.024 byte tính cả ký tự xuống dòng cuối, không chứa byte NUL, là UTF-8 hợp lệ; `exit_code` chỉ gồm 1–3 chữ số ASCII, sau đó tuỳ chọn một `\n` hoặc `\r\n`, không BOM, không khoảng trắng đầu, giá trị 0–119.
 
 ## C7. Lệnh biên dịch
 
