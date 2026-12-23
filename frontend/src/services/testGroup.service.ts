@@ -19,6 +19,7 @@ export const createTestGroup = async (
     name: string;
     kind: TestGroupKind;
     compare: TestGroupCompare;
+    visibility: TestGroupView["visibility"];
     compileCommand?: string;
   },
 ): Promise<TestGroupView> => {
@@ -27,6 +28,7 @@ export const createTestGroup = async (
   formData.append("name", body.name);
   formData.append("kind", body.kind);
   formData.append("compare", body.compare);
+  formData.append("visibility", body.visibility);
   if (body.compileCommand) formData.append("compileCommand", body.compileCommand);
   const res = await axiosClient.post(
     `/assignments/${assignmentId}/test-groups`,

@@ -52,7 +52,10 @@ export function TestGroupTable({ assignmentId }: { assignmentId: string }) {
   const confirmDelete = (group: TestGroupView) =>
     Modal.confirm({
       title: `Xoá nhóm “${group.name}”?`,
-      content: "Các lượt tự kiểm tra sau sẽ không chạy nhóm test này.",
+      content:
+        group.visibility === "hidden"
+          ? "Các bài nộp đánh giá sau sẽ không chạy nhóm test này."
+          : "Các lượt tự kiểm tra sau sẽ không chạy nhóm test này.",
       okText: "Xoá",
       okButtonProps: { danger: true },
       cancelText: "Huỷ",
@@ -63,7 +66,16 @@ export function TestGroupTable({ assignmentId }: { assignmentId: string }) {
     });
 
   const columns: ColumnsType<TestGroupView> = [
-    { title: "Tên", dataIndex: "name" },
+    {
+      title: "Tên",
+      dataIndex: "name",
+      render: (name: string, group) => (
+        <div className="flex flex-col items-start gap-1">
+          <span>{name}</span>
+          {group.visibility === "hidden" && <Tag color="purple">Ẩn, sinh viên không thấy</Tag>}
+        </div>
+      ),
+    },
     {
       title: "Loại",
       dataIndex: "kind",

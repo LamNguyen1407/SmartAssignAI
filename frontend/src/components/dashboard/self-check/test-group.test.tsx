@@ -82,7 +82,7 @@ async function chooseZip(root: HTMLElement, f: File) {
 }
 
 describe("testGroup.service (C9)", () => {
-  it("creates with only the given fields and never a visibility", async () => {
+  it("creates with only the given fields", async () => {
     const post = vi.spyOn(axiosClient, "post").mockResolvedValue({ data: io } as never);
     await expect(
       testGroups.createTestGroup("a1", {
@@ -90,11 +90,19 @@ describe("testGroup.service (C9)", () => {
         name: "Ví dụ",
         kind: "io",
         compare: "trim",
+        visibility: "public",
       }),
     ).resolves.toEqual(io);
     const [url, body, cfg] = post.mock.calls[0];
     expect(url).toBe("/assignments/a1/test-groups");
-    expect([...(body as FormData).keys()].sort()).toEqual(["compare", "file", "kind", "name"]);
+    expect([...(body as FormData).keys()].sort()).toEqual([
+      "compare",
+      "file",
+      "kind",
+      "name",
+      "visibility",
+    ]);
+    expect((body as FormData).get("visibility")).toBe("public");
     expect(cfg).toEqual({ headers: { "Content-Type": "multipart/form-data" } });
 
     await testGroups.createTestGroup("a1", {
@@ -102,8 +110,10 @@ describe("testGroup.service (C9)", () => {
       name: "Kiểm hàm",
       kind: "driver",
       compare: "exact",
+      visibility: "hidden",
       compileCommand: "g++ -o d d.cpp",
     });
+    expect((post.mock.calls[1][1] as FormData).get("visibility")).toBe("hidden");
     expect((post.mock.calls[1][1] as FormData).get("compileCommand")).toBe("g++ -o d d.cpp");
   });
 
@@ -134,6 +144,17 @@ describe("TestGroupTable", () => {
     expect(within(row).getByText(io.effectiveCompileCommand as string)).toBeInTheDocument();
     expect(within(row).getByText("public-io.zip")).toBeInTheDocument();
     expect(within(await rowOf("Kiểm hàm")).getByText("Chương trình kiểm")).toBeInTheDocument();
+  });
+
+  it("marks only the hidden groups", async () => {
+    vi.mocked(testGroups.fetchTestGroups).mockResolvedValue([
+      io,
+      { ...driver, visibility: "hidden" },
+    ]);
+    renderTable();
+    const mark = "Ẩn, sinh viên không thấy";
+    expect(within(await rowOf("Kiểm hàm")).getByText(mark)).toBeInTheDocument();
+    expect(within(await rowOf("Ví dụ trong đề")).queryByText(mark)).not.toBeInTheDocument();
   });
 
   it("lists the case names in the expanded row", async () => {
@@ -245,7 +266,7 @@ describe("TestGroupTable", () => {
 });
 
 describe("TestGroupFormModal", () => {
-  it("creates an io group without a command or a visibility", async () => {
+  it("creates a public io group without a command", async () => {
     const create = vi.spyOn(testGroups, "createTestGroup").mockResolvedValue(io);
     renderTable();
     const dialog = await openCreate();
@@ -262,10 +283,28 @@ describe("TestGroupFormModal", () => {
       kind: "io",
       compare: "trim",
       compileCommand: undefined,
+      visibility: "public",
     });
-    expect(body).not.toHaveProperty("visibility");
     expect(body.file.name).toBe("io.zip");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("creates a hidden group", async () => {
+    const create = vi.spyOn(testGroups, "createTestGroup").mockResolvedValue(io);
+    renderTable();
+    const dialog = await openCreate();
+    await userEvent.type(within(dialog).getByLabelText("Tên nhóm"), "Test ẩn");
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Ẩn" }));
+    await chooseZip(dialog, file("io.zip"));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Thêm" }));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(create.mock.calls[0][1]).toMatchObject({ visibility: "hidden" });
+  });
+
+  it("does not offer to change the visibility of a group", async () => {
+    renderTable();
+    const dialog = await openEdit("Kiểm hàm");
+    expect(within(dialog).queryByRole("radio", { name: "Ẩn" })).not.toBeInTheDocument();
   });
 
   it("explains every file and limit of an io zip (C6)", async () => {

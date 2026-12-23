@@ -34,6 +34,8 @@ interface FormValues {
   name: string;
   kind: TestGroupKind;
   compare: TestGroupCompare;
+  // Only when creating: the server does not change it afterwards.
+  visibility: TestGroupView["visibility"];
   compileCommand: string;
   file?: UploadFile[];
 }
@@ -75,7 +77,7 @@ export function TestGroupFormModal({
   const save = useMutation({
     mutationFn: (values: FormValues) => {
       if (group) return updateTestGroup(assignmentId, group.id, changedFields(group, values));
-      const { name, compare, compileCommand, file } = values;
+      const { name, compare, visibility, compileCommand, file } = values;
       const zip = file?.[0]?.originFileObj;
       if (!zip) throw new Error("The form was submitted without a zip file");
       return createTestGroup(assignmentId, {
@@ -83,6 +85,7 @@ export function TestGroupFormModal({
         name: name.trim(),
         kind,
         compare,
+        visibility,
         compileCommand: compileCommand.trim() || undefined,
       });
     },
@@ -118,6 +121,7 @@ export function TestGroupFormModal({
           name: group?.name ?? "",
           kind: group?.kind ?? "io",
           compare: group?.compare ?? "trim",
+          visibility: "public",
           compileCommand: group?.compileCommand ?? "",
         }}
         onFinish={(values) => {
@@ -145,6 +149,20 @@ export function TestGroupFormModal({
               options={[
                 { value: "io", label: KIND_LABELS.io },
                 { value: "driver", label: KIND_LABELS.driver },
+              ]}
+            />
+          </Form.Item>
+        )}
+        {!group && (
+          <Form.Item
+            name="visibility"
+            label="Hiển thị với sinh viên"
+            extra="Nhóm ẩn chỉ chạy khi chấm bài nộp đánh giá. Sinh viên không thấy tên nhóm, tên case hay kết quả từng case. Không đổi được sau khi tạo."
+          >
+            <Radio.Group
+              options={[
+                { value: "public", label: "Công khai" },
+                { value: "hidden", label: "Ẩn" },
               ]}
             />
           </Form.Item>
