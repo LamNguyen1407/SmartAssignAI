@@ -99,4 +99,12 @@ describe("ChatComposer", () => {
     await userEvent.type(box, "x{Enter}");
     expect(onSend).not.toHaveBeenCalled();
   });
+
+  it("starts with initialValue, which can be edited and is not sent by itself", async () => {
+    const { onSend, box } = setup({ initialValue: "Vì sao sai" });
+    expect(box).toHaveValue("Vì sao sai");
+    expect(onSend).not.toHaveBeenCalled();
+    await userEvent.type(box, "?{Enter}");
+    expect(onSend).toHaveBeenCalledExactlyOnceWith("Vì sao sai?");
+  });
 });

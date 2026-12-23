@@ -22,6 +22,7 @@ export function ChatPanel({
   saving,
   onSend,
   onStop,
+  initialValue,
 }: {
   session: ChatSession | null;
   extraDisabledReason: string | null;
@@ -29,6 +30,7 @@ export function ChatPanel({
   saving: boolean;
   onSend: (question: string) => boolean | Promise<boolean>;
   onStop: () => void;
+  initialValue?: string;
 }) {
   const queryClient = useQueryClient();
   const consent = useQuery(llmConsentQueryOptions());
@@ -83,6 +85,7 @@ export function ChatPanel({
       saving={saving}
       onSend={onSend}
       onStop={onStop}
+      initialValue={initialValue}
     />
   );
 }

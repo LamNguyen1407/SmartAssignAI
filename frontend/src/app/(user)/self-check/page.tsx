@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { SelfCheckForm } from "@/components/self-check/SelfCheckForm";
 import { SelfCheckHistory } from "@/components/self-check/SelfCheckHistory";
@@ -29,6 +30,7 @@ import {
   submissionQueryOptions,
   submissionRefetchInterval,
 } from "@/services/submission.keys";
+import { useChatDraftStore } from "@/stores/useChatDraftStore";
 
 function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   return (
@@ -44,6 +46,7 @@ function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) 
 }
 
 function SubmissionSection({ id, assignmentId }: { id: string; assignmentId: string }) {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const submission = useQuery({
     ...submissionQueryOptions(id),
@@ -64,13 +67,18 @@ function SubmissionSection({ id, assignmentId }: { id: string; assignmentId: str
     }
   }, [listIsStale, queryClient, assignmentId]);
 
+  const askChatbot = (question: string) => {
+    useChatDraftStore.getState().setDraft({ assignmentId, question });
+    router.push("/chat");
+  };
+
   return (
     <section aria-label="Kết quả" className="flex flex-col gap-4">
       {submission.isPending && <Skeleton className="h-40 w-full" />}
       {submission.isError && (
         <LoadError error={submission.error} onRetry={() => void submission.refetch()} />
       )}
-      {submission.data && <SelfCheckResult submission={submission.data} />}
+      {submission.data && <SelfCheckResult submission={submission.data} onAsk={askChatbot} />}
     </section>
   );
 }

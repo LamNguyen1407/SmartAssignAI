@@ -19,6 +19,7 @@ export function ChatComposer({
   saving,
   onSend,
   onStop,
+  initialValue,
 }: {
   disabled: boolean;
   disabledReason: string | null;
@@ -26,8 +27,9 @@ export function ChatComposer({
   saving: boolean;
   onSend: (question: string) => boolean | Promise<boolean>;
   onStop: () => void;
+  initialValue?: string;
 }) {
-  const [value, setValue] = useState("");
+  const [value, setValue] = useState(initialValue ?? "");
   const trimmed = value.trim();
   const length = Array.from(trimmed).length;
   const tooLong = length > MAX_CODE_POINTS;

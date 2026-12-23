@@ -8,8 +8,12 @@ import type { SubmissionListItem, SubmissionView } from "@/interface/submission.
 import * as assignments from "@/services/assignment.service";
 import * as checkConfig from "@/services/checkConfig.service";
 import * as submissions from "@/services/submission.service";
+import { useChatDraftStore } from "@/stores/useChatDraftStore";
 import { readJsonFixture } from "@/test/fixtures";
 import SelfCheckPage from "./page";
+
+const push = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 
 const f8 = readJsonFixture<AssignmentView>("assignment-view.json");
 const other: AssignmentView = { ...f8, id: "65f0c0ffee000000000b0009", title: "Bài khác" };
@@ -39,6 +43,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  push.mockClear();
+  useChatDraftStore.getState().clearDraft();
   vi.restoreAllMocks();
 });
 
@@ -181,5 +187,19 @@ describe("SelfCheckPage", () => {
     await userEvent.click(within(await history()).getAllByRole("button")[1]);
     await userEvent.click(await screen.findByRole("button", { name: "Thử lại" }));
     expect(await screen.findByText("Đạt 2/3 test")).toBeInTheDocument();
+  });
+
+  it("carries one failure into the chat", async () => {
+    renderPage();
+    await choose(f8.title);
+    await userEvent.click(within(await history()).getAllByRole("button")[1]);
+    const row = (await screen.findByText("edge-lines")).closest("li");
+    if (!row) throw new Error("no row for edge-lines");
+    await userEvent.click(within(row).getByRole("button", { name: "Hỏi chatbot về lỗi này" }));
+    expect(useChatDraftStore.getState().draft).toEqual({
+      assignmentId: f8.id,
+      question: expect.stringContaining("edge-lines"),
+    });
+    expect(push).toHaveBeenCalledExactlyOnceWith("/chat");
   });
 });

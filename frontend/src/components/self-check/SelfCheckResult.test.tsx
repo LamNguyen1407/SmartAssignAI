@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 import {
   FINDING_LABELS,
   MEMORY_REASON_LABELS,
@@ -8,6 +9,12 @@ import {
   violationText,
 } from "@/const/self-check-labels";
 import type { CheckResult, SubmissionView } from "@/interface/submission.interface";
+import {
+  questionForCase,
+  questionForCompile,
+  questionForFinding,
+  questionForViolation,
+} from "@/lib/self-check-question";
 import { readJsonFixture } from "@/test/fixtures";
 import { SelfCheckResult } from "./SelfCheckResult";
 
@@ -169,6 +176,78 @@ describe("SelfCheckResult, finished", () => {
     render(<SelfCheckResult submission={view} />);
     expect(screen.queryByRole("img")).toBeNull();
     expect(screen.getAllByText(html)).toHaveLength(3);
+  });
+});
+
+describe("SelfCheckResult, asking the chatbot", () => {
+  const ASK = { name: "Hỏi chatbot về lỗi này" };
+
+  it("has no ask button without onAsk", () => {
+    render(<SelfCheckResult submission={doneView()} />);
+    expect(screen.queryByRole("button", ASK)).not.toBeInTheDocument();
+  });
+
+  it("asks about the failing case, the violation and the memory finding", async () => {
+    const onAsk = vi.fn();
+    const view = doneView();
+    const result = view.checkResult;
+    if (!result) throw new Error("F-M4-4 has a checkResult");
+    render(<SelfCheckResult submission={view} onAsk={onAsk} />);
+    expect(screen.getAllByRole("button", ASK)).toHaveLength(3);
+    expect(within(caseRow("missing-file")).queryByRole("button")).not.toBeInTheDocument();
+
+    const group = result.tests.groups[0];
+    await userEvent.click(within(caseRow("edge-lines")).getByRole("button", ASK));
+    expect(onAsk).toHaveBeenLastCalledWith(questionForCase(group.name, group.cases[0]));
+
+    const [violation, , finding] = screen.getAllByRole("button", ASK);
+    await userEvent.click(violation);
+    expect(onAsk).toHaveBeenLastCalledWith(questionForViolation(result.rules.violations[0]));
+    await userEvent.click(finding);
+    expect(onAsk).toHaveBeenLastCalledWith(questionForFinding(result.tests.memory.findings[0]));
+  });
+
+  it("asks about a compile error, but not about warnings of a good build", async () => {
+    const onAsk = vi.fn();
+    const failed = {
+      ok: false,
+      status: "failed" as const,
+      exitCode: 1,
+      log: "a.cpp:1:1: error: x",
+      logTruncated: false,
+    };
+    const view = doneView((r) => {
+      Object.assign(r.compile, failed);
+      r.rules.violations = [];
+      r.tests.groups = [];
+      r.tests.memory.findings = [];
+    });
+    const { unmount } = render(<SelfCheckResult submission={view} onAsk={onAsk} />);
+    await userEvent.click(screen.getByRole("button", ASK));
+    expect(onAsk).toHaveBeenCalledWith(questionForCompile(failed));
+    unmount();
+
+    const warned = doneView((r) => {
+      r.compile.log = "a.cpp:1:1: warning: x";
+      r.rules.violations = [];
+      r.tests.groups = [];
+      r.tests.memory.findings = [];
+    });
+    render(<SelfCheckResult submission={warned} onAsk={onAsk} />);
+    expect(screen.queryByRole("button", ASK)).not.toBeInTheDocument();
+  });
+
+  it("asks about a compile failure that left no log", async () => {
+    const onAsk = vi.fn();
+    const view = doneView((r) => {
+      Object.assign(r.compile, { ok: false, status: "time_limit", exitCode: null, log: "" });
+      r.rules.violations = [];
+      r.tests.groups = [];
+      r.tests.memory.findings = [];
+    });
+    render(<SelfCheckResult submission={view} onAsk={onAsk} />);
+    await userEvent.click(screen.getByRole("button", ASK));
+    expect(onAsk).toHaveBeenCalledWith(expect.stringContaining("Quá thời gian"));
   });
 });
 

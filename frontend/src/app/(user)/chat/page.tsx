@@ -2,7 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,6 +20,7 @@ import { fetchOpenAssignments } from "@/services/assignment.service";
 import { chatKeys } from "@/services/chat.keys";
 import { createChatSession } from "@/services/chat.service";
 import { consentKeys } from "@/services/consent.service";
+import { useChatDraftStore } from "@/stores/useChatDraftStore";
 import { useChatStreamStore } from "@/stores/useChatStreamStore";
 
 // createChatSession goes through axios, whose errors are not ApiError.
@@ -31,10 +32,14 @@ export default function ChatPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const ask = useChatStreamStore((s) => s.ask);
-  const [assignmentId, setAssignmentId] = useState<string | null>(null);
+  // Read only: StrictMode runs the initializer twice, so the effect clears the store.
+  const [draft] = useState(() => useChatDraftStore.getState().draft);
+  const [assignmentId, setAssignmentId] = useState<string | null>(draft?.assignmentId ?? null);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false); // blocks a second send before the first state update lands
+
+  useEffect(() => useChatDraftStore.getState().clearDraft(), []);
 
   const assignments = useQuery({
     queryKey: assignmentKeys.list({ status: "open" }),
@@ -143,6 +148,7 @@ export default function ChatPage() {
             saving={false}
             onSend={send}
             onStop={() => {}}
+            initialValue={draft?.question}
           />
           <p className="mt-3 text-center text-[11px] font-medium italic text-gray-400">
             AI có thể mắc sai sót, vui lòng xác thực lại thông tin quan trọng!

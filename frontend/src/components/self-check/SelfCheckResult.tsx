@@ -1,6 +1,9 @@
+"use client";
+
 import { Loader2Icon } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   BUILD_STATUS_LABELS,
@@ -19,6 +22,29 @@ import type {
   GroupResult,
   SubmissionView,
 } from "@/interface/submission.interface";
+import {
+  questionForCase,
+  questionForCompile,
+  questionForFinding,
+  questionForViolation,
+} from "@/lib/self-check-question";
+
+type OnAsk = (question: string) => void;
+
+function AskButton({ question, onAsk }: { question: string; onAsk?: OnAsk }) {
+  if (!onAsk) return null;
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant="outline"
+      className="self-start"
+      onClick={() => onAsk(question)}
+    >
+      Hỏi chatbot về lỗi này
+    </Button>
+  );
+}
 
 // Everything that comes from the submission, the compiler or a test is plain
 // text in a <pre>: the student controls it.
@@ -30,15 +56,26 @@ function Output({ children }: { children: string }) {
   );
 }
 
-function BuildLog({ build }: { build: BuildResult }) {
-  if (!build.log) return null;
+// "skipped" means the compiler never ran, so there is no compile error to ask about.
+function buildFailed(build: BuildResult | null): boolean {
+  return build !== null && !build.ok && build.status !== "skipped";
+}
+
+function BuildDetails({ build, onAsk }: { build: BuildResult; onAsk?: OnAsk }) {
+  const failed = buildFailed(build);
   return (
-    <div className="flex flex-col gap-1">
-      <p className="text-sm text-muted-foreground">
-        Thông báo của trình biên dịch{build.logTruncated && " (đã cắt bớt)"}
-      </p>
-      <Output>{build.log}</Output>
-    </div>
+    <>
+      {failed && <p className="text-sm">{BUILD_STATUS_LABELS[build.status]}</p>}
+      {build.log && (
+        <div className="flex flex-col gap-1">
+          <p className="text-sm text-muted-foreground">
+            Thông báo của trình biên dịch{build.logTruncated && " (đã cắt bớt)"}
+          </p>
+          <Output>{build.log}</Output>
+        </div>
+      )}
+      {failed && <AskButton question={questionForCompile(build)} onAsk={onAsk} />}
+    </>
   );
 }
 
@@ -90,7 +127,15 @@ function SummaryCard({ result }: { result: CheckResult }) {
   );
 }
 
-function CaseRow({ result }: { result: CaseResult }) {
+function CaseRow({
+  groupName,
+  result,
+  onAsk,
+}: {
+  groupName: string;
+  result: CaseResult;
+  onAsk?: OnAsk;
+}) {
   const passed = result.verdict === "passed";
   const showExitCodes = result.verdict === "wrong_exit_code" || result.verdict === "runtime_error";
   return (
@@ -122,11 +167,12 @@ function CaseRow({ result }: { result: CaseResult }) {
           <Output>{result.stderr}</Output>
         </div>
       )}
+      {!passed && <AskButton question={questionForCase(groupName, result)} onAsk={onAsk} />}
     </li>
   );
 }
 
-function GroupCard({ group }: { group: GroupResult }) {
+function GroupCard({ group, onAsk }: { group: GroupResult; onAsk?: OnAsk }) {
   return (
     <Card>
       <CardHeader>
@@ -146,12 +192,12 @@ function GroupCard({ group }: { group: GroupResult }) {
           )}
         </CardDescription>
       </CardHeader>
-      {(group.build?.log || group.cases.length > 0) && (
+      {(group.build?.log || buildFailed(group.build) || group.cases.length > 0) && (
         <CardContent className="flex flex-col gap-2">
-          {group.build && <BuildLog build={group.build} />}
+          {group.build && <BuildDetails build={group.build} onAsk={onAsk} />}
           <ul>
             {group.cases.map((c) => (
-              <CaseRow key={c.name} result={c} />
+              <CaseRow key={c.name} groupName={group.name} result={c} onAsk={onAsk} />
             ))}
           </ul>
         </CardContent>
@@ -160,7 +206,7 @@ function GroupCard({ group }: { group: GroupResult }) {
   );
 }
 
-function FinishedResult({ result }: { result: CheckResult }) {
+function FinishedResult({ result, onAsk }: { result: CheckResult; onAsk?: OnAsk }) {
   const { violations } = result.rules;
   const { groups, memory } = result.tests;
   return (
@@ -178,13 +224,14 @@ function FinishedResult({ result }: { result: CheckResult }) {
               {violations.map((v, i) => (
                 <li key={i} className="flex flex-wrap items-center gap-2">
                   <span className="break-all">{violationText(v)}</span>
+                  <AskButton question={questionForViolation(v)} onAsk={onAsk} />
                 </li>
               ))}
             </ul>
           </CardContent>
         </Card>
       )}
-      {result.compile.log && (
+      {(result.compile.log || buildFailed(result.compile)) && (
         <Card>
           <CardHeader>
             <CardTitle>
@@ -192,12 +239,12 @@ function FinishedResult({ result }: { result: CheckResult }) {
             </CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
-            <BuildLog build={result.compile} />
+            <BuildDetails build={result.compile} onAsk={onAsk} />
           </CardContent>
         </Card>
       )}
       {groups.map((g) => (
-        <GroupCard key={g.groupId} group={g} />
+        <GroupCard key={g.groupId} group={g} onAsk={onAsk} />
       ))}
       {memory.findings.length > 0 && (
         <Card>
@@ -214,6 +261,7 @@ function FinishedResult({ result }: { result: CheckResult }) {
                     {FINDING_LABELS[f.code]} (test {f.case})
                   </span>
                   <Output>{f.summary}</Output>
+                  <AskButton question={questionForFinding(f)} onAsk={onAsk} />
                 </li>
               ))}
             </ul>
@@ -224,7 +272,13 @@ function FinishedResult({ result }: { result: CheckResult }) {
   );
 }
 
-export function SelfCheckResult({ submission }: { submission: SubmissionView }) {
+export function SelfCheckResult({
+  submission,
+  onAsk,
+}: {
+  submission: SubmissionView;
+  onAsk?: OnAsk;
+}) {
   if (submission.status === "queued" || submission.status === "running") {
     return (
       <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -240,5 +294,5 @@ export function SelfCheckResult({ submission }: { submission: SubmissionView }) 
       </Alert>
     );
   }
-  return <FinishedResult result={submission.checkResult} />;
+  return <FinishedResult result={submission.checkResult} onAsk={onAsk} />;
 }

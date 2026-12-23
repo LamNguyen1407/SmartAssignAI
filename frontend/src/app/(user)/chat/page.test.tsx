@@ -1,11 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import axiosClient from "@/config/axios.config";
 import type { AssignmentView } from "@/interface/assignment.interface";
 import * as assignments from "@/services/assignment.service";
 import * as chat from "@/services/chat.service";
+import { useChatDraftStore } from "@/stores/useChatDraftStore";
 import { readJsonFixture } from "@/test/fixtures";
 import ChatPage from "./page";
 
@@ -31,10 +33,12 @@ afterEach(() => vi.restoreAllMocks());
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={client}>
-      <ChatPage />
-    </QueryClientProvider>,
+  return render(
+    <StrictMode>
+      <QueryClientProvider client={client}>
+        <ChatPage />
+      </QueryClientProvider>
+    </StrictMode>,
   );
 }
 
@@ -72,5 +76,24 @@ describe("ChatPage sending", () => {
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     await waitFor(() => expect(box).toBeEnabled());
     expect(box).toHaveValue("Đề yêu cầu gì?");
+  });
+});
+
+describe("ChatPage with a self-check question", () => {
+  it("fills the question and the assignment once, without sending", async () => {
+    vi.spyOn(assignments, "fetchOpenAssignments").mockResolvedValue([f8]);
+    const create = vi.spyOn(chat, "createChatSession");
+    useChatDraftStore.getState().setDraft({ assignmentId: f8.id, question: "Vì sao sai?" });
+    const { unmount } = renderPage();
+    const box = await screen.findByRole("textbox", { name: "Câu hỏi" });
+    expect(box).toHaveValue("Vì sao sai?");
+    await waitFor(() => expect(box).toBeEnabled());
+    expect(screen.getByRole("combobox", { name: "Bài tập lớn" })).toHaveTextContent(f8.title);
+    expect(useChatDraftStore.getState().draft).toBeNull();
+    expect(create).not.toHaveBeenCalled();
+    unmount();
+
+    renderPage();
+    expect(await screen.findByRole("textbox", { name: "Câu hỏi" })).toHaveValue("");
   });
 });
