@@ -139,6 +139,25 @@ describe('Test groups (HTTP)', () => {
     expect(await listed(lecturerA)).toEqual(['early', 'secret', 'late']);
   });
 
+  it('answers 404 to a student for a draft assignment', async () => {
+    await boot([group()]);
+    ctx.assignmentModel.docs[0].status = 'draft';
+    await http().get(base).set('Cookie', authCookie(student)).expect(404);
+    expect(await list()).toHaveLength(1);
+  });
+
+  // ✔️ là hai code point; ai-api đếm cả U+FE0F và nhận tối đa 100.
+  it('counts the name in code points when creating and changing', async () => {
+    const g = group();
+    await boot([g]);
+    const name = (letters: number) => 'x'.repeat(letters) + '\u2714\ufe0f';
+    await create({ name: name(99) }).expect(400);
+    await patch(g._id, { name: name(99) }).expect(400);
+    expect(ctx.groupModel.docs.map((d) => d.name)).toEqual(['Nhóm']);
+    await create({ name: name(98) }).expect(201);
+    await patch(g._id, { name: name(98) }).expect(200);
+  });
+
   describe('POST', () => {
     it('stores an io group', async () => {
       await boot();

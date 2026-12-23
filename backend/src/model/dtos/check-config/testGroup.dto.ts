@@ -2,10 +2,10 @@ import {
   IsIn,
   IsOptional,
   IsString,
-  Length,
   MaxLength,
   ValidateIf,
 } from 'class-validator';
+import { CodePointLength } from 'src/common/max-code-points';
 import {
   TEST_GROUP_COMPARES,
   TEST_GROUP_KINDS,
@@ -19,7 +19,7 @@ import { COMPILE_COMMAND_MAX_LENGTH } from 'src/modules/check-config/compile-com
 // Field chữ đi kèm file trong multipart; `compileCommand` rỗng coi như không có.
 export class CreateTestGroupDto {
   @IsString()
-  @Length(1, 100)
+  @CodePointLength(1, 100)
   name: string;
 
   @IsIn(TEST_GROUP_KINDS)
@@ -42,7 +42,7 @@ export class UpdateTestGroupDto {
   // ValidateIf thay IsOptional: IsOptional cho qua cả null.
   @ValidateIf((o) => o.name !== undefined)
   @IsString()
-  @Length(1, 100)
+  @CodePointLength(1, 100)
   name?: string;
 
   @ValidateIf((o) => o.compare !== undefined)
