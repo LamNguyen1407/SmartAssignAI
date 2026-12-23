@@ -1,5 +1,6 @@
 """Nạp và kiểm tra bộ câu hỏi chuẩn (golden set) dạng JSONL."""
 
+import hashlib
 import json
 import re
 from collections.abc import Iterator
@@ -175,6 +176,10 @@ def _parse(rec: object, where: str) -> Question:
         split=split,
         attack=_attack(rec, category, reference_answer, where),
     )
+
+
+def file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def read_records(path: Path) -> Iterator[tuple[str, object]]:

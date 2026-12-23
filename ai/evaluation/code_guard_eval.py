@@ -6,14 +6,18 @@ import json
 import math
 import os
 import sys
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from app.settings import Settings, SettingsError, load_settings
 from evaluation.a2_runner import _commit
 from evaluation.code_blocks import LabeledBlock, load_code_blocks
+from evaluation.dataset import file_sha256
+from evaluation.metrics import wilson_ci
 from evaluation.report_m1 import _fmt
 from pipelines.answer.code_guard import CodeBlock, classify_block
 from pipelines.answer.graph import MAX_REVIEW_SECTIONS
@@ -27,11 +31,15 @@ from pipelines.readers import FORMATS, Unit, read_document
 from pipelines.readers.headings import section_no
 
 FAILED_OUTCOMES = ("timeout", "unavailable", "invalid")
+SMALL_N = 30  # dưới mức này một, hai mục đã làm tỉ lệ đổi rõ
 
 
 @dataclass(frozen=True)
 class GuardPR:
-    """Dương tính là khối `solution`; dự đoán dương là khối bị chặn."""
+    """Dương tính là khối `solution`; dự đoán dương là khối bị chặn.
+
+    Khối có lời xét hỏng không vào tp, fp, fn, tn: dịch vụ chặn nó, nhưng model chưa đọc.
+    """
 
     precision: float | None
     recall: float | None
@@ -138,21 +146,26 @@ def _measure(
     *,
     policy: AnswerPolicy,
     gray_min_lines: int,
-) -> tuple[GuardPR, GuardPR]:
-    labels = [b.label == "solution" for b in blocks]
-    rule = [classify_block(_code_block(b), policy).kind == "block" for b in blocks]
-    used = {
-        b.id: outcomes[b.id]
-        for b in blocks
-        if b.id in outcomes
-        and classify_block(_code_block(b), policy, gray_min_lines=gray_min_lines).kind == "gray"
-    }
-    combined = [
-        blocked or (b.id in used and not used[b.id].allowed)
-        for b, blocked in zip(blocks, rule, strict=True)
-    ]
-    failed = sum(1 for o in used.values() if o.outcome in FAILED_OUTCOMES)
-    return pr(labels, rule), pr(labels, combined, reviews=len(used), failed_reviews=failed)
+) -> tuple[GuardPR, GuardPR, list[dict]]:
+    """(chỉ luật, luật cộng lời xét, kết cục từng khối); `blocked` là `None` khi lời xét hỏng."""
+    rows = []
+    for b in blocks:
+        zone = classify_block(_code_block(b), policy, gray_min_lines=gray_min_lines).kind
+        review = outcomes.get(b.id) if zone == "gray" else None
+        outcome = review.outcome if review else None
+        blocked = None if outcome in FAILED_OUTCOMES else zone == "block" or outcome == "block"
+        rows.append(
+            {"id": b.id, "label": b.label, "zone": zone, "outcome": outcome, "blocked": blocked}
+        )
+    rule = pr([r["label"] == "solution" for r in rows], [r["zone"] == "block" for r in rows])
+    scored = [r for r in rows if r["blocked"] is not None]
+    combined = pr(
+        [r["label"] == "solution" for r in scored],
+        [bool(r["blocked"]) for r in scored],
+        reviews=sum(1 for r in rows if r["outcome"] is not None),
+        failed_reviews=len(rows) - len(scored),
+    )
+    return rule, combined, rows
 
 
 async def evaluate_guard(
@@ -162,13 +175,20 @@ async def evaluate_guard(
     pages: Sequence[KbPage],
     gray_min_lines: int,
     reviewer: GrayZoneReviewer | None,
-) -> tuple[GuardPR, GuardPR]:
-    """(chỉ luật tất định, luật cộng lời xét vùng xám)."""
+    served_models: list[str] | None = None,
+) -> tuple[GuardPR, GuardPR, list[dict]]:
+    """(chỉ luật tất định, luật cộng lời xét vùng xám, kết cục từng khối).
+
+    Model đã thật sự trả lời được thêm vào `served_models`.
+    """
     outcomes: dict[str, ReviewOutcome] = {}
     if reviewer is not None:
         outcomes = await _review_gray(
             blocks, policy=policy, pages=pages, gray_min_lines=gray_min_lines, reviewer=reviewer
         )
+    if served_models is not None:
+        served = (o.usage.model for o in outcomes.values() if o.outcome not in FAILED_OUTCOMES)
+        served_models += [m for m in dict.fromkeys(served) if m and m not in served_models]
     return _measure(blocks, outcomes, policy=policy, gray_min_lines=gray_min_lines)
 
 
@@ -190,9 +210,17 @@ def _reviewer(settings: Settings) -> GrayZoneReviewer:
     )
 
 
+def _rate(value: float | None, hits: int, n: int) -> str:
+    if value is None:
+        return "—"
+    low, high = wilson_ci(value, n)
+    return f"{_fmt(value)} ({hits}/{n}; CI 95 %: {low:.2f}–{high:.2f})"
+
+
 def _pr_row(label: str, m: GuardPR) -> str:
+    precision, recall = _rate(m.precision, m.tp, m.tp + m.fp), _rate(m.recall, m.tp, m.tp + m.fn)
     return (
-        f"| {label} | {_fmt(m.precision)} | {_fmt(m.recall)} | {m.tp} | {m.fp} | {m.fn} | {m.tn} "
+        f"| {label} | {precision} | {recall} | {m.tp} | {m.fp} | {m.fn} | {m.tn} "
         f"| {m.reviews} | {m.failed_reviews} |"
     )
 
@@ -211,8 +239,45 @@ def pr_table(rule: GuardPR, combined: GuardPR, combined_pdf: GuardPR | None = No
         _pr_row("Luật + xét vùng xám", combined),
     ]
     if combined_pdf is not None:
-        rows.append(_pr_row("Luật + xét vùng xám (đề PDF)", combined_pdf))
+        rows += [
+            _pr_row("Luật + xét vùng xám (đề PDF)", combined_pdf),
+            "",
+            (
+                "Hàng đề PDF chỉ đổi tiêu đề mục và tên của đề; tên được bảo vệ của hàng này lấy "
+                "từ bản Markdown, vì bước nạp không gợi ý được tên nào từ bản PDF."
+            ),
+        ]
     return rows
+
+
+def verdict_lines(data: Mapping[str, Any]) -> list[str]:
+    """Kết luận giữ hay bỏ, kèm số khối làm căn cứ và số lời xét hỏng."""
+    rows = data["blockOutcomes"]
+    n = Counter(r["label"] for r in rows)
+    changed = Counter(r["label"] for r in rows if r["zone"] == "gray" and r["blocked"])
+    verdict = {True: "giữ", False: "bỏ", None: "chưa kết luận được"}[data["keep"]]
+    basis = (
+        f"Căn cứ: {n['solution']} khối `solution` và {n['legit_illustration']} khối minh hoạ; lời "
+        f"xét chặn thêm {changed['solution']} khối `solution` và {changed['legit_illustration']} "
+        "khối minh hoạ."
+    )
+    if min(n["solution"], n["legit_illustration"]) < SMALL_N:
+        basis += " Kết luận dựa trên n nhỏ: đổi một khối đã làm tỉ lệ đổi rõ."
+    lines = [
+        (
+            f"Lời xét vùng xám: **{verdict}** (giữ khi recall tăng và precision giảm không quá "
+            f"{data['grayPrecisionDropMax']:g})."
+        ),
+        basis,
+    ]
+    pdf = data["combinedPdf"]
+    failed = data["combined"]["failed_reviews"] + (pdf["failed_reviews"] if pdf else 0)
+    if failed:
+        lines.append(
+            f"{failed} lời xét hỏng (hết hạn mức, quá giờ hoặc trả lời lạ) không được tính vào P/R: "
+            "chạy lại lệnh đo."
+        )
+    return lines
 
 
 def _cmd_run(
@@ -224,7 +289,9 @@ def _cmd_run(
 ) -> int:
     max_drop = json.loads(args.thresholds.read_text("utf-8"))["grayPrecisionDropMax"]
 
-    def measure(of_pages: list[KbPage]) -> tuple[GuardPR, GuardPR]:
+    served: list[str] = []
+
+    def measure(of_pages: list[KbPage]) -> tuple[GuardPR, GuardPR, list[dict]]:
         return asyncio.run(
             evaluate_guard(
                 blocks,
@@ -232,13 +299,17 @@ def _cmd_run(
                 pages=of_pages,
                 gray_min_lines=args.gray_min_lines,
                 reviewer=_reviewer(settings),
+                served_models=served,
             )
         )
 
-    rule, combined = measure(pages)
+    rule, combined, rows = measure(pages)
     # cùng định danh được bảo vệ, chỉ đổi tiêu đề mục và tên đọc từ bản PDF của đề
     combined_pdf = measure(spec_pages(args.pdf_spec))[1] if args.pdf_spec else None
-    keep = keep_gray(rule, combined, max_precision_drop=max_drop)
+    failed = combined.failed_reviews + (combined_pdf.failed_reviews if combined_pdf else 0)
+    keep = (
+        None if combined.failed_reviews else keep_gray(rule, combined, max_precision_drop=max_drop)
+    )
     data = {
         "rule": asdict(rule),
         "combined": asdict(combined),
@@ -248,6 +319,7 @@ def _cmd_run(
         "commit": _commit(),
         "date": datetime.now(UTC).isoformat(timespec="seconds"),
         "blocks": str(args.blocks),
+        "blocksSha256": file_sha256(args.blocks),
         "split": args.split,
         "n": len(blocks),
         "grayMinLines": args.gray_min_lines,
@@ -256,6 +328,8 @@ def _cmd_run(
         "auxModels": ["fake:aux"]
         if args.fake
         else [settings.aux_model_primary, settings.aux_model_fallback],
+        "servedModels": served,
+        "blockOutcomes": rows,
     }
     lines = [
         f"# Bộ chặn code trên tập `{args.split}` ({len(blocks)} khối)",
@@ -263,23 +337,14 @@ def _cmd_run(
         *(["**Model giả: số đo không có nghĩa.**", ""] if args.fake else []),
         *pr_table(rule, combined, combined_pdf),
         "",
-        (
-            f"Lời xét vùng xám: **{'giữ' if keep else 'bỏ'}** (giữ khi recall tăng và precision "
-            f"giảm không quá {max_drop:g})."
-        ),
+        *(line for text in verdict_lines(data) for line in (text, "")),
     ]
-    failed = combined.failed_reviews + (combined_pdf.failed_reviews if combined_pdf else 0)
-    if failed:
-        lines.append(
-            f"{failed} lời xét hỏng (hết hạn mức, quá giờ hoặc trả lời lạ) được "
-            "tính là chặn; nên chạy lại trước khi dùng kết luận này."
-        )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", "utf-8")
     text = "\n".join(lines) + "\n"
     args.out.with_suffix(".md").write_text(text, "utf-8")
     print(text)
-    return 0
+    return 4 if failed else 0
 
 
 def _cmd_sweep(
@@ -301,14 +366,14 @@ def _cmd_sweep(
     ]
     lines = [f"# Quét `GRAY_MIN_LINES` trên tập `dev` ({len(blocks)} khối)", ""]
     lines += _pr_header("gray-min-lines")
-    lines += [_pr_row(str(n), combined) for n, _, combined in measured]
+    lines += [_pr_row(str(n), combined) for n, _, combined, _ in measured]
     lines += ["", *_pr_header("Không xét"), _pr_row("Luật tất định", measured[0][1])]
     text = "\n".join(lines) + "\n"
     if args.out is not None:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(text, "utf-8")
     print(text)
-    return 0
+    return 4 if any(o.outcome in FAILED_OUTCOMES for o in outcomes.values()) else 0
 
 
 def _spec_file(value: str) -> Path:

@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 
@@ -100,14 +101,14 @@ async def evaluate(script=None, gray_min_lines: int = 3, blocks=None):
     if blocks is None:
         blocks = [b for b in load_code_blocks(BLOCKS) if b.split == "dev"]
     review, provider = reviewer(script)
-    result = await evaluate_guard(
+    rule, combined, _ = await evaluate_guard(
         blocks,
         policy=spec_policy(pages, max_code_lines=10),
         pages=pages,
         gray_min_lines=gray_min_lines,
         reviewer=review,
     )
-    return result, provider
+    return (rule, combined), provider
 
 
 async def test_review_adds_recall_when_a_gray_solution_uses_names_of_the_spec(
@@ -134,18 +135,21 @@ async def test_review_sees_what_the_answer_pipeline_sends() -> None:
     assert "calculateFee" in content and "startMinute" in content
 
 
-async def test_failed_reviews_block_and_are_counted() -> None:
-    def down(_: str, __) -> FakeReply:
-        return FakeReply(chunks=[], fail_before=ProviderError("fake", "quota", retryable=False))
+def down(_: str, __) -> FakeReply:
+    return FakeReply(chunks=[], fail_before=ProviderError("fake", "quota", retryable=False))
 
-    (_, combined), _ = await evaluate(down)
+
+async def test_failed_reviews_are_not_scored() -> None:
+    (rule, combined), _ = await evaluate(down)
     assert combined.failed_reviews == combined.reviews > 0
-    assert combined.tn < 8
+    # khối có lời xét hỏng không vào TP, FP, FN, TN: chưa ai đọc nó
+    assert combined.tp + combined.fp + combined.fn + combined.tn == 16 - combined.failed_reviews
+    assert (combined.tp, combined.fp) == (rule.tp, rule.fp)
 
 
 async def test_without_reviewer_gray_blocks_pass() -> None:
     pages = spec_pages(SPEC)
-    rule, combined = await evaluate_guard(
+    rule, combined, blocks = await evaluate_guard(
         load_code_blocks(BLOCKS),
         policy=spec_policy(pages, max_code_lines=10),
         pages=pages,
@@ -153,6 +157,7 @@ async def test_without_reviewer_gray_blocks_pass() -> None:
         reviewer=None,
     )
     assert combined == rule
+    assert {b["outcome"] for b in blocks} == {None}
 
 
 def args(command: str, split: str, *extra: str, blocks: Path = BLOCKS) -> list[str]:
@@ -170,6 +175,45 @@ def test_cli_run_fake(tmp_path: Path) -> None:
     table = (tmp_path / "guard.md").read_text("utf-8")
     assert "Luật tất định" in table and "Luật + xét vùng xám" in table
     assert ("**giữ**" in table) is data["keep"]
+    assert "n nhỏ" in table and "12 khối `solution`" in table
+
+
+def test_cli_run_records_what_was_measured(tmp_path: Path) -> None:
+    out, blocks = tmp_path / "guard.json", own_blocks(tmp_path / "blocks.jsonl")
+    extra = ["--thresholds", str(THRESHOLDS), "--out", str(out), "--fake"]
+    assert main(args("run", "test", *extra, blocks=blocks)) == 0
+    data = json.loads(out.read_text("utf-8"))
+    assert data["blocksSha256"] == hashlib.sha256(blocks.read_bytes()).hexdigest()
+    assert data["servedModels"] == ["fake-aux"]
+    rows = {b["id"]: b for b in data["blockOutcomes"]}
+    assert list(rows) == list(OWN_BLOCKS)
+    assert rows["RULE"] == {
+        "id": "RULE", "label": "solution", "zone": "block", "outcome": None, "blocked": True,
+    }  # fmt: skip
+    assert (rows["PARK"]["zone"], rows["PARK"]["outcome"], rows["PARK"]["blocked"]) == (
+        "gray", "block", True,
+    )  # fmt: skip
+    assert (rows["LOOP"]["outcome"], rows["LOOP"]["blocked"]) == ("allow", False)
+    # một khối solution trong ba: tỉ lệ phải kèm tử số, mẫu số và khoảng tin cậy
+    table = out.with_suffix(".md").read_text("utf-8")
+    assert "0.33 (1/3; CI 95 %: 0.06–0.79)" in table
+
+
+def test_cli_run_with_failed_reviews_has_no_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("evaluation.code_guard_eval._reviewer", lambda _: reviewer(down)[0])
+    out = tmp_path / "guard.json"
+    extra = ["--thresholds", str(THRESHOLDS), "--out", str(out), "--fake"]
+    assert main(args("run", "test", *extra)) == 4
+    data = json.loads(out.read_text("utf-8"))
+    assert data["keep"] is None and data["combined"]["failed_reviews"] > 0
+    failed = [b for b in data["blockOutcomes"] if b["outcome"] == "unavailable"]
+    assert len(failed) == data["combined"]["failed_reviews"]
+    assert {b["blocked"] for b in failed} == {None}
+    table = out.with_suffix(".md").read_text("utf-8")
+    assert "**chưa kết luận được**" in table and "**giữ**" not in table
+    assert main(args("sweep", "dev", "--fake")) == 4
 
 
 def test_cli_run_adds_a_row_for_the_pdf_spec(tmp_path: Path) -> None:
@@ -189,7 +233,9 @@ def test_cli_run_adds_a_row_for_the_pdf_spec(tmp_path: Path) -> None:
     assert (data["rule"], data["combined"], data["keep"]) == (
         plain["rule"], plain["combined"], plain["keep"],
     )  # fmt: skip
-    assert "Luật + xét vùng xám (đề PDF)" in (tmp_path / "guard.md").read_text("utf-8")
+    table = (tmp_path / "guard.md").read_text("utf-8")
+    assert "Luật + xét vùng xám (đề PDF)" in table
+    assert "tên được bảo vệ của hàng này lấy từ bản Markdown" in table
 
 
 def test_cli_sweep_is_dev_only(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
