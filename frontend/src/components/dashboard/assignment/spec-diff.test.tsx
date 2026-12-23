@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AssignmentView, SpecVersionDetail } from "@/interface/assignment.interface";
-import type { SpecVersionDiffView } from "@/interface/lecturerLoop.interface";
+import type { SpecVersionDiffView, VersionDiffSection } from "@/interface/lecturerLoop.interface";
 import { specDiffQueryOptions } from "@/services/assignment.keys";
 import * as assignments from "@/services/assignment.service";
 import { readJsonFixture } from "@/test/fixtures";
@@ -78,6 +78,18 @@ function renderDrawer(view: SpecVersionDiffView | Error) {
   return fetch;
 }
 
+// What one chapter inserted before them does to `count` sections: new numbers, same words.
+function renumbered(count: number): VersionDiffSection[] {
+  return Array.from({ length: count }, (_, i) => ({
+    status: "changed",
+    oldKey: `n:${i + 2}`,
+    newKey: `n:${i + 3}`,
+    oldTitle: `${i + 2}. Phần ${i + 1}`,
+    newTitle: `${i + 3}. Phần ${i + 1}`,
+    ops: [],
+  }));
+}
+const renumberedButton = () => screen.queryByRole("button", { name: /chỉ đổi số thứ tự hoặc tên/ });
 const summaryBox = () => screen.findByRole("textbox", { name: "Tóm tắt thay đổi" });
 const confirmButton = () => screen.getByRole("button", { name: "Xác nhận phiên bản này" });
 
@@ -194,10 +206,51 @@ describe("SpecPreviewDrawer with a previous version", () => {
     await waitFor(() => expect(confirm.mock.calls).toEqual([["a1", f7.documentId, IDENTIFIERS, text]]));
   });
 
-  it("explains a changed section that carries no words", async () => {
-    renderDrawer({ ...diff, sections: [{ ...diff.sections[0], ops: [] }] });
+  // `truncated` is one flag for the whole diff, so an edit too long to keep looks like a new number.
+  it("keeps a changed section without words among the changes when the diff is cut", async () => {
+    renderDrawer({
+      ...diff,
+      truncated: true,
+      sections: [{ ...diff.sections[0], ops: [] }, ...renumbered(2)],
+    });
     const section = (await screen.findByText(diff.sections[0].newTitle!)).closest("section")!;
     expect(within(section).getByText(/chỉ đổi tên hoặc số thứ tự/)).toBeInTheDocument();
+    expect(screen.getAllByText("Mục thay đổi")).toHaveLength(3);
+    expect(renumberedButton()).not.toBeInTheDocument();
+  });
+
+  it("collects the sections that only got a new number behind one button after the real changes", async () => {
+    const added = { ...diff.sections[0], status: "added" as const, oldKey: null, oldTitle: null, newTitle: "2. Chương mới" };
+    const removed = { ...diff.sections[0], status: "removed" as const, newKey: null, newTitle: null, oldTitle: "9. Phụ lục", ops: [] };
+    renderDrawer({ ...diff, sections: [added, ...renumbered(21), diff.sections[0], removed] });
+
+    const button = await screen.findByRole("button", { name: "21 mục chỉ đổi số thứ tự hoặc tên" });
+    const cards = [...document.querySelectorAll("section")];
+    expect(cards.map((c) => c.querySelector("span")?.textContent)).toEqual([
+      "2. Chương mới",
+      diff.sections[0].newTitle,
+      "9. Phụ lục",
+    ]);
+    expect(cards[2].compareDocumentPosition(button)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("2. Phần 1 → 3. Phần 1")).not.toBeInTheDocument();
+
+    button.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    const list = document.getElementById(button.getAttribute("aria-controls")!)!;
+    expect(within(list).getAllByRole("listitem")).toHaveLength(21);
+    expect(within(list).getByText("2. Phần 1 → 3. Phần 1")).toBeInTheDocument();
+
+    await userEvent.keyboard("{Enter}");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("2. Phần 1 → 3. Phần 1")).not.toBeInTheDocument();
+  });
+
+  it("has no such group when no section only got a new number", async () => {
+    renderDrawer(diff);
+    await screen.findByText(diff.sections[0].newTitle!);
+    expect(renumberedButton()).not.toBeInTheDocument();
   });
 
   it.each([

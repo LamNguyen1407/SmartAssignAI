@@ -1,8 +1,9 @@
 "use client";
 
+import { DownOutlined, RightOutlined } from "@ant-design/icons";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Button, Input, Spin, Tag } from "antd";
-import { Fragment, useId } from "react";
+import { Fragment, useId, useState } from "react";
 import { FormField, errorId } from "@/components/dashboard/FormField";
 import type { VersionDiffSection } from "@/interface/lecturerLoop.interface";
 import { getErrorMessage } from "@/lib/api-error";
@@ -68,6 +69,37 @@ function SectionDiff({ section }: { section: VersionDiffSection }) {
   );
 }
 
+// A new number or name with the same words. A changed section also loses its words when they are
+// too long to keep; only `truncated`, one flag for the whole diff, tells that this happened.
+function isRenumberedOnly({ status, ops }: VersionDiffSection, truncated: boolean): boolean {
+  return !truncated && status === "changed" && ops.length === 0;
+}
+
+function RenumberedSections({ sections }: { sections: VersionDiffSection[] }) {
+  const listId = useId();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <Button
+        size="small"
+        icon={open ? <DownOutlined aria-hidden /> : <RightOutlined aria-hidden />}
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        onClick={() => setOpen((shown) => !shown)}
+      >
+        {sections.length} mục chỉ đổi số thứ tự hoặc tên
+      </Button>
+      {open && (
+        <ul id={listId} className="m-0 list-disc pl-5 text-sm break-words">
+          {sections.map((s, i) => (
+            <li key={i}>{sectionTitle(s)}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 // `value` is the summary as it will be confirmed; the drawer owns it.
 export function SpecVersionDiff({
   assignmentId,
@@ -112,6 +144,8 @@ export function SpecVersionDiff({
     );
   }
 
+  const renumbered = sections.filter((s) => isRenumberedOnly(s, truncated));
+  const edited = sections.filter((s) => !isRenumberedOnly(s, truncated));
   const tooLong = charCount(value.trim()) > CHANGE_SUMMARY_MAX;
   return (
     <div className="flex flex-col gap-3">
@@ -131,10 +165,11 @@ export function SpecVersionDiff({
               title="Đề thay đổi nhiều nên danh sách dưới đây chỉ hiện một phần"
             />
           )}
-          {sections.map((s, i) => (
+          {edited.map((s, i) => (
             // Headings can repeat in a spec, and the list never changes order.
             <SectionDiff key={i} section={s} />
           ))}
+          {renumbered.length > 0 && <RenumberedSections sections={renumbered} />}
           <p className="m-0 text-sm text-gray-500">{unchangedCount} mục không đổi.</p>
         </>
       )}
