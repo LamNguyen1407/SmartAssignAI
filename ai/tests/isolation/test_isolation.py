@@ -78,3 +78,10 @@ def test_child_runs_under_the_limit() -> None:
         pytest.raises(ChildMemoryError),
     ):
         child.call(1024**3, timeout_s=30)
+
+
+@LINUX_ONLY
+def test_first_request_is_received_before_the_limit_applies() -> None:
+    # Nhận yêu cầu mà hết RAM thì con sập không kèm lý do; dữ liệu này do cha gửi, đã có trần cỡ.
+    with IsolatedCalls(isolated_targets.size_of, max_memory_mb=64) as child:
+        assert child.call(bytes(100 * 1024**2), timeout_s=30) == 100 * 1024**2

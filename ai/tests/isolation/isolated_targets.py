@@ -32,3 +32,7 @@ def address_space_limit() -> int:
 
 def allocate(size: int) -> int:
     return len(bytearray(size))
+
+
+def size_of(data: bytes) -> int:
+    return len(data)

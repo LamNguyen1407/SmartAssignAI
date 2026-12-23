@@ -40,12 +40,16 @@ def limit_memory(max_memory_mb: int | None) -> None:
 
 def _serve(conn: Connection, target: Callable[..., Any], max_memory_mb: int | None) -> None:
     try:
-        limit_memory(max_memory_mb)
+        limited = False
         while True:
             try:
                 args = conn.recv()
             except EOFError:
                 return
+            if not limited:
+                # Sau khi nhận yêu cầu đầu: yêu cầu lớn hơn trần thì `target` mới là chỗ báo hết RAM.
+                limit_memory(max_memory_mb)
+                limited = True
             try:
                 conn.send(("ok", target(*args)))
             except MemoryError:
