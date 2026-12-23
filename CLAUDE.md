@@ -7,7 +7,7 @@
 - `ai/` — Python 3.12: FastAPI `ai-api` + tiến trình `ai-worker` (nạp đề, trả lời có trích dẫn), LangGraph, bộ đánh giá `evaluation`.
 - `ai/contracts/v1/` — hợp đồng của `ai-api`; chỉ thêm, không đổi tên, không bỏ, không đổi kiểu.
 - `deploy/` — compose dev (`mongo`, `ai-api`, `ai-worker`) chạy qua Colima; xem `deploy/README.md`.
-- `e2e/` — Playwright, ba luồng chính trên stack thật với model giả; xem `e2e/README.md`.
+- `e2e/` — Playwright, các luồng chính trên stack thật với model giả; xem `e2e/README.md`.
 - `docs/discovery/` — audit code và research. `docs/superpowers/specs/` — bản thiết kế. `docs/superpowers/plans/` — kế hoạch triển khai. `docs/eval/` — runbook và kết quả đánh giá. `docs/adr/` — quyết định kiến trúc.
 
 ## Quy trình: superpowers cho toàn bộ vòng đời

@@ -6,7 +6,7 @@ description: Điểm vào cho mọi việc trong `frontend/` của SmartAssignAI
 # Frontend best practices — SmartAssignAI
 
 Skill này ghép các skill FE công khai đã chỉnh cho repo, cộng phần quy ước riêng mà các skill đó không có. Convention của repo thắng sở thích cá nhân; code cũ ở `references/repo-debt.md` là nợ kỹ thuật, **không copy**.
-Không đoán API của lib: version thật ở `frontend/package.json` (next 15.5.3, react 19.1, @tanstack/react-query ^5.90, zustand ^5, zod ^4, react-hook-form ^7.66, antd ^6.0.0-alpha, tailwindcss ^4).
+Không đoán API của lib: version thật ở `frontend/package.json` (next 15.5.3, react 19.1, @tanstack/react-query ^5.90, zustand ^5, zod ^4, react-hook-form ^7.66, antd 6.7.4, tailwindcss ^4).
 
 ## Đọc skill nào khi nào
 | Việc | Đọc thêm |
