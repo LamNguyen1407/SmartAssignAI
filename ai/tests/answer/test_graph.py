@@ -919,7 +919,14 @@ async def test_faq_over_budget_is_counted_and_logged(
 
 @pytest.mark.parametrize(
     ("answer", "quote"),
-    [("Có.", "Có."), ("Không.", "không"), ("2 ngày.", "2 ngày."), ("**Được**", "Được")],
+    [
+        ("Có.", "Có."),
+        ("Không.", "không"),
+        ("2 ngày.", "2 ngày."),
+        ("**Được**", "Được"),
+        ("Có", "Có."),
+        ("Có.", "Có!"),
+    ],
 )
 async def test_short_faq_answer_quoted_whole_is_cited(kb: KbStore, answer: str, quote: str) -> None:
     await add_faq(kb, answer=answer)

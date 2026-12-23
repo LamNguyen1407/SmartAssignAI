@@ -43,7 +43,7 @@ def match_score(quote: str, text: str) -> float:
 
 
 def _is_whole_answer(quote: str, answer: str) -> bool:
-    """Câu đáp FAQ có thể chỉ là "Có.": trích trọn nó là hợp lệ dù ngắn hơn ngưỡng."""
+    """Câu đáp FAQ có thể chỉ là "Có": trích trọn nó là hợp lệ dù ngắn hay khác dấu cuối câu."""
     bare = quote.rstrip(" .!")
     return bool(bare) and bare == answer.rstrip(" .!")
 
@@ -89,12 +89,10 @@ def verify_citations(
             dropped += 1
             continue
         page, source_doc, text = found
-        if len(quote) < min_quote_chars and not (
-            source.ref.startswith("f") and _is_whole_answer(quote, text)
+        whole_faq_answer = source.ref.startswith("f") and _is_whole_answer(quote, text)
+        if not whole_faq_answer and (
+            len(quote) < min_quote_chars or _score_normalized(quote, text) < min_ratio
         ):
-            dropped += 1
-            continue
-        if _score_normalized(quote, text) < min_ratio:
             dropped += 1
             continue
         key = (source.ref, quote)
