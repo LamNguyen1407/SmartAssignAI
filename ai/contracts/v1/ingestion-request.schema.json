@@ -74,6 +74,19 @@
       "title": "Language",
       "type": "string"
     },
+    "previousDocumentId": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{24}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Previousdocumentid"
+    },
     "storageId": {
       "pattern": "^[0-9a-f]{24}$",
       "title": "Storageid",

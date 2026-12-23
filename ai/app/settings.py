@@ -45,6 +45,10 @@ class Settings:
     history_token_budget: int = 2000
     history_keep_turns: int = 4
     faq_prompt_max_tokens: int = 6000
+    diff_title_cutoff: float = 0.8
+    diff_max_sections: int = 40
+    diff_max_section_chars: int = 6000
+    change_summary_max_chars: int = 2000
     fake_llm_chunk_delay_ms: int = 30
     fake_llm_min_coverage: float = 0.0
     langfuse_public_key: str | None = None
@@ -164,6 +168,9 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     fake_min_coverage = number("FAKE_LLM_MIN_COVERAGE", 0.0, float)
     if fake_min_coverage > 1:
         problems.append("FAKE_LLM_MIN_COVERAGE (phải ≤ 1)")
+    diff_title_cutoff = number("DIFF_TITLE_CUTOFF", 0.8, float)
+    if diff_title_cutoff > 1:
+        problems.append("DIFF_TITLE_CUTOFF (phải ≤ 1)")
 
     embed_timeout = number("EMBED_TIMEOUT_S", 30.0, float)
     backoff = number("EMBED_RETRY_BACKOFF_S", 2.0, float)
@@ -206,6 +213,10 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         history_token_budget=number("HISTORY_TOKEN_BUDGET", 2000, int),
         history_keep_turns=number("HISTORY_KEEP_TURNS", 4, int),
         faq_prompt_max_tokens=number("FAQ_PROMPT_MAX_TOKENS", 6000, int),
+        diff_title_cutoff=diff_title_cutoff,
+        diff_max_sections=number("DIFF_MAX_SECTIONS", 40, int),
+        diff_max_section_chars=number("DIFF_MAX_SECTION_CHARS", 6000, int),
+        change_summary_max_chars=number("CHANGE_SUMMARY_MAX_CHARS", 2000, int),
         fake_llm_chunk_delay_ms=number("FAKE_LLM_CHUNK_DELAY_MS", 30, int),
         fake_llm_min_coverage=fake_min_coverage,
         langfuse_public_key=raw("LANGFUSE_PUBLIC_KEY"),

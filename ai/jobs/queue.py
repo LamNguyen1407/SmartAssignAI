@@ -12,7 +12,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import DuplicateKeyError
 
 JOB_STATUSES = ("queued", "running", "succeeded", "failed")
-INGESTION_STAGES = ("queued", "reading", "chunking", "embedding", "storing", "done")
+INGESTION_STAGES = ("queued", "reading", "chunking", "embedding", "storing", "comparing", "done")
 BACKOFF_S = 30
 
 

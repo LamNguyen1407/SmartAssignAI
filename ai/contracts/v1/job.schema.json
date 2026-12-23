@@ -1,7 +1,65 @@
 {
   "$defs": {
+    "ChangeSummaryDraftView": {
+      "properties": {
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "model"
+      ],
+      "title": "ChangeSummaryDraftView",
+      "type": "object"
+    },
+    "DiffOpView": {
+      "properties": {
+        "new": {
+          "title": "New",
+          "type": "string"
+        },
+        "old": {
+          "title": "Old",
+          "type": "string"
+        },
+        "tag": {
+          "enum": [
+            "equal",
+            "replace",
+            "delete",
+            "insert"
+          ],
+          "title": "Tag",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tag",
+        "old",
+        "new"
+      ],
+      "title": "DiffOpView",
+      "type": "object"
+    },
     "IngestionResultView": {
       "properties": {
+        "changeSummaryDraft": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChangeSummaryDraftView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "chunkCount": {
           "title": "Chunkcount",
           "type": "integer"
@@ -35,6 +93,17 @@
         "unitCount": {
           "title": "Unitcount",
           "type": "integer"
+        },
+        "versionDiff": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VersionDiffView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "warnings": {
           "items": {
@@ -135,6 +204,116 @@
         "protectedIdentifiers"
       ],
       "title": "SuggestionsView",
+      "type": "object"
+    },
+    "VersionDiffSectionView": {
+      "properties": {
+        "newKey": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Newkey"
+        },
+        "newTitle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Newtitle"
+        },
+        "oldKey": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Oldkey"
+        },
+        "oldTitle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Oldtitle"
+        },
+        "ops": {
+          "items": {
+            "$ref": "#/$defs/DiffOpView"
+          },
+          "title": "Ops",
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "changed",
+            "added",
+            "removed"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "oldKey",
+        "newKey",
+        "oldTitle",
+        "newTitle",
+        "ops"
+      ],
+      "title": "VersionDiffSectionView",
+      "type": "object"
+    },
+    "VersionDiffView": {
+      "properties": {
+        "previousDocumentId": {
+          "title": "Previousdocumentid",
+          "type": "string"
+        },
+        "previousVersion": {
+          "title": "Previousversion",
+          "type": "integer"
+        },
+        "sections": {
+          "items": {
+            "$ref": "#/$defs/VersionDiffSectionView"
+          },
+          "title": "Sections",
+          "type": "array"
+        },
+        "truncated": {
+          "title": "Truncated",
+          "type": "boolean"
+        },
+        "unchangedCount": {
+          "title": "Unchangedcount",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "previousDocumentId",
+        "previousVersion",
+        "sections",
+        "unchangedCount",
+        "truncated"
+      ],
+      "title": "VersionDiffView",
       "type": "object"
     },
     "WarningView": {

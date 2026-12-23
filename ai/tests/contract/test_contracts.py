@@ -25,6 +25,8 @@ EXAMPLE_MODELS = {
     "faq-ingestion-request.json": "faq-ingestion-request",
     "job-succeeded-faq.json": "job",
     "feedback-request.json": "feedback-request",
+    "ingestion-request-with-previous.json": "ingestion-request",
+    "job-succeeded-with-diff.json": "job",
 }
 
 
@@ -41,7 +43,8 @@ def test_examples_validate(filename: str) -> None:
     assert raw.endswith("}\n") and not raw.endswith("\n\n")
     model = CONTRACT_MODELS[EXAMPLE_MODELS[filename]]
     parsed = model.model_validate_json(raw)
-    assert json.loads(parsed.model_dump_json(by_alias=True)).keys() == json.loads(raw).keys()
+    dumped = json.loads(parsed.model_dump_json(by_alias=True, exclude_unset=True))
+    assert dumped.keys() == json.loads(raw).keys()
 
 
 @pytest.mark.mongo
@@ -82,7 +85,10 @@ async def test_real_job_response_has_the_keys_of_fixture_f2(db, mongo_uri: str) 
             real = (await c.get(f"/v1/jobs/{job_id}")).json()
         assert real["status"] == "succeeded", real
         f2 = json.loads((CONTRACTS / "examples" / "job-succeeded.json").read_text("utf-8"))
-        assert key_paths(real) == key_paths(f2)
+        assert key_paths(real) == key_paths(f2) | {
+            "result.versionDiff",
+            "result.changeSummaryDraft",
+        }
     finally:
         await close_deps(deps)
 

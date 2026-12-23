@@ -35,6 +35,7 @@ class IngestionRequest(_Request):
     filename: Annotated[str, StringConstraints(min_length=1, max_length=255)]
     language: Literal["vi", "en"] = "vi"
     context: IngestionContext
+    previous_document_id: ObjectIdStr | None = None
 
 
 class FaqContent(_Request):
@@ -81,6 +82,34 @@ class SuggestionsView(_Model):
     protected_identifiers: list[str]
 
 
+class DiffOpView(_Model):
+    tag: Literal["equal", "replace", "delete", "insert"]
+    old: str
+    new: str
+
+
+class VersionDiffSectionView(_Model):
+    status: Literal["changed", "added", "removed"]
+    old_key: str | None
+    new_key: str | None
+    old_title: str | None
+    new_title: str | None
+    ops: list[DiffOpView]
+
+
+class VersionDiffView(_Model):
+    previous_document_id: str
+    previous_version: int
+    sections: list[VersionDiffSectionView]
+    unchanged_count: int
+    truncated: bool
+
+
+class ChangeSummaryDraftView(_Model):
+    text: str
+    model: str
+
+
 class IngestionResultView(_Model):
     ingest_run_id: str
     unit_count: int
@@ -91,6 +120,8 @@ class IngestionResultView(_Model):
     warnings: list[WarningView]
     suggestions: SuggestionsView
     embedding_model: str
+    version_diff: VersionDiffView | None = None
+    change_summary_draft: ChangeSummaryDraftView | None = None
 
 
 class JobView(_Model):

@@ -46,6 +46,7 @@ async def _main() -> None:
         files=built.files,
         embedder=built.embedder,
         settings=settings,
+        summarizer=built.llm.aux,
     )
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()

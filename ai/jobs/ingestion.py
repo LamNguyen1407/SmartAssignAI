@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
@@ -14,12 +15,16 @@ from pymongo.asynchronous.database import AsyncDatabase
 from app.logging import log_event
 from app.settings import Settings
 from jobs.queue import ClaimedJob, JobError, JobQueue
+from pipelines.kb.change_summary import summarize_changes
 from pipelines.kb.chunking import ChunkContext, build_chunks
 from pipelines.kb.identifiers import suggest_identifiers
 from pipelines.kb.store import KbChunk, KbDocument, KbPage, KbStore, faq_page_text
 from pipelines.kb.tokens import estimate_tokens
+from pipelines.kb.version_diff import diff_versions, to_json
+from pipelines.llm.client import LlmClient
 from pipelines.llm.embedding import Embedder
 from pipelines.llm.errors import ProviderError
+from pipelines.llm.types import GenerationOptions, LlmError
 from pipelines.readers import (
     ReaderError,
     ReaderLimits,
@@ -83,6 +88,7 @@ class IngestionDeps:
     embedder: Embedder
     settings: Settings
     read: Callable[[str, bytes, ReaderLimits], ReadResult] = read_document_isolated
+    summarizer: LlmClient | None = None  # None: chỉ so khác biệt, không viết nháp tóm tắt
 
 
 class _LeaseLost(Exception):
@@ -95,6 +101,62 @@ def _faq_result(faq: dict) -> ReadResult:
     text = faq_page_text(faq["question"], faq["answer"])
     unit = Unit(ref=f"f{seq}", page=None, section_path=(f"FAQ {seq}",), text=text)
     return ReadResult(units=(unit,), warnings=())
+
+
+async def _compare_with_previous(
+    deps: IngestionDeps, job_id: str, previous_id: str, pages: list[KbPage], version: int
+) -> tuple[dict, list[dict]]:
+    """Khác biệt và nháp tóm tắt cho `result`, kèm cảnh báo.
+
+    Bản đề mới dùng được mà không cần hai thứ này, nên mọi lỗi ở đây chỉ thành cảnh báo (B6).
+    """
+    settings = deps.settings
+    found: dict = {"versionDiff": None, "changeSummaryDraft": None}
+    try:
+        previous = await deps.kb.get_document(previous_id)
+        old_pages = await deps.kb.load_active_pages(previous_id)
+        if previous is None or not old_pages:
+            return found, [{"code": "previous_version_not_found", "count": 1}]
+        # difflib chạy bậc hai: để ngoài event loop như bước đọc tệp (B8)
+        diff = await asyncio.to_thread(
+            diff_versions,
+            old_pages,
+            pages,
+            limits=settings.reader_limits,
+            title_cutoff=settings.diff_title_cutoff,
+            max_sections=settings.diff_max_sections,
+            max_section_chars=settings.diff_max_section_chars,
+        )
+        found["versionDiff"] = to_json(diff, previous_id, previous.version)
+    except Exception:
+        logger.exception("version_diff_failed jobId=%s", job_id)
+        return found, [{"code": "version_diff_failed", "count": 1}]
+
+    if deps.summarizer is None or not diff.sections:
+        return found, []
+    try:
+        draft = await summarize_changes(
+            diff,
+            deps.summarizer,
+            old_version=previous.version,
+            new_version=version,
+            options=GenerationOptions(
+                max_output_tokens=1024,
+                temperature=settings.llm_temperature,
+                thinking=settings.aux_thinking,
+            ),
+            deadline=time.monotonic() + settings.summary_deadline_s,
+            max_chars=settings.change_summary_max_chars,
+        )
+        if draft is not None:
+            found["changeSummaryDraft"] = {"text": draft.text, "model": draft.model}
+            return found, []
+        log_event(logger, "change_summary_failed", jobId=job_id, error="empty")
+    except LlmError as err:
+        log_event(logger, "change_summary_failed", jobId=job_id, error=type(err).__name__)
+    except Exception:
+        logger.exception("change_summary_failed jobId=%s", job_id)
+    return found, [{"code": "change_summary_failed", "count": 1}]
 
 
 async def run_ingestion(claimed: ClaimedJob, deps: IngestionDeps) -> None:
@@ -160,21 +222,20 @@ async def run_ingestion(claimed: ClaimedJob, deps: IngestionDeps) -> None:
 
         await beat("storing")
         wrote = True
-        await deps.kb.insert_pages(
-            [
-                KbPage(
-                    document_id=document_id,
-                    run_id=run_id,
-                    order=i,
-                    ref=u.ref,
-                    page=u.page,
-                    section_path=u.section_path,
-                    section_no=section_no(u.section_path),
-                    text=u.text,
-                )
-                for i, u in enumerate(units)
-            ]
-        )
+        pages = [
+            KbPage(
+                document_id=document_id,
+                run_id=run_id,
+                order=i,
+                ref=u.ref,
+                page=u.page,
+                section_path=u.section_path,
+                section_no=section_no(u.section_path),
+                text=u.text,
+            )
+            for i, u in enumerate(units)
+        ]
+        await deps.kb.insert_pages(pages)
         await deps.kb.insert_chunks(
             [
                 KbChunk(
@@ -214,6 +275,15 @@ async def run_ingestion(claimed: ClaimedJob, deps: IngestionDeps) -> None:
             return
         activated = True
 
+        compared: dict = {}
+        previous_id = body.get("previousDocumentId")
+        if previous_id is not None:
+            await beat("comparing")
+            compared, more_warnings = await _compare_with_previous(
+                deps, job.job_id, previous_id, pages, body["version"]
+            )
+            warnings += more_warnings
+
         outcome = {
             "ingestRunId": run_id,
             "unitCount": len(units),
@@ -234,6 +304,7 @@ async def run_ingestion(claimed: ClaimedJob, deps: IngestionDeps) -> None:
                 "protectedIdentifiers": suggest_identifiers(units) if kind == "spec" else []
             },
             "embeddingModel": deps.embedder.model,
+            **compared,
         }
         if not await deps.queue.complete(claimed, outcome):
             await cleanup()
