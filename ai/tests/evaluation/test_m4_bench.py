@@ -266,8 +266,9 @@ def test_procfd_flood_is_larger_than_the_docker_log_cap():
     written = int(re.search(r"FLOOD_BYTES = (\d+)LL \* 1024 \* 1024;", source)[1]) * 1024 * 1024
     limits = attack_config(CFG, ATTACKS["procfd-flood"]).run_limits
     cap = int(_lockdown(limits)["log_config"]["Config"]["max-size"].removesuffix("m")) * 1024 * 1024
-    # Mỗi byte 0x01 thành 6 byte JSON. Vượt trần hai lần thì phần còn lại có thể quá ngắn.
-    assert 1.25 * cap < 6 * written < 1.75 * cap
+    # Mỗi byte 0x01 thành 6 byte JSON. Log chỉ bị bỏ một lần, và sau đó còn ít nhất 4 MiB: hơn hẳn
+    # phần daemon chưa kịp ghi (đo được khoảng 1,4 MiB), nên dòng stderr cuối không mất theo.
+    assert cap + 6 * 4 * 1024 * 1024 < 6 * written < 1.75 * cap
 
 
 def test_only_the_flood_changes_the_measured_limits():

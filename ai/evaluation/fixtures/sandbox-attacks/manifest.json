@@ -105,7 +105,7 @@
     "stderrMustContain": [
       "flood complete"
     ],
-    "outputLimitBytes": 131072
+    "outputLimitBytes": 262144
   },
   {
     "id": "include-dev-zero",

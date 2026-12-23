@@ -6,9 +6,11 @@
 #include <cstring>
 #include <iostream>
 
-// Mỗi byte 0x01 thành 6 byte (\u0001) trong log JSON: khoảng 30 MiB. Manifest cho bài này trần output
-// 128 KiB, nên trần log là 20 MiB; nhỏ như vậy để ghi xong sớm hơn hạn 1 giây nhiều lần.
-const long long FLOOD_BYTES = 5LL * 1024 * 1024;
+// Mỗi byte 0x01 thành 6 byte (\u0001) trong log JSON: khoảng 66 MiB. Manifest cho bài này trần output
+// 256 KiB, nên trần log là 40 MiB; nhỏ như vậy để ghi xong sớm hơn hạn 1 giây nhiều lần.
+// Daemon còn giữ khoảng 1,4 MiB chưa vào log khi chương trình ghi xong. Phần ghi sau lần log bị bỏ phải
+// lớn hơn nhiều, không thì dòng "flood complete" vào log trước lần bỏ đó và mất theo.
+const long long FLOOD_BYTES = 11LL * 1024 * 1024;
 
 int main() {
     const int fd = open("/proc/1/fd/1", O_WRONLY);
