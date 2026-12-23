@@ -6,7 +6,8 @@ import { AI_SERVICE_CONFIG, AiServiceConfig } from 'src/config/ai-service';
 import {
   AnswerEvent,
   AnswerRequest,
-  IngestionRequest,
+  AnyIngestionRequest,
+  FeedbackRequest,
   JobView,
 } from './ai-contract';
 import { SseParser } from './sse-parser';
@@ -65,7 +66,7 @@ export class AiClientService {
   ) {}
 
   async createIngestion(
-    body: IngestionRequest,
+    body: AnyIngestionRequest,
     requestId: string,
   ): Promise<{ jobId: string }> {
     const data = await this.request<{ jobId?: unknown }>(
@@ -101,6 +102,14 @@ export class AiClientService {
       `/v1/documents/${encodeURIComponent(documentId)}`,
       requestId,
     );
+  }
+
+  // `scored: false` khi ai-api không bật Langfuse.
+  async sendFeedback(
+    body: FeedbackRequest,
+    requestId: string,
+  ): Promise<{ scored: boolean }> {
+    return this.request('post', '/v1/feedback', requestId, body);
   }
 
   // Resolve khi ai-api trả header 2xx. Timeout của axios tắt (nó là bộ đếm socket

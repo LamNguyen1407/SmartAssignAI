@@ -1,6 +1,6 @@
 import { SpecFormat } from 'src/model/schemas/document.schema';
 
-// Kiểu TS của hợp đồng K2-K3 với ai-api (camelCase). Response đọc theo luật
+// Kiểu TS của hợp đồng K2-K3, K16-K19 với ai-api (camelCase). Response đọc theo luật
 // "chỉ thêm": field lạ được bỏ qua, không bị từ chối.
 
 export interface IngestionRequest {
@@ -16,6 +16,24 @@ export interface IngestionRequest {
   context: { courseName: string; assignmentTitle: string };
 }
 
+// Bản đề mới của một bài đã có bản hiện hành (K17).
+export interface SpecIngestionRequest extends IngestionRequest {
+  previousDocumentId?: string;
+}
+
+// Một mục FAQ (K16): `documentId` là `_id` của `FaqEntry`, `version` là `appliesFromVersion`.
+export interface FaqIngestionRequest {
+  kind: 'faq';
+  documentId: string;
+  assignmentId: string;
+  courseId: string;
+  version: number;
+  faq: { seq: number; question: string; answer: string };
+  context: { courseName: string; assignmentTitle: string };
+}
+
+export type AnyIngestionRequest = SpecIngestionRequest | FaqIngestionRequest;
+
 export interface JobError {
   code: string;
   message: string;
@@ -28,6 +46,28 @@ export interface OutlineEntry {
   sectionNo: string | null;
 }
 
+// Khác biệt giữa hai phiên bản đề (K18).
+export interface VersionDiffSection {
+  status: 'changed' | 'added' | 'removed';
+  oldKey: string | null;
+  newKey: string | null;
+  oldTitle: string | null;
+  newTitle: string | null;
+  ops: {
+    tag: 'equal' | 'replace' | 'delete' | 'insert';
+    old: string;
+    new: string;
+  }[];
+}
+
+export interface VersionDiffResult {
+  previousDocumentId: string;
+  previousVersion: number;
+  sections: VersionDiffSection[];
+  unchangedCount: number;
+  truncated: boolean;
+}
+
 export interface IngestionResult {
   ingestRunId: string;
   unitCount: number;
@@ -38,6 +78,9 @@ export interface IngestionResult {
   warnings: { code: string; count: number | null }[]; // null: cảnh báo không đếm được
   suggestions: { protectedIdentifiers: string[] };
   embeddingModel: string;
+  // Vắng mặt hoặc null khi request không có `previousDocumentId` (K18).
+  versionDiff?: VersionDiffResult | null;
+  changeSummaryDraft?: { text: string; model: string } | null;
 }
 
 export interface JobView {
@@ -51,6 +94,12 @@ export interface JobView {
   result: IngestionResult | null;
   createdAt: string;
   updatedAt: string;
+}
+
+// Điểm phản hồi (K19): không có chỗ cho chữ sinh viên gõ.
+export interface FeedbackRequest {
+  traceId: string;
+  rating: 'correct' | 'wrong';
 }
 
 // Kiểu TS của hợp đồng K5-K6 (POST /v1/answers/stream).
@@ -97,6 +146,8 @@ export interface AnswerChecks {
   citationsDropped: number;
   codeBlocksReplaced: number;
   codeBlocksReviewed?: number; // ai-api trước M2 không gửi
+  faqUnits?: number; // hai field này: ai-api trước M3 không gửi
+  faqUnitsOmitted?: number;
 }
 
 export type AnswerStatusValue =

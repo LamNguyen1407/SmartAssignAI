@@ -14,7 +14,12 @@ import {
   AiServiceUnavailableError,
   AiClientService,
 } from './ai-client.service';
-import { IngestionRequest, JobView } from './ai-contract';
+import {
+  FaqIngestionRequest,
+  FeedbackRequest,
+  IngestionRequest,
+  JobView,
+} from './ai-contract';
 
 const TOKEN = 'T'.repeat(40);
 const REQUEST_ID = 'req-test-0001';
@@ -122,6 +127,28 @@ describe('AiClientService', () => {
       expect(SPEC_FORMATS).toContain(server.requests[0].json.format);
     });
 
+    it('sends a FAQ entry with the same keys and value types as F13', async () => {
+      const client = await makeClient((req, res) =>
+        sendJson(res, 202, { jobId: '6650a1b2c3d4e5f601234541' }),
+      );
+      const body: FaqIngestionRequest = {
+        kind: 'faq',
+        documentId: '6650a1b2c3d4e5f601234510',
+        assignmentId: '6650a1b2c3d4e5f601234501',
+        courseId: '6650a1b2c3d4e5f601234502',
+        version: 1,
+        faq: { seq: 1, question: 'Hỏi gì?', answer: 'Đáp.' },
+        context: { courseName: 'Môn A', assignmentTitle: 'Bài A' },
+      };
+      expect(await client.createIngestion(body, REQUEST_ID)).toEqual({
+        jobId: '6650a1b2c3d4e5f601234541',
+      });
+      expect(server.requests[0].json).toEqual(body);
+      expect(shapeOf(server.requests[0].json)).toEqual(
+        shapeOf(readContractJson('ai-contract/faq-ingestion-request.json')),
+      );
+    });
+
     it.each([
       [422, { code: 'invalid_request', message: 'x' }, 'invalid_request'],
       [400, { code: 'missing_request_id', message: 'x' }, 'missing_request_id'],
@@ -227,6 +254,47 @@ describe('AiClientService', () => {
       );
       const jobs = await client.queryJobs(['a'], REQUEST_ID);
       expect(jobs).toEqual([succeeded, failed, noDocument]);
+    });
+
+    it('passes F16 through unchanged', async () => {
+      const faqJob = readContractJson<JobView>(
+        'ai-contract/job-succeeded-faq.json',
+      );
+      const client = await makeClient((req, res) =>
+        sendJson(res, 200, { jobs: [faqJob] }),
+      );
+      expect(await client.queryJobs([faqJob.jobId], REQUEST_ID)).toEqual([
+        faqJob,
+      ]);
+    });
+  });
+
+  describe('sendFeedback', () => {
+    const feedback = () =>
+      readContractJson<FeedbackRequest>('ai-contract/feedback-request.json');
+
+    it('posts F17 with the service token and request id', async () => {
+      const client = await makeClient((req, res) =>
+        sendJson(res, 202, { scored: true }),
+      );
+      expect(await client.sendFeedback(feedback(), REQUEST_ID)).toEqual({
+        scored: true,
+      });
+      const [recorded] = server.requests;
+      expect(recorded).toMatchObject({ method: 'POST', url: '/v1/feedback' });
+      expect(recorded.headers.authorization).toBe(`Bearer ${TOKEN}`);
+      expect(recorded.headers['x-request-id']).toBe(REQUEST_ID);
+      expect(recorded.json).toEqual(feedback());
+    });
+
+    it.each([
+      [503, AiServiceUnavailableError],
+      [422, AiServiceRejectedError],
+    ])('classifies %i like every other route', async (status, type) => {
+      const client = await makeClient((req, res) => sendJson(res, status, {}));
+      const err = await catchError(client.sendFeedback(feedback(), REQUEST_ID));
+      expect(err).toBeInstanceOf(type);
+      expectNoSecret(err);
     });
   });
 
