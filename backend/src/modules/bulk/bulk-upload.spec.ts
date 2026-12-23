@@ -14,6 +14,7 @@ import { fakeModel } from '../../../test/helpers/fake-model';
 import { makeZip } from '../../../test/helpers/make-zip';
 import { describeMongo, randomDbName } from '../../../test/helpers/mongo-test';
 import { STUDENT_REF_SECRET } from '../../../test/helpers/submission-app';
+import { SubmissionService } from '../submission/submission.service';
 import { BulkUploadService, bulkStudentRef } from './bulk-upload.service';
 
 const FILE = 'charging.cpp';
@@ -142,6 +143,13 @@ describe('BulkUploadService.upload', () => {
     const [{ body }] = ctx.requestsTo('/v1/assessments');
     expect(body).not.toContain('Sinh Viên Mẫu');
     expect(body).not.toContain(FIRST);
+  });
+
+  it('hides the name of a folder written without separators', async () => {
+    await boot();
+    const code = 'int a;\n// Author: Nguyễn Văn Mẫu\n// Nguyen Van Mau';
+    await upload({ '0000001_NguyenVanMau': code }, true);
+    expect(sent()[0].redactedLines).toEqual({ [FILE]: [2, 3] });
   });
 
   it('reuses what did not change when the class is uploaded again', async () => {
@@ -323,6 +331,26 @@ describeMongo('BulkUploadService on MongoDB', (uri) => {
     expect(await submissions.countDocuments()).toBe(2);
     expect(ctx.storage.files.size).toBe(2);
     expect(sent()).toHaveLength(2);
+  });
+
+  it('takes the folder again when the parallel winner failed meanwhile', async () => {
+    const service = ctx.app.get(SubmissionService);
+    const store = service.store.bind(service);
+    jest.spyOn(service, 'store').mockImplementationOnce(async (...args) => {
+      await store(...args); // lượt tải kia thắng
+      return store(...args).catch(async (error) => {
+        await submissions.updateMany(
+          {},
+          { $set: { status: 'failed', dedupeKey: null } },
+        );
+        throw error;
+      });
+    });
+    const result = await upload({ 'sv-01': 'int a;' });
+    expect(counts(result)).toEqual({ created: 1, reused: 0 });
+    const [created] = await submissions.find({ status: 'queued' });
+    expect(result.submissionIds).toEqual([String(created._id)]);
+    expect(await submissions.countDocuments()).toBe(2);
   });
 
   it('keeps both versions when two different zips are uploaded at once', async () => {

@@ -5,6 +5,7 @@ const MIN_TERM_LENGTH = 5;
 const DIGIT_RUN = /\d{5,}/g;
 const LMS_SUFFIX = / assignsubmission (?:file|onlinetext)$/;
 const LETTERS = /^\p{L}+$/u;
+const LETTER_RUN = /\p{L}+/gu;
 
 // Chú thích mở đầu bằng một nhãn này bị ẩn dù không biết tên người nộp.
 const IDENTITY_LABELS = [
@@ -62,12 +63,16 @@ export function piiTermsFromLabel(label: string): string[] {
   const names: string[][] = [[]];
   for (const word of text.split(' ')) {
     if (LETTERS.test(word)) names[names.length - 1].push(word);
-    else names.push([]);
+    // Mã số viết liền tên: `0000001NguyenVanMau`.
+    else names.push(...(word.match(LETTER_RUN) ?? []).map((run) => [run]), []);
   }
   const terms = [
     ...[text].filter(longEnough),
     ...digitRuns(text),
-    ...names.filter((words) => words.length >= 2).map((w) => w.join(' ')),
+    // Một từ dài có thể là cả họ tên viết liền: `NguyenVanMau`.
+    ...names
+      .filter((words) => words.length >= 2 || words.some(longEnough))
+      .map((words) => words.join(' ')),
   ];
   return [...new Set(terms)];
 }
@@ -111,11 +116,17 @@ const startsWithLabel = (comment: string): boolean => {
   return IDENTITY_LABELS.some((label) => text.startsWith(`${label} `));
 };
 
+// Tên viết liền trong term vẫn khớp khi code viết tách: `nguyenvanmau` khớp "Nguyen Van Mau".
+// Term đã chuẩn hoá nên chỉ có chữ, số và dấu cách.
+const termPattern = (term: string): RegExp =>
+  new RegExp(` ${term.replace(/(?<=\p{L})(?=\p{L})/gu, ' ?')} `, 'u');
+
 // Số dòng đếm từ 1, tách bằng `\n` để khớp trình biên dịch và ai-worker.
 export function findPiiLines(
   files: { name: string; content: string }[],
   terms: string[],
 ): Record<string, number[]> {
+  const patterns = terms.map(termPattern);
   const found: Record<string, number[]> = {};
   for (const { name, content } of files) {
     let inBlock = false;
@@ -125,7 +136,7 @@ export function findPiiLines(
       inBlock = scanned.inBlock;
       const text = ` ${normalizeForPii(line)} `;
       if (
-        terms.some((term) => text.includes(` ${term} `)) ||
+        patterns.some((pattern) => pattern.test(text)) ||
         scanned.comments.some(startsWithLabel)
       ) {
         lines.push(i + 1);

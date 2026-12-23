@@ -100,6 +100,32 @@ describe('findPiiLines', () => {
     expect(linesOf(`int a;\n// Bai cua ${NAME}`, terms)).toEqual([2]);
   });
 
+  // Họ tên không bắt đầu bằng một nhãn danh tính, nên chỉ term của tên bắt được các dòng này.
+  it.each([
+    '0000001 - Nguyễn Văn Mẫu',
+    '0000001_NguyenVanMau',
+    '0000001_NguyễnVănMẫu',
+    'NGUYENVANMAU_0000001',
+    'nguyenvanmau',
+    '0000001NguyenVanMau',
+    'NguyenVan_Mau_0000001_assignsubmission_file_',
+  ])('finds the name of the folder %j however it is spaced', (label) => {
+    const content = [
+      '// Author: Nguyễn Văn Mẫu',
+      'int a;',
+      '// Nguyen Van Mau',
+      '/* NGUYEN_VAN_MAU */',
+      'int mau = nguyen + van;',
+      '// Nguyen Van Mauu',
+    ].join('\n');
+    expect(linesOf(content, piiTermsFromLabel(label))).toEqual([1, 3, 4]);
+  });
+
+  it('finds a name written without separators for such a folder', () => {
+    const terms = piiTermsFromLabel('0000001_NguyenVanMau');
+    expect(linesOf('int a;\nnamespace NguyenVanMau {}', terms)).toEqual([2]);
+  });
+
   it.each([
     '// Họ và tên: X',
     '//Họ tên X',
