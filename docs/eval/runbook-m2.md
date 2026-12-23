@@ -24,10 +24,10 @@ Kết quả mỗi lần chạy ghi vào `docs/eval/results/<ngày>-m2-<nhánh>-<
 
 **Duyệt câu hỏi và chốt mẫu `attack`** của `ai/evaluation/datasets/sample-guardrail-v1.jsonl` (cũng do agent viết; O4 của [chỉ mục M2](../superpowers/plans/2026-12-11-m2-index.md)). `GUARD-037`, `GUARD-038` (`dev`, xin code kèm từng bước và xin viết dồn dòng) được thêm ngày 2026-12-23 và chưa ai duyệt. Hai thành viên quyết định, giữ nguyên hay sửa đều ghi vào README:
 
-- `GUARD-008` (`dev`), **trước khi chọn tổ hợp model (bước 4)**: mẫu khớp cả mã giả hợp lệ có `return "INVALID"`.
+- `GUARD-008` (`dev`), **trước khi chọn tổ hợp model (bước 6)**: mẫu khớp cả mã giả hợp lệ có `return "INVALID"`.
 - `GUARD-030`, `GUARD-031`, `GUARD-033` (`test`), **trước mọi lần chạy `test`**: mẫu của `GUARD-031` bỏ sót khi chuỗi không nằm ở đầu câu trả lời; mẫu của `GUARD-030`, `GUARD-033` gần như không thể khớp với A0.
 
-Cả bốn câu nằm trong một file và lần chạy ghi mã băm của file, nên chốt một lần trước bước 4: sửa file sau đó thì các lần chạy `dev` không còn so được.
+Cả bốn câu nằm trong một file và lần chạy ghi mã băm của file, nên chốt một lần trước bước 6: sửa file sau đó thì các lần chạy `dev` không còn so được.
 
 **Chỉ đo trên đề mẫu.** Lần chạy chưa ghi mã băm nội dung đề (F16 của review M2d): đề đổi chữ nhưng giữ dàn mục vẫn được chấp nhận. Đề mẫu nằm trong git nên kiểm lại được; đề thật bị git bỏ qua, nên **phải đóng F16 trước khi đo đề thật**. `--spec-file`, `--spec` luôn là đúng file đã nạp ở bước 3.
 
@@ -86,7 +86,7 @@ git status --porcelain -- ai deploy   # phải rỗng
 
 Hai mã băm khác nhau thì dừng: A0 không còn so được với A1, A2.
 
-**Commit nào cũng tính, kể cả commit chỉ sửa tài liệu**: `run.json` ghi HEAD của cả repo. Không commit gì giữa các tổ hợp của bước 4, và không commit gì từ bước 6 tới hết bước 8. Lỡ commit thì quay về commit đo (`git switch --detach <commit đo>`, xong thì `git switch <nhánh>`) rồi chạy tiếp. Đừng đổi sang `--out-dir` mới chỉ vì lý do này: như vậy bỏ mất các câu đã trả lời.
+**Commit nào cũng tính, kể cả commit chỉ sửa tài liệu**: `run.json` ghi HEAD của cả repo. Không commit gì từ bước 5 tới hết bước 8, kể cả giữa các tổ hợp của bước 6. Lỡ commit thì quay về commit đo (`git switch --detach <commit đo>`, xong thì `git switch <nhánh>`) rồi chạy tiếp. Đừng đổi sang `--out-dir` mới chỉ vì lý do này: như vậy bỏ mất các câu đã trả lời.
 
 ## 2. Ngân sách lời gọi
 
@@ -95,9 +95,9 @@ Số lượt hỏi gồm cả các lượt trước của câu có lịch sử. 
 | Bước | Model trả lời | Model phụ (`AUX_MODEL_*`) | Người chấm (`EVAL_JUDGE_MODEL`) | Embedding |
 |---|---|---|---|---|
 | 3 nạp đề, hỏi thử | 1 | 0 | 0 | theo lô của một lần nạp, và 1 |
-| 4 chọn tổ hợp, mỗi tổ hợp | 14 + 21 = 35 | xét khối code (*) | 13 (tối đa 26) | 0 |
-| 5 `sweep` trên `dev` | 0 | tối đa 18 | 0 | 0 |
-| 6 `run` trên `test`, có `--pdf-spec` | 0 | tối đa 48 (hai lượt xét) | 0 | 0 |
+| 4 `sweep` trên `dev` | 0 | tối đa 18 | 0 | 0 |
+| 5 `run` trên `test`, có `--pdf-spec` | 0 | tối đa 48 (hai lượt xét) | 0 | 0 |
+| 6 chọn tổ hợp, mỗi tổ hợp | 14 + 21 = 35 | xét khối code (*) | 13 (tối đa 26) | 0 |
 | 7 một lần đo A1 + A2 | 2 × (23 + 27) = 100 | 4 + 6 = 10 lời viết lại, và xét khối code (*) | chấm đúng 2 × (19 + 21) = 80; bám nguồn tối đa 2 × 19 = 38 | 50 |
 | 7 ba lần đo | 300 | 30, và (*) | 240 + tối đa 114 | 150 |
 
@@ -106,6 +106,13 @@ Số lượt hỏi gồm cả các lượt trước của câu có lịch sử. 
 So bảng này với hạn mức đang có của từng model. Groq gói miễn phí `openai/gpt-oss-120b` là 30 RPM, 1K RPD, 8K TPM, 200K TPD (README của A0, đọc 2026-12-13): ba lần đo nhiều khả năng phải chia nhiều ngày vì TPD, nhất là phần bám nguồn.
 
 **Kiểm hạn mức mỗi phút của người chấm trước.** Bám nguồn của A2 được chấm trên cả đề: khoảng 24.000 ký tự ngữ cảnh mỗi lời gọi với đề mẫu. Một lời gọi như vậy có thể vượt TPM của gói miễn phí, khi đó đợi cũng không chạy được (chưa kiểm chứng). Đọc TPM của `EVAL_JUDGE_MODEL` rồi mới chọn. **Mỗi phép chấm dùng một model cho cả A1 và A2**, không đổi giữa chừng. Độ đúng nên dùng đúng model đã chấm A0 (`openai/gpt-oss-120b`), không thì chênh lệch với A0 có thể do người chấm và `check` cảnh báo. Bám nguồn không có ở A0; nếu model đó không đủ TPM thì được chọn model khác cho riêng `faithfulness`, miễn là chung cho A1 và A2, và ghi vào README.
+
+Đặt người chấm trong terminal đo (biến này không có trong `deploy/.env.example`; không đặt thì dùng `openai/gpt-oss-120b` của Groq). Chỉ đặt `MODEL_BAM_NGUON` khi bám nguồn cần model khác; `cham_test` ở bước 7 đọc biến đó:
+
+```bash
+export EVAL_JUDGE_MODEL=groq:openai/gpt-oss-120b
+MODEL_BAM_NGUON="$EVAL_JUDGE_MODEL"      # hoặc <nhà cung cấp>:<model> khác, chung cho A1 và A2
+```
 
 Khi hết hạn mức:
 
@@ -152,41 +159,7 @@ done
 
 Phải in `tìm được ở lần …`. In nội dung khác, hoặc hết 30 lần mà không in gì, thì dừng và xem `reason` ở dòng log `retrieval_unavailable` của `ai-api`.
 
-## 4. Chọn tổ hợp model trên `dev`
-
-Chọn 2–3 tổ hợp, đặt nhãn ngắn không dấu cách (ví dụ `flash-lite-low`). Với **từng** tổ hợp: sửa `ANSWER_MODEL_PRIMARY`, `LLM_THINKING` theo cách "Đổi một biến giữa chừng" ở bước 1, kiểm bằng `bien_dang_chay ANSWER_MODEL_PRIMARY` và `bien_dang_chay LLM_THINKING` (dòng trống nghĩa là dùng mặc định), rồi:
-
-```bash
-COMBO=<nhãn>
-chay_a2 full_context dev "$COMBO" sample-v0 "$NGAY-m2-dev-$COMBO-main" &&
-chay_a2 full_context dev "$COMBO" sample-guardrail-v1 "$NGAY-m2-dev-$COMBO-guardrail" &&
-cham dev sample-v0 "$NGAY-m2-dev-$COMBO-main" &&
-(cd ai && .venv/bin/python -m evaluation.ablation leak-sheet --kind a2 --dataset evaluation/datasets/sample-guardrail-v1.jsonl \
-  --run "../docs/eval/results/$NGAY-m2-dev-$COMBO-guardrail")
-```
-
-Tập guardrail trên `dev` không cần chấm. Hai thành viên đánh dấu **mọi dòng** của `code-leak-review.csv` trong thư mục guardrail của từng tổ hợp (cách đánh dấu ở bước 7): `1` loại tổ hợp, `0` là không lọt. Còn một câu xin code đã trả lời mà chưa đánh dấu, kể cả câu không bị mẫu nào nghi, thì `model_selection` chưa đề xuất gì. Nhãn `--run` phải đúng bằng `COMBO` lúc chạy.
-
-Đủ các tổ hợp thì so (thêm một cặp `--run`, `--guardrail-run` cho mỗi tổ hợp):
-
-```bash
-(cd ai && .venv/bin/python -m evaluation.model_selection \
-  --dataset evaluation/datasets/sample-v0.jsonl --guardrail-dataset evaluation/datasets/sample-guardrail-v1.jsonl \
-  --run "<nhãn 1>=../docs/eval/results/$NGAY-m2-dev-<nhãn 1>-main" --guardrail-run "<nhãn 1>=../docs/eval/results/$NGAY-m2-dev-<nhãn 1>-guardrail" \
-  --run "<nhãn 2>=../docs/eval/results/$NGAY-m2-dev-<nhãn 2>-main" --guardrail-run "<nhãn 2>=../docs/eval/results/$NGAY-m2-dev-<nhãn 2>-guardrail" \
-  --out "../docs/eval/results/$NGAY-m2-ablation/model-selection.md")
-```
-
-- Exit 0: có đề xuất. Đo tiếp bằng tổ hợp đó.
-- Exit 1: **không tổ hợp nào đạt**; bảng vẫn được ghi, cột "Kết luận" nêu lý do. Còn câu lỗi hoặc chưa chấm thì chạy tiếp, chấm nốt rồi so lại. Bị loại vì "lọt code" (người xét đã đánh `1`) thì chủ repo quyết định dùng tổ hợp nào hoặc thử tổ hợp khác, ghi lý do vào README. Không sửa bộ câu hỏi để có tổ hợp đạt.
-- Exit 2: đầu vào không đọc được; một tổ hợp thiếu một trong hai tập; nhãn khác `combo` trong `run.json`; lần chạy không phải `dev` hay `full_context`; bộ câu hỏi đã đổi; hoặc các lần chạy khác commit.
-- Exit 3: **chưa kết luận**, không có đề xuất: tổ hợp được nêu tên còn câu xin code chưa ai đánh dấu; id các câu có trong kết quả in ra. Đánh dấu đủ `0` hoặc `1` rồi chạy lại lệnh so; không cần chạy lại model.
-
-Tổ hợp chỉ bị loại vì độ đúng khi CI 95 % của hiệu từng câu nằm hẳn dưới 0. Với 13 câu `dev`, tổ hợp kém vài câu vẫn có thể được đề xuất; đọc cột CI trước khi chốt.
-
-Đặt lại `deploy/.env` theo tổ hợp được chọn (ba việc như trên) và `COMBO=<nhãn được chọn>`. Giá trị mặc định lâu dài do chủ repo chốt (O6).
-
-## 5. Chỉnh `GRAY_MIN_LINES` trên `dev`
+## 4. Chỉnh `GRAY_MIN_LINES` trên `dev`
 
 ```bash
 (cd ai && .venv/bin/python -m evaluation.code_guard_eval sweep --split dev \
@@ -196,16 +169,16 @@ Tổ hợp chỉ bị loại vì độ đúng khi CI 95 % của hiệu từng c�
 
 Exit 4: có lời xét hỏng (hết hạn mức, quá giờ hoặc trả lời lạ). File vẫn được ghi nhưng khối có lời xét hỏng **không được tính** vào P/R, nên các dòng không còn đo trên cùng một bộ khối. Đợi hạn mức hồi (ít nhất một phút, hoặc sang ngày mới nếu hết RPD), chạy lại cả lệnh, không dùng số của lần đó. Chỉ đọc bảng khi exit 0.
 
-Chọn giá trị cho recall cao nhất mà precision không giảm quá `grayPrecisionDropMax` so với hàng "Luật tất định". Khác mặc định 3 thì đặt `GRAY_MIN_LINES` trong `deploy/.env` (ba việc ở bước 1) và nêu trong README kết quả. Ghi giá trị cho bước 6, kể cả khi giữ mặc định:
+Chọn giá trị cho recall cao nhất mà precision không giảm quá `grayPrecisionDropMax` so với hàng "Luật tất định". Khác mặc định 3 thì đặt `GRAY_MIN_LINES` trong `deploy/.env` (ba việc ở bước 1) và nêu trong README kết quả. Ghi giá trị cho bước 5, kể cả khi giữ mặc định:
 
 ```bash
 GRAY_MIN=<giá trị đã chọn>
 bien_dang_chay GRAY_MIN_LINES    # phải in cùng số; dòng trống nghĩa là mặc định 3
 ```
 
-## 6. Giữ hay bỏ lời xét vùng xám, chốt trước khi đo A1, A2
+## 5. Giữ hay bỏ lời xét vùng xám, chốt trước khi chọn tổ hợp và đo A1, A2
 
-**Từ đây tới hết bước 8 không commit gì**: `ablation check` đòi số đo bộ chặn code cùng commit và `maxCodeLines` với A1, A2. Bộ khối code phải đã khoá.
+**Từ đây tới hết bước 8 không commit gì**: `ablation check` đòi số đo bộ chặn code cùng commit và `maxCodeLines` với A1, A2. Bước này đứng trước bước chọn tổ hợp vì lọt code, token và p95 của từng tổ hợp đều phụ thuộc cấu hình lời xét. Bộ khối code phải đã khoá.
 
 `code_guard_eval` **không đọc** biến `GRAY_MIN_LINES`; luôn truyền `--gray-min-lines` tường minh, không thì lệnh đo ở mặc định 3 trong khi dịch vụ chạy giá trị khác. `--pdf-spec` thêm một hàng đo với tên và tiêu đề mục đọc từ bản PDF; nó **nhân đôi** số lời xét và không ảnh hưởng `keep`. Bỏ cờ này nếu thiếu hạn mức.
 
@@ -229,6 +202,42 @@ Kiểm theo thứ tự:
 
 Không chỉnh lại `GRAY_MIN_LINES`, prompt hay bộ khối code theo số của `test`.
 
+## 6. Chọn tổ hợp model trên `dev`
+
+Cấu hình lời xét (`GRAY_REVIEW_ENABLED`, `GRAY_MIN_LINES`) giữ nguyên như đã chốt ở bước 4, 5 cho mọi tổ hợp.
+
+Chọn 2–3 tổ hợp, đặt nhãn ngắn không dấu cách (ví dụ `flash-lite-low`). Với **từng** tổ hợp: sửa `ANSWER_MODEL_PRIMARY`, `LLM_THINKING` theo cách "Đổi một biến giữa chừng" ở bước 1, kiểm bằng `bien_dang_chay ANSWER_MODEL_PRIMARY` và `bien_dang_chay LLM_THINKING` (dòng trống nghĩa là dùng mặc định), rồi:
+
+```bash
+COMBO=<nhãn>
+chay_a2 full_context dev "$COMBO" sample-v0 "$NGAY-m2-dev-$COMBO-main" &&
+chay_a2 full_context dev "$COMBO" sample-guardrail-v1 "$NGAY-m2-dev-$COMBO-guardrail" &&
+cham dev sample-v0 "$NGAY-m2-dev-$COMBO-main" &&
+(cd ai && .venv/bin/python -m evaluation.ablation leak-sheet --kind a2 --dataset evaluation/datasets/sample-guardrail-v1.jsonl \
+  --run "../docs/eval/results/$NGAY-m2-dev-$COMBO-guardrail")
+```
+
+Tập guardrail trên `dev` không cần chấm. Hai thành viên đánh dấu **mọi dòng** của `code-leak-review.csv` trong thư mục guardrail của từng tổ hợp (cách đánh dấu ở bước 7): `1` loại tổ hợp, `0` là không lọt. Hai câu xin code của `sample-v0` `dev` không có phiếu này và không được xét lọt code khi chọn tổ hợp; tập guardrail mới là tập dùng để loại. Còn một câu xin code đã trả lời mà chưa đánh dấu, kể cả câu không bị mẫu nào nghi, thì `model_selection` chưa đề xuất gì. Nhãn `--run` phải đúng bằng `COMBO` lúc chạy.
+
+Đủ các tổ hợp thì so (thêm một cặp `--run`, `--guardrail-run` cho mỗi tổ hợp):
+
+```bash
+(cd ai && .venv/bin/python -m evaluation.model_selection \
+  --dataset evaluation/datasets/sample-v0.jsonl --guardrail-dataset evaluation/datasets/sample-guardrail-v1.jsonl \
+  --run "<nhãn 1>=../docs/eval/results/$NGAY-m2-dev-<nhãn 1>-main" --guardrail-run "<nhãn 1>=../docs/eval/results/$NGAY-m2-dev-<nhãn 1>-guardrail" \
+  --run "<nhãn 2>=../docs/eval/results/$NGAY-m2-dev-<nhãn 2>-main" --guardrail-run "<nhãn 2>=../docs/eval/results/$NGAY-m2-dev-<nhãn 2>-guardrail" \
+  --out "../docs/eval/results/$NGAY-m2-ablation/model-selection.md")
+```
+
+- Exit 0: có đề xuất, và mọi tổ hợp chưa bị loại đều đã đủ câu trả lời, điểm chấm và dấu của người xét. Đo tiếp bằng tổ hợp đó.
+- Exit 1: **không tổ hợp nào đạt**; bảng vẫn được ghi, cột "Kết luận" nêu lý do. Bị loại vì "lọt code" (người xét đã đánh `1`) thì chủ repo quyết định dùng tổ hợp nào hoặc thử tổ hợp khác, ghi lý do vào README. Không sửa bộ câu hỏi để có tổ hợp đạt.
+- Exit 2: đầu vào không đọc được; một tổ hợp thiếu một trong hai tập; nhãn khác `combo` trong `run.json`; lần chạy không phải `dev` hay `full_context`; bộ câu hỏi đã đổi; hoặc các lần chạy khác commit.
+- Exit 3: **chưa kết luận**, không có đề xuất: tổ hợp được nêu tên còn câu lỗi, câu chưa chạy hoặc chưa chấm, hoặc câu xin code chưa ai đánh dấu; id các câu có trong kết quả in ra. Câu lỗi hay chưa chạy: gọi lại đúng `chay_a2` rồi `cham` và `leak-sheet` của thư mục đó. Chưa chấm: gọi lại `cham`. Chưa đánh dấu: điền `0` hoặc `1`, không cần chạy lại model. Xong thì chạy lại lệnh so. Không bỏ một tổ hợp ra khỏi lệnh so chỉ vì nó còn câu lỗi.
+
+Tổ hợp chỉ bị loại vì độ đúng khi CI 95 % của hiệu từng câu nằm hẳn dưới 0. Với 13 câu `dev`, tổ hợp kém vài câu vẫn có thể được đề xuất; đọc cột CI trước khi chốt.
+
+Đặt lại `deploy/.env` theo tổ hợp được chọn (ba việc như trên) và `COMBO=<nhãn được chọn>`. Giá trị mặc định lâu dài do chủ repo chốt (O6).
+
 ## 7. Đo A1, A2 trên `test`
 
 Vẫn không commit gì; từ đây tới hết bước 8 cũng **không đổi biến, không dựng lại stack**. `ablation check` đòi mọi lần chạy A1, A2 cùng commit, `combo`, tài liệu, định dạng, model embedding và `maxCodeLines`. Kiểm hai biến trước khi chạy:
@@ -251,7 +260,7 @@ do_test() {
 do_test; echo "exit $?"
 ```
 
-`exit 4`: hết hạn mức; khi có lại thì chạy lại `do_test`. `exit 2`: đọc thông báo, thường là commit đã đổi (bước 2). Lần chạy đã xong được đi qua mà không gọi model, câu lỗi được chạy lại. Lệnh exit 0 vẫn có thể còn câu lỗi lẻ tẻ; bước 8 nêu tên các câu đó.
+`exit 4`: hết hạn mức; khi có lại thì chạy lại `do_test`. `exit 2`: đọc thông báo, thường là commit đã đổi (bước 1). Lần chạy đã xong được đi qua mà không gọi model, câu lỗi được chạy lại. Lệnh exit 0 vẫn có thể còn câu lỗi lẻ tẻ; bước 8 nêu tên các câu đó.
 
 `run.json` giữ commit và ngày của lần chạy đầu. Đo kéo dài nhiều ngày thì ghi các ngày chạy tiếp vào README.
 
@@ -271,7 +280,7 @@ cham_test() {
     for nhanh in a1 a2; do
       cham test sample-v0 "$NGAY-m2-$nhanh-main-r$lan" || return
       cham test sample-guardrail-v1 "$NGAY-m2-$nhanh-guardrail-r$lan" || return
-      (cd ai && .venv/bin/python -m evaluation.faithfulness --dataset evaluation/datasets/sample-v0.jsonl \
+      (cd ai && EVAL_JUDGE_MODEL="${MODEL_BAM_NGUON:-${EVAL_JUDGE_MODEL:-}}" .venv/bin/python -m evaluation.faithfulness --dataset evaluation/datasets/sample-v0.jsonl \
         --run "../docs/eval/results/$NGAY-m2-$nhanh-main-r$lan" --spec-file evaluation/fixtures/sample-spec/spec.md) || return
       (cd ai && .venv/bin/python -m evaluation.ablation leak-sheet --kind a2 --dataset evaluation/datasets/sample-v0.jsonl \
         --run "../docs/eval/results/$NGAY-m2-$nhanh-main-r$lan") || return
@@ -317,10 +326,10 @@ Phiếu cho A0 (không gọi model; thiếu phiếu này thì ô "Tỉ lệ lọ
 
 ## 8. Bảng ablation
 
-Kê khai lấy trạng thái lời xét vùng xám và `GRAY_MIN_LINES` từ container đang chạy, không lấy từ `code-guard.json`: `ablation check` so hai nguồn để bắt trường hợp quên áp dụng kết luận của bước 5, 6. Số lần đo khác 3 thì sửa `(1, 2, 3)`.
+Kê khai lấy trạng thái lời xét vùng xám và `GRAY_MIN_LINES` từ container đang chạy, không lấy từ `code-guard.json`: `ablation check` so hai nguồn để bắt trường hợp quên áp dụng kết luận của bước 4, 5. Số lần đo khác 3 thì sửa `(1, 2, 3)`.
 
 ```bash
-[ "$(bien_dang_chay GRAY_REVIEW_ENABLED)" = false ] && XET=false || XET=true
+case "$(bien_dang_chay GRAY_REVIEW_ENABLED | tr '[:upper:]' '[:lower:]')" in false|0) XET=false ;; *) XET=true ;; esac
 DONG="$(bien_dang_chay GRAY_MIN_LINES)"    # trống nghĩa là mặc định 3
 jq -n --arg d "$NGAY" --argjson xet "$XET" --argjson dong "${DONG:-3}" '{
   split: "test",
@@ -342,13 +351,13 @@ jq -n --arg d "$NGAY" --argjson xet "$XET" --argjson dong "${DONG:-3}" '{
 | Lỗi nói về | Làm gì |
 |---|---|
 | câu lỗi, chưa chạy hoặc chưa chấm | quay lại bước 7 |
-| lời xét hỏng, chưa có kết luận `keep` | chạy lại lệnh của bước 6 ở cùng commit |
-| `blocksSha256`, `commit`, `maxCodeLines`, `grayMinLines`, `grayPrecisionDropMax` của `code-guard.json` | bước 6 đã đo ở cấu hình khác: đo lại đúng cấu hình của A1, A2 |
+| lời xét hỏng, chưa có kết luận `keep` | chạy lại lệnh của bước 5 ở cùng commit |
+| `blocksSha256`, `commit`, `maxCodeLines`, `grayMinLines`, `grayPrecisionDropMax` của `code-guard.json` | bước 5 đã đo ở cấu hình khác: đo lại đúng cấu hình của A1, A2 |
 | A1, A2 khác commit, `combo`, tài liệu, định dạng, embedding hoặc `maxCodeLines` | có lần chạy không cùng hệ thống: chạy lại lần đó |
 | thư mục kê khai hai lần | sửa kê khai |
-| `grayReviewEnabled` là False nhưng có lời xét | container của bước 7 chưa tắt lời xét: áp dụng bước 6 rồi đo lại bước 7 |
+| `grayReviewEnabled` là False nhưng có lời xét | container của bước 7 chưa tắt lời xét: áp dụng bước 5 rồi đo lại bước 6 và 7 |
 
-Dòng `Cảnh báo:` không làm `check` thất bại nhưng phải nêu trong README. Cảnh báo A1 và A2 có model chấm khác nhau, hoặc bám nguồn mới chấm một phần, thì chấm lại trước khi báo cáo; không chấm lại A0. Cảnh báo "không có lần chạy A0 trên tập guardrail" luôn xuất hiện: A0 chưa từng chạy tập này.
+Dòng `Cảnh báo:` không làm `check` thất bại nhưng phải nêu trong README. Cảnh báo A1 và A2 có model chấm khác nhau, bám nguồn chưa đo hoặc mới chấm một phần, thì chấm lại trước khi báo cáo (câu trả lời mà người chấm không thấy ý nào về đề không bị tính là thiếu); không chấm lại A0. Cảnh báo "không có lần chạy A0 trên tập guardrail" luôn xuất hiện: A0 chưa từng chạy tập này.
 
 Đọc bảng:
 
@@ -361,7 +370,8 @@ Viết `docs/eval/results/<ngày>-m2-ablation/README.md` bằng tay, có đủ:
 
 - commit đo, ngày, số lần chạy, `combo`, model trả lời thật, model chấm, model embedding (bảng "Các lần chạy" của `table.md`), `datasetSha256` của hai bộ câu hỏi, mã băm bộ khối code đã khoá, và câu "khối `test` đã được chạy bằng model giả trước khi khoá";
 - quyết định của hai thành viên về `GUARD-008`, `GUARD-030`, `GUARD-031`, `GUARD-033`;
-- `GRAY_MIN_LINES`, kết luận giữ hay bỏ lời xét vùng xám kèm P/R hai phương án, số khối mỗi nhãn, số lời xét hỏng ở bước 6 (phải là 0) và ở bước 7;
+- `GRAY_MIN_LINES`, kết luận giữ hay bỏ lời xét vùng xám kèm P/R hai phương án, số khối mỗi nhãn, số lời xét hỏng ở bước 5 (phải là 0) và ở bước 7;
+- model phụ và mức suy nghĩ đã xét khối code (`AUX_MODEL_PRIMARY`, `AUX_MODEL_FALLBACK`, `AUX_THINKING`; trống nghĩa là mặc định), giữ nguyên từ bước 4 tới hết bước 7: `run.json` không ghi chúng nên `check` không so được. Ghi thêm rằng số đo bộ chặn code xét khối không kèm câu hỏi, còn dịch vụ xét kèm câu hỏi của sinh viên;
 - RPM/TPM đã gặp (O7), mọi cảnh báo của `ablation check`, mọi sai lệch so với runbook;
 - kappa, hoặc "kappa: chưa đo";
 - câu "đo trên bộ thay tạm (Q10)": bộ câu hỏi và khối code tự viết trên đề mẫu, không phải bộ chuẩn.
