@@ -1,0 +1,17 @@
+{
+  "assignmentId": "65f0c0ffee000000000b0001",
+  "compileCommand": "g++ -std=c++17 -Wall -Wextra -O2 -o charging main.cpp charging.cpp",
+  "submitFiles": ["charging.cpp"],
+  "rules": {
+    "allowedIncludes": ["<iostream>", "<fstream>", "<string>", "<cmath>", "<iomanip>", "\"charging.h\""],
+    "bannedPatterns": ["rule:no_main", "rule:no_output"]
+  },
+  "starter": {
+    "documentId": "65f0c0ffee000000000d0002",
+    "filename": "initial.zip",
+    "size": 3172,
+    "version": 1,
+    "createdAt": "2026-12-11T07:55:00.000Z"
+  },
+  "ready": true
+}

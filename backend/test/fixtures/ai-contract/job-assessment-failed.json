@@ -1,0 +1,13 @@
+{
+  "jobId": "65f0c0ffee000000001a0002",
+  "type": "assessment",
+  "status": "failed",
+  "stage": "rules",
+  "attempts": 1,
+  "documentId": null,
+  "submissionId": "65f0c0ffee000000000a0002",
+  "error": {"code": "invalid_test_group", "message": "Ví dụ trong đề: cases/basic: thiếu expected"},
+  "result": null,
+  "createdAt": "2026-12-11T08:01:00Z",
+  "updatedAt": "2026-12-11T08:01:03Z"
+}

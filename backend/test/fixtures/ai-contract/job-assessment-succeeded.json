@@ -1,0 +1,77 @@
+{
+  "jobId": "65f0c0ffee000000001a0001",
+  "type": "assessment",
+  "status": "succeeded",
+  "stage": "done",
+  "attempts": 1,
+  "documentId": null,
+  "submissionId": "65f0c0ffee000000000a0001",
+  "error": null,
+  "result": {
+    "schemaVersion": 1,
+    "mode": "self_check",
+    "summary": {"rulesOk": false, "compileOk": true, "testsPassed": 2, "testsTotal": 3, "memoryClean": false},
+    "rules": {
+      "ok": false,
+      "violations": [{"code": "banned_include", "file": "charging.cpp", "line": 3, "detail": "<vector>"}]
+    },
+    "compile": {
+      "ok": true,
+      "status": "ok",
+      "exitCode": 0,
+      "log": "",
+      "logTruncated": false,
+      "sanitizer": {"ok": true, "status": "ok", "exitCode": 0, "log": "", "logTruncated": false}
+    },
+    "tests": {
+      "groups": [
+        {
+          "groupId": "65f0c0ffee000000000e0001",
+          "name": "Ví dụ trong đề",
+          "kind": "io",
+          "visibility": "public",
+          "status": "ran",
+          "skippedReason": null,
+          "build": null,
+          "passed": 2,
+          "total": 3,
+          "cases": [
+            {
+              "name": "edge-lines",
+              "verdict": "wrong_output",
+              "exitCode": 0,
+              "expectedExitCode": 0,
+              "durationMs": 12,
+              "diff": {"line": 4, "expected": "Session 3 51A12345: 26300", "actual": "Session 3 51A12345: 22100"},
+              "stderr": null
+            },
+            {"name": "missing-file", "verdict": "passed", "exitCode": 2, "expectedExitCode": 2, "durationMs": 9, "diff": null, "stderr": null},
+            {"name": "sample", "verdict": "passed", "exitCode": 0, "expectedExitCode": 0, "durationMs": 14, "diff": null, "stderr": null}
+          ]
+        }
+      ],
+      "memory": {
+        "checked": true,
+        "detected": true,
+        "skippedReason": null,
+        "findings": [
+          {
+            "code": "memory_leak",
+            "groupId": "65f0c0ffee000000000e0001",
+            "case": "sample",
+            "summary": "Direct leak of 4000 byte(s) in 1 object(s) allocated from: operator new[]"
+          }
+        ]
+      }
+    },
+    "environment": {
+      "image": "gcc:14.4.0@sha256:ae5dd864170e7b0829922d8f25a9bf69443d304ef2b86aef6f86b858a4899779",
+      "runTimeLimitMs": 1000,
+      "runMemoryMb": 256,
+      "outputLimitBytes": 1048576,
+      "sanitizerTimeFactor": 3
+    }
+  },
+  "createdAt": "2026-12-11T08:00:00Z",
+  "updatedAt": "2026-12-11T08:00:21Z"
+}

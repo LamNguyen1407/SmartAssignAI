@@ -1,0 +1,17 @@
+[
+  {
+    "id": "65f0c0ffee000000000e0001",
+    "assignmentId": "65f0c0ffee000000000b0001",
+    "name": "Ví dụ trong đề",
+    "visibility": "public",
+    "kind": "io",
+    "compare": "trim",
+    "compileCommand": null,
+    "effectiveCompileCommand": "g++ -std=c++17 -Wall -Wextra -O2 -o charging main.cpp charging.cpp",
+    "filename": "public-io.zip",
+    "size": 2048,
+    "caseNames": ["edge-lines", "missing-file", "sample"],
+    "createdAt": "2026-12-11T07:56:00.000Z",
+    "updatedAt": "2026-12-11T07:56:00.000Z"
+  }
+]
