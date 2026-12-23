@@ -1,9 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import axiosClient from "@/config/axios.config";
 import type { AssignmentView, SpecVersionView } from "@/interface/assignment.interface";
+import type { CheckConfigView } from "@/interface/checkConfig.interface";
+import { ApiError, API_ERROR_MESSAGES } from "@/lib/api-error";
 import * as assignments from "@/services/assignment.service";
+import { checkConfigKeys } from "@/services/checkConfig.keys";
+import * as checkConfig from "@/services/checkConfig.service";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { readJsonFixture } from "@/test/fixtures";
 import AssignmentDetailPage from "./page";
@@ -11,11 +15,13 @@ import AssignmentDetailPage from "./page";
 vi.mock("next/navigation", () => ({ useParams: () => ({ id: "a1" }) }));
 
 const f8 = readJsonFixture<AssignmentView>("assignment-view.json");
+const f5 = readJsonFixture<CheckConfigView>("check-config-view.json");
 const LECTURER_OF_F8 = f8.lecturerIds[0];
 const EMPTY = "Chưa có phiên bản đề nào. Tải tệp đề lên để bắt đầu.";
 
 beforeEach(() => {
   vi.spyOn(assignments, "fetchAssignment").mockResolvedValue(f8);
+  vi.spyOn(checkConfig, "fetchCheckConfig").mockResolvedValue(f5);
   // SpecUpload reads the LLM consent.
   vi.spyOn(axiosClient, "get").mockResolvedValue({
     data: { consentedAt: "2026-12-11T00:00:00Z", version: 1 },
@@ -31,6 +37,7 @@ function renderAs(user: string, role: string) {
       <AssignmentDetailPage />
     </QueryClientProvider>,
   );
+  return client;
 }
 
 // Write routes need AssignmentManageGuard: a lecturer of the assignment or an admin.
@@ -80,5 +87,41 @@ describe("AssignmentDetailPage versions table", () => {
     renderAs(LECTURER_OF_F8, "lecture");
     expect(await screen.findByText("Các phiên bản đề")).toBeInTheDocument();
     expect(screen.queryByText(EMPTY)).not.toBeInTheDocument();
+  });
+});
+
+describe("AssignmentDetailPage self-check cards", () => {
+  beforeEach(() => {
+    vi.spyOn(assignments, "fetchSpecVersions").mockResolvedValue([]);
+  });
+
+  it("gives a lecturer of the assignment the configuration form", async () => {
+    renderAs(LECTURER_OF_F8, "lecture");
+    expect(await screen.findByText("Tự kiểm tra")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Lệnh biên dịch")).toHaveValue(f5.compileCommand);
+    expect(checkConfig.fetchCheckConfig).toHaveBeenCalledWith("a1");
+  });
+
+  it("shows another lecturer no card and asks for nothing", async () => {
+    renderAs("665f00000000000000000999", "lecture");
+    expect(await screen.findByText(f8.title)).toBeInTheDocument();
+    expect(screen.queryByText("Tự kiểm tra")).not.toBeInTheDocument();
+    expect(checkConfig.fetchCheckConfig).not.toHaveBeenCalled();
+  });
+
+  it("explains a failed load and offers a retry", async () => {
+    vi.mocked(checkConfig.fetchCheckConfig).mockRejectedValue(new ApiError(0, "network_error"));
+    renderAs(LECTURER_OF_F8, "lecture");
+    expect(await screen.findByText(API_ERROR_MESSAGES.network_error)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Thử lại" })).toBeInTheDocument();
+  });
+
+  it("keeps the form when a later refresh fails", async () => {
+    const client = renderAs(LECTURER_OF_F8, "lecture");
+    const input = await screen.findByLabelText("Lệnh biên dịch");
+    vi.mocked(checkConfig.fetchCheckConfig).mockRejectedValue(new ApiError(0, "network_error"));
+    await act(() => client.invalidateQueries({ queryKey: checkConfigKeys.detail("a1") }));
+    expect(client.getQueryState(checkConfigKeys.detail("a1"))?.status).toBe("error");
+    expect(input).toBeInTheDocument();
   });
 });

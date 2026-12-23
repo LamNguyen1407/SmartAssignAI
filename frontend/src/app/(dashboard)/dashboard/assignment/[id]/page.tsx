@@ -12,9 +12,11 @@ import {
   SpecVersionTable,
   specVersionsRefetchInterval,
 } from "@/components/dashboard/assignment/SpecVersionTable";
+import { CheckConfigForm } from "@/components/dashboard/self-check/CheckConfigForm";
 import { ASSIGNMENT_STATUS_LABELS } from "@/const/assignment-labels";
 import { getErrorMessage } from "@/lib/api-error";
 import { assignmentQueryOptions, specVersionsQueryOptions } from "@/services/assignment.keys";
+import { checkConfigQueryOptions } from "@/services/checkConfig.keys";
 import { useAuthStore } from "@/stores/useAuthStore";
 
 export default function AssignmentDetailPage() {
@@ -35,6 +37,8 @@ export default function AssignmentDetailPage() {
     refetchInterval: (query) => specVersionsRefetchInterval(query.state.data),
   });
 
+  const checkConfig = useQuery({ ...checkConfigQueryOptions(id), enabled: canManage });
+
   if (assignment.isPending) return <Skeleton active />;
   if (assignment.isError) {
     return (
@@ -51,6 +55,27 @@ export default function AssignmentDetailPage() {
     );
   }
   const a = assignment.data;
+
+  // Data first: a failed refresh must not unmount the form and lose what was typed.
+  let selfCheck;
+  if (checkConfig.data) {
+    selfCheck = <CheckConfigForm assignmentId={id} config={checkConfig.data} />;
+  } else if (checkConfig.isError) {
+    selfCheck = (
+      <Alert
+        type="error"
+        showIcon
+        title={getErrorMessage(checkConfig.error)}
+        action={
+          <Button size="small" onClick={() => void checkConfig.refetch()}>
+            Thử lại
+          </Button>
+        }
+      />
+    );
+  } else {
+    selfCheck = <Skeleton active />;
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -111,6 +136,8 @@ export default function AssignmentDetailPage() {
             documentId={previewId}
             onClose={() => setPreviewId(null)}
           />
+
+          <Card title="Tự kiểm tra">{selfCheck}</Card>
         </>
       )}
     </div>
