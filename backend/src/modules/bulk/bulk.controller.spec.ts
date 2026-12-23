@@ -209,16 +209,34 @@ describeMongo('BulkModule (MongoDB)', (uri) => {
     }
   });
 
-  it('refuses a zip over BULK_MAX_BYTES with the default 413', async () => {
-    const lecturer = { userId: newId(), role: Role.LECTURE };
-    const assignment = await connection.model(Assignment.name).create({
+  const createAssignment = (lecturerId: string) =>
+    connection.model(Assignment.name).create({
       courseId: newId(),
       semester: 'HK251',
       index: 1,
       title: 'Bài A',
       status: 'open',
-      lecturerIds: [lecturer.userId],
+      lecturerIds: [lecturerId],
     });
+
+  it.each<[string, Record<string, string>, number]>([
+    ['a second field', { llmReviewAllowed: 'true', other: 'x' }, 400],
+    ['a field over 64 bytes', { llmReviewAllowed: 'x'.repeat(65) }, 400],
+    ['one short field', { llmReviewAllowed: 'true' }, 409],
+  ])('limits the form: %s', async (_, fields, status) => {
+    const lecturer = { userId: newId(), role: Role.LECTURE };
+    const assignment = await createAssignment(lecturer.userId);
+    await request(app.getHttpServer())
+      .post(`/assignments/${assignment._id}/submissions/bulk`)
+      .set('Cookie', authCookie(lecturer))
+      .field(fields)
+      .attach('file', CLASS, 'lop.zip')
+      .expect(status);
+  });
+
+  it('refuses a zip over BULK_MAX_BYTES with the default 413', async () => {
+    const lecturer = { userId: newId(), role: Role.LECTURE };
+    const assignment = await createAssignment(lecturer.userId);
     const upload = (bytes: number) =>
       request(app.getHttpServer())
         .post(`/assignments/${assignment._id}/submissions/bulk`)
