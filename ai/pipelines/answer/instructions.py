@@ -51,5 +51,6 @@ doan_trich hoặc lich_su_thay_doi.
 - Khi các đoạn trích không đủ để trả lời: nói rõ chưa tìm thấy trong các đoạn trích, nêu mục có \
 thể liên quan theo mục lục, đặt status là answered và không ghi dòng nguồn nào.
 - Chỉ nói "đề không quy định" và đặt status là not_in_spec khi mục lục cho thấy đề không có mục \
-nào liên quan tới điều được hỏi.
+nào liên quan tới điều được hỏi. Mục lục không có tiêu đề (chỉ có số trang hoặc số đoạn) không \
+chứng tỏ đề không quy định.
 """

@@ -5,15 +5,15 @@
 """
 
 import re
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, replace
 
 from pipelines.answer.instructions import RETRIEVAL_SCOPE_VI, SYSTEM_INSTRUCTIONS_VI
 from pipelines.answer.schemas import AnswerRequest
 from pipelines.answer.scrub import scrub_pii
 from pipelines.kb.store import KbDocument, KbPage
 from pipelines.llm.types import ChatMessage, Prompt
-from pipelines.readers.headings import marked_headings
+from pipelines.readers.headings import marked_headings, section_no
 
 TITLE_HINT_LINE = (
     "(Đây là câu hỏi đầu tiên của phiên: thêm dòng `title:` vào khối cuối "
@@ -26,6 +26,7 @@ CHANGE_LOG_TITLES = (
     "changelog",
     "revision history",
 )
+CHANGE_LOG_CUT_VI = "(Phần cũ hơn của lịch sử thay đổi đã được lược bớt.)"
 _RETRIEVAL_TAGS = ("doan_trich", "muc_luc", "lich_su_thay_doi")
 
 
@@ -88,18 +89,71 @@ def _titles(page: KbPage) -> list[str]:
     return titles
 
 
-def _change_log_heading(page: KbPage) -> str | None:
-    return next((title for title in _titles(page) if _is_change_log_title(title)), None)
+def _change_log_path(page: KbPage, document_title: str | None) -> tuple[str, ...] | None:
+    """Đường dẫn tới mục change log chứa đơn vị; tiêu đề của cả tài liệu không tính là mục."""
+    for depth, title in enumerate(page.section_path, start=1):
+        if _is_change_log_title(title) and title != document_title:
+            return page.section_path[:depth]
+    return None
 
 
-def find_change_log(pages: Sequence[KbPage]) -> KbPage | None:
-    return next((p for p in reversed(pages) if _change_log_heading(p) is not None), None)
+def _change_log_parts(pages: Sequence[KbPage]) -> Iterator[tuple[tuple[str, ...], KbPage]]:
+    """Từng phần thuộc một mục change log, kèm đường dẫn của mục đó.
+
+    Đơn vị PDF là một trang: mục có thể bắt đầu, kết thúc giữa trang hoặc tràn sang trang sau, nên
+    lần theo các dòng tiêu đề trong văn bản và chỉ giữ những dòng thuộc mục.
+    """
+    roots = {p.section_path[:1] for p in pages}
+    document_title = pages[0].section_path[0] if len(pages) > 1 and _single(roots) else None
+    log: str | None = None
+    for page in pages:
+        if page.page is None:
+            path = _change_log_path(page, document_title)
+            if path is not None:
+                yield path, page
+            continue
+        lines: dict[str, list[str]] = {}
+        for line in page.text.split("\n"):
+            for title in marked_headings(line):
+                if log is not None and _is_subsection(title, log):
+                    continue
+                log = title if _is_change_log_title(title) else None
+            if log is not None:
+                lines.setdefault(log, []).append(line)
+        for title, kept in lines.items():
+            yield (title,), replace(page, text="\n".join(kept))
 
 
-def _change_log_text(page: KbPage, max_chars: int) -> str:
-    heading = _change_log_heading(page)
-    start = page.text.find(f"# {heading}") if page.page is not None else 0
-    return page.text[max(start, 0) :][:max_chars]
+def _single(roots: set[tuple[str, ...]]) -> bool:
+    return len(roots) == 1 and roots != {()}
+
+
+def _is_subsection(title: str, parent: str) -> bool:
+    return (section_no([title]) or "").startswith(f"{section_no([parent])}.")
+
+
+def find_change_log(pages: Sequence[KbPage]) -> list[KbPage]:
+    """Các đơn vị của change log (mục cuối nếu nhiều mục khớp); `text` chỉ là phần thuộc mục đó."""
+    parts = list(_change_log_parts(pages))
+    return [page for path, page in parts if path == parts[-1][0]]
+
+
+def _keep_end(units: Sequence[KbPage], max_chars: int) -> tuple[list[KbPage], bool]:
+    """Giữ phần cuối (bản mới nhất của log ghi từ cũ tới mới), cắt ở đầu dòng; kèm cờ đã cắt."""
+    kept: list[KbPage] = []
+    left = max_chars
+    for unit in reversed(units):
+        if len(unit.text) > left:
+            tail = unit.text[len(unit.text) - left :]
+            for separator in ("\n", " "):
+                rest = tail.partition(separator)[2]
+                if rest.strip():
+                    kept.append(replace(unit, text=rest))
+                    break
+            return kept[::-1], True
+        kept.append(unit)
+        left -= len(unit.text)
+    return kept[::-1], False
 
 
 def outline_block(pages: Sequence[KbPage]) -> str:
@@ -125,24 +179,32 @@ def build_retrieval_prompt(
     change_log_max_tokens: int,
     chars_per_token: float,
 ) -> RetrievalPrompt:
-    """`allowed_pages`: đúng những đơn vị model được thấy, cũng là những đơn vị được trích dẫn."""
+    """`allowed_pages`: đúng phần văn bản model được thấy; trích dẫn chỉ đối chiếu với phần đó."""
 
-    def unit(page: KbPage, text: str) -> str:
-        return f"=== [{page.ref}] {_retrieval_safe(unit_label(page))} ===\n{_retrieval_safe(text)}"
+    def blocks(units: Sequence[KbPage]) -> str:
+        return "\n\n".join(
+            f"=== [{p.ref}] {_retrieval_safe(unit_label(p))} ===\n{_retrieval_safe(p.text)}"
+            for p in units
+        )
 
     system = f"{SYSTEM_INSTRUCTIONS_VI}\n{RETRIEVAL_SCOPE_VI}\n{outline_block(all_pages)}"
     allowed = {p.ref: p for p in passages}
-    change_log = find_change_log(all_pages)
-    if change_log is not None:
-        text = _change_log_text(change_log, int(change_log_max_tokens * chars_per_token))
-        system += f"\n<lich_su_thay_doi>\n{unit(change_log, text)}\n</lich_su_thay_doi>"
-        allowed.setdefault(change_log.ref, change_log)
-    body = "\n\n".join(unit(p, p.text) for p in passages)
-    last = f"<doan_trich>\n{body}\n</doan_trich>\n\n{_question_text(req)}"
+    change_log, cut = _keep_end(
+        find_change_log(all_pages), int(change_log_max_tokens * chars_per_token)
+    )
+    if change_log:
+        note = f"{CHANGE_LOG_CUT_VI}\n" if cut else ""
+        system += f"\n<lich_su_thay_doi>\n{note}{blocks(change_log)}\n</lich_su_thay_doi>"
+        for page in change_log:
+            allowed.setdefault(page.ref, page)
+    # chữ của hội thoại đi cùng tin nhắn với đoạn trích: không được dựng khối giả
+    question = _retrieval_safe(_question_text(req))
+    last = f"<doan_trich>\n{blocks(passages)}\n</doan_trich>\n\n{question}"
+    history = [replace(m, content=_retrieval_safe(m.content)) for m in _history_messages(req)]
     return RetrievalPrompt(
         prompt=Prompt(
-            system=system + _summary_block(req),
-            messages=(*_history_messages(req), ChatMessage("user", last)),
+            system=system + _retrieval_safe(_summary_block(req)),
+            messages=(*history, ChatMessage("user", last)),
         ),
         allowed_pages=tuple(allowed.values()),
         unit_refs=tuple(allowed),
