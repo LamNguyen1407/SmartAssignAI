@@ -14,17 +14,20 @@ import {
   DocumentFile,
   DocumentFileSchema,
 } from 'src/model/schemas/document.schema';
+import { TestGroup, TestGroupSchema } from 'src/model/schemas/testGroup.schema';
 import { AssignmentModule } from '../assignment/assignment.module';
 import { StorageModule } from '../storage/storage.module';
 import { CheckConfigController } from './check-config.controller';
 import { CheckConfigService } from './check-config.service';
 import { StarterService } from './starter.service';
+import { TestGroupService } from './test-group.service';
 
 @Module({
   imports: [
     MongooseModule.forFeature([
       { name: Assignment.name, schema: AssignmentSchema },
       { name: DocumentFile.name, schema: DocumentFileSchema },
+      { name: TestGroup.name, schema: TestGroupSchema },
     ]),
     // FileInterceptor trộn tuỳ chọn của module này (giới hạn kích thước, số file, số field).
     MulterModule.registerAsync({
@@ -43,7 +46,8 @@ import { StarterService } from './starter.service';
     },
     CheckConfigService,
     StarterService,
+    TestGroupService,
   ],
-  exports: [CheckConfigService],
+  exports: [CheckConfigService, TestGroupService],
 })
 export class CheckConfigModule {}
