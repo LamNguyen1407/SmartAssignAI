@@ -163,3 +163,20 @@ def test_browser_final_validates_without_ids(
             assert dumped.keys() == data.keys()
         else:
             raise AssertionError(f"sự kiện lạ trong {derived}: {name}")
+
+
+def test_submission_view_carries_the_job_result() -> None:
+    job = read_json(AI_EXAMPLES / "job-assessment-succeeded.json")
+    view = read_json(BACKEND_BROWSER_CONTRACT / "submission-view-done.json")
+    assert view["checkResult"] == job["result"]
+    assert view["id"] == job["submissionId"]
+
+    items = read_json(BACKEND_BROWSER_CONTRACT / "submission-list.json")
+    [item] = [item for item in items if item["id"] == view["id"]]
+    assert item["summary"] == job["result"]["summary"]
+
+    config = read_json(BACKEND_BROWSER_CONTRACT / "check-config-view.json")
+    groups = read_json(BACKEND_BROWSER_CONTRACT / "test-groups.json")
+    assert groups
+    for group in groups:
+        assert group["effectiveCompileCommand"] == config["compileCommand"]
