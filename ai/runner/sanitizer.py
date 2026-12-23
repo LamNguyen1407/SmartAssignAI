@@ -15,7 +15,9 @@ _LEAK_DETAILS = (
     re.compile(r"^Indirect leak of .*", re.MULTILINE),
 )
 _MEMORY_ERROR = re.compile(r"^==\d+==ERROR: AddressSanitizer: (.*)", re.MULTILINE)
-_UNDEFINED = re.compile(r"^[^\s:]+:\d+:\d+: runtime error: (.*)", re.MULTILINE)
+# UBSan không tự xuống dòng nên báo cáo có thể nối sau chữ chương trình in dở. Chỉ khớp ký tự cuối
+# của tên file: khớp cả tên mà không neo đầu dòng thì tốn thời gian bậc hai trên một dòng dài.
+_UNDEFINED = re.compile(r"[^\s:]:\d+:\d+: runtime error: (.*)")
 
 
 def parse_sanitizer_findings(stderr: bytes) -> list[tuple[str, str]]:

@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 
 import pytest
@@ -41,7 +42,11 @@ OVERFLOW_SUMMARY = (
         (b"", []),
         (b"runtime error: bad input\n", []),
         (b"main: runtime error: bad input\n", []),
-        (b"log a.cpp:1:2: runtime error: x\n", []),
+        # UBSan không tự xuống dòng khi chương trình in dở một dòng ra stderr.
+        (
+            b"Dang tinh tong: u.cpp:2:94: runtime error: signed integer overflow\n",
+            [("undefined_behavior", "signed integer overflow")],
+        ),
         (b"ERROR: AddressSanitizer: mine\n", []),
         (b"see ERROR: LeakSanitizer: detected memory leaks\n", []),
         (b"Khong mo duoc tep\n\xff\xfe\n", []),
@@ -49,6 +54,12 @@ OVERFLOW_SUMMARY = (
 )
 def test_parse_findings(stderr: bytes, findings: list[tuple[str, str]]) -> None:
     assert parse_sanitizer_findings(stderr) == findings
+
+
+def test_long_line_without_a_report_is_read_in_linear_time() -> None:
+    started = time.perf_counter()
+    assert parse_sanitizer_findings(b"x" * 1_000_000) == []
+    assert time.perf_counter() - started < 2
 
 
 def test_different_codes_are_all_reported() -> None:
