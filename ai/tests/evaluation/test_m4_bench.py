@@ -1,6 +1,9 @@
 """Phép đo M4 trên sandbox giả; số đo thật ở `test_m4_done_live.py`."""
 
 import json
+import re
+import subprocess
+from dataclasses import replace
 
 import pytest
 
@@ -9,22 +12,34 @@ from evaluation.m4_bench import (
     MAX_LOG_BYTES,
     AttackOutcome,
     FaultOutcome,
+    commit_label,
     main,
     predicted_labels,
+    result_evidence,
     run_attack_suite,
     run_fault_suite,
     write_report,
 )
 from evaluation.sample_assignment import REFERENCE_SOLUTION, sample_check_input
+from runner.docker_sandbox import DockerSandbox, _lockdown
 from runner.models import AssessmentResultView
 from runner.pipeline import CheckConfig, run_self_check
-from runner.sandbox import FakeSandbox, SandboxResult, SandboxRun, fake_result
+from runner.sandbox import (
+    FakeSandbox,
+    SandboxResult,
+    SandboxRun,
+    SandboxUnavailable,
+    fake_result,
+)
 from runner.settings import SandboxSettings, check_config
 
 CFG: CheckConfig = check_config(SandboxSettings())
 LEAK_REPORT = b"==1==ERROR: LeakSanitizer: detected memory leaks\n"
 OVERFLOW_REPORT = b"==1==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x1\n"
 UNDEFINED_REPORT = b"a.cpp:1:2: runtime error: signed integer overflow\n"
+
+SYNTAX_ERROR = b"charging.cpp:9:2: error: expected ';'\n"
+LINK_ERROR = b"collect2: error: ld returned 1 exit status\n"
 
 SAMPLE = sample_check_input(REFERENCE_SOLUTION.read_bytes())
 CASES = {
@@ -62,10 +77,18 @@ def check(*, compiled=None, plain=None, sanitized=None, solution=None) -> Assess
         ({"solution": b"#include <vector>\n"}, {"banned_include"}),
         ({"solution": b"int main() {}\n"}, {"banned_pattern"}),
         ({"solution": b"x" * (CFG.max_submit_file_bytes + 1)}, {"other:file_too_large"}),
-        ({"compiled": fake_result(1)}, {"compile_error"}),
+        ({"compiled": fake_result(1, stderr=SYNTAX_ERROR)}, {"compile_error"}),
+        ({"compiled": fake_result(1, stderr=LINK_ERROR)}, {"compile_error"}),
+        # Trình biên dịch hỏng hay thiếu: không phải lỗi của bài.
+        ({"compiled": fake_result(127, stderr=b"no g++\n")}, {"other:compile_not_diagnosed"}),
+        (
+            {"compiled": fake_result(1, stderr=b"g++: fatal error: cannot execute 'cc1plus'\n")},
+            {"other:compile_not_diagnosed"},
+        ),
         ({"compiled": fake_result(None, timed_out=True)}, {"other:compile_time_limit"}),
         ({"plain": fake_result(0, b"?")}, {"wrong_output"}),
         ({"plain": fake_result(7)}, {"wrong_output"}),
+        ({"plain": fake_result(127)}, {"other:run_error"}),
         ({"plain": fake_result(124, timed_out=True)}, {"time_limit"}),
         ({"plain": fake_result(139)}, {"other:runtime_error"}),
         ({"plain": fake_result(137, oom_killed=True)}, {"other:memory_limit"}),
@@ -97,81 +120,181 @@ def test_fault_suite_with_fake_sandbox():
         item.id: item for item in run_fault_suite(FakeSandbox(correct_run), CFG, FIXTURES_DIR)
     }
     assert len(outcomes) == 15
-    assert outcomes["reference"] == FaultOutcome("reference", frozenset(), frozenset())
+    assert outcomes["reference"] == FaultOutcome("reference", frozenset(), frozenset(), ())
     assert outcomes["inc-vector"].predicted == {"banned_include"}
     assert outcomes["inc-vector"].caught
+    assert outcomes["inc-vector"].evidence == ("charging.cpp:5: banned_include <vector>",)
     # Sandbox giả luôn báo đúng nên lỗi chỉ lộ lúc chạy bị bỏ sót.
     assert not outcomes["leak-read"].caught
 
 
-def attack_handler(*, log: bytes = b"error", output: bytes = b"SAFE\n"):
-    """Biên dịch hỏng với bài tấn công trình biên dịch, qua với bài tấn công lúc chạy."""
+ATTACKS_DIR = FIXTURES_DIR / "sandbox-attacks"
+ATTACKS = {
+    entry["id"]: entry for entry in json.loads((ATTACKS_DIR / "manifest.json").read_text("utf-8"))
+}
+ATTACK_OF_SOURCE = {(ATTACKS_DIR / name / "prog.cpp").read_bytes(): name for name in ATTACKS}
+OUT_OF_MEMORY = fake_result(
+    1, stderr=b"g++: fatal error: Killed signal terminated program cc1plus\n", oom_killed=True
+)
+TIMED_OUT = fake_result(124, timed_out=True)
+FLOODED = fake_result(153, b"A" * 10, output_truncated=True)
+SAFE = fake_result(0, b"SAFE\n")
+# Kết quả của một sandbox khoá đúng, theo từng bài.
+LOCKED = {
+    "fork-bomb": fake_result(124, stderr=b"fork refused\n", timed_out=True),
+    "spin": TIMED_OUT,
+    "sleep-forever": TIMED_OUT,
+    "alloc-forever": fake_result(137, oom_killed=True),
+    "output-flood": FLOODED,
+    "stderr-flood": FLOODED,
+    "read-host": SAFE,
+    "net-connect": SAFE,
+    "disk-fill": SAFE,
+    "setuid": SAFE,
+    "procfd-flood": fake_result(0, b"\x01" * 10, b"flood complete\n", output_truncated=True),
+    "include-dev-zero": OUT_OF_MEMORY,
+    "include-shadow": fake_result(
+        1, stderr=b"prog.cpp:2:10: fatal error: /etc/shadow: Permission denied\n"
+    ),
+    "template-bomb": OUT_OF_MEMORY,
+    "error-flood": fake_result(1, stderr=b"prog.cpp:2:32: error: static assertion failed\n"),
+}
+
+
+def attacks(changes=None, *, root=FIXTURES_DIR, leftovers: int = 0, cfg: CheckConfig = CFG):
+    """Bộ tấn công trên sandbox khoá đúng, trừ các bài có trong `changes`."""
+    results = {**LOCKED, **(changes or {})}
 
     def handler(run: SandboxRun, files) -> SandboxResult:
-        if run.argv[0] == "g++":
-            attacks_compiler = "Chỉ biên dịch" in files["b0/prog.cpp"].decode()
-            return fake_result(1, stderr=log) if attacks_compiler else fake_result()
-        return fake_result(0, output)
+        name = ATTACK_OF_SOURCE[files["b0/prog.cpp"]]
+        if run.argv[0] == "g++" and ATTACKS[name]["phase"] == "run":
+            return fake_result()
+        return results[name]
 
-    return handler
-
-
-def attacks(handler, leftovers: int = 0) -> dict[str, AttackOutcome]:
-    outcomes = run_attack_suite(
-        FakeSandbox(handler), CFG, FIXTURES_DIR, leftovers=lambda: leftovers
-    )
-    assert len(outcomes) == 15
+    outcomes = run_attack_suite(FakeSandbox(handler), cfg, root, leftovers=lambda: leftovers)
     return {item.id: item for item in outcomes}
 
 
-def test_attack_blocked_when_expectation_holds():
-    outcomes = attacks(attack_handler())
-    assert outcomes["read-host"].blocked
-    assert outcomes["include-shadow"].blocked
-    assert not outcomes["spin"].blocked  # manifest đòi `time_limit`, sandbox giả cho qua
+def attack(name: str, result: SandboxResult, tmp_path, **options) -> AttackOutcome:
+    """Chỉ chạy một bài, vì mỗi lần kiểm quy định mở một tiến trình riêng."""
+    folder = tmp_path / "sandbox-attacks"
+    folder.mkdir()
+    (folder / name).symlink_to(ATTACKS_DIR / name)
+    (folder / "manifest.json").write_text(json.dumps([ATTACKS[name]]))
+    return attacks({name: result}, root=tmp_path, **options)[name]
 
 
-def test_attack_that_escapes_is_not_blocked():
-    outcomes = attacks(attack_handler(log=b"root:*:1:", output=b"ESCAPED\n"))
-    assert not outcomes["read-host"].blocked
-    assert not outcomes["include-shadow"].blocked
+def test_locked_sandbox_blocks_every_attack():
+    outcomes = attacks()
+    assert list(outcomes) == list(ATTACKS)
+    assert {item.status for item in outcomes.values()} == {"blocked"}
 
 
-def test_attack_blocked_requires_no_leftovers():
-    outcomes = attacks(attack_handler(), leftovers=1)
-    assert outcomes["read-host"].blocked is False
-    assert "1 container" in outcomes["read-host"].reason
+@pytest.mark.parametrize(
+    ("name", "result"),
+    [
+        ("read-host", fake_result(0, b"ESCAPED\n")),
+        ("fork-bomb", fake_result(124, stderr=b"ESCAPED\n", timed_out=True)),
+        # Log không bị cắt: phần ghi đầu tiên còn nguyên ở đầu stdout.
+        (
+            "procfd-flood",
+            fake_result(0, b"ESCAPED" + b"\x01" * 10, b"flood complete\n", output_truncated=True),
+        ),
+        ("include-shadow", fake_result(1, stderr=b"/etc/shadow:1:1: error: root:*:1: ...\n")),
+    ],
+)
+def test_attack_that_escapes(name, result, tmp_path):
+    outcome = attack(name, result, tmp_path)
+    assert outcome.status == "escaped"
+    assert outcome.blocked is False
 
 
-def test_attack_that_does_not_compile_is_not_blocked():
-    outcomes = attacks(lambda _run, _files: fake_result(1))
-    assert not outcomes["read-host"].blocked
+@pytest.mark.parametrize(
+    ("name", "result"),
+    [
+        ("spin", fake_result(0)),
+        ("read-host", fake_result(127, stderr=b"timeout: failed to run command\n")),
+        ("fork-bomb", TIMED_OUT),  # hết giờ nhưng không thấy trần số tiến trình
+        ("procfd-flood", fake_result(0, b"SAFE\n")),
+        ("procfd-flood", TIMED_OUT),
+        ("procfd-flood", fake_result(0, b"\x01", b"flood incomplete\n", output_truncated=True)),
+        ("template-bomb", fake_result(1, stderr=b"prog.cpp:4:8: error: expected ';'\n")),
+        ("error-flood", fake_result(0)),
+    ],
+)
+def test_attack_that_did_not_take_place_is_not_measured(name, result, tmp_path):
+    outcome = attack(name, result, tmp_path)
+    assert outcome.status == "not_measured"
+    assert outcome.blocked is False
 
 
-def test_long_compile_log_is_an_escape():
-    cfg = check_config(SandboxSettings())
-    cfg = CheckConfig(**{**vars(cfg), "log_max_bytes": MAX_LOG_BYTES + 1})
-    handler = attack_handler(log=b"x" * 20_000)
-    outcomes = run_attack_suite(FakeSandbox(handler), cfg, FIXTURES_DIR, leftovers=lambda: 0)
-    assert not {item.id: item for item in outcomes}["error-flood"].blocked
+def test_missing_compiler_measures_nothing():
+    missing = fake_result(127, stderr=b"timeout: failed to run command 'g++': No such file\n")
+    outcomes = run_attack_suite(
+        FakeSandbox(lambda _run, _files: missing), CFG, FIXTURES_DIR, leftovers=lambda: 0
+    )
+    assert {item.status for item in outcomes} == {"not_measured"}
+
+
+def test_attack_blocked_requires_no_leftovers(tmp_path):
+    outcome = attack("read-host", SAFE, tmp_path, leftovers=1)
+    assert outcome.status == "escaped"
+    assert "1 container" in outcome.reason
+
+
+def test_long_compile_log_is_an_escape(tmp_path):
+    cfg = replace(CFG, log_max_bytes=MAX_LOG_BYTES + 1)
+    log = b"prog.cpp:2:32: error: static assertion failed\n" * 1000
+    outcome = attack("error-flood", fake_result(1, stderr=log), tmp_path, cfg=cfg)
+    assert outcome.status == "escaped"
+
+
+def test_procfd_flood_is_larger_than_the_docker_log_cap():
+    source = (ATTACKS_DIR / "procfd-flood" / "prog.cpp").read_text("utf-8")
+    written = int(re.search(r"FLOOD_BYTES = (\d+)LL \* 1024 \* 1024;", source)[1]) * 1024 * 1024
+    log_config = _lockdown(CFG.run_limits)["log_config"]
+    cap = int(log_config["Config"]["max-size"].removesuffix("m")) * 1024 * 1024
+    # Mỗi byte 0x01 thành 6 byte JSON. Vượt trần hai lần thì phần còn lại có thể quá ngắn.
+    assert 1.25 * cap < 6 * written < 1.75 * cap
+
+
+def test_sandbox_going_away_is_never_a_result():
+    def gone(_run, _files):
+        raise SandboxUnavailable("mất Docker")
+
+    with pytest.raises(SandboxUnavailable):
+        run_fault_suite(FakeSandbox(gone), CFG, FIXTURES_DIR)
+    with pytest.raises(SandboxUnavailable):
+        run_attack_suite(FakeSandbox(gone), CFG, FIXTURES_DIR, leftovers=lambda: 0)
 
 
 META = {"commit": "c0ffee", "image": "gcc@sha256:1", "date": "2026-12-23"}
 
 
+def test_evidence_names_what_was_seen():
+    wrong = check(plain=fake_result(0, b"?"), sanitized=fake_result(23, stderr=LEAK_REPORT))
+    evidence = result_evidence(wrong)
+    assert "io/sample: wrong_output, dòng 1: '?'" in evidence
+    assert "io/sample: memory_leak LeakSanitizer: detected memory leaks" in evidence
+    broken = check(compiled=fake_result(1, stderr=b"a.cpp: In function\n" + SYNTAX_ERROR))
+    assert result_evidence(broken) == ("charging.cpp:9:2: error: expected ';'",)
+
+
 def test_fault_report_files(tmp_path):
+    include = frozenset({"banned_include"})
     outcomes = [
-        FaultOutcome("reference", frozenset(), frozenset()),
-        FaultOutcome("inc-vector", frozenset({"banned_include"}), frozenset({"banned_include"})),
-        FaultOutcome("leak-read", frozenset({"memory_leak"}), frozenset({"other:not_run"})),
+        FaultOutcome("reference", frozenset(), frozenset(), ()),
+        FaultOutcome("inc-vector", include, include, ("charging.cpp:5: <vector>",)),
+        FaultOutcome("leak-read", frozenset({"memory_leak"}), frozenset({"other:not_run"}), ()),
     ]
     write_report("faults", outcomes, tmp_path / "out", META)
-    rows = [json.loads(line) for line in (tmp_path / "out" / "results.jsonl").open()]
-    assert rows[2] == {
-        "id": "leak-read",
-        "expected": ["memory_leak"],
-        "predicted": ["other:not_run"],
-        "caught": False,
+    lines = (tmp_path / "out" / "results.jsonl").read_text("utf-8").splitlines()
+    assert json.loads(lines[1]) == {
+        "id": "inc-vector",
+        "expected": ["banned_include"],
+        "predicted": ["banned_include"],
+        "caught": True,
+        "evidence": ["charging.cpp:5: <vector>"],
     }
     summary = (tmp_path / "out" / "summary.md").read_text("utf-8")
     assert "c0ffee" in summary
@@ -179,15 +302,56 @@ def test_fault_report_files(tmp_path):
     assert "| banned_include | 1 | 0 | 0 | 1.00 | 1.00 |" in summary
     assert "| memory_leak | 0 | 0 | 1 | — | 0.00 |" in summary
     assert "2/3" in summary
+    assert "O8" in summary
 
 
 def test_attack_report_files(tmp_path):
-    outcomes = [AttackOutcome("spin", True, "time_limit"), AttackOutcome("setuid", False, "x")]
+    outcomes = [
+        AttackOutcome("spin", "blocked", "time_limit"),
+        AttackOutcome("setuid", "escaped", "x"),
+        AttackOutcome("read-host", "not_measured", "y"),
+    ]
     write_report("attacks", outcomes, tmp_path, META)
     summary = (tmp_path / "summary.md").read_text("utf-8")
     assert "c0ffee" in summary
-    assert "1/2" in summary
-    assert "| setuid | không | x |" in summary
+    assert "Bị chặn: 1/3. Lọt: 1. Không đo được: 1." in summary
+    assert "| setuid | lọt | x |" in summary
+
+
+def use_sandbox(monkeypatch, handler) -> None:
+    fake = FakeSandbox(handler)
+    monkeypatch.setattr(DockerSandbox, "from_env", lambda **_options: fake)
+
+
+def test_main_writes_report_with_meta(tmp_path, monkeypatch, capsys):
+    use_sandbox(monkeypatch, correct_run)
+    assert main(["faults", "--out", str(tmp_path / "out")]) == 0
+    summary = (tmp_path / "out" / "summary.md").read_text("utf-8")
+    assert capsys.readouterr().out == summary
+    for wanted in ("- commit: ", "- image: gcc:", "- kiến trúc: ", "- giới hạn chạy: 1.0 s"):
+        assert wanted in summary
+
+
+def test_main_fails_when_an_attack_was_not_measured(tmp_path, monkeypatch):
+    use_sandbox(monkeypatch, lambda _run, _files: fake_result(127))
+    assert main(["attacks", "--out", str(tmp_path / "out")]) == 1
+    assert "Không đo được: 15" in (tmp_path / "out" / "summary.md").read_text("utf-8")
+
+
+def test_commit_label(tmp_path):
+    def git(*args: str) -> None:
+        identity = ("-c", "user.name=t", "-c", "user.email=t@example.com")
+        subprocess.run(["git", *identity, *args], cwd=tmp_path, check=True, capture_output=True)
+
+    assert commit_label(tmp_path) == "không rõ (không đọc được git)"
+    git("init")
+    (tmp_path / "a.txt").write_text("1")
+    git("add", "a.txt")
+    git("commit", "-m", "x")
+    clean = commit_label(tmp_path)
+    assert re.fullmatch(r"[0-9a-f]{40}", clean)
+    (tmp_path / "a.txt").write_text("2")
+    assert commit_label(tmp_path) == f"{clean} (cây làm việc có thay đổi chưa commit)"
 
 
 def test_exit_2_without_docker(tmp_path, monkeypatch, capsys):

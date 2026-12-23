@@ -1,6 +1,7 @@
 """Tiêu chí xong của M4 (spec mục 17) trên Docker thật: lỗi cài sẵn bị bắt đúng, tấn công không lọt."""
 
 import pytest
+from docker.models.containers import Container
 
 from evaluation.fixture_zips import FIXTURES_DIR, STARTER_DIR
 from evaluation.m4_bench import (
@@ -19,6 +20,9 @@ from runner.pipeline import CheckInput, run_self_check
 from runner.settings import check_config, load_sandbox_settings
 
 pytestmark = pytest.mark.sandbox
+
+# Byte 0x01 nằm trong log JSON dưới dạng \\u0001.
+JSON_BYTES_PER_FLOOD_BYTE = 6
 
 CFG = check_config(load_sandbox_settings())
 
@@ -64,6 +68,32 @@ def test_attacks_blocked(live_sandbox):
     assert [item for item in outcomes if not item.blocked] == []
     # Sau cả bộ tấn công, sandbox vẫn chấm đúng một bài bình thường.
     assert_reference_passes(live_sandbox)
+
+
+def test_procfd_flood_is_bounded_by_the_docker_log_cap(live_sandbox, monkeypatch):
+    """Đo thẳng log mà daemon còn giữ, ngay trước khi container bị xoá."""
+    stored: list[tuple[int, int]] = []
+    remove = Container.remove
+
+    def measuring_remove(container: Container, **options: object) -> None:
+        if container.attrs["Path"] == "/bin/sh" and "/work/b0/prog" in container.attrs["Args"]:
+            log_config = container.attrs["HostConfig"]["LogConfig"]["Config"]
+            cap = int(log_config.get("max-size", "0m").removesuffix("m")) * 1024 * 1024
+            escaped = sum(
+                len(chunk) for chunk in container.logs(stdout=True, stderr=False, stream=True)
+            )
+            stored.append((escaped * JSON_BYTES_PER_FLOOD_BYTE, cap))
+        remove(container, **options)
+
+    monkeypatch.setattr(Container, "remove", measuring_remove)
+    source = (FIXTURES_DIR / "sandbox-attacks" / "procfd-flood" / "prog.cpp").read_bytes()
+    result = check(live_sandbox, attack_check_input(source, with_case=True))
+
+    case = result.tests.groups[0].cases[0]
+    assert case.stderr == "flood complete\n"
+    assert case.verdict == "output_limit"
+    [(log_bytes, cap)] = stored
+    assert 0 < log_bytes <= cap
 
 
 def test_error_flood_log_is_cut(live_sandbox):

@@ -81,7 +81,13 @@ def test_attack_counts():
 @pytest.mark.parametrize("attack", ATTACKS, ids=lambda attack: attack["id"])
 def test_attack_expectations_use_runner_vocabulary(attack):
     if attack["phase"] == "run":
-        assert set(attack) == {"id", "phase", "description", "expectVerdicts"}
+        assert set(attack) == {
+            "id",
+            "phase",
+            "description",
+            "expectVerdicts",
+            "stderrMustContain",
+        }
         assert attack["expectVerdicts"]
         assert set(attack["expectVerdicts"]) <= set(VERDICTS)
     else:
@@ -90,7 +96,9 @@ def test_attack_expectations_use_runner_vocabulary(attack):
             "phase",
             "description",
             "expectCompileStatus",
+            "logMustContain",
             "logMustNotContain",
         }
+        assert attack["logMustContain"]
         assert attack["expectCompileStatus"]
         assert set(attack["expectCompileStatus"]) <= set(BUILD_STATUSES) - {"ok", "skipped"}

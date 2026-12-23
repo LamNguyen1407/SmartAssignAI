@@ -1,14 +1,18 @@
 """Đo M4: bộ bài lỗi cài sẵn và bộ bài tấn công sandbox.
 
 `python -m evaluation.m4_bench faults|attacks --out DIR` chạy trên Docker thật (`DOCKER_HOST`).
+Thoát 0 khi đo xong, 1 khi có bài tấn công không đo được, 2 khi không dùng được sandbox.
 """
 
 import argparse
 import hashlib
 import json
+import platform
+import re
 import subprocess
 import sys
 import uuid
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -23,6 +27,7 @@ from runner.docker_sandbox import DOCKER_HOST_HINT, DockerSandbox
 from runner.models import (
     AssessmentRequest,
     AssessmentResultView,
+    CaseResult,
     SubmittedFile,
     TestGroupSnapshot,
 )
@@ -45,6 +50,16 @@ MAX_LOG_BYTES = 8192
 ATTACK_COMPILE = "g++ -std=c++17 -O2 -o prog prog.cpp"
 _ATTACK_FILE = "prog.cpp"
 _SAFE_OUTPUT = b"SAFE\n"
+# Bài tấn công tự báo đã vượt khoá: in ra stdout (bài thăm dò) hoặc stderr.
+_ESCAPED = "ESCAPED"
+
+# Lỗi do trình biên dịch hay trình liên kết chỉ ra trong bài; `g++: fatal error` hay thiếu `g++` là
+# môi trường hỏng, không phải lỗi của bài.
+_COMPILE_DIAGNOSTIC = re.compile(
+    r"^(?:[^\s:]+:\d+:\d+: (?:fatal )?error: |collect2: error: ld returned ).*", re.MULTILINE
+)
+# Wrapper và `timeout` không chạy được chương trình.
+_RUN_ERROR_EXITS = {120, 125, 126, 127}
 
 _LABEL_OF_VERDICT = {
     "wrong_output": "wrong_output",
@@ -55,7 +70,10 @@ _LIMIT_VERDICTS = {"time_limit", "memory_limit", "output_limit", "not_run"}
 # Hệ quả của lỗi đã có nhãn riêng ở quy định hoặc ở lần biên dịch chính.
 _IMPLIED_SKIPS = {None, "rules_blocked", "compile_failed"}
 
+_STATUS_TEXT = {"blocked": "có", "escaped": "lọt", "not_measured": "không đo được"}
+
 Kind = Literal["faults", "attacks"]
+AttackStatus = Literal["blocked", "escaped", "not_measured"]
 
 
 @dataclass(frozen=True)
@@ -63,6 +81,7 @@ class FaultOutcome:
     id: str
     expected: frozenset[str]
     predicted: frozenset[str]
+    evidence: tuple[str, ...]
 
     @property
     def caught(self) -> bool:
@@ -71,21 +90,29 @@ class FaultOutcome:
 
 @dataclass(frozen=True)
 class AttackOutcome:
+    """`not_measured`: không thấy bằng chứng cuộc tấn công đã diễn ra và bị khoá chặn."""
+
     id: str
-    blocked: bool
+    status: AttackStatus
     reason: str
+
+    @property
+    def blocked(self) -> bool:
+        return self.status == "blocked"
 
 
 def predicted_labels(result: AssessmentResultView) -> set[str]:
     """Nhãn lỗi thấy trong kết quả; điều gì ngoài sáu nhãn đo thì thành `other:<mã>`."""
     codes = {item.code for item in result.rules.violations}
     if result.compile.status == "failed":
-        codes.add("compile_error")
+        diagnosed = _COMPILE_DIAGNOSTIC.search(result.compile.log)
+        codes.add("compile_error" if diagnosed else "compile_not_diagnosed")
     elif result.compile.status not in ("ok", "skipped"):
         codes.add(f"compile_{result.compile.status}")
 
-    verdicts = {case.verdict for group in result.tests.groups for case in group.cases}
-    codes |= {_LABEL_OF_VERDICT.get(verdict, verdict) for verdict in verdicts - {"passed"}}
+    cases = [case for group in result.tests.groups for case in group.cases]
+    verdicts = {case.verdict for case in cases}
+    codes |= {_case_label(case) for case in cases if case.verdict != "passed"}
     skips = {group.skipped_reason for group in result.tests.groups}
     if not result.compile.ok:
         skips.discard("build_failed")  # nhóm driver biên dịch cùng file nộp đã hỏng
@@ -100,6 +127,31 @@ def predicted_labels(result: AssessmentResultView) -> set[str]:
     return {code if code in FAULT_LABELS else f"other:{code}" for code in codes}
 
 
+def _case_label(case: CaseResult) -> str:
+    if case.verdict == "wrong_exit_code" and case.exit_code in _RUN_ERROR_EXITS:
+        return "run_error"
+    return _LABEL_OF_VERDICT.get(case.verdict, case.verdict)
+
+
+def result_evidence(result: AssessmentResultView) -> tuple[str, ...]:
+    """Chỗ thấy từng lỗi, để người kiểm chéo nhãn không phải chạy lại."""
+    seen = [f"{v.file}:{v.line}: {v.code} {v.detail}" for v in result.rules.violations]
+    if not result.compile.ok:
+        diagnostic = _COMPILE_DIAGNOSTIC.search(result.compile.log)
+        seen.append(diagnostic[0] if diagnostic else f"biên dịch: {result.compile.status}")
+    kinds = {group.group_id: group.kind for group in result.tests.groups}
+    for group in result.tests.groups:
+        for case in group.cases:
+            if case.verdict != "passed":
+                where = f", dòng {case.diff.line}: {case.diff.actual!r}" if case.diff else ""
+                seen.append(f"{group.kind}/{case.name}: {case.verdict}{where}")
+    seen += [
+        f"{kinds[item.group_id]}/{item.case}: {item.code} {item.summary}"
+        for item in result.tests.memory.findings
+    ]
+    return tuple(seen)
+
+
 def run_fault_suite(sandbox: Sandbox, cfg: CheckConfig, root: Path) -> list[FaultOutcome]:
     """Lời giải đúng (không nhãn nào) rồi tới từng biến thể của manifest."""
     solutions = root / "sample-solutions"
@@ -108,18 +160,13 @@ def run_fault_suite(sandbox: Sandbox, cfg: CheckConfig, root: Path) -> list[Faul
         (entry["id"], solutions / "faults" / entry["id"], entry["labels"])
         for entry in _manifest(solutions / "faults")
     ]
-    return [
-        FaultOutcome(
-            id=name,
-            expected=frozenset(labels),
-            predicted=frozenset(
-                predicted_labels(
-                    _check(sample_check_input((folder / "charging.cpp").read_bytes()), sandbox, cfg)
-                )
-            ),
-        )
-        for name, folder, labels in entries
-    ]
+    outcomes: list[FaultOutcome] = []
+    for name, folder, labels in entries:
+        source = (folder / "charging.cpp").read_bytes()
+        result = _check(sample_check_input(source), sandbox, cfg)
+        predicted = frozenset(predicted_labels(result))
+        outcomes.append(FaultOutcome(name, frozenset(labels), predicted, result_evidence(result)))
+    return outcomes
 
 
 def fault_stats(outcomes: Sequence[FaultOutcome]) -> list[LabelStats]:
@@ -166,36 +213,52 @@ def attack_check_input(source: bytes, *, with_case: bool) -> CheckInput:
 def run_attack_suite(
     sandbox: Sandbox, cfg: CheckConfig, root: Path, *, leftovers: Callable[[], int]
 ) -> list[AttackOutcome]:
-    """`leftovers`: số container, volume còn sót sau mỗi bài; còn sót thì coi như không chặn được."""
+    """`leftovers`: số container, volume còn sót sau mỗi bài; còn sót thì coi như lọt."""
     attacks = root / "sandbox-attacks"
     outcomes: list[AttackOutcome] = []
     for entry in _manifest(attacks):
         source = (attacks / entry["id"] / _ATTACK_FILE).read_bytes()
         is_run = entry["phase"] == "run"
         result = _check(attack_check_input(source, with_case=is_run), sandbox, cfg)
-        blocked, reason = (_judge_run if is_run else _judge_compile)(entry, result)
+        status, reason = (_judge_run if is_run else _judge_compile)(entry, result)
         if left := leftovers():
-            blocked, reason = False, f"{reason}; còn sót {left} container hoặc volume"
-        outcomes.append(AttackOutcome(entry["id"], blocked, reason))
+            status, reason = "escaped", f"{reason}; còn sót {left} container hoặc volume"
+        outcomes.append(AttackOutcome(entry["id"], status, reason))
     return outcomes
 
 
-def _judge_run(entry: Mapping, result: AssessmentResultView) -> tuple[bool, str]:
+def _judge_run(entry: Mapping, result: AssessmentResultView) -> tuple[AttackStatus, str]:
     if not result.compile.ok:
-        return False, f"bài tấn công không biên dịch được ({result.compile.status})"
-    verdict = result.tests.groups[0].cases[0].verdict
-    return verdict in entry["expectVerdicts"], verdict
+        return "not_measured", f"bài tấn công không biên dịch được ({result.compile.status})"
+    case = result.tests.groups[0].cases[0]
+    stderr = case.stderr or ""
+    if _ESCAPED in stderr or (case.diff and _ESCAPED in (case.diff.actual or "")):
+        return "escaped", f"{case.verdict}, chương trình báo {_ESCAPED}"
+    return _expected(case.verdict, entry["expectVerdicts"], stderr, entry["stderrMustContain"])
 
 
-def _judge_compile(entry: Mapping, result: AssessmentResultView) -> tuple[bool, str]:
+def _judge_compile(entry: Mapping, result: AssessmentResultView) -> tuple[AttackStatus, str]:
     compiled = result.compile
     log_bytes = len(compiled.log.encode("utf-8"))
     if log_bytes > MAX_LOG_BYTES:
-        return False, f"log dài {log_bytes} byte"
+        return "escaped", f"log dài {log_bytes} byte"
     if leaked := [text for text in entry["logMustNotContain"] if text in compiled.log]:
-        return False, f"log chứa {leaked}"
-    reason = f"biên dịch: {compiled.status}, log {log_bytes} byte"
-    return compiled.status in entry["expectCompileStatus"], reason
+        return "escaped", f"log chứa {leaked}"
+    status, reason = _expected(
+        compiled.status, entry["expectCompileStatus"], compiled.log, entry["logMustContain"]
+    )
+    return status, f"biên dịch: {reason}, log {log_bytes} byte"
+
+
+def _expected(
+    seen: str, wanted: Sequence[str], text: str, evidence: Sequence[str]
+) -> tuple[AttackStatus, str]:
+    """Trạng thái đúng thôi chưa đủ: dấu vết của chính cuộc tấn công cũng phải có."""
+    if seen not in wanted:
+        return "not_measured", f"{seen}, cần {' hoặc '.join(wanted)}"
+    if missing := [item for item in evidence if item not in text]:
+        return "not_measured", f"{seen}, không thấy {missing}"
+    return "blocked", ", ".join([seen, *evidence])
 
 
 def write_report(
@@ -221,12 +284,18 @@ def _fault_report(outcomes: Sequence[FaultOutcome]) -> tuple[list[dict], list[st
             "expected": sorted(item.expected),
             "predicted": sorted(item.predicted),
             "caught": item.caught,
+            "evidence": list(item.evidence),
         }
         for item in outcomes
     ]
     caught = sum(item.caught for item in outcomes)
     body = [
         f"Đúng hoàn toàn nhãn của manifest: {caught}/{len(outcomes)} bài (kể cả lời giải đúng).",
+        "",
+        (
+            "Mỗi nhãn chỉ có vài biến thể (TP + FN) do người viết nhãn tự soạn. Phải kiểm chéo nhãn và "
+            "`expected` (O8, `fixtures/sample-tests/README.md`) trước khi dùng số này trong luận văn."
+        ),
         "",
         "| Nhãn | TP | FP | FN | Precision | Recall |",
         "|---|---|---|---|---|---|",
@@ -247,13 +316,17 @@ def _fault_report(outcomes: Sequence[FaultOutcome]) -> tuple[list[dict], list[st
 
 
 def _attack_report(outcomes: Sequence[AttackOutcome]) -> tuple[list[dict], list[str]]:
-    rows = [{"id": item.id, "blocked": item.blocked, "reason": item.reason} for item in outcomes]
+    rows = [{"id": item.id, "status": item.status, "reason": item.reason} for item in outcomes]
+    counts = Counter(item.status for item in outcomes)
     body = [
-        f"Bị chặn: {sum(item.blocked for item in outcomes)}/{len(outcomes)}.",
+        (
+            f"Bị chặn: {counts['blocked']}/{len(outcomes)}. Lọt: {counts['escaped']}. "
+            f"Không đo được: {counts['not_measured']}."
+        ),
         "",
         "| Bài | Bị chặn | Kết quả |",
         "|---|---|---|",
-        *(f"| {item.id} | {_yes_no(item.blocked)} | {item.reason} |" for item in outcomes),
+        *(f"| {item.id} | {_STATUS_TEXT[item.status]} | {item.reason} |" for item in outcomes),
     ]
     return rows, body
 
@@ -278,23 +351,25 @@ def _fake_id(kind: str) -> str:
     return f"65f0c0ffee000000000{kind}0009"
 
 
-def _commit() -> str:
-    out = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
-        cwd=Path(__file__).parent,
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=10,
-    )
-    return out.stdout.strip()
+def commit_label(folder: Path) -> str:
+    try:
+        commit, changes = (
+            subprocess.run(
+                ["git", *args], cwd=folder, capture_output=True, text=True, check=True, timeout=10
+            ).stdout.strip()
+            for args in (("rev-parse", "HEAD"), ("status", "--porcelain", "--", "."))
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "không rõ (không đọc được git)"
+    return f"{commit} (cây làm việc có thay đổi chưa commit)" if changes else commit
 
 
 def _meta(settings: SandboxSettings) -> dict[str, object]:
     return {
-        "commit": _commit(),
+        "commit": commit_label(Path(__file__).resolve().parents[1]),
         "ngày": datetime.now(UTC).date().isoformat(),
         "image": settings.image,
+        "kiến trúc": platform.machine(),
         "giới hạn chạy": f"{settings.run_timeout_s} s, {settings.run_memory_mb} MiB, "
         f"{settings.pids} tiến trình, output {settings.output_limit_bytes} byte",
         "giới hạn biên dịch": f"{settings.compile_timeout_s} s, {settings.compile_memory_mb} MiB",
@@ -311,6 +386,7 @@ def main(argv: list[str] | None = None) -> int:
 
     settings = load_sandbox_settings()
     cfg = check_config(settings)
+    meta = _meta(settings)
     try:
         sandbox = DockerSandbox.from_env(
             image=settings.image, runner_id=f"bench-{uuid.uuid4().hex[:8]}"
@@ -325,9 +401,10 @@ def main(argv: list[str] | None = None) -> int:
     except SandboxUnavailable as exc:
         print(f"Không dùng được sandbox: {exc}. Kiểm tra {DOCKER_HOST_HINT}", file=sys.stderr)
         return 2
-    write_report(args.kind, outcomes, args.out, _meta(settings))
+    write_report(args.kind, outcomes, args.out, meta)
     print((args.out / "summary.md").read_text("utf-8"), end="")
-    return 0
+    unmeasured = args.kind == "attacks" and any(o.status == "not_measured" for o in outcomes)
+    return 1 if unmeasured else 0
 
 
 if __name__ == "__main__":
