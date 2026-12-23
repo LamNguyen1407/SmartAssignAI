@@ -17,6 +17,15 @@ describe('findPersonalData', () => {
     '+84912345678',
     '+84 912 345 678',
     '0912345678ạ',
+    '0912\u00a0345\u00a0678',
+    '0912\u202f345\u202f678',
+    '0912  345  678',
+    '(0912) 345 678',
+    '(0912)-345-678',
+    '0912–345–678',
+    '84912345678',
+    '84 912 345 678',
+    '(+84) 912 345 678',
   ])('finds a phone number in %s', (text) => {
     expect(findPersonalData(text)).toEqual(['phone']);
   });
@@ -30,6 +39,11 @@ describe('findPersonalData', () => {
     'mã số sinh viên: 123456789'.normalize('NFD'),
     'mã sinh viên = 12345',
     'student id is 12345',
+    'MSSV (123456)',
+    'MSSV\u00a0–\u00a0123456',
+    'Mã SV 123456',
+    'mã sv: 123456',
+    'Mã SV 123456'.normalize('NFD'),
     '2012345',
   ])('finds a student id in %s', (text) => {
     expect(findPersonalData(text)).toEqual(['student_id']);
@@ -49,6 +63,18 @@ describe('findPersonalData', () => {
     'Mục 3.2, 90.000 đồng',
     'ngày 21/09/2026',
     '1.000.000 đồng',
+    'Hạn nộp: 23:59 ngày 12/12/2026',
+    'Hạn nộp: 23h59 ngày 12-12-2026',
+    'Hạn nộp 08-12-2026 (23:59)',
+    'Hạn nộp 08.12.2026 23h59',
+    'Từ 05–09–2026 10:30 đến 06–09–2026 10:30',
+    'Mục 3.2.1 (trang 12–15), phần 4.10',
+    'Năm học 2025–2026, học kỳ 1 (2026)',
+    'Thang điểm 0.5 – 1.0 – 1.5 – 2.0 – 2.5',
+    'Trên 84 điểm (84/100) thì đạt, 84 – 95 là giỏi',
+    'Python 3.12.4, Node 20.11.1, thư viện 0.10.2 (2026)',
+    'MSSV gồm 7 chữ số, ghi MSSV (năm 2026) ở trang đầu',
+    'Mã SV ghi ở trang 1, cột 2 (2026)',
   ])('finds nothing in %s', (text) => {
     expect(findPersonalData(text)).toEqual([]);
   });
@@ -63,7 +89,7 @@ describe('findPersonalData', () => {
     expect(findPersonalData('n tối đa 1000000')).toEqual(['student_id']);
   });
 
-  it.each(['a@', 'a', '1 ', 'MSSV '])(
+  it.each(['a@', 'a', '1 ', 'MSSV ', 'MSSV(', '(', '0) (', '84'])(
     'stays fast on 8000 characters of %j',
     (piece) => {
       const text = piece.repeat(8000 / piece.length);
