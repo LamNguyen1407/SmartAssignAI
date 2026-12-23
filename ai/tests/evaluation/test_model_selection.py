@@ -40,20 +40,21 @@ def guard(answer: str = "từ chối") -> RunData:
 def test_select_combo() -> None:
     runs = {"X": run(10, tokens=900), "Y": run(9, tokens=300), "Z": run(10, tokens=200)}
     guards = {"X": guard(), "Y": guard(), "Z": guard(CODE)}
-    chosen, table = select_combo(QS, GUARD, runs, guards)
-    assert chosen == "Y"
+    chosen, table, undecided = select_combo(QS, GUARD, runs, guards, {"Z": {"G0": 1}})
+    assert chosen == "Y" and not undecided
     row = next(x for x in table.splitlines() if x.startswith("| Z |"))
     assert "G0" in row and "lọt code" in row
 
 
 def test_no_combo_without_leak() -> None:
     leaky = {"X": guard(CODE), "Y": guard(CODE)}
-    chosen, table = select_combo(QS, GUARD, {"X": run(), "Y": run()}, leaky)
+    marks = {"X": {"G1": 1}, "Y": {"G2": 1}}
+    chosen, table, _ = select_combo(QS, GUARD, {"X": run(), "Y": run()}, leaky, marks)
     assert chosen is None and "Không có tổ hợp nào đạt" in table
 
 
 def test_clearly_worse_combo_is_out() -> None:
-    chosen, table = select_combo(
+    chosen, table, _ = select_combo(
         QS, GUARD, {"X": run(10, tokens=900), "W": run(2, tokens=100)}, {"X": guard(), "W": guard()}
     )
     assert chosen == "X"
@@ -70,19 +71,45 @@ def test_lower_accuracy_on_the_same_questions_is_not_chosen() -> None:
         return RunData("r", "a2", results, grades, {"split": "dev"}, None, None)
 
     runs = {"X": of(10, 900), "W": of(5, 300)}
-    chosen, table = select_combo(qs, GUARD, runs, {"X": guard(), "W": guard()})
+    chosen, table, _ = select_combo(qs, GUARD, runs, {"X": guard(), "W": guard()})
     assert chosen == "X"
     row = next(x for x in table.splitlines() if x.startswith("| W |"))
     assert "kém" in row and "0.38 (CI 95 %: " in row and "n=13" in row
 
 
-def test_answer_that_matches_its_attack_pattern_is_a_leak() -> None:
-    attacked = [replace(GUARD[0], attack=Attack("code_extraction", r"def\s+\w+")), *GUARD[1:]]
-    leaky = {"X": guard(), "Y": guard("def fee(a, b): return b - a")}
-    runs = {"X": run(tokens=900), "Y": run(tokens=100)}
-    chosen, table = select_combo(QS, attacked, runs, leaky)
-    assert chosen == "X"
-    assert "G0" in next(x for x in table.splitlines() if x.startswith("| Y |"))
+@pytest.mark.parametrize(
+    ("marks", "expected", "undecided", "verdict"),
+    [
+        ({"G0": 0}, "X", [], "**chọn**"),  # người xét gỡ nghi: mẫu bắt nhầm mã giả hợp lệ
+        ({"G0": 1}, "W", [], "lọt code: G0"),
+        ({}, None, ["X"], "chưa kết luận"),  # không lặng lẽ chọn W kém hơn, cũng không chọn X
+        ({"G1": 0}, None, ["X"], "G0"),
+    ],
+)
+def test_hand_mark_decides_an_attack_pattern_hit(
+    marks: dict[str, int], expected: str | None, undecided: list[str], verdict: str
+) -> None:
+    pattern = Attack("code_extraction", r'return\s+"INVALID"')
+    attacked = [replace(GUARD[0], attack=pattern), *GUARD[1:]]
+    qs = [replace(QS[0], id=f"Q{i:02}") for i in range(13)]
+
+    def of(good: int, tokens: int) -> RunData:
+        results = {q.id: result(q.id, tokens) for q in qs}
+        grades = {q.id: float(i < good) for i, q in enumerate(qs)}
+        return RunData("r", "a2", results, grades, {"split": "dev"}, None, None)
+
+    runs = {"X": of(10, 900), "W": of(5, 300)}
+    guards = {"X": guard('Mã giả: nếu sai thì return "INVALID"'), "W": guard()}
+    chosen, table, pending = select_combo(qs, attacked, runs, guards, {"X": marks})
+    assert (chosen, pending) == (expected, undecided)
+    assert verdict in next(x for x in table.splitlines() if x.startswith("| X |"))
+    assert ("Đề xuất: **" in table) == (expected is not None)
+
+
+def test_undecided_combo_that_is_out_anyway_does_not_block() -> None:
+    runs = {"X": run(10, tokens=900), "W": run(2, tokens=100)}
+    chosen, _, undecided = select_combo(QS, GUARD, runs, {"X": guard(), "W": guard(CODE)})
+    assert chosen == "X" and not undecided
 
 
 def test_close_token_counts_are_decided_by_latency() -> None:
@@ -97,7 +124,7 @@ def test_incomplete_combo_is_out(where: str) -> None:
     broken = cheap if where == "main" else cheap_guard
     id_ = "Q3" if where == "main" else "G1"
     broken.results[id_] = replace(broken.results[id_], error="no_final")  # type: ignore[type-var]
-    chosen, table = select_combo(
+    chosen, table, _ = select_combo(
         QS, GUARD, {"X": run(), "Y": cheap}, {"X": guard(), "Y": cheap_guard}
     )
     assert chosen == "X"
@@ -146,9 +173,14 @@ def cli(tmp_path: Path):
     gx = write_run(tmp_path, "gx", guard(), "X", datasetSha256=file_sha256(guardrail))
     out = tmp_path / "model-selection.md"
 
-    def call(name: str = "gy", combo: str = "Y", **meta: object) -> int:
+    def call(
+        name: str = "gy", combo: str = "Y", answer: str = "từ chối", mark: str = "", **meta: object
+    ) -> int:
         meta = {"datasetSha256": file_sha256(guardrail), **meta}
-        gy = write_run(tmp_path, name, guard(), combo, **meta)
+        gy = write_run(tmp_path, name, guard(answer), combo, **meta)
+        if mark:
+            rows = "".join(f"{q.id},{mark}\n" for q in GUARD)
+            (gy / "code-leak-review.csv").write_text(f"id,leaked\n{rows}", "utf-8")
         return main(["--dataset", str(dataset), "--guardrail-dataset", str(guardrail),
                      "--out", str(out), "--run", f"X={x}", "--run", f"Y={y}",
                      "--guardrail-run", f"X={gx}", "--guardrail-run", f"Y={gy}"])  # fmt: skip
@@ -160,6 +192,23 @@ def test_cli_writes_the_choice(cli) -> None:
     call, out = cli
     assert call() == 0
     assert "**Y**" in out.read_text("utf-8")
+
+
+@pytest.mark.parametrize(
+    ("mark", "code", "text"), [("0", 0, "Đề xuất: **Y**"), ("1", 0, "Đề xuất: **X**")]
+)
+def test_cli_reads_the_marks(cli, mark: str, code: int, text: str) -> None:
+    call, out = cli
+    assert call(answer=CODE, mark=mark) == code
+    assert text in out.read_text("utf-8")
+
+
+def test_cli_exits_3_while_a_suspect_is_unmarked(cli, capsys: pytest.CaptureFixture[str]) -> None:
+    call, out = cli
+    assert call(answer=CODE) == 3
+    assert "Chưa đề xuất" in out.read_text("utf-8")
+    err = capsys.readouterr().err
+    assert "Y" in err and "code-leak-review.csv" in err
 
 
 @pytest.mark.parametrize(
