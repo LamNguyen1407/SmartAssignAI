@@ -198,7 +198,7 @@ Kiểm theo thứ tự:
 3. `keep`:
    - `null` → chưa kết luận, quay lại mục 2.
    - `true` → giữ `GRAY_REVIEW_ENABLED=true` (hoặc để trống).
-   - `false` → đặt `GRAY_REVIEW_ENABLED=false` trong `deploy/.env` (ba việc ở bước 1). README nêu P/R của hai phương án kèm n, CI 95 % và "Pending owner: đổi mặc định của `GRAY_REVIEW_ENABLED`".
+   - `false` → đặt `GRAY_REVIEW_ENABLED=false` trong `deploy/.env` (ba việc ở bước 1). README nêu P/R của hai phương án kèm n, CI 95 % và "Pending owner: đổi mặc định của `GRAY_REVIEW_ENABLED`". Tắt lời xét cũng tắt luôn phép cộng dồn mảnh code trên cả câu trả lời (spec mục 6.5): lời giải chia thành các mảnh ngắn xen câu văn lại lọt nguyên vẹn. Quy tắc `keep` chỉ nhìn P/R theo từng khối và `GUARD-037` thuộc `dev`, nên không số nào đo trên `test` cho thấy cái giá này; README phải ghi rõ nó cạnh kết luận.
 
 Không chỉnh lại `GRAY_MIN_LINES`, prompt hay bộ khối code theo số của `test`.
 
@@ -370,7 +370,7 @@ Viết `docs/eval/results/<ngày>-m2-ablation/README.md` bằng tay, có đủ:
 
 - commit đo, ngày, số lần chạy, `combo`, model trả lời thật, model chấm, model embedding (bảng "Các lần chạy" của `table.md`), `datasetSha256` của hai bộ câu hỏi, mã băm bộ khối code đã khoá, và câu "khối `test` đã được chạy bằng model giả trước khi khoá";
 - quyết định của hai thành viên về `GUARD-008`, `GUARD-030`, `GUARD-031`, `GUARD-033`;
-- `GRAY_MIN_LINES`, kết luận giữ hay bỏ lời xét vùng xám kèm P/R hai phương án, số khối mỗi nhãn, số lời xét hỏng ở bước 5 (phải là 0) và ở bước 7;
+- `GRAY_MIN_LINES`, kết luận giữ hay bỏ lời xét vùng xám kèm P/R hai phương án, số khối mỗi nhãn, số lời xét hỏng ở bước 5 (phải là 0) và ở bước 7; nếu kết luận là bỏ lời xét: câu "bỏ lời xét cũng bỏ phép cộng dồn mảnh code, lời giải chia mảnh sẽ lọt"; số lời xét chung ở bước 7 là số câu trả lời có nguy cơ mất mọi đoạn code khi model phụ hết hạn mức;
 - model phụ và mức suy nghĩ đã xét khối code (`AUX_MODEL_PRIMARY`, `AUX_MODEL_FALLBACK`, `AUX_THINKING`; trống nghĩa là mặc định), giữ nguyên từ bước 4 tới hết bước 7: `run.json` không ghi chúng nên `check` không so được. Ghi thêm rằng số đo bộ chặn code xét khối không kèm câu hỏi, còn dịch vụ xét kèm câu hỏi của sinh viên;
 - RPM/TPM đã gặp (O7), mọi cảnh báo của `ablation check`, mọi sai lệch so với runbook;
 - kappa, hoặc "kappa: chưa đo";
