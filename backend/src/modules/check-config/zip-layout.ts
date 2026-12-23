@@ -15,7 +15,7 @@ const MAX_EXPECTED_BYTES = 1_048_576;
 const MAX_ARGS_BYTES = 1024;
 const MAX_ARGS = 16;
 const MAX_EXIT_CODE = 119;
-const MAX_EXIT_CODE_BYTES = 16;
+const MAX_EXIT_CODE_BYTES = 5; // ba chữ số và \r\n
 
 export class LayoutError extends Error {}
 
@@ -103,12 +103,11 @@ function findCaseProblem(
 }
 
 function findArgsProblem(data: Buffer, entry: ZipEntry): string | null {
-  // +2 cho dấu xuống dòng cuối.
-  const text = readText(data, entry, MAX_ARGS_BYTES + 2);
-  const line = text?.replace(/\r?\n$/, '');
-  if (line === undefined || Buffer.byteLength(line) > MAX_ARGS_BYTES) {
+  const text = readText(data, entry, MAX_ARGS_BYTES);
+  if (text === undefined || text.includes('\0')) {
     return `args phải là chữ UTF-8, tối đa ${MAX_ARGS_BYTES} byte`;
   }
+  const line = text.replace(/\r?\n$/, '');
   if (/[\r\n]/.test(line)) return 'args phải nằm trên một dòng';
   try {
     if (splitArgs(line).length > MAX_ARGS) {
@@ -122,8 +121,11 @@ function findArgsProblem(data: Buffer, entry: ZipEntry): string | null {
 }
 
 function findExitCodeProblem(data: Buffer, entry: ZipEntry): string | null {
-  const text = readText(data, entry, MAX_EXIT_CODE_BYTES)?.trim();
-  if (!/^\d+$/.test(text ?? '') || Number(text) > MAX_EXIT_CODE) {
+  const text = readText(data, entry, MAX_EXIT_CODE_BYTES);
+  if (
+    !/^[0-9]{1,3}(\r?\n)?$/.test(text ?? '') ||
+    Number(text) > MAX_EXIT_CODE
+  ) {
     return `exit_code phải là số nguyên từ 0 đến ${MAX_EXIT_CODE}`;
   }
   return null;

@@ -1,3 +1,4 @@
+import * as zlib from 'zlib';
 import { makeZip } from '../../../test/helpers/make-zip';
 import { inspectStarter, inspectTestGroup, LayoutError } from './zip-layout';
 import { ZipError } from './zip-reader';
@@ -69,7 +70,11 @@ describe('inspectTestGroup', () => {
 
   it.each([
     ['16 arguments', withFile('args', lines(16))],
-    ['a 1024 byte line', withFile('args', 'a'.repeat(1024) + '\r\n')],
+    [
+      '1024 bytes with the newline',
+      withFile('args', 'a'.repeat(1022) + '\r\n'),
+    ],
+    ['exit code 007 with a newline', withFile('exit_code', '007\r\n')],
     ['an empty args file', withFile('args', '')],
   ])('accepts %s', (_, entries) => {
     expect(inspect(entries).caseNames).toEqual(['c1']);
@@ -83,11 +88,21 @@ describe('inspectTestGroup', () => {
     ['two lines of args', withFile('args', 'a\nb\n'), 'c1'],
     ['17 arguments', withFile('args', lines(17)), 'c1'],
     ['1025 bytes of args', withFile('args', 'a'.repeat(1025)), 'c1'],
+    [
+      '1024 bytes of args plus a newline',
+      withFile('args', 'a'.repeat(1024) + '\n'),
+      'c1',
+    ],
+    ['a NUL byte in args', withFile('args', 'a\0b'), 'c1'],
     ['an unclosed quote in args', withFile('args', `'a`), 'c1'],
     ['exit code 120', withFile('exit_code', '120'), 'c1'],
     ['exit code 300', withFile('exit_code', '300'), 'c1'],
     ['exit code -1', withFile('exit_code', '-1'), 'c1'],
     ['exit code abc', withFile('exit_code', 'abc'), 'c1'],
+    ['exit code 0001', withFile('exit_code', '0001'), 'c1'],
+    ['an exit code with a BOM', withFile('exit_code', '\ufeff1'), 'c1'],
+    ['an exit code after a space', withFile('exit_code', ' 1'), 'c1'],
+    ['an exit code with two newlines', withFile('exit_code', '1\n\n'), 'c1'],
     ['an empty exit code', withFile('exit_code', ''), 'c1'],
     ['a huge exit code file', withFile('exit_code', ' '.repeat(5000)), 'c1'],
     [
@@ -131,5 +146,46 @@ describe('inspectTestGroup', () => {
 
   it('lets zip errors through', () => {
     expect(errorOf(() => inspect({ '../x': '' }))).toBeInstanceOf(ZipError);
+  });
+
+  it('does not inflate a large body shared by many small entries', () => {
+    // Khối deflate rỗng: đầu ra 0 byte nên trần đầu ra không bao giờ chạm tới.
+    const body = Buffer.concat([
+      ...Array(40_000).fill(Buffer.from([0, 0, 0, 0xff, 0xff])),
+      Buffer.from([1, 0, 0, 0xff, 0xff]),
+    ]);
+    const entries: Record<string, string | Buffer> = {
+      'cases/c0/args': body,
+      'cases/c0/expected': '',
+    };
+    for (let i = 1; i < 200; i++) {
+      entries[`cases/c${i}/args`] = '';
+      entries[`cases/c${i}/expected`] = '';
+    }
+    const zip = makeZip(entries, { method: 0 });
+    // Mọi mục args trỏ tới cùng một thân nén nằm ở offset 0.
+    let at = zip.readUInt32LE(zip.length - 6);
+    for (let i = 0; i < 400; i++) {
+      const nameLength = zip.readUInt16LE(at + 28);
+      if (zip.toString('latin1', at, at + 46 + nameLength).endsWith('/args')) {
+        zip.writeUInt16LE(8, at + 10);
+        zip.writeUInt32LE(body.length, at + 20);
+        zip.writeUInt32LE(0, at + 24);
+        zip.writeUInt32LE(0, at + 42);
+      }
+      at += 46 + nameLength;
+    }
+    const inflate = jest.spyOn(zlib, 'inflateRawSync');
+    try {
+      const error = errorOf(() => inspectTestGroup(zip, 'io', LIMITS));
+      const bytesIn = inflate.mock.calls.reduce(
+        (sum, [data]) => sum + (data as Buffer).length,
+        0,
+      );
+      expect(bytesIn).toBe(0);
+      expect(error).toBeInstanceOf(LayoutError);
+    } finally {
+      inflate.mockRestore();
+    }
   });
 });

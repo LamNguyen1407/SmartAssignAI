@@ -41,6 +41,8 @@ const CENTRAL_SIGNATURE = 0x02014b50;
 const CENTRAL_SIZE = 46;
 const LOCAL_SIGNATURE = 0x04034b50;
 const LOCAL_SIZE = 30;
+// Phần dư cho phép của dữ liệu nén so với nội dung: file nhỏ nén ra không dài hơn mấy.
+const COMPRESSED_ALLOWANCE = 1024;
 const ZIP64_16 = 0xffff;
 const ZIP64_32 = 0xffffffff;
 const SEGMENT_RE = /^[A-Za-z0-9._ -]{1,100}$/;
@@ -131,6 +133,10 @@ export function readEntry(
   entry: ZipEntry,
   maxBytes: number,
 ): Buffer {
+  // maxOutputLength không chặn được thân nén dài mà đầu ra rỗng, nên chặn cả đầu vào.
+  if (entry.compressedSize > maxBytes + COMPRESSED_ALLOWANCE) {
+    throw new ZipError('too_large');
+  }
   const at = entry.localHeaderOffset;
   if (
     at + LOCAL_SIZE > data.length ||
