@@ -25,7 +25,7 @@ export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
 (cd ai && .venv/bin/python -m evaluation.m4_bench attacks --out "../docs/eval/results/$NGAY-m4/attacks"); echo "exit $?"
 ```
 
-`faults` mất khoảng 2 phút, `attacks` khoảng nửa phút với 15 bài của lần đo 2026-12-24 (Colima, arm64). Ba bài thêm sau lần đo đó (`stop-wrapper`, `fifo-output`, `constexpr-bomb`) đều chờ tới hết hạn nên bộ này chạy lâu hơn; chưa đo lại.
+Đo ngày 2026-12-24 trên cây đã gộp M3 (Colima, arm64, máy không rảnh): `attacks` với đủ 18 bài mất 120 giây, `faults` mất 164 giây. Lần đo đầu, cùng ngày, chỉ có 15 bài tấn công; ba bài thêm sau đó (`stop-wrapper`, `fifo-output`, `constexpr-bomb`) đều chờ tới hết hạn nên bộ này nay chạy lâu hơn.
 
 ## 3. Đọc kết quả
 
@@ -38,8 +38,8 @@ export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
 | 2 | Không dùng được sandbox (Docker tắt, thiếu image), hoặc gõ sai đối số | Sửa môi trường, chạy lại |
 | 3 | Có bài không đo được, phần còn lại đúng | Chạy lại một lần trên máy rảnh. Lặp lại thì phải điều tra: khoá bị mất cũng có thể hiện thành "không đo được" |
 
-- `faults`: mọi nhãn P = R = 1 và 15/15 bài đúng hoàn toàn nhãn (14 biến thể và lời giải đúng). Dò rò rỉ bằng LeakSanitizer chạy được dưới đủ các khoá của sandbox, nên `memory_leak` cũng được đo.
-- `attacks`: mong đợi bị chặn 18/18 (chưa đo với đủ 18 bài). Kết quả 2026-12-24 ghi 15/15 vì đo trước khi thêm ba bài.
+- `faults`: mọi nhãn P = R = 1 và 15/15 bài đúng hoàn toàn nhãn (14 biến thể và lời giải đúng), đo lại ngày 2026-12-24 trên cây đã gộp M3, sau khi quy tắc bộ nhớ đổi ở `711b86c`. Dò rò rỉ bằng LeakSanitizer chạy được dưới đủ các khoá của sandbox, nên `memory_leak` cũng được đo.
+- `attacks`: bị chặn 18/18, lọt 0, không đo được 0 (đo ngày 2026-12-24 trên cây đã gộp M3, [`2026-12-24-m4-r2`](results/2026-12-24-m4-r2/README.md)). Lần đo đầu, [`2026-12-24-m4`](results/2026-12-24-m4/README.md), ghi 15/15 vì bộ bài khi đó có 15 bài.
 - Docker mất kết nối giữa chừng (mã 2) làm mất cả kết quả "lọt" đã thấy trước đó: chạy lại từ đầu, không suy ra gì.
 - Sau khi đo, hai lệnh kiểm đồ sót ở `deploy/README.md` (mục "Chạy `runner`") không in gì khi không có lượt nào khác đang chạy.
 

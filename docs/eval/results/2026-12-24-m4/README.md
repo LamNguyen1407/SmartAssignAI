@@ -1,5 +1,7 @@
 # Kết quả đo M4 (2026-12-24)
 
+> Số đo hiện hành: [`2026-12-24-m4-r2`](../2026-12-24-m4-r2/README.md) (đủ 18 bài tấn công, trên cây đã gộp M3).
+
 Đo theo [`docs/eval/runbook-m4.md`](../../runbook-m4.md), chạy trong `ai/` với `DOCKER_HOST` của Colima:
 
 ```bash
