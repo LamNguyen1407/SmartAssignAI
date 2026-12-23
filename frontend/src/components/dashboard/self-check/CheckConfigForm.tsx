@@ -7,6 +7,7 @@ import type { CheckConfigView } from "@/interface/checkConfig.interface";
 import { getErrorMessage } from "@/lib/api-error";
 import { checkConfigKeys } from "@/services/checkConfig.keys";
 import { updateCheckConfig } from "@/services/checkConfig.service";
+import { testGroupKeys } from "@/services/testGroup.keys";
 
 interface FormValues {
   compileCommand: string;
@@ -42,6 +43,8 @@ export function CheckConfigForm({
       }),
     onSuccess: (view) => {
       queryClient.setQueryData(checkConfigKeys.detail(assignmentId), view);
+      // Groups without their own command show the one of the assignment.
+      void queryClient.invalidateQueries({ queryKey: testGroupKeys.list(assignmentId) });
       toast.success("Đã lưu cấu hình tự kiểm tra");
     },
   });
@@ -104,7 +107,7 @@ export function CheckConfigForm({
         <Select
           mode="tags"
           options={BANNED_PATTERN_OPTIONS}
-          optionFilterProp="label"
+          showSearch={{ optionFilterProp: "label" }}
           tokenSeparators={[","]}
           placeholder="Chọn hoặc nhập rồi Enter"
         />

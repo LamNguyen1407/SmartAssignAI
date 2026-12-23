@@ -14,6 +14,7 @@ import {
 } from "@/components/dashboard/assignment/SpecVersionTable";
 import { CheckConfigForm } from "@/components/dashboard/self-check/CheckConfigForm";
 import { StarterUpload } from "@/components/dashboard/self-check/StarterUpload";
+import { TestGroupTable } from "@/components/dashboard/self-check/TestGroupTable";
 import { ASSIGNMENT_STATUS_LABELS } from "@/const/assignment-labels";
 import { getErrorMessage } from "@/lib/api-error";
 import { assignmentQueryOptions, specVersionsQueryOptions } from "@/services/assignment.keys";
@@ -146,6 +147,10 @@ export default function AssignmentDetailPage() {
               <StarterUpload assignmentId={id} starter={checkConfig.data.starter} />
             </Card>
           )}
+
+          <Card title="Nhóm test">
+            <TestGroupTable assignmentId={id} />
+          </Card>
         </>
       )}
     </div>

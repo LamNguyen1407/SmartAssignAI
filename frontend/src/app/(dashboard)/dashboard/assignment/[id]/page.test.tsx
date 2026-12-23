@@ -8,6 +8,7 @@ import { ApiError, API_ERROR_MESSAGES } from "@/lib/api-error";
 import * as assignments from "@/services/assignment.service";
 import { checkConfigKeys } from "@/services/checkConfig.keys";
 import * as checkConfig from "@/services/checkConfig.service";
+import * as testGroups from "@/services/testGroup.service";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { readJsonFixture } from "@/test/fixtures";
 import AssignmentDetailPage from "./page";
@@ -22,6 +23,7 @@ const EMPTY = "Chưa có phiên bản đề nào. Tải tệp đề lên để b
 beforeEach(() => {
   vi.spyOn(assignments, "fetchAssignment").mockResolvedValue(f8);
   vi.spyOn(checkConfig, "fetchCheckConfig").mockResolvedValue(f5);
+  vi.spyOn(testGroups, "fetchTestGroups").mockResolvedValue([]);
   // SpecUpload reads the LLM consent.
   vi.spyOn(axiosClient, "get").mockResolvedValue({
     data: { consentedAt: "2026-12-11T00:00:00Z", version: 1 },
@@ -95,18 +97,24 @@ describe("AssignmentDetailPage self-check cards", () => {
     vi.spyOn(assignments, "fetchSpecVersions").mockResolvedValue([]);
   });
 
-  it("gives a lecturer of the assignment the configuration form", async () => {
+  it("gives a lecturer of the assignment the three cards", async () => {
     renderAs(LECTURER_OF_F8, "lecture");
     expect(await screen.findByText("Tự kiểm tra")).toBeInTheDocument();
     expect(await screen.findByLabelText("Lệnh biên dịch")).toHaveValue(f5.compileCommand);
     expect(checkConfig.fetchCheckConfig).toHaveBeenCalledWith("a1");
+    expect(screen.getByText("Bộ khởi đầu")).toBeInTheDocument();
+    expect(screen.getByText("Nhóm test")).toBeInTheDocument();
+    expect(testGroups.fetchTestGroups).toHaveBeenCalledWith("a1");
   });
 
   it("shows another lecturer no card and asks for nothing", async () => {
     renderAs("665f00000000000000000999", "lecture");
     expect(await screen.findByText(f8.title)).toBeInTheDocument();
     expect(screen.queryByText("Tự kiểm tra")).not.toBeInTheDocument();
+    expect(screen.queryByText("Bộ khởi đầu")).not.toBeInTheDocument();
+    expect(screen.queryByText("Nhóm test")).not.toBeInTheDocument();
     expect(checkConfig.fetchCheckConfig).not.toHaveBeenCalled();
+    expect(testGroups.fetchTestGroups).not.toHaveBeenCalled();
   });
 
   it("explains a failed load and offers a retry", async () => {
