@@ -38,6 +38,14 @@ describe('parseCompileCommand', () => {
       'charging',
     ],
     ['g++ -o driver driver.cpp charging.cpp', 'driver'],
+    [
+      'g++ -Iinclude -DNDEBUG -DMAX_SLOTS=10 -pedantic -pthread -g -fno-elide-constructors -o a a.cpp -lm',
+      'a',
+    ],
+    [
+      'g++ -std=gnu++20 -O0 -Wno-unused-parameter -Werror=return-type -o a a.cpp',
+      'a',
+    ],
   ])('accepts %s', (command, output) => {
     expect(parseCompileCommand(command)).toEqual({
       argv: command.split(' '),
@@ -61,6 +69,19 @@ describe('parseCompileCommand', () => {
     ['g++ --output=b -o a a.cpp'],
     ['g++ -o -c a.cpp'],
     ['g++ -o . a.cpp'],
+    ['g++ --prefix=./tools/ -o a a.cpp'],
+    ['g++ -Wl,-plugin,./x.so -o a a.cpp'],
+    ['g++ -Xlinker -plugin -o a a.cpp'],
+    ['g++ -I/etc -o a a.cpp'],
+    ['g++ -include/etc/passwd -o a a.cpp'],
+    ['g++ -MD -MF/tmp/x -o a a.cpp'],
+    ['g++ -fdump-tree-all=/tmp/x -o a a.cpp'],
+    ['g++ -c -o a a.cpp'],
+    // Ngoài bảng C7.
+    ['g++ -B. -o a a.cpp'],
+    ['g++ - -o a a.cpp'],
+    ['g++ -I -o a a.cpp'],
+    ['g++ -I../x -o a a.cpp'],
     ["g++ -o a 'a.cpp"],
     ["g++ -o 'my prog' a.cpp"],
     ['g++ a.cpp -o'],

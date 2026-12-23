@@ -1,19 +1,27 @@
 import { apiError } from 'src/common/api-error';
 
-// Luật C7 của hợp đồng M4; runner có bản Python kiểm cùng bảng ví dụ, cùng thứ tự.
+// Luật C7 của hợp đồng M4; runner có bản Python kiểm cùng bảng ví dụ và cùng danh sách cho phép.
 export const COMPILE_COMMAND_MAX_LENGTH = 2000;
 
 const MAX_TOKENS = 64;
 const TOKEN_RE = /^[A-Za-z0-9_./=+,:-]+$/;
 const OUTPUT_RE = /^[A-Za-z0-9._-]{1,64}$/;
-const FORBIDDEN_PREFIXES = [
-  '-fplugin',
-  '-iplugindir',
-  '-wrapper',
-  '-B',
-  '-specs',
-  '--specs',
-  '@',
+// Token bắt đầu bằng `-` phải khớp trọn một mẫu; mọi tuỳ chọn khác đều bị từ chối.
+const ALLOWED_OPTIONS = [
+  /^-std=(c|gnu)\+\+[0-9a-z]{2}$/,
+  /^-O[0-3sg]?$/,
+  /^-g[0-3]?$/,
+  /^-w$/,
+  /^-W[A-Za-z][A-Za-z0-9=+-]*$/,
+  /^-pedantic(-errors)?$/,
+  /^-pthread$/,
+  /^-D[A-Za-z_][A-Za-z0-9_]*(=[A-Za-z0-9_.+-]*)?$/,
+  /^-I[A-Za-z0-9_.][A-Za-z0-9_./-]*$/,
+  /^-l[A-Za-z0-9_+-]+$/,
+  /^-fno-elide-constructors$/,
+  /^-fno-exceptions$/,
+  /^-fno-rtti$/,
+  /^-fpermissive$/,
 ];
 
 export class CompileCommandError extends Error {}
@@ -74,8 +82,14 @@ export function parseCompileCommand(text: string): {
     if (token.includes('..')) {
       throw new CompileCommandError(`không dùng ".." trong "${token}"`);
     }
-    if (FORBIDDEN_PREFIXES.some((prefix) => token.startsWith(prefix))) {
-      throw new CompileCommandError(`không được dùng "${token}"`);
+    if (
+      token.startsWith('-') &&
+      token !== '-o' &&
+      !ALLOWED_OPTIONS.some((pattern) => pattern.test(token))
+    ) {
+      throw new CompileCommandError(
+        `tuỳ chọn "${token}" không nằm trong danh sách cho phép`,
+      );
     }
   }
   if (argv.filter((token) => token === '-o').length !== 1) {
@@ -84,14 +98,6 @@ export function parseCompileCommand(text: string): {
   const output = argv[argv.indexOf('-o') + 1] ?? '';
   if (!OUTPUT_RE.test(output) || output.startsWith('-') || output === '.') {
     throw new CompileCommandError('tên file chạy sau "-o" không hợp lệ');
-  }
-  const attached = argv.find(
-    (token) =>
-      token !== '-o' &&
-      (token.startsWith('-o') || token.startsWith('--output')),
-  );
-  if (attached) {
-    throw new CompileCommandError(`viết "-o <tên>" thay cho "${attached}"`);
   }
   return { argv, output };
 }
