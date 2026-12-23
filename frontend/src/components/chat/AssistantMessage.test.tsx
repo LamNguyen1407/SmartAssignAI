@@ -55,6 +55,22 @@ describe("AssistantMessage", () => {
     expect(within(dialog).getByText(CITATION_GRANULARITY_NOTE)).toBeInTheDocument();
   });
 
+  it("names a FAQ citation and opens the lecturer's words (F19)", async () => {
+    const faq = JSON.parse(
+      createSseParser()
+        .push(readFixture("chat-stream-faq.sse"))
+        .find((f) => f.event === "final")!.data,
+    ) as FinalEvent;
+    renderFinal({ text: faq.answer, status: faq.status, citations: faq.citations });
+    expect(
+      screen.getByRole("button", { name: "1. FAQ của giảng viên (FAQ 1) · phiên bản 1" }),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "[1]" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("[1] FAQ của giảng viên (FAQ 1)")).toBeInTheDocument();
+    expect(within(dialog).getByText(faq.citations[0].quote)).toBeInTheDocument();
+  });
+
   it("labels not_in_spec and general answers", () => {
     const { unmount } = renderFinal({ status: "not_in_spec", citations: [] });
     expect(screen.getByRole("alert")).toHaveTextContent("Đề không quy định điều này");

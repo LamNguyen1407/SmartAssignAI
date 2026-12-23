@@ -49,6 +49,14 @@ describe("createSseParser", () => {
     }
   });
 
+  it("parses the FAQ fixture (F19)", () => {
+    const frames = parseAll([readFixture("chat-stream-faq.sse")]);
+    expect(frames.map((x) => x.event)).toEqual(["step", "step", "delta", "step", "final"]);
+    const final = JSON.parse(frames[4].data);
+    expect(final.citations[0]).toMatchObject({ kind: "faq", ref: "f1", page: null });
+    expect(final.messageId).toBe("665f00000000000000000704");
+  });
+
   it("handles CRLF, comments, multi-line data and default event", () => {
     expect(
       parseAll([": ping\r\n\r\nevent: x\r\ndata: a\r\ndata: b\r\n\r\ndata: c\n\n"]),

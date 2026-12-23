@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { readFixture } from "@/test/fixtures";
 import { createSseParser } from "@/lib/sse";
 import type { Citation, FinalEvent } from "@/interface/chat.interface";
-import { AnswerMarkdown } from "./AnswerMarkdown";
+import { AnswerMarkdown, UserMarkdown } from "./AnswerMarkdown";
 
 const final = JSON.parse(
   createSseParser()
@@ -63,5 +63,20 @@ describe("AnswerMarkdown", () => {
   it("relative links are not rendered as links", () => {
     render(<AnswerMarkdown text="[rel](/x)" citations={[]} onCite={vi.fn()} />);
     expect(screen.queryByRole("link")).toBeNull();
+  });
+});
+
+// What a lecturer writes must not lose a word on the way to the students.
+describe("UserMarkdown", () => {
+  it("shows HTML as text and still reads the Markdown around it", () => {
+    const { container } = render(
+      <UserMarkdown text={"<b>Dùng</b> vector<int>, **không** dùng mảng a[b1].\n\n`x < y`"} />,
+    );
+    expect(container.querySelector("b")).toBeNull();
+    expect(container.querySelector("p")?.textContent).toBe(
+      "<b>Dùng</b> vector<int>, không dùng mảng a[b1].",
+    );
+    expect(screen.getByText("không").tagName).toBe("STRONG");
+    expect(container.querySelector("code")?.textContent).toBe("x < y");
   });
 });

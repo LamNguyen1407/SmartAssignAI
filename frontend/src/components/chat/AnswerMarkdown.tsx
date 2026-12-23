@@ -5,6 +5,8 @@ import Markdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
+import type {} from "remark-parse"; // types `micromarkExtensions`
+import type { Processor } from "unified";
 import type { Citation } from "@/interface/chat.interface";
 import { splitCitationMarkers } from "@/lib/citations";
 
@@ -39,20 +41,37 @@ function rehypeCitations(citations: Citation[]) {
   return () => (tree: Root) => visit(tree);
 }
 
+// Without the two HTML constructs of the parser, `<script>` or `vector<int>` in
+// prose stays visible as text; otherwise rehype-sanitize drops it, and a line that
+// starts with a tag disappears whole.
+function remarkHtmlAsText(this: Processor) {
+  const data = this.data();
+  data.micromarkExtensions = [
+    ...(data.micromarkExtensions ?? []),
+    { disable: { null: ["htmlFlow", "htmlText"] } },
+  ];
+}
+
 export function AnswerMarkdown({
   text,
   citations,
   onCite,
+  userWritten = false,
 }: {
   text: string;
   citations: Citation[];
   onCite: (index: number) => void;
+  userWritten?: boolean; // shown word for word: no citation markers, HTML as text
 }) {
   return (
     <div className="prose prose-sm max-w-none dark:prose-invert">
       <Markdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeSanitize, rehypeCitations(citations), rehypeHighlight]}
+        remarkPlugins={userWritten ? [remarkGfm, remarkHtmlAsText] : [remarkGfm]}
+        rehypePlugins={
+          userWritten
+            ? [rehypeSanitize, rehypeHighlight]
+            : [rehypeSanitize, rehypeCitations(citations), rehypeHighlight]
+        }
         disallowedElements={["img"]} // the model could point an <img> at an outside host
         components={{
           a: ({ href, children }) =>
@@ -83,4 +102,9 @@ export function AnswerMarkdown({
       </Markdown>
     </div>
   );
+}
+
+// Markdown written by a person (FAQ answer, note, change summary).
+export function UserMarkdown({ text }: { text: string }) {
+  return <AnswerMarkdown text={text} citations={[]} onCite={() => {}} userWritten />;
 }

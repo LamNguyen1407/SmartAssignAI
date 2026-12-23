@@ -36,7 +36,32 @@ describe("citationLabel (K10)", () => {
   });
 });
 
+describe("citationLabel for a FAQ (K22)", () => {
+  it("names the lecturer's FAQ with its section", () => {
+    expect(citationLabel({ ...base, kind: "faq", ref: "f1", section: "FAQ 1" })).toBe(
+      "FAQ của giảng viên (FAQ 1)",
+    );
+  });
+  it("falls back to the ref without a section", () => {
+    expect(citationLabel({ ...base, kind: "faq", ref: "f1", section: "" })).toBe(
+      "FAQ của giảng viên (f1)",
+    );
+  });
+});
+
 describe("splitCitationMarkers", () => {
+  it("finds the [f1] marker of the F19 answer", () => {
+    const faqFinal = JSON.parse(
+      createSseParser()
+        .push(readFixture("chat-stream-faq.sse"))
+        .find((f) => f.event === "final")!.data,
+    ) as FinalEvent;
+    const cites = splitCitationMarkers(faqFinal.answer, faqFinal.citations).filter(
+      (p) => p.kind === "cite",
+    );
+    expect(cites).toEqual([{ kind: "cite", index: 1, ref: "f1" }]);
+  });
+
   it("turns both [s7] markers of the F6 answer into cite index 1", () => {
     const parts = splitCitationMarkers(final.answer, final.citations);
     const cites = parts.filter((p) => p.kind === "cite");
