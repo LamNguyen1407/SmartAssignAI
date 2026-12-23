@@ -5,6 +5,7 @@ from pathlib import Path
 from pipelines.answer.schemas import AnswerPolicy, AnswerRequest
 from pipelines.kb.store import KbDocument, KbPage
 from pipelines.readers import ReaderLimits, ReadResult
+from pipelines.readers.docx import read_docx
 from pipelines.readers.headings import section_no
 from pipelines.readers.markdown import split_markdown
 from pipelines.readers.pdf import read_pdf
@@ -26,6 +27,11 @@ def sample_pages(document_id: str = DOCUMENT_ID, run_id: str = "run-1") -> list[
 def sample_pdf_pages() -> list[KbPage]:
     """Cùng đề ở bản PDF: mỗi trang một đơn vị, mục có thể bắt đầu giữa trang."""
     return _pages(read_pdf(SAMPLE_SPEC_PDF.read_bytes(), ReaderLimits()), DOCUMENT_ID, "run-1")
+
+
+def sample_docx_pages() -> list[KbPage]:
+    data = SAMPLE_SPEC.with_name("spec.docx").read_bytes()
+    return _pages(read_docx(data, ReaderLimits()), DOCUMENT_ID, "run-1")
 
 
 def _pages(result: ReadResult, document_id: str, run_id: str) -> list[KbPage]:

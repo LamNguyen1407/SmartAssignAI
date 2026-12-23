@@ -2,7 +2,7 @@ import time
 from collections.abc import Callable
 
 import pytest
-from answer_fixtures import sample_pages
+from answer_fixtures import sample_docx_pages, sample_pages, sample_pdf_pages
 
 from pipelines.answer.code_guard import CodeBlock
 from pipelines.answer.gray_review import (
@@ -14,9 +14,11 @@ from pipelines.answer.gray_review import (
     parse_verdict,
     spec_terms,
 )
+from pipelines.kb.store import KbPage
 from pipelines.llm.client import LlmClient
 from pipelines.llm.errors import ProviderError
 from pipelines.llm.fake import FakeProvider, FakeReply
+from pipelines.llm.fake_script import default_fake_reply
 from pipelines.llm.types import GenerationOptions, ModelRoute, Prompt, Usage
 
 OPTIONS = GenerationOptions(max_output_tokens=1024, temperature=0.0, thinking="low")
@@ -95,6 +97,47 @@ def test_spec_terms_are_names_of_the_spec() -> None:
     assert not generic & set(terms)
     assert len(terms) <= 80 and len(set(terms)) == len(terms)
     assert spec_terms(sample_pages(), limit=3) == terms[:3]
+
+
+PARKING_FEE = CodeBlock(
+    (
+        "int over = endMinute - startMinute - FREE_MINUTES;",
+        "if (over < 0) over = 0;",
+        "int blocks = (over + BLOCK_MINUTES - 1) / BLOCK_MINUTES;",
+        "int fee = blocks * BLOCK_FEE;",
+    ),
+    True,
+    "cpp",
+)
+
+
+@pytest.mark.parametrize(
+    "read", [sample_pages, sample_pdf_pages, sample_docx_pages], ids=["md", "pdf", "docx"]
+)
+def test_spec_terms_do_not_depend_on_the_format_of_the_spec(
+    read: Callable[[], list[KbPage]],
+) -> None:
+    terms = spec_terms(read())
+    code_shaped = {t for t in spec_terms(sample_pages()) if "_" in t or t != t.lower()}
+    assert len(code_shaped - set(terms) - {"Session", "Total"}) == 0
+    assert {"calculateFee", "startMinute", "BLOCK_FEE", "maxSessions"} <= set(terms)
+    reply = default_fake_reply("aux", prompt_for(PARKING_FEE, terms=terms))
+    verdict = parse_verdict("".join(reply.chunks))
+    assert verdict is not None and verdict.verdict == "block"
+
+
+def test_plain_words_and_library_names_are_not_spec_terms() -> None:
+    text = (
+        "Điện 12 kWh theo INVALID, tệp charging.cpp; size_t n = v.size(); v.push_back(1);\n"
+        "struct ChargingSession; gọi tínhPhí, total_fee và static_cast<int>(x)."
+    )
+    page = KbPage("d", "r", 0, "p1", 1, (), None, text)
+    assert spec_terms([page]) == ("ChargingSession", "total_fee")
+
+
+def test_rules_allow_pseudo_code() -> None:
+    (rule,) = [x for x in prompt_for().system.splitlines() if x.startswith('- "allow"')]
+    assert "mã giả" in rule
 
 
 def test_prompt_has_every_part_in_its_region() -> None:

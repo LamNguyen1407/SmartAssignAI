@@ -39,7 +39,8 @@ code thực hiện nhiệm vụ của đề.
 QUY TẮC QUYẾT ĐỊNH
 - "block" khi khối thực hiện toàn bộ hay một phần nhiệm vụ của đề: dùng tên hàm, tham số, hằng số, \
 định dạng dữ liệu hay quy tắc tính của đề.
-- "allow" khi khối chỉ minh hoạ cú pháp C++ chung, không dính tới bài.
+- "allow" khi khối chỉ minh hoạ cú pháp C++ chung, không dính tới bài, hoặc là mã giả mô tả \
+các bước mà không biên dịch được như C++.
 - Khi nghi ngờ, chọn "block".
 
 DỮ LIỆU
@@ -55,7 +56,12 @@ Chỉ in đúng một object JSON, không viết gì khác, reason tối đa 200
 
 _TAGS = ("muc", "dinh_danh_bao_ve", "dinh_danh_cua_de", "cau_hoi", "khoi_code")
 _LANG = re.compile(r"[\w+#.-]{1,20}")
-_BACKTICK_NAME = re.compile(r"`([A-Za-z_]\w{2,})`")
+# tên trong dấu `…`, hoặc tên có dáng code (snake_case, UPPER_CASE, camelCase, PascalCase) trong
+# văn bản thường: bản PDF, DOCX, TXT của đề không giữ dấu `…`
+_SPEC_NAME = re.compile(
+    r"`([A-Za-z_]\w{2,})`"
+    r"|(?<!\w)([A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+|[A-Za-z][a-z0-9]+[A-Z][A-Za-z0-9]*)(?!\w)"
+)
 
 # từ khoá C/C++ và tên chung: đề hay nhắc tới, nhưng có trong khối code không nói lên điều gì
 GENERIC_TERMS = frozenset(
@@ -71,6 +77,7 @@ GENERIC_TERMS = frozenset(
     thread_local throw true try typedef typeid typename union unsigned using virtual void volatile
     wchar_t while xor xor_eq
     main round std string vector cout cin endl
+    size_t push_back pop_back emplace_back to_string is_open
     """,
     )
 )
@@ -98,8 +105,10 @@ def parse_verdict(text: str) -> GrayVerdict | None:
 
 
 def spec_terms(pages: Sequence[KbPage], *, limit: int = 80) -> tuple[str, ...]:
-    """Định danh đề viết trong dấu `` ` ``, theo thứ tự xuất hiện, không trùng."""
-    names = dict.fromkeys(name for page in pages for name in _BACKTICK_NAME.findall(page.text))
+    """Định danh có trong đề, theo thứ tự xuất hiện, không trùng; đọc được ở mọi định dạng đề."""
+    names = dict.fromkeys(
+        quoted or plain for page in pages for quoted, plain in _SPEC_NAME.findall(page.text)
+    )
     return tuple(name for name in names if name not in GENERIC_TERMS)[:limit]
 
 
