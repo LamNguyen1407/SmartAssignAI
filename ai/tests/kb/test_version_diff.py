@@ -1,5 +1,6 @@
 import random
 import re
+import time
 from pathlib import Path
 
 import pytest
@@ -443,6 +444,14 @@ def test_common_words_stay_comparable_in_a_long_section() -> None:
     old = "## 1. A\n\n" + "cũ" + " và" * 300 + "\n"
     (section,) = diff(md(old), md(old.replace("cũ", "mới"), "B")).sections
     assert edits(section) == [DiffOp("replace", "cũ", "mới")]
+
+
+def test_one_very_long_line_of_dashes_is_read_in_linear_time() -> None:
+    line = "-" * 100_000 + "x"
+    start = time.perf_counter()
+    assert diff_tokens(line) == [line]
+    # so khớp bậc hai mất hàng chục giây ở độ dài này, tuyến tính chỉ vài mili giây
+    assert time.perf_counter() - start < 2
 
 
 def test_huge_section_is_one_replace(monkeypatch: pytest.MonkeyPatch) -> None:

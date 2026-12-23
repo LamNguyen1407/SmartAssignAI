@@ -29,8 +29,8 @@ _NUMBER_PREFIX = re.compile(r"^\s*\d+(?:\.\d+)*[.)]?\s*")
 _FENCE = re.compile(r"^\s*(`{3,}|~{3,})[^`]*$")
 _TABLE_ROW = re.compile(r"^\s*\|(?!\|)")
 _CELL_BORDER = re.compile(r"(?<!\\)\|")
-# hàng kẻ của bảng, đường kẻ ngang
-_RULE_LINE = re.compile(r"^[\s|:]*[-=]{3,}[\s|:=-]*$")
+# hàng kẻ của bảng, đường kẻ ngang; `{3,}+` để một dòng gạch rất dài không so khớp bậc hai
+_RULE_LINE = re.compile(r"^[\s|:]*[-=]{3,}+[\s|:=-]*$")
 # bộ đọc PDF trả ký hiệu của font Symbol thành ký tự điều khiển hoặc vùng dùng riêng
 _UNPRINTABLE = re.compile(r"[\x00-\x08\x0e-\x1f\x7f\ue000-\uf8ff]")
 _BULLET_GLYPHS = "\x7f\uf0b7\uf0a7"
