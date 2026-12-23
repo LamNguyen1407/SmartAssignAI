@@ -153,6 +153,23 @@ describe("SpecPreviewDrawer with a previous version", () => {
     await waitFor(() => expect(confirm.mock.calls).toEqual([["a1", f7.documentId, IDENTIFIERS]]));
   });
 
+  it("says that an empty box keeps a confirmed summary, and only then", async () => {
+    const note = /để trống ô này thì nội dung đã xác nhận được giữ nguyên/;
+    renderDrawer({ ...diff, changeSummary: { text: DRAFT, source: "llm", status: "confirmed" } });
+    const box = await summaryBox();
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+    fireEvent.change(box, { target: { value: "  " } });
+    expect(screen.getByText(note)).toBeInTheDocument();
+    fireEvent.change(box, { target: { value: "Ví dụ 2 đổi kết quả." } });
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+  });
+
+  it("does not say so for a draft that was never confirmed", async () => {
+    renderDrawer(diff);
+    fireEvent.change(await summaryBox(), { target: { value: "" } });
+    expect(screen.queryByText(/nội dung đã xác nhận được giữ nguyên/)).not.toBeInTheDocument();
+  });
+
   it("refuses a summary of 4.001 characters", async () => {
     renderDrawer(diff);
     fireEvent.change(await summaryBox(), { target: { value: "a".repeat(4001) } });
@@ -174,7 +191,18 @@ describe("SpecPreviewDrawer with a previous version", () => {
   it("explains a changed section that carries no words", async () => {
     renderDrawer({ ...diff, sections: [{ ...diff.sections[0], ops: [] }] });
     const section = (await screen.findByText(diff.sections[0].newTitle!)).closest("section")!;
-    expect(within(section).getByText(/^Không có phần chữ nào để hiện/)).toBeInTheDocument();
+    expect(within(section).getByText(/chỉ đổi tên hoặc số thứ tự/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["added", "Mục mới"],
+    ["removed", "Mục bị bỏ"],
+  ] as const)("does not call an %s heading without own text a renamed one", async (status, tag) => {
+    const heading = { ...diff.sections[0], status, ops: [] };
+    renderDrawer({ ...diff, sections: [heading] });
+    const section = (await screen.findByText(tag)).closest("section")!;
+    expect(within(section).getByText(/dưới tiêu đề này không có nội dung riêng/)).toBeInTheDocument();
+    expect(within(section).queryByText(/chỉ đổi tên hoặc số thứ tự/)).not.toBeInTheDocument();
   });
 
   it("shows two changed sections that have the same heading", async () => {
@@ -185,8 +213,18 @@ describe("SpecPreviewDrawer with a previous version", () => {
     expect(logged.mock.calls.flat().join(" ")).not.toContain("same key");
   });
 
+  it("names the version it compares with", async () => {
+    renderDrawer({ ...diff, version: 5, previous: { ...diff.previous!, version: 3 } });
+    expect(
+      await screen.findByRole("heading", { name: "Thay đổi so với phiên bản 3" }),
+    ).toBeInTheDocument();
+  });
+
   it("shows a ready diff without the previous version", async () => {
     renderDrawer({ ...diff, previous: null });
+    expect(
+      await screen.findByRole("heading", { name: "Thay đổi so với phiên bản trước" }),
+    ).toBeInTheDocument();
     expect(await screen.findByText(diff.sections[0].newTitle!)).toBeInTheDocument();
     expect(await summaryBox()).toHaveValue(DRAFT);
   });
@@ -194,7 +232,7 @@ describe("SpecPreviewDrawer with a previous version", () => {
   it("asks for an own summary when the versions cannot be compared", async () => {
     renderDrawer({ ...diff, state: "unavailable", sections: [], changeSummary: null });
     expect(
-      await screen.findByText("Không so được với phiên bản trước; hãy tự viết tóm tắt"),
+      await screen.findByText("Không so được với phiên bản 1; hãy tự viết tóm tắt"),
     ).toBeInTheDocument();
     expect(await summaryBox()).toHaveValue("");
   });
@@ -216,7 +254,7 @@ describe("SpecPreviewDrawer without a usable diff", () => {
 
   it("does not block the confirmation while the diff is pending", async () => {
     renderDrawer({ ...diff, state: "pending", sections: [], changeSummary: null });
-    expect(await screen.findByText("Đang so với phiên bản trước…")).toBeInTheDocument();
+    expect(await screen.findByText("Đang so với phiên bản 1…")).toBeInTheDocument();
     await confirmsWithThreeArguments();
   });
 

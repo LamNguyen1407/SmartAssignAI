@@ -49,7 +49,9 @@ function SectionDiff({ section }: { section: VersionDiffSection }) {
       </div>
       {section.ops.length === 0 && (
         <p className="m-0 text-sm text-gray-500">
-          Không có phần chữ nào để hiện: mục chỉ đổi tên hoặc số thứ tự, hoặc đoạn thay đổi quá dài.
+          {section.status === "changed"
+            ? "Không có phần chữ nào để hiện: mục chỉ đổi tên hoặc số thứ tự, hoặc đoạn thay đổi quá dài."
+            : "Không có phần chữ nào để hiện: dưới tiêu đề này không có nội dung riêng, hoặc nội dung quá dài."}{" "}
           Hãy đối chiếu trong tệp đề.
         </p>
       )}
@@ -98,13 +100,14 @@ export function SpecVersionDiff({
       <Spin />
     );
   }
-  const { state, sections, unchangedCount, truncated } = diff.data;
+  const { state, previous, sections, unchangedCount, truncated, changeSummary } = diff.data;
   if (state === "none") return null;
+  const previousName = previous ? `phiên bản ${previous.version}` : "phiên bản trước";
   if (state === "pending") {
     return (
       <div role="status" className="flex items-center gap-2 text-sm">
         <Spin size="small" />
-        Đang so với phiên bản trước…
+        Đang so với {previousName}…
       </div>
     );
   }
@@ -116,11 +119,11 @@ export function SpecVersionDiff({
         <Alert
           type="warning"
           showIcon
-          title="Không so được với phiên bản trước; hãy tự viết tóm tắt"
+          title={`Không so được với ${previousName}; hãy tự viết tóm tắt`}
         />
       ) : (
         <>
-          <h3 className="m-0 text-sm font-medium">Thay đổi so với phiên bản trước</h3>
+          <h3 className="m-0 text-sm font-medium">Thay đổi so với {previousName}</h3>
           {truncated && (
             <Alert
               type="warning"
@@ -152,6 +155,12 @@ export function SpecVersionDiff({
         <p className="m-0 text-xs text-gray-500">
           Sinh viên chỉ thấy tóm tắt sau khi bạn xác nhận
         </p>
+        {changeSummary?.status === "confirmed" && value.trim() === "" && (
+          <p role="status" className="m-0 text-sm text-amber-600">
+            Không thể thu hồi tóm tắt đã xác nhận: để trống ô này thì nội dung đã xác nhận được giữ
+            nguyên.
+          </p>
+        )}
       </FormField>
     </div>
   );
