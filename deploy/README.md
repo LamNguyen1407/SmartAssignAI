@@ -24,7 +24,7 @@ docker compose version   # phải in ra phiên bản, không báo "'compose' is 
 docker context show      # phải in ra: colima
 ```
 
-VM Colima cần ít nhất 4 CPU và 8 GiB RAM: ba service trên cần khoảng 0,8 GiB lúc nghỉ và tới khoảng 2,9 GiB khi chạm giới hạn, VM còn dùng chung với project khác. Tạo VM và đổi CPU/RAM của VM là việc của chủ repo: đổi VM dừng mọi project đang chạy trong đó.
+VM Colima cần ít nhất 4 CPU và 8 GiB RAM: ba service trên cần khoảng 0,8 GiB lúc mới khởi động, khoảng 2 GiB sau vài lượt test (mục "Search index (M2)"), và tới khoảng 4,3 GiB khi hai service AI chạm giới hạn, VM còn dùng chung với project khác. Tạo VM và đổi CPU/RAM của VM là việc của chủ repo: đổi VM dừng mọi project đang chạy trong đó.
 
 Xem VM và RAM đang dùng:
 
@@ -63,7 +63,7 @@ Lần đầu build image `smartassign-dev-ai:local` (từ `ai/Dockerfile`, `pyth
 Đổi biến trong `deploy/.env` thì tạo lại hai container để đọc biến mới (lệnh `restart` giữ biến cũ (chưa kiểm chứng)):
 
 ```bash
-docker compose -f deploy/compose.dev.yml up -d --wait ai-api ai-worker
+docker compose -f deploy/compose.dev.yml up -d --build --wait ai-api ai-worker
 ```
 
 Chỉ cần MongoDB cho test của `ai` và `backend`:
@@ -71,6 +71,20 @@ Chỉ cần MongoDB cho test của `ai` và `backend`:
 ```bash
 docker compose -f deploy/compose.dev.yml up -d --wait mongo
 ```
+
+Giữ `--build`: không có nó, compose chạy lại image đã build trước đó dù code trong `ai/` đã đổi.
+
+## Search index (M2)
+
+Chế độ `retrieval` tìm bằng hai search index trên collection `kbchunks`: `kb_chunk_vector` và `kb_chunk_text`. `ai-api` tạo index còn thiếu lúc khởi động, không xoá, không sửa index đã có. Kiểm index đã sẵn sàng (tạo nếu thiếu, chờ tối đa 120 giây):
+
+```bash
+docker compose -f deploy/compose.dev.yml exec ai-api python -m app.search_indexes --wait 120
+```
+
+Exit 0 khi cả hai index `queryable` và khớp định nghĩa; 1 khi chưa; 2 khi thiếu biến. Lệnh không in URI. `queryable` chỉ nói về index: chunk vừa nạp vào index trễ hơn một chút.
+
+RAM đo ngày 2026-12-23 bằng `docker stats --no-stream smartassign-dev-mongo-1`, sau khi có hai index và sau vài lượt test, E2E: `mongo` ≈ 2,0 GiB, `ai-api` ≈ 104 MiB, `ai-worker` ≈ 104 MiB. `mongo` không đặt giới hạn RAM và giữ cache, nên số này cao hơn lúc mới khởi động.
 
 ## Ngoại lệ cổng 8100 (dev)
 
@@ -106,9 +120,18 @@ docker compose -f deploy/compose.dev.yml config --format json \
 - `AI_REQUEST_TIMEOUT_MS=<số ms>`, `AI_STREAM_IDLE_TIMEOUT_MS=<số ms>` (mặc định 100000; phải luôn lớn hơn `ANSWER_DEADLINE_S` x 1000 của ai, mặc định 90 s)
 - `SPEC_MAX_BYTES=<số byte>` (phải bằng `SPEC_MAX_BYTES` trong `deploy/.env`)
 - `CHAT_MAX_CODE_LINES=<1–200>`, `CHAT_HISTORY_MAX_MESSAGES=<1–40>`
+- `CHAT_DAILY_QUOTA=<số nguyên ≥ 1>` (mặc định 30): số câu hỏi mỗi người mỗi ngày, ngày tính theo giờ Việt Nam
+- `CHAT_IP_LIMIT_PER_MINUTE=<số nguyên ≥ 1>` (mặc định 60): số request hỏi đáp mỗi phút từ một IP, chỉ áp cho route stream
+- `CHAT_QUOTA_EXEMPT_ROLES=<vai trò cách nhau bởi dấu phẩy: user, lecture, admin>` (không đặt = `lecture,admin`). Khác các biến còn lại, đặt chuỗi rỗng (`CHAT_QUOTA_EXEMPT_ROLES=`) nghĩa là **không ai được miễn**, không phải dùng mặc định
 - `TRUST_PROXY_HOPS=<số nguyên không âm>` (0 khi chạy trên máy)
 
 Backend dừng lúc khởi động nếu `AI_SERVICE_TOKEN` hoặc `USER_REF_SECRET` thiếu hay ngắn hơn 32 ký tự; thông báo chỉ nêu tên biến.
+
+### Giới hạn theo IP khi triển khai
+
+- IP vượt `CHAT_IP_LIMIT_PER_MINUTE` bị chặn đủ 60 giây (429 `ip_rate_limited`, header `Retry-After`). Cả lớp sau một NAT dùng chung một IP nên dùng chung giới hạn này.
+- Bộ đếm IP nằm trong bộ nhớ của từng tiến trình backend: khởi động lại thì về 0, chạy N tiến trình thì giới hạn thực tế tới N lần. Quota theo ngày nằm trong MongoDB nên không bị ảnh hưởng.
+- `TRUST_PROXY_HOPS` phải bằng đúng số reverse proxy đứng trước backend. Đặt thấp hơn thì mọi người dùng mang IP của proxy và chung một giới hạn; đặt cao hơn thì client giả được IP qua `X-Forwarded-For`.
 
 ### Tên database và giới hạn file phải trùng nhau
 
