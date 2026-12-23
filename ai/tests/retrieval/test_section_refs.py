@@ -137,3 +137,12 @@ def test_pdf_section_starting_mid_page(question: str, expected: list[str]) -> No
 def test_pdf_preprocessor_lines_are_not_headings() -> None:
     page = KbPage("d", "r", 0, "p1", 1, ("1. Mở đầu",), "1", "#include <a>\n#define TASK task 7")
     assert _match("task 7", [page]) == []
+
+
+def test_every_named_pdf_section_comes_before_continuation_pages() -> None:
+    assert _match("mục 3.3 và mục 6.1", PDF_PAGES) == ["p3", "p7", "p4"]
+    assert _match("mục 6.1 và nhiệm vụ 3", PDF_PAGES) == ["p3", "p7", "p4"]
+
+
+def test_single_named_pdf_section_keeps_its_continuation_pages() -> None:
+    assert _match("mục 3.3", PDF_PAGES) == ["p3", "p4", "p5"]

@@ -68,13 +68,20 @@ def _example_pages(mention: SectionMention, pages: Sequence[KbPage]) -> list[KbP
 def match_mentions(
     mentions: Sequence[SectionMention], pages: Sequence[KbPage], *, max_refs: int = 3
 ) -> list[str]:
-    """Mục và nhiệm vụ đứng trước; nhãn ví dụ lặp ở nhiều mục nên chỉ tính trong mục đã nêu."""
+    """Thứ tự: đơn vị đầu của mỗi mục đã nêu, các trang nối tiếp của chúng, rồi ví dụ.
+
+    Nhãn ví dụ lặp ở nhiều mục nên chỉ tính trong mục đã nêu.
+    """
     named = [m for m in mentions if m.kind != "example"]
     examples = [m for m in mentions if m.kind == "example"]
-    matched = [p for p in pages if any(_names(m, p, p.section_path[-1:]) for m in named)]
+    per_mention = [[p.ref for p in pages if _names(m, p, p.section_path[-1:])] for m in named]
+    first_refs = {refs[0] for refs in per_mention if refs}
+    named_refs = {ref for refs in per_mention for ref in refs}
     scope = pages
     if named:
         scope = [p for p in pages if any(_names(m, p, p.section_path) for m in named)]
     example_refs = {p.ref for m in examples for p in _example_pages(m, scope)}
-    ordered = [p.ref for p in matched] + [p.ref for p in scope if p.ref in example_refs]
+    ordered = [
+        p.ref for group in (first_refs, named_refs, example_refs) for p in pages if p.ref in group
+    ]
     return list(dict.fromkeys(ordered))[:max_refs]
