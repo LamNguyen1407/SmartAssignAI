@@ -24,6 +24,7 @@ import { TestGroup } from 'src/model/schemas/testGroup.schema';
 import { User } from 'src/model/schemas/user.schema';
 import { AiClientService } from 'src/modules/ai/ai-client.service';
 import { AssessmentController } from 'src/modules/assessment/assessment.controller';
+import { AssessmentReviewService } from 'src/modules/assessment/assessment-review.service';
 import { AssessmentService } from 'src/modules/assessment/assessment.service';
 import { AssessmentSnapshotService } from 'src/modules/assessment/assessment-snapshot.service';
 import { AssessmentSubmissionService } from 'src/modules/assessment/assessment-submission.service';
@@ -126,6 +127,7 @@ export async function bootSubmissionApp(
       AssessmentSubmissionService,
       AssessmentSnapshotService,
       AssessmentService,
+      AssessmentReviewService,
       CriterionService,
       ConsentService,
       SelfCheckQuotaService,

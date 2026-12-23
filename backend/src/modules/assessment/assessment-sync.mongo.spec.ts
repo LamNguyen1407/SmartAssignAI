@@ -126,6 +126,48 @@ describeMongo('Assessments on MongoDB', (uri) => {
     }).toEqual(VIEW);
   });
 
+  it('accepts one of two parallel edits and keeps it', async () => {
+    await ensure();
+    const target = await url();
+    for (let revision = 0; revision < 10; revision++) {
+      const edit = (lecturerScore: number) =>
+        ctx.patch(
+          target,
+          { revision, criteria: [{ code: 'T1', lecturerScore }] },
+          ctx.lecturer,
+        );
+      const answers = await Promise.all([edit(0.2), edit(0.9)]);
+      expect(answers.map((r) => r.status).sort()).toEqual([200, 409]);
+      expect(answers.find((r) => r.status === 409).body.code).toBe(
+        'assessment_conflict',
+      );
+      const doc = await stored();
+      expect(doc.revision).toBe(revision + 1);
+      const winner = answers.find((r) => r.status === 200).body;
+      const scoreOf = (criteria: any[]) =>
+        criteria.find(({ code }) => code === 'T1').lecturerScore;
+      expect(scoreOf(doc.criteria)).toBe(scoreOf(winner.criteria));
+    }
+  });
+
+  it('releases once when two requests arrive together', async () => {
+    await ensure();
+    const target = await url();
+    await ctx
+      .post(`${target}/review`, { revision: 0 }, ctx.lecturer)
+      .expect(200);
+    const release = () =>
+      ctx.post(`${target}/release`, { revision: 1 }, ctx.lecturer);
+    await Promise.all([release(), release()]);
+    const doc = await stored();
+    expect(doc.status).toBe('released');
+    expect(doc.revision).toBe(2);
+    expect(doc.releases).toHaveLength(1);
+    expect(doc.releases[0]).toMatchObject({ number: 1, withdrawnAt: null });
+    expect(String(doc.releases[0].releasedBy)).toBe(ctx.lecturer.userId);
+    expect(doc.releases[0].criteria).toEqual(doc.criteria);
+  });
+
   it('lists with the filters of the lecturer', async () => {
     await ctx.reportJob(submissionId());
     const newer = await submissions.create(

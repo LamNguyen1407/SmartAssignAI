@@ -25,6 +25,7 @@ import { AssignmentModule } from '../assignment/assignment.module';
 import { CheckConfigModule } from '../check-config/check-config.module';
 import { CriterionModule } from '../criterion/criterion.module';
 import { AssessmentController } from './assessment.controller';
+import { AssessmentReviewService } from './assessment-review.service';
 import { AssessmentService } from './assessment.service';
 import { AssessmentSnapshotService } from './assessment-snapshot.service';
 
@@ -47,6 +48,7 @@ import { AssessmentSnapshotService } from './assessment-snapshot.service';
   providers: [
     { provide: ASSESSMENT_CONFIG, useFactory: () => resolveAssessmentConfig() },
     AssessmentService,
+    AssessmentReviewService,
     AssessmentSnapshotService,
   ],
   exports: [ASSESSMENT_CONFIG, AssessmentService, AssessmentSnapshotService],

@@ -25,7 +25,10 @@ type People = Record<
 
 // App của luồng đánh giá trên bài tập lớn của F-M5-1, đủ các vai trò. Mô tả chuẩn đầu ra môn lấy từ F-M5-5.
 export async function bootAssessmentApp(
-  seed: { submissions?: (people: People) => object[] } = {},
+  seed: {
+    submissions?: (people: People) => object[];
+    assessments?: object[];
+  } = {},
   opts: Parameters<typeof bootSubmissionApp>[1] = {},
 ) {
   const people = {
@@ -55,6 +58,7 @@ export async function bootAssessmentApp(
         studentSeed({ _id: userId }),
       ),
       submissions: seed.submissions?.(people) ?? [],
+      assessments: seed.assessments ?? [],
     },
     opts,
   );
