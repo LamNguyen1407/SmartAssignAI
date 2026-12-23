@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import axiosClient from "@/config/axios.config";
 import type { AssignmentView, SpecVersionView } from "@/interface/assignment.interface";
@@ -131,5 +132,89 @@ describe("AssignmentDetailPage self-check cards", () => {
     await act(() => client.invalidateQueries({ queryKey: checkConfigKeys.detail("a1") }));
     expect(client.getQueryState(checkConfigKeys.detail("a1"))?.status).toBe("error");
     expect(input).toBeInTheDocument();
+  });
+});
+
+// Another lecturer or an admin saved the configuration while this page was open.
+describe("AssignmentDetailPage configuration changed elsewhere", () => {
+  const NOTICE = /Cấu hình đã được thay đổi ở nơi khác/;
+  const newer: CheckConfigView = {
+    ...f5,
+    compileCommand: "g++ -std=c++20 -o app main.cpp parking.cpp",
+    submitFiles: ["parking.cpp"],
+  };
+  const command = () => screen.getByLabelText("Lệnh biên dịch");
+  const saveButton = () => screen.getByRole("button", { name: "Lưu" });
+
+  beforeEach(() => {
+    vi.spyOn(assignments, "fetchSpecVersions").mockResolvedValue([]);
+  });
+
+  async function openThenRefetch(edit: string, next: CheckConfigView) {
+    const update = vi
+      .spyOn(checkConfig, "updateCheckConfig")
+      .mockImplementation(async (_id, body) => ({ ...next, ...body }));
+    const client = renderAs(LECTURER_OF_F8, "lecture");
+    await screen.findByLabelText("Lệnh biên dịch");
+    if (edit) await userEvent.type(command(), edit);
+    vi.mocked(checkConfig.fetchCheckConfig).mockResolvedValue(next);
+    await act(() => client.invalidateQueries({ queryKey: checkConfigKeys.detail("a1") }));
+    return update;
+  }
+
+  it("refills an untouched form and saves the newer block", async () => {
+    const update = await openThenRefetch("", newer);
+    await waitFor(() => expect(command()).toHaveValue(newer.compileCommand));
+    expect(screen.getByText("parking.cpp")).toBeInTheDocument();
+    expect(screen.queryByText("charging.cpp")).not.toBeInTheDocument();
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(update.mock.calls[0][1]).toMatchObject({
+      compileCommand: newer.compileCommand,
+      submitFiles: ["parking.cpp"],
+    });
+  });
+
+  it("keeps unsaved edits, says so and does not save until the lecturer chooses", async () => {
+    const update = await openThenRefetch(" -lm", newer);
+    expect(await screen.findByText(NOTICE)).toBeInTheDocument();
+    expect(command()).toHaveValue(`${f5.compileCommand} -lm`);
+    expect(saveButton()).toBeDisabled();
+    await userEvent.type(command(), "{Enter}");
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("loads the newer block on “Nạp lại”", async () => {
+    await openThenRefetch(" -lm", newer);
+    await userEvent.click(await screen.findByRole("button", { name: "Nạp lại" }));
+    expect(command()).toHaveValue(newer.compileCommand);
+    expect(screen.getByText("parking.cpp")).toBeInTheDocument();
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    expect(saveButton()).toBeEnabled();
+  });
+
+  it("saves the lecturer's version once they keep it", async () => {
+    const update = await openThenRefetch(" -lm", newer);
+    await userEvent.click(await screen.findByRole("button", { name: "Giữ bản của tôi" }));
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    expect(command()).toHaveValue(`${f5.compileCommand} -lm`);
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(update.mock.calls[0][1]).toMatchObject({
+      compileCommand: `${f5.compileCommand} -lm`,
+      submitFiles: ["charging.cpp"],
+    });
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    expect(command()).toHaveValue(`${f5.compileCommand} -lm`);
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+  });
+
+  it("does not disturb the edits when only the starter kit changed", async () => {
+    await openThenRefetch(" -lm", { ...f5, starter: null });
+    expect(await screen.findByText("Chưa có bộ khởi đầu.")).toBeInTheDocument();
+    expect(command()).toHaveValue(`${f5.compileCommand} -lm`);
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    expect(saveButton()).toBeEnabled();
   });
 });

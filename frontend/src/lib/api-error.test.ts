@@ -116,4 +116,20 @@ describe("getErrorMessage for the C10 codes", () => {
     expect(msg).toContain("lượt tự kiểm tra");
     expect(msg).not.toContain("câu hỏi");
   });
+
+  it("names every accepted compile option (C7)", () => {
+    for (const part of [
+      "g++", "-o <tên>", "đường dẫn tương đối", "-std=…", "-O…", "-g", "-W…", "-pedantic", "-pthread",
+      "-D…", "-I<thư mục tương đối>", "-l…", "-fno-elide-constructors", "-fno-exceptions",
+      "-fno-rtti", "-fpermissive",
+    ]) {
+      expect(API_ERROR_MESSAGES.invalid_compile_command).toContain(part);
+    }
+  });
+
+  // The server uses one code for a wrong layout and for a limit exceeded (C6).
+  it.each(["invalid_zip", "invalid_test_group"])("%s covers both causes", (code) => {
+    expect(API_ERROR_MESSAGES[code]).toContain("vượt giới hạn");
+    expect(API_ERROR_MESSAGES[code]).toContain("hướng dẫn về tệp zip");
+  });
 });

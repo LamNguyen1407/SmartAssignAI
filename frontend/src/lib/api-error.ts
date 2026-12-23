@@ -1,4 +1,5 @@
 import { isAxiosError } from "axios";
+import { COMPILE_COMMAND_HELP } from "@/const/compile-command";
 
 export class ApiError extends Error {
   status: number;
@@ -38,13 +39,14 @@ export const API_ERROR_MESSAGES: Record<string, string> = {
   upstream_incomplete: "Câu trả lời bị ngắt giữa chừng; vui lòng thử lại.",
   network_error: "Không kết nối được tới máy chủ; hãy kiểm tra mạng rồi thử lại.",
   // C10 (M4)
-  invalid_compile_command:
-    "Lệnh biên dịch không hợp lệ: chỉ nhận g++ với đúng một -o và tên tệp trong thư mục bài.",
+  invalid_compile_command: `Lệnh biên dịch không hợp lệ. ${COMPILE_COMMAND_HELP}`,
   invalid_submit_files:
     "Danh sách tệp phải nộp không hợp lệ (1–10 tên, đuôi .cpp, .cc, .cxx, .h, .hpp, không trùng).",
   invalid_rules: "Quy định không hợp lệ; hãy kiểm lại danh sách thư viện và mẫu cấm.",
-  invalid_zip: "Tệp zip không đọc được hoặc có mục không an toàn.",
-  invalid_test_group: "Bộ test không đúng cấu trúc; xem hướng dẫn cấu trúc zip rồi tải lại.",
+  invalid_zip: 
+    "Tệp zip không đọc được, có mục không được phép hoặc vượt giới hạn; xem hướng dẫn về tệp zip rồi tải lại.",
+  invalid_test_group: 
+    "Bộ test không đúng cấu trúc hoặc vượt giới hạn; xem hướng dẫn về tệp zip rồi tải lại.",
   visibility_not_supported: "Hiện chỉ hỗ trợ nhóm test công khai.",
   invalid_mode: "Chế độ nộp bài không hợp lệ.",
   missing_files: "Còn thiếu tệp phải nộp.",

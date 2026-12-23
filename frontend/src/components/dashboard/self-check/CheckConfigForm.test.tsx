@@ -1,10 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import axiosClient from "@/config/axios.config";
 import type { CheckConfigView } from "@/interface/checkConfig.interface";
+import { COMPILE_COMMAND_HELP } from "@/const/compile-command";
 import { ApiError, API_ERROR_MESSAGES } from "@/lib/api-error";
-import { checkConfigKeys } from "@/services/checkConfig.keys";
+import { checkConfigKeys, checkConfigQueryOptions } from "@/services/checkConfig.keys";
 import * as checkConfig from "@/services/checkConfig.service";
 import { readJsonFixture } from "@/test/fixtures";
 import { CheckConfigForm } from "./CheckConfigForm";
@@ -27,6 +29,16 @@ function renderForm(config: CheckConfigView = f5) {
 
 const command = () => screen.getByLabelText("Lệnh biên dịch");
 const save = () => userEvent.click(screen.getByRole("button", { name: "Lưu" }));
+
+describe("updateCheckConfig (C9)", () => {
+  it("puts the whole block on the check-config route", async () => {
+    const put = vi.spyOn(axiosClient, "put").mockResolvedValue({ data: f5 } as never);
+    const body = { compileCommand: null, submitFiles: ["a.cpp"], rules: f5.rules };
+    await expect(checkConfig.updateCheckConfig("a1", body)).resolves.toEqual(f5);
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(put).toHaveBeenCalledWith("/assignments/a1/check-config", body);
+  });
+});
 
 describe("CheckConfigForm", () => {
   it("shows the saved configuration (F-M4-5)", () => {
@@ -75,6 +87,47 @@ describe("CheckConfigForm", () => {
     await save();
     await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
     expect(update.mock.calls[0][1].compileCommand).toBeNull();
+  });
+
+  it("does not let an older answer replace the saved view", async () => {
+    const saved = { ...f5, compileCommand: "g++ -o new charging.cpp" };
+    let answerPut: (v: CheckConfigView) => void = () => {};
+    vi.spyOn(checkConfig, "updateCheckConfig").mockReturnValue(
+      new Promise((r) => {
+        answerPut = r;
+      }),
+    );
+    let answerGet: (v: CheckConfigView) => void = () => {};
+    vi.spyOn(checkConfig, "fetchCheckConfig").mockReturnValue(
+      new Promise((r) => {
+        answerGet = r;
+      }),
+    );
+    const client = renderForm();
+    client.setQueryData(checkConfigKeys.detail("a1"), f5);
+    await save();
+    const refetch = client.fetchQuery(checkConfigQueryOptions("a1")).catch(() => undefined);
+    await act(async () => answerPut(saved));
+    await act(async () => answerGet(f5));
+    await refetch;
+    expect(client.getQueryData(checkConfigKeys.detail("a1"))).toEqual(saved);
+  });
+
+  it("refuses a command over 2,000 characters instead of cutting it", async () => {
+    const update = vi.spyOn(checkConfig, "updateCheckConfig");
+    renderForm();
+    const long = `g++ -o app ${"a".repeat(2_000)}.cpp`;
+    fireEvent.change(command(), { target: { value: long } });
+    expect(command()).not.toHaveAttribute("maxlength");
+    await save();
+    expect(await screen.findByText("Lệnh biên dịch dài tối đa 2.000 ký tự")).toBeInTheDocument();
+    expect(command()).toHaveValue(long);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("says which commands are accepted", () => {
+    renderForm();
+    expect(screen.getByText(COMPILE_COMMAND_HELP)).toBeInTheDocument();
   });
 
   it("explains a rejected command and keeps what was typed", async () => {

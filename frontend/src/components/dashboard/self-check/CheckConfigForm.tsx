@@ -1,9 +1,15 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Form, Input, Select, Tag } from "antd";
+import { useIsFetching, useMutation, useQueryClient } from "@tanstack/react-query";
+import { Alert, Button, Form, Input, Select, Space, Tag } from "antd";
+import { useState } from "react";
 import { toast } from "react-toastify";
-import type { CheckConfigView } from "@/interface/checkConfig.interface";
+import {
+  COMPILE_COMMAND_HELP,
+  COMPILE_COMMAND_MAX_LENGTH,
+  COMPILE_COMMAND_TOO_LONG,
+} from "@/const/compile-command";
+import type { CheckConfigView, CheckRules } from "@/interface/checkConfig.interface";
 import { getErrorMessage } from "@/lib/api-error";
 import { checkConfigKeys } from "@/services/checkConfig.keys";
 import { updateCheckConfig } from "@/services/checkConfig.service";
@@ -21,6 +27,27 @@ const BANNED_PATTERN_OPTIONS = [
   { value: "rule:no_output", label: "Không in ra màn hình" },
 ];
 
+// What `PUT check-config` replaces as a whole.
+interface ConfigBlock {
+  compileCommand: string | null;
+  submitFiles: string[];
+  rules: CheckRules;
+}
+
+const savedBlock = ({ compileCommand, submitFiles, rules }: CheckConfigView): ConfigBlock => ({
+  compileCommand,
+  submitFiles,
+  rules: { allowedIncludes: rules.allowedIncludes, bannedPatterns: rules.bannedPatterns },
+});
+
+const typedBlock = (values: FormValues): ConfigBlock => ({
+  compileCommand: values.compileCommand.trim() || null,
+  submitFiles: values.submitFiles,
+  rules: { allowedIncludes: values.allowedIncludes, bannedPatterns: values.bannedPatterns },
+});
+
+const same = (a: ConfigBlock, b: ConfigBlock) => JSON.stringify(a) === JSON.stringify(b);
+
 // The server checks the command, the file names and the rules (contracts C7, C8).
 export function CheckConfigForm({
   assignmentId,
@@ -30,19 +57,37 @@ export function CheckConfigForm({
   config: CheckConfigView;
 }) {
   const queryClient = useQueryClient();
+  const queryKey = checkConfigKeys.detail(assignmentId);
+  const refreshing = useIsFetching({ queryKey }) > 0;
+
+  // `base`: the saved block the edits started from. `seen`: the last `config`
+  // dealt with. A `config` that is not seen came from someone else's save.
+  const incoming = savedBlock(config);
+  const [base, setBase] = useState(incoming);
+  const [seen, setSeen] = useState(incoming);
+  const [typed, setTyped] = useState(incoming);
+  const [fills, setFills] = useState(0);
+  const refill = () => {
+    setBase(incoming);
+    setSeen(incoming);
+    setTyped(incoming);
+    setFills((n) => n + 1); // the form's key: a new form reads initialValues again
+  };
+
+  let changedElsewhere = false;
+  if (!same(incoming, seen)) {
+    if (same(incoming, base)) setSeen(incoming);
+    else if (same(typed, base)) refill();
+    else changedElsewhere = true;
+  }
 
   const save = useMutation({
-    mutationFn: (values: FormValues) =>
-      updateCheckConfig(assignmentId, {
-        compileCommand: values.compileCommand.trim() || null,
-        submitFiles: values.submitFiles,
-        rules: {
-          allowedIncludes: values.allowedIncludes,
-          bannedPatterns: values.bannedPatterns,
-        },
-      }),
-    onSuccess: (view) => {
-      queryClient.setQueryData(checkConfigKeys.detail(assignmentId), view);
+    mutationFn: (values: FormValues) => updateCheckConfig(assignmentId, typedBlock(values)),
+    onSuccess: async (view) => {
+      // A read that started earlier must not replace the saved view.
+      await queryClient.cancelQueries({ queryKey });
+      setBase(savedBlock(view));
+      queryClient.setQueryData(queryKey, view);
       // Groups without their own command show the one of the assignment.
       void queryClient.invalidateQueries({ queryKey: testGroupKeys.list(assignmentId) });
       toast.success("Đã lưu cấu hình tự kiểm tra");
@@ -51,15 +96,19 @@ export function CheckConfigForm({
 
   return (
     <Form<FormValues>
+      key={fills}
       name="check-config"
       layout="vertical"
       initialValues={{
-        compileCommand: config.compileCommand ?? "",
-        submitFiles: config.submitFiles,
-        allowedIncludes: config.rules.allowedIncludes,
-        bannedPatterns: config.rules.bannedPatterns,
+        compileCommand: base.compileCommand ?? "",
+        submitFiles: base.submitFiles,
+        allowedIncludes: base.rules.allowedIncludes,
+        bannedPatterns: base.rules.bannedPatterns,
       }}
-      onFinish={(values) => save.mutate(values)}
+      onValuesChange={(_, values) => setTyped(typedBlock(values))}
+      onFinish={(values) => {
+        if (!changedElsewhere) save.mutate(values);
+      }}
     >
       <div className="mb-4">
         {config.ready ? <Tag color="green">Sẵn sàng</Tag> : <Tag>Chưa đủ cấu hình</Tag>}
@@ -67,10 +116,14 @@ export function CheckConfigForm({
           Sinh viên tự kiểm tra được khi đã có lệnh biên dịch và tệp phải nộp.
         </span>
       </div>
-      <Form.Item name="compileCommand" label="Lệnh biên dịch">
+      <Form.Item
+        name="compileCommand"
+        label="Lệnh biên dịch"
+        extra={COMPILE_COMMAND_HELP}
+        rules={[{ max: COMPILE_COMMAND_MAX_LENGTH, message: COMPILE_COMMAND_TOO_LONG }]}
+      >
         <Input
           placeholder="g++ -std=c++17 -o app main.cpp"
-          maxLength={2000}
           autoComplete="off"
           spellCheck={false}
         />
@@ -115,7 +168,46 @@ export function CheckConfigForm({
       {save.isError && (
         <Alert className="!mb-4" type="error" showIcon title={getErrorMessage(save.error)} />
       )}
-      <Button type="primary" htmlType="submit" loading={save.isPending}>
+      {changedElsewhere && (
+        <Alert
+          className="!mb-4"
+          type="warning"
+          showIcon
+          title="Cấu hình đã được thay đổi ở nơi khác sau khi bạn bắt đầu sửa."
+          description="“Nạp lại” bỏ các chỗ bạn vừa sửa và hiện bản mới. “Giữ bản của tôi” cho phép lưu bản này đè lên bản mới."
+          action={
+            <Space orientation="vertical">
+              <Button
+                size="small"
+                disabled={save.isPending}
+                onClick={() => {
+                  save.reset();
+                  refill();
+                }}
+              >
+                Nạp lại
+              </Button>
+              <Button
+                size="small"
+                disabled={save.isPending}
+                onClick={() => {
+                  setBase(incoming);
+                  setSeen(incoming);
+                }}
+              >
+                Giữ bản của tôi
+              </Button>
+            </Space>
+          }
+        />
+      )}
+      <Button
+        type="primary"
+        htmlType="submit"
+        loading={save.isPending}
+        // While refreshing, a newer configuration may be about to arrive.
+        disabled={changedElsewhere || refreshing}
+      >
         Lưu
       </Button>
     </Form>
