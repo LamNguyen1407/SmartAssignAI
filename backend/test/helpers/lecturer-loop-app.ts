@@ -310,6 +310,40 @@ export async function seedLecturerLoop(loop: LecturerLoop) {
 
 export type LecturerLoopSeed = Awaited<ReturnType<typeof seedLecturerLoop>>;
 
+// Một câu chuyển `open` của `seed.student`, mỗi câu một phiên riêng.
+export async function seedEscalation(
+  loop: LecturerLoop,
+  seed: LecturerLoopSeed,
+  extra: Record<string, unknown> = {},
+) {
+  const assignmentId = (extra.assignmentId as string) ?? seed.assignmentA;
+  const ids = { id: newId(), sessionId: newId(), messageId: newId() };
+  await loop.model(ChatSession).insertMany([
+    {
+      _id: ids.sessionId,
+      userId: seed.student.userId,
+      courseId: seed.courseId,
+      title: 'Phiên',
+      assignmentId,
+    },
+  ]);
+  await loop.model(Escalation).insertMany([
+    {
+      _id: ids.id,
+      assignmentId,
+      sessionId: ids.sessionId,
+      messageId: ids.messageId,
+      question: 'Có được phúc khảo không?',
+      botAnswer: 'Đề không quy định.',
+      botStatus: 'not_in_spec',
+      reason: 'not_in_spec',
+      status: 'open',
+      ...extra,
+    },
+  ]);
+  return ids;
+}
+
 // Giả tiến trình chết: lần gọi kế tiếp của `method` ném `Error('crash')`, các lần sau
 // chạy thật. Hàm trả về cho biết lỗi đã xảy ra chưa.
 export function crashOnce(

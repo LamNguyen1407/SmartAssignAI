@@ -1,19 +1,16 @@
-import { Transform } from 'class-transformer';
 import { IsBoolean, IsInt, IsMongoId, IsOptional, Min } from 'class-validator';
 import { CodePointLength } from 'src/common/max-code-points';
-
-const trim = ({ value }: { value: unknown }) =>
-  typeof value === 'string' ? value.trim() : value;
+import { Trim } from 'src/common/trim';
 
 export class CreateFaqDto {
   @IsMongoId()
   assignmentId: string;
 
-  @Transform(trim)
+  @Trim()
   @CodePointLength(1, 2000)
   question: string;
 
-  @Transform(trim)
+  @Trim()
   @CodePointLength(1, 8000)
   answer: string;
 

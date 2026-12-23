@@ -12,6 +12,7 @@ import { UserModule } from './modules/user/user.module';
 import { AssignmentModule } from './modules/assignment/assignment.module';
 import { MeModule } from './modules/me/me.module';
 import { MessageModule } from './modules/message/message.module';
+import { EscalationModule } from './modules/escalation/escalation.module';
 import { FaqModule } from './modules/faq/faq.module';
 import { NotificationModule } from './modules/notification/notification.module';
 
@@ -36,6 +37,7 @@ import { NotificationModule } from './modules/notification/notification.module';
     MessageModule,
     NotificationModule,
     FaqModule,
+    EscalationModule,
   ],
   controllers: [AppController],
   providers: [AppService, EmailService],
