@@ -45,9 +45,9 @@ int calculateFee(int startMinute, int endMinute, double energyKwh, bool isMember
         electricity *= MEMBER_RATE;
     }
 
-    int duration = 0;
+    volatile int duration = 0;
     for (int minute = startMinute; minute != endMinute; minute = (minute + 1) % MINUTES_PER_DAY) {
-        ++duration;
+        duration = duration + 1;
     }
     int parking = 0;
     if (duration > FREE_MINUTES) {
