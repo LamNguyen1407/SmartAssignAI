@@ -170,7 +170,7 @@ Kiểu:
 
 ## C10. Mã lỗi NestJS mới (thêm vào `ERROR_CODES`, frontend đọc `code`)
 
-400: `invalid_compile_command`, `invalid_submit_files`, `invalid_rules`, `invalid_zip`, `invalid_test_group`, `visibility_not_supported`, `invalid_mode`, `missing_files`, `unexpected_file`, `duplicate_file`, `empty_file`. 409: `self_check_not_configured`. Hai nhóm này do m4c thêm (trước khi merge M2). 429 `self_check_quota_exceeded` do m4d thêm sau merge M2, qua `apiError(code, message, {limit, resetAt})` của M2e (C11). Dùng lại `ai_unavailable` (503) của M1.
+400: `invalid_compile_command`, `invalid_submit_files`, `invalid_rules`, `invalid_zip`, `invalid_test_group`, `visibility_not_supported`, `invalid_mode`, `missing_files`, `unexpected_file`, `duplicate_file`, `empty_file`. 409: `self_check_not_configured`, `starter_upload_conflict` (thêm sau review M4c-R1-N2, 2026-12-23: một lượt tải bộ khởi đầu khác mới hơn đã được áp dụng; lượt này không được áp dụng, bản ghi và file của nó bị xoá; m4d thêm mã, frontend thêm câu báo và nạp lại cấu hình). Hai nhóm này do m4c thêm (trước khi merge M2). 429 `self_check_quota_exceeded` do m4d thêm sau merge M2, qua `apiError(code, message, {limit, resetAt})` của M2e (C11). Dùng lại `ai_unavailable` (503) của M1.
 
 ## C11. Quota tự kiểm tra (spec mục 11.3)
 
