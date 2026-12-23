@@ -46,15 +46,27 @@ const COMPRESSED_ALLOWANCE = 1024;
 const ZIP64_16 = 0xffff;
 const ZIP64_32 = 0xffffffff;
 const SEGMENT_RE = /^[A-Za-z0-9._ -]{1,100}$/;
+// Cho tên không bao giờ thành đường dẫn trên đĩa: mọi chữ, trừ ký tự điều khiển, `\` và `:`.
+const UNICODE_SEGMENT_RE = /^[^\p{C}\\:]{1,255}$/u;
+const UTF8 = new TextDecoder('utf-8', { fatal: true });
 
 const isJunk = (name: string) =>
   name.startsWith('__MACOSX/') || /(^|\/)\.DS_Store$/.test(name);
 
-function isSafePath(name: string): boolean {
+function isSafePath(name: string, segment: RegExp): boolean {
   return name
     .replace(/\/$/, '')
     .split('/')
-    .every((part) => SEGMENT_RE.test(part) && part !== '.' && part !== '..');
+    .every((part) => segment.test(part) && part !== '.' && part !== '..');
+}
+
+// Không xét cờ UTF-8 của mục: nhiều công cụ ghi tên UTF-8 mà không bật cờ.
+function decodeUtf8Name(bytes: Buffer): string {
+  try {
+    return UTF8.decode(bytes);
+  } catch {
+    throw new ZipError('unsafe_path');
+  }
 }
 
 function findEndRecord(data: Buffer): number {
@@ -65,7 +77,11 @@ function findEndRecord(data: Buffer): number {
   throw new ZipError('not_a_zip');
 }
 
-export function listZip(data: Buffer, limits: ZipLimits): ZipEntry[] {
+export function listZip(
+  data: Buffer,
+  limits: ZipLimits,
+  opts: { unicodeNames?: boolean } = {},
+): ZipEntry[] {
   const end = findEndRecord(data);
   const count = data.readUInt16LE(end + 10);
   const centralSize = data.readUInt32LE(end + 12);
@@ -81,6 +97,7 @@ export function listZip(data: Buffer, limits: ZipLimits): ZipEntry[] {
   if (centralOffset + centralSize !== end) throw new ZipError('not_a_zip');
   if (count > limits.maxEntries) throw new ZipError('too_many_entries');
 
+  const segment = opts.unicodeNames ? UNICODE_SEGMENT_RE : SEGMENT_RE;
   const entries: ZipEntry[] = [];
   const seen = new Set<string>();
   let total = 0;
@@ -96,8 +113,11 @@ export function listZip(data: Buffer, limits: ZipLimits): ZipEntry[] {
     const next =
       nameEnd + data.readUInt16LE(at + 30) + data.readUInt16LE(at + 32);
     if (next > end) throw new ZipError('not_a_zip');
-    // latin1 đủ dùng: mọi ký tự ngoài ASCII đều bị isSafePath từ chối.
-    const name = data.toString('latin1', at + CENTRAL_SIZE, nameEnd);
+    const nameBytes = data.subarray(at + CENTRAL_SIZE, nameEnd);
+    // latin1 đủ dùng khi không có unicodeNames: mọi ký tự ngoài ASCII đều bị isSafePath từ chối.
+    const name = opts.unicodeNames
+      ? decodeUtf8Name(nameBytes)
+      : nameBytes.toString('latin1');
     const flags = data.readUInt16LE(at + 8);
     const method = data.readUInt16LE(at + 10);
     const compressedSize = data.readUInt32LE(at + 20);
@@ -107,7 +127,7 @@ export function listZip(data: Buffer, limits: ZipLimits): ZipEntry[] {
     at = next;
 
     if (isJunk(name)) continue;
-    if (!isSafePath(name)) throw new ZipError('unsafe_path');
+    if (!isSafePath(name, segment)) throw new ZipError('unsafe_path');
     if (flags & 0x1) throw new ZipError('encrypted');
     if (method !== 0 && method !== 8) {
       throw new ZipError('unsupported_compression');

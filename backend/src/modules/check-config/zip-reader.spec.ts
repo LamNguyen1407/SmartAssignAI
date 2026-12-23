@@ -168,6 +168,54 @@ describe('listZip', () => {
   });
 });
 
+describe('listZip with unicodeNames', () => {
+  const list = (zip: Buffer) => listZip(zip, LIMITS, { unicodeNames: true });
+  const NAME = 'Nguyễn Văn Mẫu (2)/charging.cpp';
+
+  it('reads UTF-8 names, with or without the UTF-8 flag', () => {
+    const zip = makeZip({ [NAME]: 'int a;', '__MACOSX/đề/._a': 'junk' });
+    const unflagged = Buffer.from(zip);
+    unflagged.writeUInt16LE(0, centralOffset(zip) + 8);
+    for (const data of [zip, unflagged]) {
+      const entries = list(data);
+      expect(entries.map((entry) => entry.name)).toEqual([NAME]);
+      expect(readEntry(data, entries[0], 100).toString()).toBe('int a;');
+    }
+  });
+
+  it('still refuses them without the option', () => {
+    expect(listReason(makeZip({ [NAME]: 'int a;' }))).toBe('unsafe_path');
+  });
+
+  it.each([
+    '../x',
+    'sv/../x',
+    'sv/./x',
+    '/abs/x',
+    'a//b',
+    'sv/a\\b.cpp',
+    'C:/x',
+    'sv/a\u0000.cpp',
+    'sv/a\u202e.cpp',
+    `${'a'.repeat(256)}/x`,
+  ])('rejects the path %j', (name) => {
+    expect(reasonOf(() => list(makeZip({ ok: '1', [name]: 'x' })))).toBe(
+      'unsafe_path',
+    );
+  });
+
+  it('accepts a part of 255 characters', () => {
+    const name = `${'ễ'.repeat(255)}/x`;
+    expect(list(makeZip({ [name]: '1' }))[0].name).toBe(name);
+  });
+
+  it('rejects a name that is not UTF-8', () => {
+    const zip = makeZip({ 'abc/x.cpp': '1' });
+    zip[centralOffset(zip) + 46] = 0xff;
+    expect(reasonOf(() => list(zip))).toBe('unsafe_path');
+  });
+});
+
 describe('readEntry', () => {
   it.each([0, 8] as const)('limits the output with method %d', (method) => {
     const zip = makeZip(
