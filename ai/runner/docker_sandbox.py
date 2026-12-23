@@ -1,0 +1,311 @@
+"""Sandbox bằng Docker: mỗi lượt biên dịch hay chạy là một container mới bị khoá (spec mục 12.3).
+
+Đồng bộ (docker-py chặn luồng gọi). Chỉ tạo và xoá container, volume mang nhãn của chính `runner`.
+"""
+
+import contextlib
+import io
+import logging
+import tarfile
+import uuid
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from datetime import datetime
+from typing import Any, Protocol, Self
+
+import docker
+from docker.errors import APIError, DockerException
+from docker.types import LogConfig, Ulimit
+from requests.exceptions import RequestException
+
+from runner.sandbox import (
+    WORK_ROOT,
+    SandboxLimits,
+    SandboxResult,
+    SandboxRun,
+    SandboxUnavailable,
+    Workspace,
+    check_workspace_path,
+)
+
+DEFAULT_SANDBOX_IMAGE = (
+    "gcc:14.4.0@sha256:ae5dd864170e7b0829922d8f25a9bf69443d304ef2b86aef6f86b858a4899779"
+)
+LABEL_SANDBOX = "io.smartassign.sandbox"
+LABEL_RUNNER = "io.smartassign.runner"
+SANDBOX_USER = "65534:65534"
+BASE_ENV: Mapping[str, str] = {
+    "PATH": "/usr/local/bin:/usr/bin:/bin",
+    "LANG": "C.UTF-8",
+    "HOME": "/tmp",
+    "TMPDIR": "/tmp",
+}
+ALLOWED_RUN_ENV = frozenset({"ASAN_OPTIONS", "LSAN_OPTIONS", "UBSAN_OPTIONS"})
+DOCKER_HOST_HINT = "DOCKER_HOST=unix://$HOME/.colima/default/docker.sock"
+
+# Đối số vị trí, không ghép chuỗi: thư mục, giây, stdin, trần byte, rồi lệnh. Output đi qua tmpfs
+# (chịu `ulimit fsize`) để chương trình không ghi thẳng vào log của Docker.
+WRAPPER = (
+    'cd "$1" || exit 120; t=$2; in=$3; lim=$4; shift 4; '
+    'timeout -k 1 "$t" "$@" <"$in" >/tmp/.out 2>/tmp/.err; rc=$?; '
+    'head -c "$lim" /tmp/.out; head -c "$lim" /tmp/.err >&2; exit $rc'
+)
+# Mã thoát của `timeout`: hết giờ, và phải KILL (128 + 9):
+# https://www.gnu.org/software/coreutils/manual/html_node/timeout-invocation.html
+_EXIT_TIMEOUT = 124
+_EXIT_KILLED = 137
+# 128 + SIGXFSZ: ghi file vượt `ulimit fsize`.
+_EXIT_FILE_SIZE = 153
+
+# Output hợp lệ xấu nhất (hai luồng toàn dòng rỗng) chiếm khoảng 142 MiB log JSON; phần này còn
+# chặn chương trình ghi thẳng vào `/proc/1/fd/1`.
+_LOG_CONFIG = {"max-size": "160m", "max-file": "1"}
+
+# docker-py chỉ đổi lỗi mã HTTP; lỗi kết nối tới daemon đi ra nguyên là lỗi của `requests`.
+_DOCKER_ERRORS = (DockerException, RequestException)
+
+logger = logging.getLogger("ai.runner.sandbox")
+
+
+class _Removable(Protocol):
+    def remove(self, *, force: bool) -> None: ...
+
+
+@contextmanager
+def _docker_call(action: str) -> Iterator[None]:
+    try:
+        yield
+    except _DOCKER_ERRORS as exc:
+        raise SandboxUnavailable(f"Docker lỗi khi {action}: {type(exc).__name__}") from exc
+
+
+@contextmanager
+def _removing(resource: _Removable, action: str) -> Iterator[None]:
+    """Luôn xoá `resource`; lỗi lúc xoá không đè exception đang ném."""
+    try:
+        yield
+    except BaseException:
+        try:
+            resource.remove(force=True)
+        except _DOCKER_ERRORS:
+            logger.warning(
+                "sandbox_remove_failed", exc_info=True, extra={"fields": {"action": action}}
+            )
+        raise
+    with _docker_call(action):
+        resource.remove(force=True)
+
+
+class DockerSandbox:
+    def __init__(
+        self,
+        client: docker.DockerClient,
+        *,
+        image: str,
+        runner_id: str,
+        backstop_s: float = 10.0,
+    ) -> None:
+        self.image = image
+        self._client = client
+        self._runner_id = runner_id
+        self._backstop_s = backstop_s
+        self._labels = {LABEL_SANDBOX: "1", LABEL_RUNNER: runner_id}
+
+    @classmethod
+    def from_env(cls, *, image: str, runner_id: str, timeout_s: int = 60) -> Self:
+        try:
+            client = docker.from_env(timeout=timeout_s)
+        except _DOCKER_ERRORS as exc:
+            raise SandboxUnavailable(
+                f"không gọi được Docker ({type(exc).__name__}); trên máy dev đặt {DOCKER_HOST_HINT}"
+            ) from exc
+        return cls(client, image=image, runner_id=runner_id)
+
+    def ping(self) -> None:
+        with _docker_call("ping"):
+            self._client.ping()
+        with _docker_call(f"tìm image (docker pull {self.image})"):
+            self._client.images.get(self.image)
+
+    @contextmanager
+    def workspace(self, files: Mapping[str, bytes]) -> Iterator[Workspace]:
+        for path in files:
+            check_workspace_path(path)
+        name = f"sbx-{self._runner_id}-{uuid.uuid4().hex[:12]}"
+        with _docker_call("tạo volume"):
+            volume = self._client.volumes.create(name, labels=self._labels)
+        with _removing(volume, "xoá volume"):
+            self._stage(name, files)
+            yield _DockerWorkspace(self, name, files)
+
+    def cleanup_leftovers(self) -> int:
+        """Xoá container, volume mà lần chạy trước của chính `runner` này để lại."""
+        filters = {"label": [f"{LABEL_RUNNER}={self._runner_id}"]}
+        with _docker_call("dọn đồ cũ"):
+            containers = self._client.containers.list(all=True, filters=filters)
+            for container in containers:
+                container.remove(force=True)
+            volumes = self._client.volumes.list(filters=filters)
+            for volume in volumes:
+                volume.remove(force=True)
+        return len(containers) + len(volumes)
+
+    def _stage(self, volume: str, files: Mapping[str, bytes]) -> None:
+        """Nạp file qua một container không bao giờ start."""
+        with _docker_call("tạo container nạp file"):
+            stager = self._client.containers.create(
+                self.image,
+                ["true"],
+                network_mode="none",
+                volumes={volume: {"bind": WORK_ROOT, "mode": "rw"}},
+                labels=self._labels,
+            )
+        with _removing(stager, "xoá container nạp file"), _docker_call("nạp file"):
+            if not stager.put_archive(WORK_ROOT, _tar(files)):
+                raise SandboxUnavailable("Docker không nhận file của workspace")
+
+    def run_container(self, volume: str, run: SandboxRun) -> SandboxResult:
+        limits = run.limits
+        stdin = "/dev/null" if run.stdin is None else f"{WORK_ROOT}/{run.stdin}"
+        with _docker_call("tạo container"):
+            container = self._client.containers.create(
+                self.image,
+                [
+                    *("/bin/sh", "-c", WRAPPER, "sbx"),
+                    *(f"{WORK_ROOT}/{run.cwd}", str(limits.wall_s), stdin),
+                    str(limits.output_bytes + 1),
+                    *run.argv,
+                ],
+                environment={**BASE_ENV, **run.env},
+                volumes={volume: {"bind": WORK_ROOT, "mode": "rw" if run.writable else "ro"}},
+                working_dir=WORK_ROOT,
+                labels=self._labels,
+                **_lockdown(limits),
+            )
+        with _removing(container, "xoá container"), _docker_call("chạy container"):
+            container.start()
+            killed = _wait(container, limits.wall_s + self._backstop_s)
+            container.reload()
+            return _result(container, limits, killed=killed)
+
+
+class _DockerWorkspace:
+    def __init__(self, sandbox: DockerSandbox, volume: str, files: Mapping[str, bytes]) -> None:
+        self._sandbox = sandbox
+        self._volume = volume
+        self._files = frozenset(files)
+        self._directories = _directories(files)
+
+    def run(self, run: SandboxRun) -> SandboxResult:
+        # Kiểm trước khi tạo container: sau đó mã 120 của wrapper chỉ còn là của chương trình.
+        if run.cwd not in self._directories:
+            raise ValueError(f"cwd chưa nạp vào workspace: {run.cwd!r}")
+        if run.stdin is not None and run.stdin not in self._files:
+            raise ValueError(f"stdin chưa nạp vào workspace: {run.stdin!r}")
+        if unknown := sorted(run.env.keys() - ALLOWED_RUN_ENV):
+            raise ValueError(f"biến môi trường không được vào sandbox: {', '.join(unknown)}")
+        return self._sandbox.run_container(self._volume, run)
+
+
+def _lockdown(limits: SandboxLimits) -> dict[str, Any]:
+    memory = f"{limits.memory_mb}m"
+    return {
+        "network_mode": "none",
+        "read_only": True,
+        "tmpfs": {"/tmp": f"rw,nosuid,nodev,noexec,size={limits.tmpfs_mb}m,mode=1777"},
+        "cap_drop": ["ALL"],
+        "security_opt": ["no-new-privileges"],
+        "user": SANDBOX_USER,
+        "init": True,
+        "pids_limit": limits.pids,
+        "mem_limit": memory,
+        "memswap_limit": memory,  # bằng `mem_limit`: không có swap
+        "nano_cpus": int(limits.cpus * 1e9),
+        "ulimits": [
+            Ulimit(name="fsize", soft=limits.file_size_bytes, hard=limits.file_size_bytes),
+            Ulimit(name="core", soft=0, hard=0),
+        ],
+        "log_config": LogConfig(type="json-file", config=dict(_LOG_CONFIG)),
+    }
+
+
+def _directories(files: Mapping[str, bytes]) -> frozenset[str]:
+    found: set[str] = set()
+    for path in files:
+        parts = path.split("/")[:-1]
+        found.update("/".join(parts[: depth + 1]) for depth in range(len(parts)))
+    return frozenset(found)
+
+
+def _tar(files: Mapping[str, bytes]) -> bytes:
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as archive:
+        for directory in sorted(_directories(files)):
+            info = tarfile.TarInfo(directory)
+            info.type = tarfile.DIRTYPE
+            info.mode = 0o777  # trình biên dịch chạy bằng user 65534 phải ghi được
+            archive.addfile(info)
+        for path, data in files.items():
+            info = tarfile.TarInfo(path)
+            info.size = len(data)
+            info.mode = 0o644
+            archive.addfile(info, io.BytesIO(data))
+    return buffer.getvalue()
+
+
+def _wait(container: Any, timeout_s: float) -> bool:
+    """Chờ container dừng; `True` khi phải giết vì quá hạn chờ ngoài.
+
+    Loại exception của `wait` không cho biết là hết giờ hay daemon chết, nên hỏi lại bằng `kill`.
+    """
+    try:
+        container.wait(timeout=timeout_s)
+    except _DOCKER_ERRORS:
+        try:
+            container.kill()
+        except APIError as exc:
+            if exc.status_code == 409:  # đã dừng trước khi kịp giết
+                return False
+            raise
+        return True
+    return False
+
+
+def _result(container: Any, limits: SandboxLimits, *, killed: bool) -> SandboxResult:
+    state = container.attrs["State"]
+    exit_code = state["ExitCode"]
+    started, finished = (datetime.fromisoformat(state[key]) for key in ("StartedAt", "FinishedAt"))
+    duration_ms = max(0, round((finished - started).total_seconds() * 1000))
+    cap = limits.output_bytes + 1
+    stdout = _read_log(container, cap, stdout=True)
+    stderr = _read_log(container, cap, stdout=False)
+    timed_out = killed or (
+        exit_code in (_EXIT_TIMEOUT, _EXIT_KILLED)
+        and not state["OOMKilled"]
+        and duration_ms >= limits.wall_s * 1000
+    )
+    return SandboxResult(
+        exit_code=exit_code,
+        stdout=stdout[: limits.output_bytes],
+        stderr=stderr[: limits.output_bytes],
+        timed_out=timed_out,
+        oom_killed=state["OOMKilled"] or (exit_code == _EXIT_KILLED and not timed_out),
+        output_truncated=max(len(stdout), len(stderr)) == cap or exit_code == _EXIT_FILE_SIZE,
+        duration_ms=duration_ms,
+    )
+
+
+def _read_log(container: Any, cap: int, *, stdout: bool) -> bytes:
+    """Đọc theo dòng chảy và dừng ở `cap` byte: log có thể lớn hơn RAM của `runner`."""
+    stream = container.logs(stdout=stdout, stderr=not stdout, stream=True, follow=False)
+    data = bytearray()
+    try:
+        for chunk in stream:
+            data += chunk
+            if len(data) >= cap:
+                break
+    finally:
+        # Daemon có thể đã đóng đầu bên kia; phần cần đọc đã có đủ.
+        with contextlib.suppress(OSError):
+            stream.close()
+    return bytes(data[:cap])

@@ -1,0 +1,300 @@
+import io
+import logging
+import tarfile
+from collections.abc import Iterator
+
+import pytest
+from docker.errors import APIError, DockerException
+from fake_docker import FakeDockerClient, Outcome
+from requests import Response
+from requests.exceptions import ConnectionError as RequestsConnectionError
+from requests.exceptions import ReadTimeout
+
+from runner.docker_sandbox import (
+    DEFAULT_SANDBOX_IMAGE,
+    LABEL_RUNNER,
+    LABEL_SANDBOX,
+    WRAPPER,
+    DockerSandbox,
+)
+from runner.sandbox import SandboxLimits, SandboxResult, SandboxRun, SandboxUnavailable
+
+OUTPUT_BYTES = 65_536
+FILES = {"b0/a.cpp": b"int main(){}", "g0/basic/input": b"1\n"}
+LABELS = {LABEL_SANDBOX: "1", LABEL_RUNNER: "me"}
+
+
+def limits(**overrides: object) -> SandboxLimits:
+    base = {
+        "wall_s": 1,
+        "memory_mb": 256,
+        "cpus": 1.0,
+        "pids": 64,
+        "output_bytes": OUTPUT_BYTES,
+        "file_size_bytes": OUTPUT_BYTES + 1,
+        "tmpfs_mb": 64,
+    }
+    return SandboxLimits(**{**base, **overrides})
+
+
+def a_run(**overrides: object) -> SandboxRun:
+    base = {"argv": ("/work/b0/a", "x y"), "cwd": "g0/basic", "limits": limits()}
+    return SandboxRun(**{**base, **overrides})
+
+
+def make(client: FakeDockerClient) -> DockerSandbox:
+    return DockerSandbox(client, image=DEFAULT_SANDBOX_IMAGE, runner_id="me")
+
+
+def run_once(client: FakeDockerClient, **overrides: object) -> SandboxResult:
+    with make(client).workspace(FILES) as workspace:
+        return workspace.run(a_run(**overrides))
+
+
+def api_error(status: int) -> APIError:
+    response = Response()
+    response.status_code = status
+    return APIError("lỗi", response=response)
+
+
+def test_run_container_has_every_lock() -> None:
+    client = FakeDockerClient()
+    run_once(client, stdin="g0/basic/input")
+    [container] = client.containers.runs
+    options = container.options
+    assert options["network_mode"] == "none"
+    assert options["read_only"] is True
+    assert options["cap_drop"] == ["ALL"]
+    assert options["security_opt"] == ["no-new-privileges"]
+    assert options["user"] == "65534:65534"
+    assert options["init"] is True
+    assert options["pids_limit"] == 64
+    assert options["mem_limit"] == options["memswap_limit"] == "256m"
+    assert options["nano_cpus"] == 1_000_000_000
+    ulimits = {limit.name: (limit.soft, limit.hard) for limit in options["ulimits"]}
+    assert ulimits == {"fsize": (OUTPUT_BYTES + 1, OUTPUT_BYTES + 1), "core": (0, 0)}
+    assert options["log_config"].type == "json-file"
+    assert options["log_config"].config == {"max-size": "160m", "max-file": "1"}
+    assert options["tmpfs"] == {"/tmp": "rw,nosuid,nodev,noexec,size=64m,mode=1777"}
+    [volume] = client.volumes.created
+    assert options["volumes"] == {volume.name: {"bind": "/work", "mode": "ro"}}
+    assert volume.name.startswith("sbx-me-") and volume.labels == LABELS
+    assert options["working_dir"] == "/work"
+    assert options["labels"] == LABELS
+    assert "@sha256:" in container.image
+    assert not options.keys() & {"privileged", "cap_add", "devices", "ports", "pid_mode"}
+    assert container.command == [
+        "/bin/sh", "-c", WRAPPER, "sbx",
+        "/work/g0/basic", "1", "/work/g0/basic/input", str(OUTPUT_BYTES + 1),
+        "/work/b0/a", "x y",
+    ]  # fmt: skip
+    assert client.wait_timeouts == [11]
+
+
+def test_stdin_defaults_to_dev_null() -> None:
+    client = FakeDockerClient()
+    run_once(client)
+    assert client.containers.runs[0].command[6] == "/dev/null"
+
+
+def test_compile_mounts_workspace_rw() -> None:
+    client = FakeDockerClient()
+    run_once(client, argv=("g++", "-o", "a", "a.cpp"), cwd="b0", writable=True)
+    [mount] = client.containers.runs[0].options["volumes"].values()
+    assert mount == {"bind": "/work", "mode": "rw"}
+
+
+def test_new_container_per_run() -> None:
+    client = FakeDockerClient()
+    with make(client).workspace(FILES) as workspace:
+        workspace.run(a_run())
+        workspace.run(a_run())
+    first, second = client.containers.runs
+    assert first.events.count("remove") == second.events.count("remove") == 1
+    assert client.containers.items == [] and client.volumes.items == []
+
+
+@pytest.mark.parametrize("error", [ReadTimeout("x"), RequestsConnectionError("x")])
+def test_wait_timeout_kills_and_removes(error: Exception) -> None:
+    client = FakeDockerClient(Outcome(exit_code=137), errors={"wait": error})
+    result = run_once(client)
+    assert result.timed_out is True
+    events = client.containers.runs[0].events
+    assert events.index("kill") < events.index("remove")
+
+
+def test_wait_error_on_finished_container_is_a_normal_result() -> None:
+    errors = {"wait": ReadTimeout("x"), "kill": api_error(409)}
+    result = run_once(FakeDockerClient(Outcome(stdout=[b"ok\n"]), errors=errors))
+    assert (result.exit_code, result.stdout, result.timed_out) == (0, b"ok\n", False)
+
+
+@pytest.mark.parametrize("error", [RequestsConnectionError("x"), api_error(500)])
+def test_kill_failure_is_unavailable(error: Exception) -> None:
+    client = FakeDockerClient(errors={"wait": ReadTimeout("x"), "kill": error})
+    with pytest.raises(SandboxUnavailable):
+        run_once(client)
+    assert client.containers.items == [] and client.volumes.items == []
+
+
+def test_log_read_is_capped() -> None:
+    def flood() -> Iterator[bytes]:
+        for _ in range(10_000):
+            yield b"x" * 16_384
+
+    client = FakeDockerClient(Outcome(stdout=flood()))
+    result = run_once(client)
+    stream = client.containers.runs[0].streams[0]
+    assert stream.taken <= OUTPUT_BYTES // 16_384 + 2
+    assert all(s.closed for s in client.containers.runs[0].streams)
+    assert len(result.stdout) == OUTPUT_BYTES
+    assert result.output_truncated is True
+
+
+@pytest.mark.parametrize(
+    "bad", [{"cwd": "nope"}, {"cwd": "g0/bas"}, {"cwd": "../etc"}, {"stdin": "g0/basic/other"}]
+)
+def test_unknown_cwd_or_stdin_rejected(bad: dict[str, str]) -> None:
+    client = FakeDockerClient()
+    with pytest.raises(ValueError):
+        run_once(client, **bad)
+    assert client.containers.runs == []
+
+
+def test_bad_workspace_path_rejected() -> None:
+    client = FakeDockerClient()
+    with pytest.raises(ValueError):
+        with make(client).workspace({"../x": b""}):
+            pass
+    assert client.volumes.created == []
+
+
+def test_runner_env_never_forwarded(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MONGODB_URI", "mongodb://secret")
+    client = FakeDockerClient()
+    run_once(client, env={"ASAN_OPTIONS": "detect_leaks=1"})
+    for container in client.containers.created:
+        environment = container.options.get("environment", {})
+        assert "MONGODB_URI" not in environment
+        assert not any("secret" in value for value in environment.values())
+    assert client.containers.runs[0].options["environment"] == {
+        "PATH": "/usr/local/bin:/usr/bin:/bin",
+        "LANG": "C.UTF-8",
+        "HOME": "/tmp",
+        "TMPDIR": "/tmp",
+        "ASAN_OPTIONS": "detect_leaks=1",
+    }
+    with pytest.raises(ValueError):
+        run_once(client, env={"MONGODB_URI": "x"})
+    assert len(client.containers.runs) == 1
+
+
+def test_stage_tar_layout() -> None:
+    client = FakeDockerClient()
+    with pytest.raises(RuntimeError):
+        with make(client).workspace(FILES):
+            [volume] = client.volumes.items
+            raise RuntimeError("test")
+    [stager] = client.containers.stagers
+    assert stager.events == ["put_archive", "remove"]
+    assert stager.options["volumes"] == {volume.name: {"bind": "/work", "mode": "rw"}}
+    assert stager.options["network_mode"] == "none" and stager.options["labels"] == LABELS
+    [(path, data)] = stager.archives
+    assert path == "/work"
+    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+        members = {m.name: m for m in archive.getmembers()}
+        assert {n: m.mode for n, m in members.items() if m.isdir()} == {
+            "b0": 0o777,
+            "g0": 0o777,
+            "g0/basic": 0o777,
+        }
+        assert {n: m.mode for n, m in members.items() if m.isfile()} == dict.fromkeys(FILES, 0o644)
+        assert {n: archive.extractfile(n).read() for n in FILES} == FILES
+    assert client.volumes.items == []
+
+
+def test_volume_removed_when_run_fails() -> None:
+    client = FakeDockerClient(errors={"start": api_error(500)})
+    with pytest.raises(SandboxUnavailable):
+        run_once(client)
+    assert client.containers.items == [] and client.volumes.items == []
+
+
+def test_cleanup_only_own_label() -> None:
+    client = FakeDockerClient()
+    for runner in ("me", "other"):
+        labels = {LABEL_SANDBOX: "1", LABEL_RUNNER: runner}
+        client.containers.create("img", ["sh"], labels=labels)
+        client.volumes.create(f"v-{runner}", labels=labels)
+    assert make(client).cleanup_leftovers() == 2
+    assert [c.labels[LABEL_RUNNER] for c in client.containers.items] == ["other"]
+    assert [v.name for v in client.volumes.items] == ["v-other"]
+    expected = [{"label": ["io.smartassign.runner=me"]}]
+    assert client.containers.filters == client.volumes.filters == expected
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "ping", "images.get", "volumes.create", "put_archive", "create", "start", "reload",
+        "logs", "remove", "volume.remove",
+    ],
+)  # fmt: skip
+@pytest.mark.parametrize(
+    "error", [RequestsConnectionError("x"), DockerException("x"), api_error(500)]
+)
+def test_docker_errors_map_to_unavailable(call: str, error: Exception) -> None:
+    client = FakeDockerClient(errors={call: error})
+    with pytest.raises(SandboxUnavailable):
+        make(client).ping()
+        run_once(client)
+
+
+@pytest.mark.parametrize("call", ["containers.list", "volumes.list"])
+def test_cleanup_error_is_unavailable(call: str) -> None:
+    client = FakeDockerClient(errors={call: RequestsConnectionError("x")})
+    with pytest.raises(SandboxUnavailable):
+        make(client).cleanup_leftovers()
+
+
+def test_failed_remove_does_not_hide_the_first_error(caplog: pytest.LogCaptureFixture) -> None:
+    client = FakeDockerClient(errors={"volume.remove": RequestsConnectionError("x")})
+    with (
+        caplog.at_level(logging.WARNING),
+        pytest.raises(RuntimeError, match="lỗi đầu"),
+        make(client).workspace(FILES),
+    ):
+        raise RuntimeError("lỗi đầu")
+    assert [r.getMessage() for r in caplog.records] == ["sandbox_remove_failed"]
+
+
+def test_from_env_failure_names_docker_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DOCKER_HOST", "unix:///nonexistent")
+    with pytest.raises(SandboxUnavailable, match="DOCKER_HOST"):
+        DockerSandbox.from_env(image=DEFAULT_SANDBOX_IMAGE, runner_id="me")
+
+
+@pytest.mark.parametrize(
+    ("outcome", "flags"),
+    [
+        (Outcome(exit_code=0), set()),
+        (Outcome(exit_code=124, duration_s=1.0), {"timed_out"}),
+        (Outcome(exit_code=124, duration_s=0.05), set()),
+        (Outcome(exit_code=120), set()),
+        (Outcome(exit_code=137, duration_s=1.5), {"timed_out"}),
+        (Outcome(exit_code=137, duration_s=0.05), {"oom_killed"}),
+        (Outcome(exit_code=137, duration_s=1.5, oom_killed=True), {"oom_killed"}),
+        (Outcome(exit_code=0, oom_killed=True), {"oom_killed"}),
+        (Outcome(exit_code=153), {"output_truncated"}),
+        (Outcome(stdout=[b"x" * (OUTPUT_BYTES + 1)]), {"output_truncated"}),
+        (Outcome(stderr=[b"x" * (OUTPUT_BYTES + 1)]), {"output_truncated"}),
+        (Outcome(stdout=[b"x" * OUTPUT_BYTES]), set()),
+    ],
+)
+def test_exit_classification(outcome: Outcome, flags: set[str]) -> None:
+    result = run_once(FakeDockerClient(outcome))
+    names = ("timed_out", "oom_killed", "output_truncated")
+    assert {name for name in names if getattr(result, name)} == flags
+    assert result.exit_code == outcome.exit_code
+    assert result.duration_ms == round(outcome.duration_s * 1000)
+    assert len(result.stdout) <= OUTPUT_BYTES and len(result.stderr) <= OUTPUT_BYTES
