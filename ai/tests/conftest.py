@@ -3,17 +3,30 @@ import contextlib
 import os
 import uuid
 from collections.abc import AsyncIterator, Iterator
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC
 
 import pytest
+from answer_fixtures import sample_doc, sample_pages
 from pymongo import AsyncMongoClient
 from pymongo.asynchronous.collection import AsyncCollection
 from pymongo.asynchronous.database import AsyncDatabase
 
 from app.settings import Settings, load_settings
+from pipelines.kb.chunking import ChunkContext, build_chunks
+from pipelines.kb.store import KbChunk, KbDocument, KbPage, KbStore
+from pipelines.llm.embedding import FakeEmbedder
 from pipelines.llm.types import Usage
-from pipelines.retrieval.indexes import TEXT_INDEX, VECTOR_INDEX
+from pipelines.readers import Unit
+from pipelines.readers.headings import section_no
+from pipelines.retrieval.embedding_text import document_embedding_text
+from pipelines.retrieval.indexes import (
+    EMBEDDING_DIMS,
+    TEXT_INDEX,
+    VECTOR_INDEX,
+    ensure_search_indexes,
+    wait_queryable,
+)
 
 BASE_ENV = {
     "AI_SERVICE_TOKEN": "t" * 40,
@@ -145,6 +158,73 @@ async def wait_searchable(
             if len(by_vector) == len(by_text) == total:
                 return
             await asyncio.sleep(0.2)
+
+
+@dataclass(frozen=True)
+class SearchFixture:
+    db: AsyncDatabase
+    doc: KbDocument
+    pages: list[KbPage]
+
+
+async def _store_run(kb: KbStore, doc: KbDocument, pages: list[KbPage]) -> None:
+    units = [Unit(p.ref, p.page, p.section_path, p.text) for p in pages]
+    context = ChunkContext("KTLT", "Trạm sạc", doc.version)
+    drafts = build_chunks(units, context, make_settings().chunk_max_chars)
+    embedder = FakeEmbedder()
+    vectors = await embedder.embed(
+        [document_embedding_text(d.context_note, d.text) for d in drafts]
+    )
+    await kb.insert_pages(pages)
+    await kb.insert_chunks(
+        [
+            KbChunk(
+                document_id=doc.document_id,
+                assignment_id=doc.assignment_id,
+                course_id=doc.course_id,
+                kind="spec",
+                version=doc.version,
+                ref=d.ref,
+                page=d.page,
+                section_path=d.section_path,
+                section_no=section_no(d.section_path),
+                text=d.text,
+                context_note=d.context_note,
+                embedding=v,
+                embedding_model=embedder.model,
+                run_id=doc.active_run_id,
+            )
+            for d, v in zip(drafts, vectors, strict=True)
+        ]
+    )
+
+
+@pytest.fixture(scope="module")
+async def search_db(mongo_uri: str) -> AsyncIterator[SearchFixture]:
+    """Đề mẫu ở lượt hiệu lực `r1`, lượt cũ `r0` chưa dọn, và tài liệu khác `B`; đã tìm được."""
+    client = AsyncMongoClient(mongo_uri, tz_aware=True, tzinfo=UTC)
+    database = client[f"t_{uuid.uuid4().hex[:12]}"]
+    try:
+        kb = KbStore(database)
+        await kb.ensure_indexes()
+        pages = sample_pages(run_id="r1")
+        doc = sample_doc(pages, active_run_id="r1")
+        old = replace(doc, active_run_id="r0")
+        other = replace(doc, document_id="B", active_run_id="rb")
+        await _store_run(kb, doc, pages)
+        await _store_run(kb, old, [replace(p, run_id="r0", text=f"CU {p.text}") for p in pages])
+        await _store_run(kb, other, sample_pages("B", "rb"))
+        for active in (doc, other):
+            assert await kb.activate(active, expected_run_id=None)
+        chunks = database["kbchunks"]
+        await ensure_search_indexes(chunks, dims=EMBEDDING_DIMS)
+        assert await wait_queryable(chunks, dims=EMBEDDING_DIMS, timeout_s=120)
+        for run in (doc, old, other):
+            await wait_searchable(chunks, run.document_id, run.active_run_id)
+        yield SearchFixture(database, doc, pages)
+    finally:
+        await client.drop_database(database.name)
+        await client.close()
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
