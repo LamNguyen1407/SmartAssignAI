@@ -63,6 +63,92 @@ describe("questionForCase", () => {
   });
 });
 
+describe("questionForCase, the stated cause", () => {
+  it.each([
+    ["wrong_exit_code" as const, 0, 2],
+    ["runtime_error" as const, 139, 0],
+  ])("keeps the exit codes of %s when the output differs too", (verdict, exitCode, expected) => {
+    const q = questionForCase(group.name, {
+      ...edgeLines,
+      verdict,
+      exitCode,
+      expectedExitCode: expected,
+    });
+    expect(edgeLines.diff).not.toBeNull();
+    expect(q).toContain(`mã thoát ${exitCode}, test mong đợi ${expected}`);
+    expect(q).toContain("dòng 4");
+    expect(q.endsWith(ENDING)).toBe(true);
+  });
+
+  it("says when a crashed case has no exit code", () => {
+    const q = questionForCase(group.name, {
+      ...edgeLines,
+      verdict: "runtime_error",
+      exitCode: null,
+      diff: null,
+    });
+    expect(q).toContain("không có mã thoát");
+  });
+
+  it("does not blame the exit code of a case killed by the time limit", () => {
+    const q = questionForCase(group.name, {
+      ...edgeLines,
+      verdict: "time_limit",
+      exitCode: 124,
+      diff: null,
+    });
+    expect(q).toContain("Quá thời gian");
+    expect(q).not.toContain("124");
+  });
+});
+
+describe("questionForCompile, link errors", () => {
+  const undefinedRef = (symbol: string) =>
+    `main.cpp:(.text+0x1f): undefined reference to \`${symbol}'`;
+
+  it("names each missing symbol once instead of the collect2 line", () => {
+    const log = [
+      "/usr/bin/ld: /tmp/ccA1.o: in function `main':",
+      undefinedRef("readPrices(int*)"),
+      undefinedRef("readPrices(int*)"),
+      undefinedRef("totalCost(int)"),
+      "collect2: error: ld returned 1 exit status",
+    ].join("\n");
+    const q = questionForCompile(build({ log }));
+    expect(q.split("undefined reference to `readPrices(int*)'")).toHaveLength(2);
+    expect(q).toContain("undefined reference to `totalCost(int)'");
+    expect(q).not.toContain("collect2");
+  });
+
+  it("names a symbol that is defined twice", () => {
+    const log = [
+      "/usr/bin/ld: /tmp/ccB.o: in function `totalCost(int)':",
+      "charging.cpp:(.text+0x0): multiple definition of `totalCost(int)'; /tmp/ccA.o:main.cpp:(.text+0x0): first defined here",
+      "collect2: error: ld returned 1 exit status",
+    ].join("\n");
+    expect(questionForCompile(build({ log }))).toContain(
+      "multiple definition of `totalCost(int)'.",
+    );
+  });
+
+  it("finds the cause when the log was cut before the collect2 line", () => {
+    const q = questionForCompile(build({ log: undefinedRef("f()"), logTruncated: true }));
+    expect(q).toContain("undefined reference to `f()'");
+  });
+
+  it("stays under the limit with many missing symbols", () => {
+    const log = Array.from({ length: 200 }, (_, i) => undefinedRef(`function${i}()`)).join("\n");
+    const q = questionForCompile(build({ log }));
+    expect(Array.from(q).length).toBeLessThanOrEqual(2000);
+    expect(q.endsWith(ENDING)).toBe(true);
+  });
+
+  it("keeps the collect2 line when it is all there is", () => {
+    const log = "collect2: error: ld returned 1 exit status";
+    expect(questionForCompile(build({ log }))).toContain(log);
+  });
+});
+
 describe("questionForCompile", () => {
   it("takes the first error line only, not the quoted source below it", () => {
     const log = [

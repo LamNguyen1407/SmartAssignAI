@@ -29,20 +29,32 @@ export function questionForViolation(v: RuleViolation): string {
   return `Bài của tôi vi phạm quy định: ${clip(violationText(v))}. ${ENDING}`;
 }
 
+// GNU ld names the symbol on lines without "error:"; the only "error:" line of a
+// link failure is collect2's exit status, which says nothing.
+function compileCause(log: string): string | undefined {
+  const errors = log.split("\n").filter((line) => line.includes("error:"));
+  const compilerError = errors.find((line) => !line.startsWith("collect2:"));
+  if (compilerError) return compilerError.trim();
+  const linkErrors = log.match(/(?:undefined reference to|multiple definition of) [^;\n]+/g);
+  if (linkErrors) return [...new Set(linkErrors)].join("; ");
+  return errors[0]?.trim();
+}
+
 export function questionForCompile(build: BuildResult): string {
-  const errorLine = build.log.split("\n").find((line) => line.includes("error:"));
-  const reason = errorLine ? clip(errorLine.trim()) : BUILD_STATUS_LABELS[build.status];
+  const reason = clip(compileCause(build.log) ?? BUILD_STATUS_LABELS[build.status]);
   return `Bài của tôi không biên dịch được: ${reason}. ${ENDING}`;
 }
 
 function caseDetail(c: CaseResult): string {
+  let detail = "";
+  if (c.verdict === "wrong_exit_code" || c.verdict === "runtime_error") {
+    const actual = c.exitCode === null ? "không có mã thoát" : `trả mã thoát ${c.exitCode}`;
+    detail += ` Bài ${actual}, test mong đợi ${c.expectedExitCode}.`;
+  }
   if (c.diff) {
-    return ` Ở dòng ${c.diff.line}, test mong đợi ${side(c.diff.expected)} nhưng nhận được ${side(c.diff.actual)}.`;
+    detail += ` Ở dòng ${c.diff.line}, test mong đợi ${side(c.diff.expected)} nhưng nhận được ${side(c.diff.actual)}.`;
   }
-  if (c.exitCode !== null && c.exitCode !== c.expectedExitCode) {
-    return ` Bài trả mã thoát ${c.exitCode}, test mong đợi ${c.expectedExitCode}.`;
-  }
-  return "";
+  return detail;
 }
 
 export function questionForCase(groupName: string, c: CaseResult): string {
