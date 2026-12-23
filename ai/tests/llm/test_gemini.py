@@ -162,6 +162,14 @@ async def test_server_error_mid_stream_and_transport_error_are_retryable() -> No
     assert info.value.retryable is True
 
 
+async def test_unreadable_response_is_a_retryable_provider_error() -> None:
+    broken = errors.UnknownApiResponseError("noi-dung-rieng")
+    with pytest.raises(ProviderError) as info:
+        await run(provider_for(FakeModels([chunk("a"), broken])))
+    assert (info.value.code, info.value.retryable) == ("invalid_response", True)
+    assert "noi-dung-rieng" not in str(info.value)
+
+
 async def test_closing_the_provider_stream_cancels_the_sdk_iteration_task() -> None:
     models = FakeModels([chunk("a"), chunk("b"), chunk("c")])
     iterator = provider_for(models).stream("gemini-x", PROMPT, options())

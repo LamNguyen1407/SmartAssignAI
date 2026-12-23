@@ -42,6 +42,8 @@ def to_provider_error(error: BaseException) -> ProviderError:
         if status >= 500:
             return ProviderError(PROVIDER, "server_error", retryable=True, status=status)
         return ProviderError(PROVIDER, "request_rejected", retryable=False, status=status)
+    if isinstance(error, errors.UnknownApiResponseError):
+        return ProviderError(PROVIDER, "invalid_response", retryable=True)
     return ProviderError(PROVIDER, "connection_error", retryable=True)
 
 
@@ -106,7 +108,12 @@ class GeminiProvider:
                 for part in parts:
                     if part.text and not part.thought:
                         yield TextDelta(part.text)
-        except (errors.APIError, httpx2.TransportError, httpx.TransportError) as error:
+        except (
+            errors.APIError,
+            errors.UnknownApiResponseError,
+            httpx2.TransportError,
+            httpx.TransportError,
+        ) as error:
             raise to_provider_error(error) from error
         finally:
             await source.aclose()
