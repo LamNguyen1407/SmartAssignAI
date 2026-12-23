@@ -1,9 +1,10 @@
 # E2E (Playwright)
 
-Kiểm ba luồng chính của M1 trên stack thật với model giả (`LLM_PROVIDER=fake`, không cần key):
+Kiểm các luồng chính trên stack thật với model giả (`LLM_PROVIDER=fake`, không cần key):
 
 - `tests/lecturer-spec.spec.ts` — giảng viên tạo bài, tải `spec.md`, xem trước, xác nhận, mở cho sinh viên; tệp sai định dạng bị từ chối; xoá một phiên bản không phải bản hiện hành (bản ghi `kbpages`, `kbchunks` và file GridFS đều mất); PDF không có lớp chữ báo lỗi `no_text_layer`, không có nút "Thử lại".
 - `tests/student-chat.spec.ts` — sinh viên đồng ý gửi dữ liệu cho LLM (backend ghi nhận đúng `LLM_CONSENT_VI.version` của frontend), hỏi một câu, thấy chữ chạy trước rồi mới thấy trích dẫn, tải lại trang vẫn thấy câu hỏi, câu trả lời và trích dẫn; hỏi tiếp câu thứ hai trong cùng phiên: câu trả lời chạy dần, `final` không gợi ý tiêu đề (lịch sử đã tới `ai-api`), tiêu đề phiên giữ nguyên, mọi trích dẫn đọc lại qua `GET /chat/get-messages/:id` có `sectionNo`; bài đã lưu trữ thì phiên chỉ xem và route stream trả 409 `assignment_unavailable`.
+- `tests/student-quota.spec.ts` — sinh viên đã hỏi hết lượt trong ngày (bộ đếm `chatquotas` được chèn sẵn bằng driver) thấy câu báo hết lượt kèm giờ hỏi lại theo giờ Việt Nam, không có nút "Thử lại", và câu hỏi không được lưu.
 - `tests/legacy-session.spec.ts` — phiên trước v2 (chỉ có `courseId`) chỉ xem, route stream trả 409 `session_read_only`.
 - `tests/clear-database.spec.ts` — bước dọn database từ chối database không phải E2E. Bản thân test không chạm MongoDB hay backend (URI trỏ cổng 1), nhưng `npx playwright test` luôn khởi động (hoặc dùng lại) backend và frontend (`webServer`) rồi chạy `global-setup.ts` (dọn database E2E, tạo tài khoản qua backend) trước mọi spec, nên chạy riêng spec này vẫn cần đủ stack như các test khác.
 
@@ -32,7 +33,8 @@ Máy dev chạy Docker qua Colima (`deploy/README.md`). Mọi lệnh chạy từ
    - `AI_SERVICE_URL=http://127.0.0.1:8100`
    - `AI_SERVICE_TOKEN`, `USER_REF_SECRET`, `JWT_SECRET` — đã đặt ở bước 1 (backend dừng lúc khởi động nếu hai biến đầu ngắn hơn 32 ký tự)
    - `FRONTEND_URL=http://localhost:3000`, `PORT=3001`
-   - còn lại (`AI_REQUEST_TIMEOUT_MS`, `AI_STREAM_IDLE_TIMEOUT_MS`, `SPEC_MAX_BYTES`, `CHAT_MAX_CODE_LINES`, `CHAT_HISTORY_MAX_MESSAGES`, `TRUST_PROXY_HOPS`) để trống thì dùng mặc định
+   - còn lại (`AI_REQUEST_TIMEOUT_MS`, `AI_STREAM_IDLE_TIMEOUT_MS`, `SPEC_MAX_BYTES`, `CHAT_MAX_CODE_LINES`, `CHAT_HISTORY_MAX_MESSAGES`, `CHAT_DAILY_QUOTA`, `CHAT_IP_LIMIT_PER_MINUTE`, `TRUST_PROXY_HOPS`) không đặt hoặc để trống thì dùng mặc định; `student-quota.spec.ts` cần `CHAT_DAILY_QUOTA` ở mặc định 30
+   - `CHAT_QUOTA_EXEMPT_ROLES` — **không đặt** thì dùng mặc định `lecture,admin`; đặt chuỗi rỗng nghĩa là không vai trò nào được miễn
 
    Nếu có `backend/.env`, biến đặt trong shell thắng giá trị trong file.
 

@@ -229,6 +229,30 @@ export async function seedLegacySession(
   });
 }
 
+// Ngày theo giờ Việt Nam, cùng dạng `day` với quotaDay của backend (K14); e2e/ không import code backend.
+function vietnamDay(at: number): string {
+  return new Date(at + 7 * 60 * 60_000).toISOString().slice(0, 10);
+}
+
+// Đặt số câu đã hỏi cho hôm nay và ngày mai: test chạy sát 00:00 giờ Việt Nam vẫn gặp đúng bộ đếm.
+export async function seedChatQuota(
+  mongoUri: string,
+  userId: string,
+  count: number,
+): Promise<void> {
+  const now = Date.now();
+  await withDb(mongoUri, (db) =>
+    db.collection('chatquotas').insertMany(
+      [now, now + 24 * 60 * 60_000].map((at) => ({
+        userId: new ObjectId(userId),
+        day: vietnamDay(at),
+        count,
+        createdAt: new Date(now),
+      })),
+    ),
+  );
+}
+
 // Chỉ xoá database có tên dành cho E2E: URI trỏ nhầm database dev (hay không ghi database, khi đó
 // driver dùng `test`) sẽ mất sạch dữ liệu trong volume dùng chung. Kiểm tên trước khi kết nối.
 const E2E_DATABASE_NAME = /^smartassign_e2e/;
