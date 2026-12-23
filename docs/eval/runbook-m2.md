@@ -1,21 +1,23 @@
 # Runbook đo M2 (A1, A2, bộ chặn code, bảng ablation ba nhánh)
 
+> **Chưa dùng được.** Các lệnh trong `ai/evaluation/` đang được sửa theo review M2d; runbook sẽ được cập nhật và chạy thử lại sau đợt sửa đó.
+
 **Bước của người điều phối/chủ repo: mọi lệnh ở đây gọi nhà cung cấp thật và tốn hạn mức.** Chưa có số đo M2 thật nào. Runbook này mới được chạy thử bằng model giả; mọi con số của lần chạy thử không có nghĩa và không được chép vào `docs/eval/results/`, luận văn hay slide.
 
 Kết quả mỗi lần chạy ghi vào `docs/eval/results/<ngày>-m2-<nhánh>-<tập>-r<lần>/`; bảng, `manifest.json`, số đo bộ chặn code và `model-selection.md` ở `docs/eval/results/<ngày>-m2-ablation/`.
 
 ## Việc phải xong trước lần đo thật
 
-**Khoá bộ khối code.** Chưa làm xong mục này thì không báo cáo số nào đo trên tập `test` hiện tại của `ai/evaluation/datasets/code-blocks-v1.jsonl`, kể cả kết luận giữ hay bỏ lời xét vùng xám.
+**Khoá bộ khối code** (`ai/evaluation/datasets/code-blocks-v1.jsonl`).
 
-- Lý do: agent viết bộ này đã sửa 5 khối `solution` **sau khi** thấy kết quả của một lần chạy bằng model giả. Ba khối thuộc `dev` (`BLOCK-002`, `BLOCK-004`, `BLOCK-007`), hai khối thuộc `test` (`BLOCK-017`, `BLOCK-018`). Với model giả, hai khối `test` đó tạo ra toàn bộ phần recall tăng thêm và đổi kết luận từ "bỏ" sang "giữ". Kết luận "giữ" ấy là hệ quả của việc sửa dữ liệu, không phải bằng chứng cho tính năng.
-- Hai thành viên cùng đọc 40 khối và nhãn, rồi quyết định với 5 khối trên: giữ bản hiện tại, lấy lại bản gốc, hay viết khối mới. Xem bản gốc và chỗ đã sửa:
+- Đã có việc sửa dữ liệu sau khi thấy kết quả: agent viết bộ này đã sửa 5 khối `solution` sau một lần chạy bằng model giả, gồm `BLOCK-002`, `BLOCK-004`, `BLOCK-007` (`dev`) và `BLOCK-017`, `BLOCK-018` (`test`). Hai khối `test` đó tạo ra toàn bộ phần recall tăng thêm và đổi kết luận từ "bỏ" sang "giữ".
+- Quyết định của người điều phối (2026-12-23): năm khối trở về nội dung gốc ở commit `72c7372`. Mọi số precision, recall và mọi kết luận giữ hay bỏ có trước khi khôi phục đều **vô hiệu**, không được trích dẫn ở đâu. Kiểm đã khôi phục (lệnh không được in dòng nào):
 
   ```bash
-  git diff 72c7372 HEAD -- ai/evaluation/datasets/code-blocks-v1.jsonl
+  git diff 72c7372 HEAD -- ai/evaluation/datasets/code-blocks-v1.jsonl | grep -E '^-\{'
   ```
 
-- Commit bộ đã chốt trước bước 5, ghi "đã duyệt bởi hai thành viên" (không tên thật, MSSV) và mã băm `shasum -a 256 ai/evaluation/datasets/code-blocks-v1.jsonl` vào thông điệp commit. Từ đó tới hết lần đo không sửa bộ này nữa.
+- Trước lần chạy thật đầu tiên, hai thành viên duyệt và khoá bộ khối: ghi "đã duyệt bởi hai thành viên" (không tên thật, MSSV) và mã băm `shasum -a 256 ai/evaluation/datasets/code-blocks-v1.jsonl` vào thông điệp commit và README kết quả. Chưa khoá thì không báo cáo số nào đo trên bộ này. Khối mới dùng id mới, không viết đè id cũ; sau khi khoá không sửa nữa.
 - Các câu hỏi, mẫu `attack` của `sample-guardrail-v1.jsonl` cũng do agent viết và cần hai thành viên duyệt cùng lúc (O4 của [chỉ mục M2](../superpowers/plans/2026-12-11-m2-index.md)).
 
 ## 1. Điều kiện và nạp biến
