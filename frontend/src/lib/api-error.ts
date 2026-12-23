@@ -128,6 +128,15 @@ function describe(status: number | undefined, code: string | undefined): string 
   return STATUS_MESSAGES[status] ?? GENERIC_MESSAGE;
 }
 
+// The code of the server's answer, for a caller that does more than show the message.
+export function getErrorCode(err: unknown): string | undefined {
+  if (err instanceof ApiError) return err.code;
+  const data: unknown = isAxiosError(err) ? err.response?.data : undefined;
+  return typeof data === "object" && data !== null && "code" in data && typeof data.code === "string"
+    ? data.code
+    : undefined;
+}
+
 // `outcome_in_use` comes with the codes that are still used (H4).
 function usedCodes(data: unknown): string {
   if (typeof data !== "object" || data === null) return "";
@@ -146,10 +155,7 @@ export function getErrorMessage(err: unknown): string {
   if (isAxiosError(err)) {
     if (!err.response) return API_ERROR_MESSAGES.network_error;
     const data: unknown = err.response.data;
-    const code =
-      typeof data === "object" && data !== null && "code" in data && typeof data.code === "string"
-        ? data.code
-        : undefined;
+    const code = getErrorCode(err);
     const message = describe(err.response.status, code);
     return code === "outcome_in_use" ? message + usedCodes(data) : message;
   }

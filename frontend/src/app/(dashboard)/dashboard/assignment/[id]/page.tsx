@@ -107,6 +107,14 @@ export default function AssignmentDetailPage() {
 
       {canManage && (
         <>
+          <Card title="Đánh giá theo chuẩn đầu ra">
+            <nav className="flex flex-wrap gap-x-6 gap-y-2">
+              <Link href={`/dashboard/assignment/${id}/outcomes`}>Chuẩn đầu ra</Link>
+              <Link href={`/dashboard/assignment/${id}/criteria`}>Tiêu chí</Link>
+              <Link href={`/dashboard/assignment/${id}/assessments`}>Bài nộp đánh giá</Link>
+            </nav>
+          </Card>
+
           <Card title="Tải đề lên">
             <SpecUpload assignmentId={id} />
           </Card>
