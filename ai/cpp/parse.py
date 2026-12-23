@@ -1,22 +1,22 @@
-"""Đọc C++ bằng tree-sitter: include, định nghĩa hàm, định danh. Không chạy, không tiền xử lý."""
+"""Đọc C++: include, từ khoá và định danh, định nghĩa hàm. Không chạy, không khai triển macro."""
 
-from collections.abc import Collection, Iterator
+import time
+from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass
 
 import tree_sitter_cpp
-from tree_sitter import Language, Node, Parser
+from tree_sitter import Language, Node, Parser, Point, Tree
+
+from cpp.scan import Include, Scan
+
+ANALYSIS_BUDGET_S = 1.0
 
 _LANGUAGE = Language(tree_sitter_cpp.language())
-_IDENTIFIER_TYPES = frozenset(
-    {"identifier", "field_identifier", "type_identifier", "namespace_identifier"}
-)
+_READ_BYTES = 4096
 
 
-@dataclass(frozen=True)
-class Include:
-    path: str
-    line: int
-    system: bool
+class AnalysisTimeout(Exception):
+    """File không phân tích xong trong hạn."""
 
 
 @dataclass(frozen=True)
@@ -28,49 +28,79 @@ class Symbol:
 
 
 class CppSource:
-    def __init__(self, root: Node) -> None:
+    def __init__(self, data: bytes, checkpoint: Callable[[], None]) -> None:
+        self._scan = Scan(data, checkpoint)
+        root = _parse(self._scan.code, checkpoint).root_node
         self.has_error: bool = root.has_error
-        self._include_paths: list[Node] = []
         self._functions: list[Node] = []
-        self._identifiers: list[Node] = []
         for node in _walk(root):
-            if node.type in _IDENTIFIER_TYPES:
-                self._identifiers.append(node)
-            elif node.type == "preproc_include":
-                self._include_paths += node.children_by_field_name("path")
-            elif node.type == "function_definition":
+            checkpoint()
+            if node.type == "function_definition":
                 declarators = node.children_by_field_name("declarator")
                 self._functions += [_declared_name(declarator) for declarator in declarators]
 
     def includes(self) -> list[Include]:
-        return [
-            Include(_text(node), _line(node), node.type == "system_lib_string")
-            for node in self._include_paths
-        ]
+        return self._scan.includes()
 
     def function_definitions(self) -> list[Symbol]:
         return [
-            Symbol(_text(node), _line(node), in_class=node.type == "field_identifier")
+            Symbol(
+                _text(node),
+                self._scan.code_line(node.start_byte),
+                in_class=node.type == "field_identifier",
+            )
             for node in self._functions
         ]
 
     def identifiers(self, names: Collection[str]) -> list[Symbol]:
-        return [
-            Symbol(text, _line(node))
-            for node in self._identifiers
-            if (text := _text(node)) in names
-        ]
+        """Mọi token nguyên vẹn ngoài comment, chuỗi, kể cả từ khoá và thân `#define`."""
+        return [Symbol(word, line) for word, line in self._scan.word_lines(names)]
 
 
-def parse_cpp(data: bytes) -> CppSource:
-    return CppSource(Parser(_LANGUAGE).parse(data).root_node)
+def parse_cpp(
+    data: bytes,
+    *,
+    budget_s: float = ANALYSIS_BUDGET_S,
+    clock: Callable[[], float] = time.monotonic,
+) -> CppSource:
+    """Ném `AnalysisTimeout` khi quá `budget_s`: file là của sinh viên, có thể cố ý làm treo."""
+    deadline = clock() + budget_s
+
+    def checkpoint() -> None:
+        if clock() >= deadline:
+            raise AnalysisTimeout
+
+    return CppSource(data, checkpoint)
+
+
+def _parse(code: bytes, checkpoint: Callable[[], None]) -> Tree:
+    """Phục hồi lỗi của tree-sitter có ca bậc hai (`[[a` lặp lại: hơn 30 giây, 12 GB).
+
+    Bản 0.27.0 chỉ gọi `progress_callback` khi nguồn là hàm đọc, và ném ValueError khi bị dừng.
+    """
+    timeout: AnalysisTimeout | None = None
+
+    def read(offset: int, _: Point) -> bytes:
+        return code[offset : offset + _READ_BYTES]
+
+    def stop(_offset: int, _has_error: bool) -> bool:
+        nonlocal timeout
+        try:
+            checkpoint()
+        except AnalysisTimeout as exc:
+            timeout = exc
+        return timeout is not None
+
+    try:
+        return Parser(_LANGUAGE).parse(read, progress_callback=stop)
+    except ValueError:
+        if timeout is not None:
+            raise timeout from None
+        raise
 
 
 def _walk(root: Node) -> Iterator[Node]:
-    """Duyệt theo thứ tự trong file bằng con trỏ cây: không đệ quy, tuyến tính.
-
-    `QueryCursor` chạy bậc hai với cây rất sâu hoặc rất nhiều node lỗi, mà file là của sinh viên.
-    """
+    """Duyệt theo thứ tự trong file bằng con trỏ cây: không đệ quy, tuyến tính."""
     cursor = root.walk()
     while True:
         if (node := cursor.node) is not None:
@@ -99,7 +129,3 @@ def _declared_name(declarator: Node) -> Node:
 
 def _text(node: Node) -> str:
     return (node.text or b"").decode("utf-8", errors="replace")
-
-
-def _line(node: Node) -> int:
-    return node.start_point.row + 1
