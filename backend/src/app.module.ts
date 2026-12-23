@@ -11,6 +11,7 @@ import { FileModule } from './modules/file/file.module';
 import { UserModule } from './modules/user/user.module';
 import { AssignmentModule } from './modules/assignment/assignment.module';
 import { MeModule } from './modules/me/me.module';
+import { MessageModule } from './modules/message/message.module';
 
 @Module({
   imports: [
@@ -29,6 +30,8 @@ import { MeModule } from './modules/me/me.module';
     UserModule,
     AssignmentModule,
     MeModule,
+    // (M3)
+    MessageModule,
   ],
   controllers: [AppController],
   providers: [AppService, EmailService],
