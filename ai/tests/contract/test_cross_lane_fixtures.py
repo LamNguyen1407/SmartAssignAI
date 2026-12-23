@@ -8,6 +8,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from evaluation.sse import SseParser
 from pipelines.answer.schemas import DeltaEvent, FinalEvent, StepEvent
 
@@ -17,9 +19,27 @@ BACKEND_AI_CONTRACT = REPO / "backend" / "test" / "fixtures" / "ai-contract"
 BACKEND_BROWSER_CONTRACT = REPO / "backend" / "test" / "fixtures" / "browser-contract"
 FRONTEND_BROWSER_CONTRACT = REPO / "frontend" / "src" / "test" / "fixtures" / "browser-contract"
 
-# Hai id NestJS thêm vào `final` của F6 (chỉ mục K9).
-MESSAGE_ID = "665f00000000000000000704"
-USER_MESSAGE_ID = "665f00000000000000000703"
+# Bản `ai` → bản trình duyệt nhận, kèm `messageId`, `userMessageId` NestJS thêm vào `final`
+# (chỉ mục M1 K9): F6 từ F5, F10 từ F9.
+DERIVED = [
+    (
+        "answer-stream.sse",
+        "chat-stream.sse",
+        "665f00000000000000000704",
+        "665f00000000000000000703",
+    ),
+    (
+        "answer-stream-retrieval.sse",
+        "chat-stream-retrieval.sse",
+        "665f00000000000000000706",
+        "665f00000000000000000705",
+    ),
+]
+derived_streams = pytest.mark.parametrize(
+    ("source", "derived", "message_id", "user_message_id"),
+    DERIVED,
+    ids=[derived for _, derived, _, _ in DERIVED],
+)
 
 
 def fixture_files(directory: Path) -> list[Path]:
@@ -53,7 +73,14 @@ def test_ai_contract_copies_match_source() -> None:
 def test_browser_contract_copies_match() -> None:
     backend = {path.name: path for path in fixture_files(BACKEND_BROWSER_CONTRACT)}
     frontend = {path.name: path for path in fixture_files(FRONTEND_BROWSER_CONTRACT)}
-    assert {"chat-stream.sse", "spec-version-detail.json", "assignment-view.json"} <= set(backend)
+    assert {
+        "chat-stream.sse",
+        "chat-stream-retrieval.sse",
+        "spec-version-detail.json",
+        "assignment-view.json",
+        "quota-exceeded.json",
+        "ip-rate-limited.json",
+    } <= set(backend)
     assert set(backend) == set(frontend), sorted(set(backend) ^ set(frontend))
     for name, path in backend.items():
         assert path.read_bytes() == frontend[name].read_bytes(), (
@@ -61,19 +88,22 @@ def test_browser_contract_copies_match() -> None:
         )
 
 
-def test_browser_stream_is_derived_from_answer_stream() -> None:
-    upstream = sse_frames((AI_EXAMPLES / "answer-stream.sse").read_text("utf-8"))
+@derived_streams
+def test_browser_stream_is_derived_from_answer_stream(
+    source: str, derived: str, message_id: str, user_message_id: str
+) -> None:
+    upstream = sse_frames((AI_EXAMPLES / source).read_text("utf-8"))
     expected = ""
     for name, data in upstream:
         if name == "memory":
             continue
         if name == "final":
-            data = {**data, "messageId": MESSAGE_ID, "userMessageId": USER_MESSAGE_ID}
+            data = {**data, "messageId": message_id, "userMessageId": user_message_id}
         payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
         expected += f"event: {name}\ndata: {payload}\n\n"
         if name == "final":
             break
-    actual = (BACKEND_BROWSER_CONTRACT / "chat-stream.sse").read_text("utf-8")
+    actual = (BACKEND_BROWSER_CONTRACT / derived).read_text("utf-8")
     assert actual == expected
 
 
@@ -99,8 +129,25 @@ def test_browser_json_fixtures_follow_k7() -> None:
     assert view["protectedIdentifiers"] == detail["protectedIdentifiers"]
 
 
-def test_browser_final_validates_without_ids() -> None:
-    frames = sse_frames((BACKEND_BROWSER_CONTRACT / "chat-stream.sse").read_text("utf-8"))
+def test_limit_fixtures_follow_k13() -> None:
+    quota = read_json(BACKEND_BROWSER_CONTRACT / "quota-exceeded.json")
+    assert set(quota) == {"statusCode", "code", "message", "limit", "resetAt"}
+    assert quota["statusCode"] == 429
+    assert quota["code"] == "daily_quota_exceeded"
+    # 00:00 giờ Việt Nam là 17:00 UTC của ngày trước.
+    assert quota["resetAt"].endswith("T17:00:00.000Z")
+
+    ip_limit = read_json(BACKEND_BROWSER_CONTRACT / "ip-rate-limited.json")
+    assert set(ip_limit) == {"statusCode", "code", "message"}
+    assert ip_limit["statusCode"] == 429
+    assert ip_limit["code"] == "ip_rate_limited"
+
+
+@derived_streams
+def test_browser_final_validates_without_ids(
+    source: str, derived: str, message_id: str, user_message_id: str
+) -> None:
+    frames = sse_frames((BACKEND_BROWSER_CONTRACT / derived).read_text("utf-8"))
     names = [name for name, _ in frames]
     assert names.count("final") == 1 and names[-1] == "final"
     for name, data in frames:
@@ -110,9 +157,9 @@ def test_browser_final_validates_without_ids() -> None:
             DeltaEvent.model_validate(data)
         elif name == "final":
             ids = {"messageId": data.pop("messageId"), "userMessageId": data.pop("userMessageId")}
-            assert ids == {"messageId": MESSAGE_ID, "userMessageId": USER_MESSAGE_ID}
+            assert ids == {"messageId": message_id, "userMessageId": user_message_id}
             final = FinalEvent.model_validate(data)
             dumped = final.model_dump(mode="json", by_alias=True, exclude_unset=True)
             assert dumped.keys() == data.keys()
         else:
-            raise AssertionError(f"sự kiện lạ trong F6: {name}")
+            raise AssertionError(f"sự kiện lạ trong {derived}: {name}")
