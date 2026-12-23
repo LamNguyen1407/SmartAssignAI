@@ -242,6 +242,26 @@ describe('Reviewing assessments', () => {
       expect(next.body.suggestions).toEqual(body.suggestions);
     });
 
+    it.each([{ lecturerText: 'Gợi ý của giảng viên' }, { hidden: true }])(
+      'stores an edit of only a suggestion: %j',
+      async (change) => {
+        await boot();
+        const { body } = await patch({
+          suggestions: [{ index: 1, ...change }],
+        }).expect(200);
+        expect(body.revision).toBe(1);
+        expect(stored().suggestions).toEqual([
+          { aiText: 'Gợi ý 1', lecturerText: null, hidden: false },
+          {
+            aiText: 'Gợi ý 2',
+            lecturerText: null,
+            hidden: false,
+            ...change,
+          },
+        ]);
+      },
+    );
+
     it.each<[string, object]>([
       ['unknown_criterion', { criteria: [{ code: 'X', lecturerScore: 1 }] }],
       ['unknown_suggestion', { suggestions: [{ index: 2, hidden: true }] }],

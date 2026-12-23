@@ -197,6 +197,14 @@ describe('findPiiLines', () => {
     expect(linesOf(content, piiTermsFromLabel(label))).toEqual([2, 3]);
   });
 
+  it.each([
+    ['BTL_Nguyen_Thi_Van_Mau_0000001', 'NguyenThiVanMau'],
+    ['BTL_Nguyen_Ngoc_Thi_Van_Mau_0000001', 'NguyenNgocThiVanMau'],
+  ])('finds the longer name of the folder %j as %j', (label, joined) => {
+    const content = `int a;\nnamespace ${joined} {}`;
+    expect(linesOf(content, piiTermsFromLabel(label))).toEqual([2]);
+  });
+
   // Tên ngắn viết liền: hai âm tiết trở lên, hoặc có chữ hoa bên trong.
   it.each([
     ['0000001_levanan_btl', '// Lê Văn An'],

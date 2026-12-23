@@ -251,6 +251,7 @@ describe('GET /assignments/:id/submissions', () => {
     ],
     ['criteria: [null]', { ...ASSESSED.result, criteria: [null] }],
     ['outcomeDefs: [null]', { ...ASSESSED.result, outcomeDefs: [null] }],
+    ['no suggestions', { ...ASSESSED.result, suggestions: undefined }],
   ])('updates the others when one job result has %s', async (_, result) => {
     const error = jest.spyOn(Logger.prototype, 'error').mockImplementation();
     const all = classOf(3, () => ({ jobId: newId() }));

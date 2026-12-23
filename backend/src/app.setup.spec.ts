@@ -86,6 +86,7 @@ describe('configureApp', () => {
       .expect(413);
     await http().post('/assessments/1/review').send(largest).expect(413);
     await http().post('/probe').send(largest).expect(413);
+    await http().patch('/probe').send(largest).expect(413);
   });
 
   it('generates a 36 character request id when none is sent', async () => {
