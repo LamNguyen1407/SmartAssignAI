@@ -5,7 +5,7 @@ import { Button, Drawer, Dropdown, Avatar, Menu, Space } from "antd";
 import { MenuOutlined, UserOutlined, LogoutOutlined, SettingOutlined } from "@ant-design/icons";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { LogoutUser } from "@/services/auth.service";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { toast } from "react-toastify";
 import type { MenuProps } from 'antd';
@@ -15,10 +15,12 @@ const Header = () => {
     const { name, role } = useAuthStore();
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const router = useRouter();
+    const queryClient = useQueryClient();
 
     const { mutate: LogoutMutation, isPending: isLogoutPending } = useMutation({
         mutationFn: async () => {
             await LogoutUser();
+            queryClient.clear(); // the next account in this tab must not see this data
             router.push("/login")
         },
         onSuccess: () => {
