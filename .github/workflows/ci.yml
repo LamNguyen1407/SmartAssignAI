@@ -91,7 +91,8 @@ jobs:
       # `runner` không tự kéo image; digest trùng DEFAULT_SANDBOX_IMAGE của ai/runner/docker_sandbox.py.
       - run: docker pull gcc:14.4.0@sha256:ae5dd864170e7b0829922d8f25a9bf69443d304ef2b86aef6f86b858a4899779
       # ASan có thể không khởi động được khi kernel để 32 bit ngẫu nhiên cho mmap (chưa kiểm chứng trên runner này).
-      - run: sudo sysctl vm.mmap_rnd_bits=28
+      # In giá trị gốc trước khi đổi, để biết máy chưa chỉnh để bao nhiêu bit.
+      - run: sysctl vm.mmap_rnd_bits && sudo sysctl vm.mmap_rnd_bits=28
       # REQUIRE_SANDBOX_TESTS=1: không gọi được Docker thì fail, không xanh vì skip.
       - run: pytest -m sandbox -v --durations=0
         env:
