@@ -123,6 +123,35 @@ describe('fakeModel', () => {
     expect(Model.docs).toEqual([{ k: 1, count: 5 }]);
   });
 
+  it('fills _id and timestamps like Mongoose with timestamps: true', async () => {
+    const Model = fakeModel([], { timestamps: true });
+    await Model.updateOne(
+      { k: 1 },
+      { $setOnInsert: { count: 0 } },
+      { upsert: true },
+    );
+    await Model.create({ k: 2 });
+    for (const doc of Model.docs) {
+      expect(doc).toMatchObject({
+        _id: expect.stringMatching(/^[0-9a-f]{24}$/),
+        createdAt: expect.any(Date),
+        updatedAt: doc.createdAt,
+      });
+    }
+  });
+
+  it('applies $push and $set on a path inside an array', async () => {
+    const Model = fakeModel([{ k: 1, items: [{ n: 1, at: null }] }]);
+    await Model.updateOne(
+      { k: 1 },
+      { $set: { 'items.0.at': 'x' }, $push: { items: { n: 2, at: null } } },
+    );
+    expect(Model.docs[0].items).toEqual([
+      { n: 1, at: 'x' },
+      { n: 2, at: null },
+    ]);
+  });
+
   it('matches $or and array fields by element', async () => {
     const Model = fakeModel([
       { s: 'open', ids: ['a'] },

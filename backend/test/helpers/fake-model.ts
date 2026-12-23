@@ -94,7 +94,14 @@ const matchValue = (actual: any, expected: any) => {
   });
 };
 
-// Chỉ hỗ trợ $set và $inc ($setOnInsert chỉ có tác dụng khi upsert chèn); không có toán tử thì coi như $set.
+// Ghi `a.0.b` vào phần tử bên trong như MongoDB.
+const setPath = (doc: Doc, path: string, value: any) => {
+  const keys = path.split('.');
+  const last = keys.pop();
+  keys.reduce((node, key) => node[key], doc)[last] = value;
+};
+
+// Chỉ hỗ trợ $set, $inc và $push ($setOnInsert chỉ có tác dụng khi upsert chèn); không có toán tử thì coi như $set.
 const applyUpdate = (doc: Doc, update: Doc) => {
   const hasOperator = Object.keys(update).some((k) => k.startsWith('$'));
   if (!hasOperator) {
@@ -102,8 +109,13 @@ const applyUpdate = (doc: Doc, update: Doc) => {
     return;
   }
   for (const [op, fields] of Object.entries<any>(update)) {
-    if (op === '$set') Object.assign(doc, fields);
-    else if (op === '$inc') {
+    if (op === '$set') {
+      for (const [k, v] of Object.entries(fields)) setPath(doc, k, v);
+    } else if (op === '$push') {
+      for (const [k, v] of Object.entries(fields)) {
+        doc[k] = [...(doc[k] ?? []), v];
+      }
+    } else if (op === '$inc') {
       for (const [k, v] of Object.entries<number>(fields)) {
         doc[k] = (doc[k] ?? 0) + v;
       }
@@ -120,7 +132,15 @@ const matches = (doc: Doc, filter: Doc = {}): boolean =>
   );
 
 // Mongoose Model giả lưu trong bộ nhớ, chỉ đủ cho các truy vấn backend đang dùng.
-export function fakeModel(docs: Doc[] = []) {
+// `timestamps`: `create` và upsert điền createdAt, updatedAt (upsert cả _id) như schema có timestamps.
+export function fakeModel(
+  docs: Doc[] = [],
+  opts: { timestamps?: boolean } = {},
+) {
+  const stamps = () => {
+    const now = new Date();
+    return opts.timestamps ? { createdAt: now, updatedAt: now } : {};
+  };
   const Model: any = jest.fn().mockImplementation((data: Doc) => {
     const doc = { _id: new Types.ObjectId().toHexString(), ...data };
     return {
@@ -172,7 +192,13 @@ export function fakeModel(docs: Doc[] = []) {
     }
     if (options?.upsert) {
       const { $setOnInsert, ...rest } = update;
-      docs.push({ ...filter, ...$setOnInsert, ...(rest.$set ?? rest) });
+      docs.push({
+        ...(opts.timestamps && { _id: new Types.ObjectId().toHexString() }),
+        ...stamps(),
+        ...filter,
+        ...$setOnInsert,
+        ...(rest.$set ?? rest),
+      });
       return query({
         acknowledged: true,
         matchedCount: 0,
@@ -202,7 +228,11 @@ export function fakeModel(docs: Doc[] = []) {
     query({ deletedCount: remove((doc) => matches(doc, filter)).length }),
   );
   Model.create = jest.fn(async (data: Doc) => {
-    const doc = { _id: new Types.ObjectId().toHexString(), ...data };
+    const doc = {
+      _id: new Types.ObjectId().toHexString(),
+      ...stamps(),
+      ...data,
+    };
     docs.push(doc);
     return { ...doc, toObject: () => ({ ...doc }) };
   });

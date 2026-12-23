@@ -5,6 +5,11 @@ import { apiError } from 'src/common/api-error';
 import { hmacRef } from 'src/common/hmac-ref';
 import { quotaDay } from 'src/common/quota-day';
 import { SELF_CHECK_CONFIG, SelfCheckConfig } from 'src/config/self-check';
+import { ListSubmissionsQueryDto } from 'src/model/dtos/submission/listSubmissions.dto';
+import {
+  Assessment,
+  AssessmentStatus,
+} from 'src/model/schemas/assessment.schema';
 import {
   Assignment,
   AssignmentDocument,
@@ -27,8 +32,14 @@ import {
   AssessmentResult,
   AssessmentSummary,
   JobError,
+  OutcomeJobResult,
 } from '../ai/ai-contract';
 import { logAiError } from '../ai/log-ai-error';
+import {
+  OutcomeSummaryRow,
+  toOutcomeSummary,
+} from '../assessment/assessment-view';
+import { AssessmentService } from '../assessment/assessment.service';
 import { buildOutcomeRequest } from '../assessment/snapshot';
 import { AssignmentAccess, AuthUser } from '../assignment/assignment-access';
 import { decodeFilename } from '../assignment/spec-version.service';
@@ -50,6 +61,7 @@ import { canonicalJson, sha256Hex } from './snapshot-hash';
 export const MAX_SUBMISSION_FILES = 10;
 
 const LIST_LIMIT = 50;
+const MANAGER_LIST_LIMIT = 500;
 // Danh sách chỉ cần `summary`; `snapshot` phải giữ vì `sync` gửi lại từ nó.
 const LIST_FIELDS =
   '-checkResult.tests -checkResult.compile -checkResult.rules';
@@ -68,6 +80,11 @@ export interface SubmissionView {
   reused: boolean;
   createdAt: Date;
   updatedAt: Date;
+  // Chỉ có ở bài đánh giá (D45).
+  isLatest?: boolean;
+  assessmentId?: string | null;
+  assessmentStatus?: AssessmentStatus | 'pending' | null;
+  report?: null;
 }
 
 export interface SubmissionListItem {
@@ -80,6 +97,12 @@ export interface SubmissionListItem {
   summary: AssessmentSummary | null;
   errorCode: string | null;
   createdAt: Date;
+  // Chỉ có ở bài đánh giá (D45).
+  studentLabel?: string | null;
+  isLatest?: boolean;
+  assessmentId?: string | null;
+  assessmentStatus?: AssessmentStatus | 'pending' | null;
+  outcomeSummary?: OutcomeSummaryRow[] | null;
 }
 
 interface UploadedSource {
@@ -88,6 +111,11 @@ interface UploadedSource {
   sha256: string;
   data: Buffer;
 }
+
+// Bài tải lên cho cả lớp không có người nộp: chỉ người đang quản lý bài đọc được (D53).
+const isStudentOwner = (user: AuthUser, submission: Submission): boolean =>
+  submission.source === 'student' &&
+  String(submission.uploadedBy) === String(user.userId);
 
 // busboy coi file đúng bằng giới hạn là vượt, nên cộng 1.
 export function submitUploadLimits(
@@ -118,6 +146,7 @@ export class SubmissionService {
     private readonly quota: SelfCheckQuotaService,
     private readonly storage: FileStorage,
     private readonly ai: AiClientService,
+    private readonly assessments: AssessmentService,
     @Inject(SELF_CHECK_CONFIG) private readonly config: SelfCheckConfig,
   ) {}
 
@@ -128,7 +157,7 @@ export class SubmissionService {
     files: Express.Multer.File[],
     requestId: string,
   ): Promise<{ view: SubmissionView; reused: boolean }> {
-    requireSelfCheckMode(mode);
+    if (mode !== 'self_check') throw invalidMode();
     const assignment = await this.access.findVisible(user, assignmentId);
     const { ready, submitFiles } = await this.checkConfig.view(assignment);
     if (!ready) {
@@ -217,57 +246,152 @@ export class SubmissionService {
   }
 
   // Người nộp đọc được cả khi bài tập lớn đã đóng; người khác phải quản lý bài, không thì 404.
+  async findReadable(
+    user: AuthUser,
+    submissionId: string,
+  ): Promise<{ doc: Submission; manages: boolean }> {
+    const doc = isObjectIdOrHexString(submissionId)
+      ? await this.submissionModel.findById(submissionId).exec()
+      : null;
+    const assignment =
+      doc && (await this.assignmentModel.findById(doc.assignmentId).exec());
+    const manages = !!assignment && this.access.canManage(user, assignment);
+    if (!doc || !(manages || isStudentOwner(user, doc))) {
+      throw new NotFoundException('Submission not found');
+    }
+    return { doc, manages };
+  }
+
   async get(
     user: AuthUser,
     submissionId: string,
     requestId: string,
   ): Promise<SubmissionView> {
-    const doc = isObjectIdOrHexString(submissionId)
-      ? await this.submissionModel.findById(submissionId).exec()
-      : null;
-    if (!doc || !(await this.canRead(user, doc))) {
-      throw new NotFoundException('Submission not found');
-    }
-    if (!(await this.sync([doc], requestId))) return toView(doc);
+    const { doc, manages } = await this.findReadable(user, submissionId);
+    if (!(await this.sync([doc], requestId))) return this.viewFor(doc, manages);
     const fresh = await this.submissionModel.findById(doc._id).exec();
-    return toView(fresh ?? doc);
+    return this.viewFor(fresh ?? doc, manages);
+  }
+
+  // Bài đánh giá có thêm các khoá M5, tuỳ người đọc có quản lý bài hay không.
+  async viewFor(
+    doc: Submission,
+    manages: boolean,
+    reused = false,
+  ): Promise<SubmissionView> {
+    const view = toView(doc, reused);
+    if (doc.mode === 'self_check') return view;
+    const [latest, assessment] = await Promise.all([
+      this.findLatest(doc),
+      this.assessments.findBySubmission(String(doc._id)),
+    ]);
+    return {
+      ...view,
+      ...progressFor(doc, assessment, manages),
+      checkResult: null,
+      updatedAt: manages ? view.updatedAt : view.createdAt,
+      isLatest: String(latest?._id) === String(doc._id),
+      report: null,
+    };
+  }
+
+  // Bài mới nhất của cùng sinh viên. Bài hỏng cũng tính: bỏ qua nó thì `isLatest` làm lộ bài đã hỏng (D54).
+  async findLatest(
+    owner: Pick<Submission, 'assignmentId' | 'mode' | 'source' | 'studentRef'>,
+  ): Promise<Submission | undefined> {
+    const { assignmentId, mode, source, studentRef } = owner;
+    const [latest] = await this.submissionModel
+      .find({ assignmentId, mode, source, studentRef })
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(1)
+      .exec();
+    return latest;
   }
 
   // Người quản lý bài thấy mọi bài nộp, trừ khi `mine`; người khác chỉ thấy bài của mình.
   async list(
     user: AuthUser,
     assignmentId: string,
-    mode: unknown,
+    query: ListSubmissionsQueryDto,
     requestId: string,
-    mine = false,
   ): Promise<SubmissionListItem[]> {
-    requireSelfCheckMode(mode);
+    const { mode } = query;
+    if (mode !== 'self_check' && mode !== 'assessment') throw invalidMode();
     const assignment = await this.access.findVisible(user, assignmentId);
+    const manages = this.access.canManage(user, assignment);
+    const own = query.mine === 'true' || !manages;
     const filter = {
       assignmentId: String(assignment._id),
-      mode: 'self_check',
-      ...(mine || !this.access.canManage(user, assignment)
-        ? { uploadedBy: user.userId }
-        : {}),
+      mode,
+      ...(own ? { uploadedBy: user.userId, source: 'student' } : {}),
     };
+    if (mode === 'self_check') {
+      const docs = await this.findSynced(filter, LIST_LIMIT, requestId);
+      return docs.map(toListItem);
+    }
+
+    if (own && query.source === 'bulk') return [];
+    const scope = {
+      ...filter,
+      ...(query.source ? { source: query.source } : {}),
+    };
+    const limit = Math.min(
+      query.limit ?? LIST_LIMIT,
+      manages ? MANAGER_LIST_LIMIT : LIST_LIMIT,
+    );
+    const docs = await this.findSynced(
+      query.latestOnly
+        ? { _id: { $in: await this.latestIds(scope, limit) } }
+        : scope,
+      limit,
+      requestId,
+    );
+    const assessments = await this.assessments.mapForList(
+      docs.map((doc) => String(doc._id)),
+    );
+    // Danh sách xếp mới trước và không lọc theo trạng thái, nên bài đầu tiên của mỗi sinh viên là bài mới nhất.
+    const seen = new Set<string>();
+    return docs.map((doc) => {
+      const student = studentKey(doc);
+      const isLatest = !seen.has(student);
+      seen.add(student);
+      return toAssessmentListItem(
+        doc,
+        assessments.get(String(doc._id)) ?? null,
+        manages,
+        isLatest,
+      );
+    });
+  }
+
+  private async findSynced(
+    filter: object,
+    limit: number,
+    requestId: string,
+  ): Promise<Submission[]> {
     const find = () =>
       this.submissionModel
         .find(filter)
         .select(LIST_FIELDS)
-        .sort({ createdAt: -1 })
-        .limit(LIST_LIMIT)
+        .sort({ createdAt: -1, _id: -1 })
+        .limit(limit)
         .exec();
-    let docs = await find();
-    if (await this.sync(docs, requestId)) docs = await find();
-    return docs.map(toListItem);
+    const docs = await find();
+    return (await this.sync(docs, requestId)) ? find() : docs;
   }
 
-  private async canRead(user: AuthUser, doc: Submission): Promise<boolean> {
-    if (String(doc.uploadedBy) === String(user.userId)) return true;
-    const assignment = await this.assignmentModel
-      .findById(doc.assignmentId)
+  // Bài mới nhất của mỗi sinh viên, mới trước. Xếp ở đây vì `$sort` không limit phải giữ cả bản chụp trong bộ nhớ của Mongo.
+  private async latestIds(filter: object, limit: number): Promise<string[]> {
+    const docs = await this.submissionModel
+      .find(filter)
+      .select('source studentRef createdAt')
       .exec();
-    return !!assignment && this.access.canManage(user, assignment);
+    const newest = new Map<string, Submission>();
+    for (const doc of docs.sort(newestFirst)) {
+      const student = studentKey(doc);
+      if (!newest.has(student)) newest.set(student, doc);
+    }
+    return [...newest.values()].slice(0, limit).map((doc) => String(doc._id));
   }
 
   private async takeSnapshot(
@@ -348,9 +472,13 @@ export class SubmissionService {
     } else if (job.status === 'succeeded') {
       if (!job.result) return;
       if (doc.mode === 'assessment') {
-        // Kết quả có tên case của nhóm ẩn nên không chép vào bài nộp, chỉ ghi là đã chạy xong.
-        if (job.stage === doc.stage) return;
-        set = { stage: job.stage };
+        // Kết quả có tên case của nhóm ẩn nên không chép vào bài nộp. Bản đánh giá ghi trước: hỏng
+        // giữa hai lần ghi thì lần đọc sau thấy bài chưa `done` và làm nốt.
+        await this.assessments.ensureFromJob(
+          doc,
+          job.result as OutcomeJobResult,
+        );
+        set = { status: 'done', stage: 'done' };
       } else {
         set = { status: 'done', stage: 'done', checkResult: job.result };
       }
@@ -412,10 +540,43 @@ export class SubmissionService {
   }
 }
 
-function requireSelfCheckMode(mode: unknown): void {
-  if (mode !== 'self_check') {
-    throw apiError('invalid_mode', 'Chỉ hỗ trợ mode=self_check');
+const invalidMode = () =>
+  apiError('invalid_mode', 'mode phải là self_check hoặc assessment');
+
+// Mã sinh viên của bài tự nộp và của bài tải cả lớp là hai tập riêng (D24).
+const studentKey = (doc: Submission) => `${doc.source}:${doc.studentRef}`;
+
+const createdAtOf = (doc: Submission) =>
+  (doc as Submission & { createdAt: Date }).createdAt;
+
+const newestFirst = (a: Submission, b: Submission) =>
+  createdAtOf(b).getTime() - createdAtOf(a).getTime() ||
+  (String(a._id) < String(b._id) ? 1 : -1);
+
+// Người không quản lý bài chỉ thấy "đã nhận" hoặc "đã công bố": bước chạy, thời điểm và loại lỗi phụ
+// thuộc test ẩn (D54). Vì vậy tính từ bản đánh giá, không từ `Submission.status`.
+function progressFor(
+  doc: Submission,
+  assessment: Assessment | null,
+  manages: boolean,
+) {
+  if (manages) {
+    return {
+      status: doc.status,
+      stage: doc.stage,
+      error: toError(doc),
+      assessmentId: assessment ? String(assessment._id) : null,
+      assessmentStatus: assessment?.status ?? null,
+    };
   }
+  const released = assessment?.status === 'released';
+  return {
+    status: released ? ('done' as const) : ('queued' as const),
+    stage: null,
+    error: null,
+    assessmentId: null,
+    assessmentStatus: released ? ('released' as const) : ('pending' as const),
+  };
 }
 
 // Dựng chỉ từ bài đã lưu, để gửi lại lúc nào cũng ra đúng nội dung cũ.
@@ -481,6 +642,12 @@ export function requireSubmitFiles(
   }));
 }
 
+function toError(doc: Submission): JobError | null {
+  return doc.error
+    ? { code: doc.error.code, message: doc.error.message }
+    : null;
+}
+
 function toListItem(doc: Submission): SubmissionListItem {
   return {
     id: String(doc._id),
@@ -491,16 +658,31 @@ function toListItem(doc: Submission): SubmissionListItem {
     files: doc.files.map(({ name }) => ({ name })),
     summary: doc.checkResult?.summary ?? null,
     errorCode: doc.error?.code ?? null,
-    createdAt: (doc as Submission & { createdAt: Date }).createdAt,
+    createdAt: createdAtOf(doc),
   };
 }
 
-export function toView(doc: Submission, reused = false): SubmissionView {
-  const { createdAt, updatedAt } = doc as Submission & {
-    createdAt: Date;
-    updatedAt: Date;
+function toAssessmentListItem(
+  doc: Submission,
+  assessment: Assessment | null,
+  manages: boolean,
+  isLatest: boolean,
+): SubmissionListItem {
+  const { error, ...progress } = progressFor(doc, assessment, manages);
+  const visible = manages ? assessment : null;
+  return {
+    ...toListItem(doc),
+    ...progress,
+    errorCode: error?.code ?? null,
+    summary: visible?.evidence.summary ?? null,
+    studentLabel: manages ? doc.studentLabel : null,
+    isLatest,
+    outcomeSummary: visible && toOutcomeSummary(visible),
   };
-  const view = {
+}
+
+function toView(doc: Submission, reused = false): SubmissionView {
+  return {
     id: String(doc._id),
     assignmentId: String(doc.assignmentId),
     mode: doc.mode,
@@ -509,21 +691,9 @@ export function toView(doc: Submission, reused = false): SubmissionView {
     stage: doc.stage,
     files: doc.files.map(({ name, size, sha256 }) => ({ name, size, sha256 })),
     checkResult: doc.checkResult,
-    error: doc.error
-      ? { code: doc.error.code, message: doc.error.message }
-      : null,
+    error: toError(doc),
     reused,
-    createdAt,
-    updatedAt,
-  };
-  if (doc.mode === 'self_check') return view;
-  // Bài đánh giá chưa công bố chỉ báo "đã nhận": bước chạy, thời điểm và loại lỗi phụ thuộc test ẩn (D54).
-  return {
-    ...view,
-    status: 'queued',
-    stage: null,
-    checkResult: null,
-    error: null,
-    updatedAt: createdAt,
+    createdAt: createdAtOf(doc),
+    updatedAt: (doc as Submission & { updatedAt: Date }).updatedAt,
   };
 }

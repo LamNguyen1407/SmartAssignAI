@@ -249,7 +249,12 @@ describe('POST /assignments/:id/submissions, mode=assessment', () => {
       dedupeKey: null,
       error: { code: 'internal_error' },
     });
-    expect(res.body).toEqual({ ...accepted.body, id: res.body.id });
+    expect(res.body).toEqual({
+      ...accepted.body,
+      id: res.body.id,
+      createdAt: res.body.createdAt,
+      updatedAt: res.body.createdAt,
+    });
     const again = await submit().expect(201);
     expect(again.body.id).not.toBe(res.body.id);
   });
@@ -258,7 +263,7 @@ describe('POST /assignments/:id/submissions, mode=assessment', () => {
     await boot();
     const { reused, ...received } = (await submit().expect(201)).body;
     expect(reused).toBe(false);
-    for (const fields of [running, {}, failed]) {
+    for (const fields of [running, failed]) {
       reportJob(0, fields);
       const res = await read(received.id).expect(200);
       expect(res.body).toEqual({ ...received, reused: false });

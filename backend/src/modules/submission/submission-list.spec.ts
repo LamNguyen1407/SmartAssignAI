@@ -229,7 +229,7 @@ describe('GET /assignments/:id/submissions', () => {
     expect(res.body[0].status).toBe('running');
   });
 
-  it.each(['mode=x', 'mode=assessment', '', 'mode=self_check&mode=self_check'])(
+  it.each(['mode=x', 'mode=grading', '', 'mode=self_check&mode=self_check'])(
     'answers 400 invalid_mode for ?%s',
     async (query) => {
       await boot([]);

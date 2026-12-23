@@ -13,6 +13,7 @@ import {
   resolveCheckConfigLimits,
 } from 'src/config/check-config';
 import { SELF_CHECK_CONFIG, SelfCheckConfig } from 'src/config/self-check';
+import { Assessment } from 'src/model/schemas/assessment.schema';
 import { Assignment } from 'src/model/schemas/assignment.schema';
 import { Course } from 'src/model/schemas/course.schema';
 import { Criterion } from 'src/model/schemas/criterion.schema';
@@ -22,6 +23,8 @@ import { Submission } from 'src/model/schemas/submission.schema';
 import { TestGroup } from 'src/model/schemas/testGroup.schema';
 import { User } from 'src/model/schemas/user.schema';
 import { AiClientService } from 'src/modules/ai/ai-client.service';
+import { AssessmentController } from 'src/modules/assessment/assessment.controller';
+import { AssessmentService } from 'src/modules/assessment/assessment.service';
 import { AssessmentSnapshotService } from 'src/modules/assessment/assessment-snapshot.service';
 import { AssessmentSubmissionService } from 'src/modules/assessment/assessment-submission.service';
 import { AssignmentAccess } from 'src/modules/assignment/assignment-access';
@@ -59,12 +62,14 @@ export async function bootSubmissionApp(
     criteria?: object[];
     courses?: object[];
     users?: object[];
+    assessments?: object[];
   } = {},
   opts: {
     dailyQuota?: number;
     maxSubmissions?: number;
+    submissionViewMaxBytes?: number;
     clock?: () => Date;
-    models?: { submission: any; quota: any };
+    models?: { submission: any; quota: any; assessment?: any };
   } = {},
 ) {
   process.env.JWT_SECRET = TEST_JWT_SECRET;
@@ -87,7 +92,11 @@ export async function bootSubmissionApp(
   const courseModel = fakeModel((seed.courses ?? []) as any[]);
   const userModel = fakeModel((seed.users ?? []) as any[]);
   const submissionModel =
-    opts.models?.submission ?? fakeModel((seed.submissions ?? []) as any[]);
+    opts.models?.submission ??
+    fakeModel((seed.submissions ?? []) as any[], { timestamps: true });
+  const assessmentModel =
+    opts.models?.assessment ??
+    fakeModel((seed.assessments ?? []) as any[], { timestamps: true });
   const quotaModel =
     opts.models?.quota ?? fakeModel((seed.quotas ?? []) as any[]);
   const aiConfig: AiServiceConfig = {
@@ -111,11 +120,12 @@ export async function bootSubmissionApp(
       HttpModule,
       MulterModule.register({ limits: submitUploadLimits(config) }),
     ],
-    controllers: [SubmissionController],
+    controllers: [SubmissionController, AssessmentController],
     providers: [
       SubmissionService,
       AssessmentSubmissionService,
       AssessmentSnapshotService,
+      AssessmentService,
       CriterionService,
       ConsentService,
       SelfCheckQuotaService,
@@ -131,13 +141,14 @@ export async function bootSubmissionApp(
       { provide: getModelToken(Course.name), useValue: courseModel },
       { provide: getModelToken(User.name), useValue: userModel },
       { provide: getModelToken(Submission.name), useValue: submissionModel },
+      { provide: getModelToken(Assessment.name), useValue: assessmentModel },
       { provide: getModelToken(SelfCheckQuota.name), useValue: quotaModel },
       { provide: AI_SERVICE_CONFIG, useValue: aiConfig },
       { provide: SELF_CHECK_CONFIG, useValue: config },
       {
         provide: ASSESSMENT_CONFIG,
         useValue: {
-          submissionViewMaxBytes: 1048576,
+          submissionViewMaxBytes: opts.submissionViewMaxBytes ?? 1048576,
           maxSubmissions: opts.maxSubmissions ?? 5,
         },
       },
@@ -163,6 +174,7 @@ export async function bootSubmissionApp(
     courseModel,
     userModel,
     submissionModel,
+    assessmentModel,
     quotaModel,
     requestsTo: (url: string) => server.requests.filter((r) => r.url === url),
     stopAi: () => server.close(),

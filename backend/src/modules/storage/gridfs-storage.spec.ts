@@ -54,6 +54,14 @@ describeMongo('GridFsStorage', (uri) => {
     });
   });
 
+  it('reads back what it saved, and null once the file is gone', async () => {
+    const data = Buffer.from([0, 255, 10, 200]);
+    const id = await storage.save('a.cpp', data, {});
+    expect((await storage.read(id)).equals(data)).toBe(true);
+    await storage.delete(id);
+    await expect(storage.read(id)).resolves.toBeNull();
+  });
+
   it('deletes twice without error', async () => {
     const id = await storage.save('a.txt', Buffer.from('x'), {});
     await storage.delete(id);

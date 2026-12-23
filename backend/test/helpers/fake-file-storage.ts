@@ -22,6 +22,10 @@ export class FakeFileStorage extends FileStorage {
     return id;
   }
 
+  async read(storageId: string): Promise<Buffer | null> {
+    return this.files.get(storageId) ?? null;
+  }
+
   async delete(storageId: string): Promise<void> {
     this.files.delete(storageId);
     this.metadata.delete(storageId);

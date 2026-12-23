@@ -1,4 +1,9 @@
-import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { apiError } from 'src/common/api-error';
@@ -10,13 +15,13 @@ import { Role, User } from 'src/model/schemas/user.schema';
 import { AssignmentAccess, AuthUser } from '../assignment/assignment-access';
 import { ConsentService } from '../me/consent.service';
 import { contentKeyOf } from '../submission/self-check-snapshot';
+import { FileStorage } from '../storage/file-storage';
 import { canonicalJson, sha256Hex } from '../submission/snapshot-hash';
 import {
   isDedupeConflict,
   requireSubmitFiles,
   SubmissionService,
   SubmissionView,
-  toView,
 } from '../submission/submission.service';
 import { AssessmentSnapshotService } from './assessment-snapshot.service';
 import { findPiiLines, piiTermsFromUser } from './pii-lines';
@@ -31,6 +36,7 @@ export class AssessmentSubmissionService {
     private readonly consent: ConsentService,
     private readonly snapshots: AssessmentSnapshotService,
     private readonly submissions: SubmissionService,
+    private readonly storage: FileStorage,
     @Inject(SELF_CHECK_CONFIG) private readonly selfCheck: SelfCheckConfig,
     @Inject(ASSESSMENT_CONFIG) private readonly config: AssessmentConfig,
   ) {}
@@ -66,9 +72,9 @@ export class AssessmentSubmissionService {
         `${id}:${user.userId}`,
       ),
     };
-    const latest = await this.findLatest(owner);
+    const latest = await this.submissions.findLatest(owner);
     if (latest?.contentKey === contentKey && latest.status !== 'failed') {
-      return { view: toView(latest, true), reused: true };
+      return this.reuse(latest);
     }
     if (latest) await this.requireFinished(latest, requestId);
     await this.requireBelowLimit(owner);
@@ -108,21 +114,40 @@ export class AssessmentSubmissionService {
       // Bài thắng đã hỏng và nhả khoá trong lúc đó: xét lại từ đầu.
       if (!winner) return this.submit(user, assignmentId, files, requestId);
       if (winner.contentKey !== contentKey) throw inProgress();
-      return { view: toView(winner, true), reused: true };
+      return this.reuse(winner);
     }
     await this.submissions.send(doc, null, requestId);
-    return { view: toView(doc), reused: false };
+    return { view: await this.submissions.viewFor(doc, false), reused: false };
   }
 
-  private async findLatest(
-    owner: Pick<Submission, 'assignmentId' | 'mode' | 'source' | 'studentRef'>,
-  ): Promise<Submission | undefined> {
-    const [latest] = await this.submissionModel
-      .find(owner)
-      .sort({ createdAt: -1, _id: -1 })
-      .limit(1)
-      .exec();
-    return latest;
+  // 413 theo kích thước đã lưu, trước khi đọc file vào bộ nhớ.
+  async readFile(
+    user: AuthUser,
+    submissionId: string,
+    index: string,
+  ): Promise<{ name: string; content: string }> {
+    const { doc } = await this.submissions.findReadable(user, submissionId);
+    const file = /^\d+$/.test(index) ? doc.files[Number(index)] : undefined;
+    if (!file) throw new NotFoundException('File not found');
+    const limit = this.config.submissionViewMaxBytes;
+    if (file.size > limit) {
+      throw apiError(
+        'file_too_large',
+        `File "${file.name}" lớn hơn ${limit} byte nên không xem được ở đây`,
+      );
+    }
+    const data = await this.storage.read(file.storageId);
+    if (!data) throw new NotFoundException('File not found');
+    return { name: file.name, content: data.toString('utf8') };
+  }
+
+  private async reuse(
+    doc: Submission,
+  ): Promise<{ view: SubmissionView; reused: boolean }> {
+    return {
+      view: await this.submissions.viewFor(doc, false, true),
+      reused: true,
+    };
   }
 
   // Trạng thái chỉ đổi khi có người đọc, nên hỏi ai-api trước khi kết luận bài cũ chưa xong.
@@ -132,12 +157,8 @@ export class AssessmentSubmissionService {
   ): Promise<void> {
     if (!(await this.submissions.sync([latest], requestId))) return;
     const fresh = await this.submissionModel.findById(latest._id).exec();
-    // `stage` là `done` khi job đã xong mà kết quả chưa được kéo về thành bản đánh giá.
     const finished =
-      !fresh ||
-      fresh.status === 'done' ||
-      fresh.status === 'failed' ||
-      fresh.stage === 'done';
+      !fresh || fresh.status === 'done' || fresh.status === 'failed';
     if (!finished) throw inProgress();
   }
 

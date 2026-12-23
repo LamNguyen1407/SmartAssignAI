@@ -10,6 +10,7 @@ import {
   UploadedFiles,
   UseGuards,
   UseInterceptors,
+  ValidationPipe,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
@@ -65,20 +66,26 @@ export class SubmissionController {
   list(
     @Req() req: AuthedRequest,
     @Param('id') id: string,
-    @Query() query: ListSubmissionsQueryDto,
+    // transform: `limit` thành số.
+    @Query(new ValidationPipe({ transform: true }))
+    query: ListSubmissionsQueryDto,
   ) {
-    return this.submissions.list(
-      req.user,
-      id,
-      query.mode,
-      req.requestId,
-      query.mine === 'true',
-    );
+    return this.submissions.list(req.user, id, query, req.requestId);
   }
 
   @UseGuards(AuthJwtGuard)
   @Get('submissions/:id')
   get(@Req() req: AuthedRequest, @Param('id') id: string) {
     return this.submissions.get(req.user, id, req.requestId);
+  }
+
+  @UseGuards(AuthJwtGuard)
+  @Get('submissions/:id/files/:index')
+  readFile(
+    @Req() req: AuthedRequest,
+    @Param('id') id: string,
+    @Param('index') index: string,
+  ) {
+    return this.assessments.readFile(req.user, id, index);
   }
 }

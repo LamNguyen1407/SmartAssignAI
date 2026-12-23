@@ -27,6 +27,26 @@ export class GridFsStorage extends FileStorage {
     return upload.id.toHexString();
   }
 
+  async read(storageId: string): Promise<Buffer | null> {
+    const chunks: Buffer[] = [];
+    try {
+      for await (const chunk of this.bucket.openDownloadStream(
+        new mongoose.Types.ObjectId(storageId),
+      )) {
+        chunks.push(chunk as Buffer);
+      }
+    } catch (error) {
+      if (
+        error instanceof mongoose.mongo.MongoRuntimeError &&
+        error.message.startsWith('FileNotFound')
+      ) {
+        return null;
+      }
+      throw error;
+    }
+    return Buffer.concat(chunks);
+  }
+
   async delete(storageId: string): Promise<void> {
     try {
       await this.bucket.delete(new mongoose.Types.ObjectId(storageId));
