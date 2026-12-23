@@ -1,0 +1,6 @@
+{
+  "counts": [
+    {"type": "assessment", "status": "queued", "count": 2, "oldestCreatedAt": "2026-12-11T08:02:00Z"},
+    {"type": "ingestion", "status": "succeeded", "count": 5, "oldestCreatedAt": "2026-12-11T07:00:00Z"}
+  ]
+}

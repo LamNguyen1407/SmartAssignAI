@@ -1,0 +1,32 @@
+{
+  "submissionId": "65f0c0ffee000000000a0001",
+  "assignmentId": "65f0c0ffee000000000b0001",
+  "mode": "self_check",
+  "studentRef": "3f9a1c2b7d4e5f60718293a4b5c6d7e8",
+  "files": [
+    {
+      "name": "charging.cpp",
+      "storageId": "65f0c0ffee000000000c0001",
+      "sha256": "619c0392faeb28b50d2f2054b34c6e3621596a50adae9e451e3514f96643c5f4",
+      "size": 4210
+    }
+  ],
+  "starter": {"storageId": "65f0c0ffee000000000d0001", "filename": "initial.zip"},
+  "compileCommand": "g++ -std=c++17 -Wall -Wextra -O2 -o charging main.cpp charging.cpp",
+  "submitFiles": ["charging.cpp"],
+  "rules": {
+    "allowedIncludes": ["<iostream>", "<fstream>", "<string>", "<cmath>", "<iomanip>", "\"charging.h\""],
+    "bannedPatterns": ["rule:no_main", "rule:no_output"]
+  },
+  "testGroups": [
+    {
+      "groupId": "65f0c0ffee000000000e0001",
+      "name": "Ví dụ trong đề",
+      "visibility": "public",
+      "kind": "io",
+      "compileCommand": "g++ -std=c++17 -Wall -Wextra -O2 -o charging main.cpp charging.cpp",
+      "compare": "trim",
+      "storageId": "65f0c0ffee000000000f0001"
+    }
+  ]
+}
