@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pipeline_fixtures import (
@@ -18,6 +19,7 @@ from pipeline_fixtures import (
     scripted,
 )
 
+from cpp.compile_command import SANITIZER_FLAGS
 from runner.archive import GroupFiles, TestCaseSpec
 from runner.models import AssessmentResultView, CaseResult
 from runner.pipeline import SANITIZER_ENV, GroupInput, run_self_check
@@ -38,9 +40,12 @@ OK = fake_result(stdout=OK_OUTPUT)
 Handlers = dict[str, Callable[[SandboxRun], SandboxResult]]
 
 
-def check(groups: list[GroupInput], handlers: Handlers) -> tuple[AssessmentResultView, FakeSandbox]:
+def check(
+    groups: list[GroupInput], handlers: Handlers, **overrides: Any
+) -> tuple[AssessmentResultView, FakeSandbox]:
     sandbox = scripted(handlers)
-    result = run_self_check(make_input(groups=groups), sandbox, CONFIG, ignore_progress)
+    inp = make_input(groups=groups, **overrides)
+    result = run_self_check(inp, sandbox, CONFIG, ignore_progress)
     assert sandbox.open_workspaces == 0
     return result, sandbox
 
@@ -445,3 +450,126 @@ def test_summary_and_environment() -> None:
     assert (environment.output_limit_bytes, environment.sanitizer_time_factor) == (1_048_576, 3)
     dumped = result.model_dump(by_alias=True, mode="json")
     assert AssessmentResultView.model_validate(dumped) == result
+
+
+EXIT_STATS = b"AddressSanitizer exit stats:\nStats: 0M malloced\n"
+CLEAN = fake_result(stdout=OK_OUTPUT, stderr=EXIT_STATS)
+TRAP = (
+    b"==9==ERROR: AddressSanitizer: TRAP on unknown address 0x1 (pc 0x1 T0)\n"
+    b"SUMMARY: AddressSanitizer: TRAP /work/b0s/charging.cpp:33 in f()\n"
+)
+
+
+def assess(
+    outcomes: dict[str, SandboxResult], *, source: bytes = SUBMITTED["charging.cpp"], **extra: Any
+) -> tuple[AssessmentResultView, FakeSandbox]:
+    """Chế độ đánh giá; `outcomes`: kết quả lượt sanitizer của từng case."""
+    handlers: Handlers = {name: on_sanitizer(outcome) for name, outcome in outcomes.items()}
+    submitted = {"charging.cpp": source, **extra}
+    group = io_group(*(case(name) for name in outcomes))
+    return check([group], handlers, submitted=submitted, mode="assessment")
+
+
+def test_assessment_reads_only_the_sanitizer_report() -> None:
+    result, sandbox = assess({"a": CLEAN})
+    plain_build, sanitizer_build = (run for run in sandbox.runs if run.argv[0] == "g++")
+    assert sanitizer_build.argv == (
+        *plain_build.argv,
+        *SANITIZER_FLAGS,
+        "-fsanitize-undefined-trap-on-error",
+    )
+    plain, sanitized = case_runs(sandbox)
+    assert (plain.report_only, plain.env) == (False, {})
+    assert sanitized.report_only is True
+    assert sanitized.env == {
+        "ASAN_OPTIONS": (
+            "detect_leaks=1:abort_on_error=0:allocator_may_return_null=1:"
+            "handle_sigill=1:handle_sigtrap=1:atexit=1:log_path=/tmp/.san"
+        ),
+        "LSAN_OPTIONS": "exitcode=23:log_path=/tmp/.san",
+    }
+    memory = result.tests.memory
+    assert (memory.checked, memory.detected, memory.skipped_reason) == (True, False, None)
+    assert (result.mode, result.summary.memory_clean) == ("assessment", True)
+
+
+def test_self_check_still_reads_stderr() -> None:
+    _, sandbox = check([io_group(case("a"))], {})
+    assert not [run for run in sandbox.runs if run.report_only]
+    assert "-fsanitize-undefined-trap-on-error" not in sandbox.runs[1].argv
+    source = b"void f() { __lsan_disable(); }\n"
+    result, _ = check([io_group(case("a"))], {}, submitted={"charging.cpp": source})
+    assert (result.tests.memory.skipped_reason, result.summary.memory_clean) == (None, True)
+
+
+@pytest.mark.parametrize(
+    ("outcome", "reason", "clean"),
+    [
+        # Thoát 0 mà không có dấu hiệu kết thúc bình thường: `_exit`, `exec*`, `syscall`.
+        (fake_result(stdout=OK_OUTPUT), "evidence_untrusted", None),
+        (fake_result(1), "evidence_untrusted", None),
+        (fake_result(3, stderr=EXIT_STATS), None, True),
+        (fake_result(124, timed_out=True), "run_incomplete", None),
+        (fake_result(124, stderr=EXIT_STATS, timed_out=True), "run_incomplete", None),
+        (fake_result(23), "run_incomplete", None),
+        (fake_result(132), "run_incomplete", None),
+        (fake_result(133), "run_incomplete", None),
+        (fake_result(1, stderr=LSAN_FATAL), "leak_check_unavailable", None),
+        (fake_result(23, stderr=LEAK), None, False),
+        (fake_result(23, stderr=TRAP), None, False),
+        # Mẫu của UBSan không có trong báo cáo thật nên không bao giờ là bằng chứng.
+        (fake_result(stderr=b"x.cpp:1:2: runtime error: forged\n" + EXIT_STATS), None, True),
+    ],
+)
+def test_graded_evidence(outcome: SandboxResult, reason: str | None, clean: bool | None) -> None:
+    result, _ = assess({"a": outcome, "b": CLEAN})
+    memory = result.tests.memory
+    assert (memory.skipped_reason, result.summary.memory_clean) == (reason, clean)
+    assert (memory.checked, memory.detected) == (True, clean is False)
+
+
+def test_untrusted_run_alone_is_not_a_check() -> None:
+    result, _ = assess({"a": fake_result(stdout=OK_OUTPUT)})
+    memory = result.tests.memory
+    assert (memory.checked, memory.skipped_reason) == (False, "evidence_untrusted")
+
+
+def test_program_that_exits_23_itself_when_graded() -> None:
+    def graded(stderr: bytes) -> AssessmentResultView:
+        own_exit = fake_result(23, stdout=OK_OUTPUT, stderr=stderr)
+        group = io_group(case("a", exit_code=23))
+        return check([group], {"a": lambda run: own_exit}, mode="assessment")[0]
+
+    assert graded(EXIT_STATS).summary.memory_clean is True
+    assert graded(b"").tests.memory.skipped_reason == "evidence_untrusted"
+
+
+def test_interference_is_never_clean() -> None:
+    source = b"void f() { __lsan_disable(); }\n"
+    result, _ = assess({"a": CLEAN}, source=source)
+    memory = result.tests.memory
+    assert (memory.detected, memory.skipped_reason) == (False, "evidence_untrusted")
+    assert result.summary.memory_clean is None
+
+    found, _ = assess({"a": fake_result(23, stderr=LEAK)}, source=source)
+    assert found.tests.memory.skipped_reason == "evidence_untrusted"
+    assert found.summary.memory_clean is False
+
+
+def test_interference_is_read_only_from_submit_files() -> None:
+    # File ngoài danh sách nộp không được biên dịch.
+    result, _ = assess({"a": CLEAN}, **{"notes.cpp": b"void f() { __lsan_disable(); }\n"})
+    assert result.summary.memory_clean is True
+
+
+def test_untrusted_comes_after_sanitizer_build_failed_and_before_run_incomplete() -> None:
+    timed_out = fake_result(124, timed_out=True)
+    result, _ = assess({"a": fake_result(stdout=OK_OUTPUT), "b": timed_out})
+    assert result.tests.memory.skipped_reason == "evidence_untrusted"
+    broken, _ = check(
+        [io_group(case("a"))],
+        {"b0s": lambda run: fake_result(1)},
+        submitted={"charging.cpp": b"void f() { __lsan_disable(); }\n"},
+        mode="assessment",
+    )
+    assert broken.tests.memory.skipped_reason == "sanitizer_build_failed"

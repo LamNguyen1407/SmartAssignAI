@@ -63,11 +63,11 @@ def driver_group(*cases: TestCaseSpec, **snapshot: Any) -> GroupInput:
     )
 
 
-def make_input(**overrides: Any) -> CheckInput:
+def make_input(*, mode: str = "self_check", **overrides: Any) -> CheckInput:
     raw = json.loads((EXAMPLES / "assessment-request.json").read_text("utf-8"))
     groups = overrides.pop("groups", [io_group()])
     request = AssessmentRequest.model_validate(raw).model_copy(
-        update={"test_groups": [group.snapshot for group in groups]}
+        update={"mode": mode, "test_groups": [group.snapshot for group in groups]}
     )
     fields = {"request": request, "submitted": SUBMITTED, "starter": STARTER, "groups": groups}
     return CheckInput(**{**fields, **overrides})

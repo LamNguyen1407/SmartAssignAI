@@ -79,3 +79,11 @@ def test_sanitized_appends_flags() -> None:
     command = parse_compile_command(SAMPLE)
     assert command.sanitized() == command.argv + SANITIZER_FLAGS
     assert command.sanitized()[-3:] == SANITIZER_FLAGS
+
+
+def test_sanitized_trap_turns_undefined_behavior_into_a_signal() -> None:
+    command = parse_compile_command(SAMPLE)
+    assert command.sanitized(trap=True) == (
+        *command.sanitized(),
+        "-fsanitize-undefined-trap-on-error",
+    )

@@ -34,6 +34,7 @@ from runner.models import (
 )
 from runner.rules import blocks_build, check_rules
 from runner.sandbox import (
+    REPORT_PATH,
     WORK_ROOT,
     Sandbox,
     SandboxLimits,
@@ -41,7 +42,13 @@ from runner.sandbox import (
     SandboxRun,
     Workspace,
 )
-from runner.sanitizer import leak_check_failed, parse_sanitizer_findings
+from runner.sanitizer import (
+    finished_normally,
+    leak_check_failed,
+    parse_report_findings,
+    parse_sanitizer_findings,
+    sanitizer_interference,
+)
 
 # `exitcode` trong LSAN_OPTIONS: có rò rỉ.
 _EXIT_LEAK = 23
@@ -50,6 +57,15 @@ SANITIZER_ENV: Mapping[str, str] = {
     "ASAN_OPTIONS": "detect_leaks=1:abort_on_error=0:allocator_may_return_null=1",
     "LSAN_OPTIONS": f"exitcode={_EXIT_LEAK}",
     "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=0",
+}
+# Lượt sanitizer của chế độ đánh giá: báo cáo vào file, lỗi UB (bản dựng `trap`) thành báo cáo của
+# ASan, và `atexit` ghi thống kê khi tiến trình kết thúc bình thường.
+REPORT_ENV: Mapping[str, str] = {
+    "ASAN_OPTIONS": (
+        f"{SANITIZER_ENV['ASAN_OPTIONS']}:handle_sigill=1:handle_sigtrap=1:atexit=1"
+        f":log_path={REPORT_PATH}"
+    ),
+    "LSAN_OPTIONS": f"{SANITIZER_ENV['LSAN_OPTIONS']}:log_path={REPORT_PATH}",
 }
 
 # 128 + SIGXFSZ: ghi file vượt `ulimit fsize`.
@@ -138,8 +154,14 @@ class _Session:
 
 @dataclass
 class _MemoryEvidence:
-    """Gom các lượt sanitizer; chỉ là bằng chứng, không quyết định `verdict` (D8)."""
+    """Gom các lượt sanitizer; chỉ là bằng chứng, không quyết định `verdict` (D8).
 
+    `graded`: chế độ đánh giá, `result.stderr` là file báo cáo và lượt không có finding chỉ được
+    tính là sạch khi báo cáo cho thấy tiến trình đã kết thúc bình thường.
+    """
+
+    graded: bool = False
+    untrusted: bool = False
     findings: list[MemoryFinding] = field(default_factory=list)
     finished_runs: int = 0
     leak_check_unavailable: bool = False
@@ -147,18 +169,23 @@ class _MemoryEvidence:
     def add(
         self, group_id: str, case_name: str, result: SandboxResult, *, normal_exit: int | None
     ) -> None:
+        parse = parse_report_findings if self.graded else parse_sanitizer_findings
         findings = [
             MemoryFinding(code=code, group_id=group_id, case=case_name, summary=summary)
-            for code, summary in parse_sanitizer_findings(result.stderr)
+            for code, summary in parse(result.stderr)
         ]
         self.findings += findings
         if _limit_verdict(result) is not None or _died_by_signal(result):
             return
         check_failed = leak_check_failed(result.stderr)
-        # Mã thoát báo rò rỉ mà mất báo cáo (chương trình đã đóng stderr): chưa kiểm xong.
-        report_lost = result.exit_code == _EXIT_LEAK != normal_exit and not findings
-        if report_lost and not check_failed:
-            return
+        if not findings and not check_failed:
+            finished = self.graded and finished_normally(result.stderr)
+            # Mã thoát báo rò rỉ mà mất báo cáo (chương trình đã đóng stderr): chưa kiểm xong.
+            if result.exit_code == _EXIT_LEAK != normal_exit and not finished:
+                return
+            if self.graded and not finished:
+                self.untrusted = True
+                return
         self.finished_runs += 1
         self.leak_check_unavailable |= check_failed
 
@@ -178,6 +205,8 @@ class _MemoryEvidence:
             return "compile_failed"
         if any(not build.sanitizer.ok and build.sanitizer.status != "skipped" for build in builds):
             return "sanitizer_build_failed"
+        if self.untrusted:
+            return "evidence_untrusted"
         if self.finished_runs == 0 or self.finished_runs < total_cases:
             return "run_incomplete"
         return "leak_check_unavailable" if self.leak_check_unavailable else None
@@ -218,7 +247,10 @@ def run_self_check(
             _compile(session, inp, plan, first=index == 0) for index, plan in enumerate(plans)
         ]
         progress("tests")
-        evidence = _MemoryEvidence()
+        graded = inp.request.mode == "assessment"
+        evidence = _MemoryEvidence(
+            graded=graded, untrusted=graded and sanitizer_interference(_submit_files(inp))
+        )
         groups = [
             _run_group(session, group, builds[number], evidence)
             for group, number in zip(inp.groups, plan_of_group, strict=True)
@@ -251,12 +283,13 @@ def _plan_builds(inp: CheckInput) -> tuple[list[_BuildPlan], list[int]]:
     return plans, plan_of_group
 
 
+def _submit_files(inp: CheckInput) -> dict[str, bytes]:
+    return {name: data for name, data in inp.submitted.items() if name in inp.request.submit_files}
+
+
 def _build_files(inp: CheckInput, plan: _BuildPlan) -> dict[str, bytes]:
     """Chỉ có file của chính bản dựng: bản công khai không bao giờ thấy driver của nhóm ẩn."""
-    submitted = {
-        name: data for name, data in inp.submitted.items() if name in inp.request.submit_files
-    }
-    overlay = {**submitted, **plan.sources}
+    overlay = {**_submit_files(inp), **plan.sources}
     folders = tuple(f"{name}/" for name in overlay)
     # File chồng lên thắng cả thư mục cùng tên trong file khung.
     starter = {path: data for path, data in inp.starter.items() if not path.startswith(folders)}
@@ -286,7 +319,10 @@ def _compile(session: _Session, inp: CheckInput, plan: _BuildPlan, *, first: boo
     if not result.ok or session.expired():
         return _Build(plan, result, _SKIPPED_BUILD, workspace)
     sanitizer = _run_compiler(
-        session, workspace, plan.command.sanitized(), plan.sanitizer_directory
+        session,
+        workspace,
+        plan.command.sanitized(trap=inp.request.mode == "assessment"),
+        plan.sanitizer_directory,
     )
     return _Build(plan, result, sanitizer, workspace)
 
@@ -383,7 +419,8 @@ def _run_case(
                 run,
                 argv=(f"{WORK_ROOT}/{build.plan.sanitizer_directory}/{executable}", *args),
                 limits=session.cfg.sanitizer_limits,
-                env=SANITIZER_ENV,
+                env=REPORT_ENV if evidence.graded else SANITIZER_ENV,
+                report_only=evidence.graded,
             )
             evidence.add(
                 snapshot.group_id,

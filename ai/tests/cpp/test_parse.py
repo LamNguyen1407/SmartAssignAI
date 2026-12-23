@@ -63,6 +63,18 @@ def test_identifiers_skip_comments_and_strings() -> None:
     assert source.identifiers({"cout", "printf", "cerr"}) == [Symbol("cout", 1)]
 
 
+def test_words_are_every_token_outside_comments_and_strings() -> None:
+    source = parse_cpp(
+        b"#ifdef FLAG // note\n#define OFF __lsan_disable()\n#endif\n"
+        b'auto a = "text"; auto b = R"(raw goto)"; /* block */\n'
+        b"__attribute__((no_sanitize(\"address\"))) int f\\\noo() { return 'c'; }\n"
+    )
+    assert source.words() == {
+        *("FLAG", "OFF", "__lsan_disable", "auto", "a", "b"),
+        *("__attribute__", "no_sanitize", "int", "foo", "return"),
+    }
+
+
 def test_syntax_error_still_parsed() -> None:
     source = parse_cpp(b"#include <map>\nint f( {")
     assert source.has_error is True

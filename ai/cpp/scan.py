@@ -110,6 +110,10 @@ class Scan:
         )
         return [(word, self._line(at)) for at, word in found]
 
+    def words(self) -> frozenset[str]:
+        """Mọi token mà `word_lines` tra được."""
+        return frozenset(word.decode("utf-8", errors="replace") for word in self._words)
+
     def code_line(self, offset: int) -> int:
         mark = bisect_right(self._code_marks, offset) - 1
         return self._line(self._text_marks[mark] + offset - self._code_marks[mark])

@@ -56,6 +56,10 @@ class CppSource:
         """Mọi token nguyên vẹn ngoài comment, chuỗi, kể cả từ khoá và thân `#define`."""
         return [Symbol(word, line) for word, line in self._scan.word_lines(names)]
 
+    def words(self) -> frozenset[str]:
+        """Mọi token mà `identifiers` tra được; dùng khi phải so theo mẫu."""
+        return self._scan.words()
+
 
 def parse_cpp(
     data: bytes,

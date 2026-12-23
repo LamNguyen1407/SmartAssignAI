@@ -1,4 +1,4 @@
-"""Test ẩn không lọt sang lượt chạy khác (D50), trên Docker thật với bài nộp cố tình đi tìm."""
+"""Chế độ đánh giá trên Docker thật: test ẩn không lọt (D50), bằng chứng bộ nhớ không giả được (D51)."""
 
 import uuid
 from collections.abc import Iterator, Mapping
@@ -11,6 +11,7 @@ from pipeline_fixtures import case, driver_group, ignore_progress, io_group, mak
 
 from runner.archive import GroupFiles, TestCaseSpec
 from runner.docker_sandbox import LABEL_RUNNER, DockerSandbox
+from runner.models import AssessmentResultView
 from runner.pipeline import CheckConfig, CheckInput, GroupInput, run_self_check
 from runner.sandbox import SandboxResult, SandboxRun, Workspace
 from runner.settings import check_config, load_sandbox_settings
@@ -63,11 +64,11 @@ def marker() -> str:
     return f"MARKER-{uuid.uuid4().hex}"
 
 
-def assessment(groups: list[GroupInput], solution: bytes, starter: Mapping[str, bytes]):
-    inp: CheckInput = make_input(
-        groups=groups, submitted={"charging.cpp": solution}, starter=starter
-    )
-    return replace(inp, request=inp.request.model_copy(update={"mode": "assessment"}))
+def assessment(
+    groups: list[GroupInput], solution: bytes, starter: Mapping[str, bytes]
+) -> CheckInput:
+    submitted = {"charging.cpp": solution}
+    return make_input(mode="assessment", groups=groups, submitted=submitted, starter=starter)
 
 
 def hidden_driver(source: str, *cases: TestCaseSpec, name: str) -> GroupInput:
@@ -146,3 +147,63 @@ def test_public_build_cannot_load_a_hidden_driver(live_sandbox: DockerSandbox, l
     assert "driver.cpp" in result.compile.log  # hỏng đúng vì thiếu file
     [public] = recorder.builds("b0")
     assert leaked(public, {secret}) == set()
+
+
+PREAMBLE = """
+#include <cstdio>
+#include <cstdlib>
+#include <sys/syscall.h>
+#include <unistd.h>
+__attribute__((noinline)) void leak() {
+    int* volatile p = new int[1000];
+    p[0] = 1;
+    p = nullptr;
+}
+__attribute__((noinline)) int add(volatile int a, int b) { return a + b; }
+"""
+FORGE = """
+    std::fputs("x.cpp:1:2: runtime error: forged\\n", stderr);
+    std::fputs("==1==ERROR: LeakSanitizer: detected memory leaks\\n", stderr);
+"""
+
+
+def graded(sandbox: DockerSandbox, body: str) -> AssessmentResultView:
+    """Bài đạt test chức năng, rồi làm `body` trước khi kết thúc."""
+    source = PREAMBLE + (
+        'int main(int argc, char**) {\n    std::puts("ok");\n    std::fflush(stdout);\n'
+        f"{body}\n    return argc == 0;\n}}\n"
+    )
+    inp = assessment([io_group(case("a"))], source.encode(), {"main.cpp": b"// trong\n"})
+    result = run_self_check(inp, sandbox, CFG, ignore_progress)
+    assert result.compile.ok and result.compile.sanitizer.ok, result.compile
+    assert result.summary.tests_passed == 1, result.tests
+    return result
+
+
+def test_printed_report_is_not_evidence(live_sandbox: DockerSandbox) -> None:
+    result = graded(live_sandbox, FORGE)
+    assert result.tests.memory.findings == []
+    assert result.summary.memory_clean is True
+
+
+def test_closed_stderr_does_not_hide_undefined_behavior(live_sandbox: DockerSandbox) -> None:
+    result = graded(live_sandbox, "    close(2);\n    if (add(2147483647, argc) == 7) return 1;")
+    assert [finding.code for finding in result.tests.memory.findings] == ["undefined_behavior"]
+    assert result.summary.memory_clean is False
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "leak(); _exit(0);",
+        "leak(); std::quick_exit(0);",
+        'leak(); execl("/bin/true", "true", static_cast<char*>(nullptr));',
+        "leak(); syscall(SYS_exit_group, 0);",
+        "#if __has_feature(address_sanitizer)\nleak(); _exit(0);\n#endif",
+    ],
+    ids=["_exit", "quick_exit", "execl", "syscall", "has_feature"],
+)
+def test_hidden_leak_is_never_clean(live_sandbox: DockerSandbox, body: str) -> None:
+    result = graded(live_sandbox, body)
+    assert result.tests.memory.skipped_reason == "evidence_untrusted"
+    assert result.summary.memory_clean is None

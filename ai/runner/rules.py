@@ -32,7 +32,7 @@ ANALYSIS_MEMORY_MB = 256
 
 # Bài thiếu một phần hoặc chưa kiểm được: không biên dịch.
 _BLOCKING_CODES = ("missing_file", "file_too_large", "analysis_timeout")
-_CHILD_START_TIMEOUT_S = 30
+CHILD_START_TIMEOUT_S = 30
 
 # (dòng, mã, mục vi phạm)
 _Finding = tuple[int, ViolationCode, str]
@@ -105,7 +105,7 @@ def _analyse_isolated(
     if clock() >= deadline:
         return None
     # Gọi rỗng để thời gian khởi động tiến trình (mới hoặc vừa thay) không tính vào hạn của file.
-    child.call(b"", [], [], timeout_s=_CHILD_START_TIMEOUT_S)
+    child.call(b"", [], [], timeout_s=CHILD_START_TIMEOUT_S)
     budget_s = min(ANALYSIS_BUDGET_S, deadline - clock())
     try:
         return child.call(data, rules.allowed_includes, rules.banned_patterns, timeout_s=budget_s)

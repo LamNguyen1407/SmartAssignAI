@@ -5,6 +5,8 @@ import shlex
 from dataclasses import dataclass
 
 SANITIZER_FLAGS = ("-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-g")
+# UBSan không theo `log_path` khi đi cùng ASan; biến lỗi thành signal thì ASan ghi vào báo cáo.
+TRAP_FLAG = "-fsanitize-undefined-trap-on-error"
 
 MAX_COMMAND_CHARS = 2000
 MAX_TOKENS = 64
@@ -43,8 +45,8 @@ class CompileCommand:
     argv: tuple[str, ...]
     output: str
 
-    def sanitized(self) -> tuple[str, ...]:
-        return self.argv + SANITIZER_FLAGS
+    def sanitized(self, *, trap: bool = False) -> tuple[str, ...]:
+        return self.argv + SANITIZER_FLAGS + ((TRAP_FLAG,) if trap else ())
 
 
 def parse_compile_command(text: str) -> CompileCommand:

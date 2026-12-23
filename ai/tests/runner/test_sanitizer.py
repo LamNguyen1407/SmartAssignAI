@@ -3,7 +3,14 @@ from pathlib import Path
 
 import pytest
 
-from runner.sanitizer import leak_check_failed, parse_sanitizer_findings
+from pipelines.isolation import ChildDied, ChildFailed, ChildMemoryError, ChildTimeout
+from runner.sanitizer import (
+    finished_normally,
+    leak_check_failed,
+    parse_report_findings,
+    parse_sanitizer_findings,
+    sanitizer_interference,
+)
 
 DATA = Path(__file__).parent / "data"
 LEAK = (DATA / "asan-leak.txt").read_bytes()
@@ -84,3 +91,125 @@ def test_leak_check_failed() -> None:
     assert leak_check_failed(fatal) is True
     assert parse_sanitizer_findings(fatal) == []
     assert leak_check_failed(LEAK) is False
+
+
+EXIT_STATS = b"AddressSanitizer exit stats:\nStats: 0M malloced (0M for red zones) by 3 calls\n"
+
+
+def trap_report(signal: str) -> bytes:
+    return (
+        "AddressSanitizer:DEADLYSIGNAL\n"
+        "=================================================================\n"
+        f"==9==ERROR: AddressSanitizer: {signal} on unknown address 0x000000400b04 (pc 0x1 T0)\n"
+        "    #0 0x400b04 in addMinutes(int, int) /work/b0s/charging.cpp:33\n"
+        "SUMMARY: AddressSanitizer: "
+        f"{signal} /work/b0s/charging.cpp:33 in addMinutes(int, int)\n"
+        "==9==ABORTING\n"
+    ).encode()
+
+
+@pytest.mark.parametrize("signal", ["TRAP", "ILL"])
+def test_trap_report_is_undefined_behavior(signal: str) -> None:
+    assert parse_report_findings(trap_report(signal)) == [
+        ("undefined_behavior", f"{signal} /work/b0s/charging.cpp:33 in addMinutes(int, int)")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("report", "findings"),
+    [
+        (LEAK, [("memory_leak", LEAK_SUMMARY)]),
+        (OVERFLOW, [("memory_error", OVERFLOW_SUMMARY)]),
+        # Hai tiến trình, hai file báo cáo nối nhau: mỗi loại lấy đúng dòng của mình.
+        (
+            OVERFLOW + trap_report("TRAP"),
+            [
+                ("memory_error", OVERFLOW_SUMMARY),
+                ("undefined_behavior", "TRAP /work/b0s/charging.cpp:33 in addMinutes(int, int)"),
+            ],
+        ),
+        (
+            trap_report("TRAP") + OVERFLOW,
+            [
+                ("memory_error", OVERFLOW_SUMMARY),
+                ("undefined_behavior", "TRAP /work/b0s/charging.cpp:33 in addMinutes(int, int)"),
+            ],
+        ),
+        (UBSAN, []),
+        (b"x.cpp:1:2: runtime error: forged\n", []),
+        (EXIT_STATS, []),
+        (b"", []),
+    ],
+)
+def test_report_findings(report: bytes, findings: list[tuple[str, str]]) -> None:
+    assert parse_report_findings(report) == findings
+
+
+def test_trap_report_cut_before_its_summary_is_still_a_finding() -> None:
+    report = trap_report("TRAP").split(b"SUMMARY")[0]
+    [(code, summary)] = parse_report_findings(report)
+    assert code == "undefined_behavior" and summary.startswith("TRAP on unknown address")
+
+
+@pytest.mark.parametrize(
+    ("report", "finished"),
+    [
+        (EXIT_STATS, True),
+        (LEAK + EXIT_STATS, True),
+        (b"", False),
+        (LEAK, False),
+        (b"see AddressSanitizer exit stats:\n", False),
+    ],
+)
+def test_finished_normally(report: bytes, finished: bool) -> None:
+    assert finished_normally(report) is finished
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        b"void f() { __lsan_disable(); }",
+        b'extern "C" const char* __asan_default_options() { return ""; }',
+        b"#define QUIET __lsan_ignore_object",
+        b'__attribute__((no_sanitize("address"))) void f() {}',
+        b"__attribute__((no_sanitize_address)) void f() {}",
+        b"__attribute__((__no_sanitize_undefined__)) void f() {}",
+        b"#ifdef __SANITIZE_ADDRESS__\n#endif",
+        b"#if __has_feature(address_sanitizer)\n#endif",
+        b"#if __has_extension(x)\n#endif",
+        b"#define NAME __leak_sanitizer__",
+    ],
+)
+def test_interference(source: bytes) -> None:
+    files = {"a.h": b"int x;\n", "a.cpp": source + b"\n"}
+    assert sanitizer_interference(files) is True
+
+
+def test_ordinary_code_is_not_interference() -> None:
+    source = (
+        b"// __lsan_disable() no_sanitize __has_feature\n"
+        b'const char* t = "__asan_default_options __SANITIZE_ADDRESS__";\n'
+        b"#if __has_include(<map>)\n#endif\n"
+        b"int input_sanitizer = 0; int sanitizer_count, my__asan_x;\n"
+        b"int main() { exit(input_sanitizer); }\n"
+    )
+    assert sanitizer_interference({"a.cpp": source, "b.cpp": b""}) is False
+    assert sanitizer_interference({}) is False
+
+
+@pytest.mark.parametrize("failure", [ChildTimeout, ChildMemoryError, ChildDied])
+def test_file_that_cannot_be_read_is_interference(
+    monkeypatch: pytest.MonkeyPatch, failure: type[ChildFailed]
+) -> None:
+    def call(self: object, data: bytes, *, timeout_s: float) -> bool:
+        if data:
+            assert timeout_s == 1.0
+            raise failure
+        return False
+
+    monkeypatch.setattr("pipelines.isolation.IsolatedCalls.call", call)
+    assert sanitizer_interference({"a.cpp": b"int x;"}) is True
+
+
+def test_hostile_file_is_interference() -> None:
+    assert sanitizer_interference({"a.cpp": b"[[a" * 87_381}) is True

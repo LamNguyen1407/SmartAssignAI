@@ -38,6 +38,7 @@ MemorySkipReason = Literal[
     "rules_blocked",
     "compile_failed",
     "sanitizer_build_failed",
+    "evidence_untrusted",  # chỉ ở `mode = "assessment"`
     "run_incomplete",
     "leak_check_unavailable",
 ]

@@ -93,6 +93,7 @@ def test_constants_match_literals() -> None:
         "rules_blocked",
         "compile_failed",
         "sanitizer_build_failed",
+        "evidence_untrusted",
         "run_incomplete",
         "leak_check_unavailable",
     )
