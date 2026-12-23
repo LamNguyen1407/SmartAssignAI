@@ -1,0 +1,234 @@
+{
+  "$defs": {
+    "CheckRules": {
+      "additionalProperties": false,
+      "properties": {
+        "allowedIncludes": {
+          "default": [],
+          "items": {
+            "pattern": "^(<[A-Za-z0-9_./+-]{1,100}>|\"[A-Za-z0-9_./+-]{1,100}\")$",
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Allowedincludes",
+          "type": "array"
+        },
+        "bannedPatterns": {
+          "default": [],
+          "items": {
+            "pattern": "^(rule:no_main|rule:no_output|[A-Za-z_][A-Za-z0-9_]{0,63})$",
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Bannedpatterns",
+          "type": "array"
+        }
+      },
+      "title": "CheckRules",
+      "type": "object"
+    },
+    "StarterRef": {
+      "additionalProperties": false,
+      "properties": {
+        "filename": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Filename",
+          "type": "string"
+        },
+        "storageId": {
+          "pattern": "^[0-9a-f]{24}$",
+          "title": "Storageid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "storageId",
+        "filename"
+      ],
+      "title": "StarterRef",
+      "type": "object"
+    },
+    "SubmittedFile": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "pattern": "^[A-Za-z0-9._-]{1,64}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "size": {
+          "maximum": 10485760,
+          "minimum": 0,
+          "title": "Size",
+          "type": "integer"
+        },
+        "storageId": {
+          "pattern": "^[0-9a-f]{24}$",
+          "title": "Storageid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "storageId",
+        "sha256",
+        "size"
+      ],
+      "title": "SubmittedFile",
+      "type": "object"
+    },
+    "TestGroupSnapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "compare": {
+          "enum": [
+            "exact",
+            "trim"
+          ],
+          "title": "Compare",
+          "type": "string"
+        },
+        "compileCommand": {
+          "title": "Compilecommand",
+          "type": "string"
+        },
+        "groupId": {
+          "pattern": "^[0-9a-f]{24}$",
+          "title": "Groupid",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "io",
+            "driver"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "storageId": {
+          "pattern": "^[0-9a-f]{24}$",
+          "title": "Storageid",
+          "type": "string"
+        },
+        "visibility": {
+          "enum": [
+            "public",
+            "hidden"
+          ],
+          "title": "Visibility",
+          "type": "string"
+        }
+      },
+      "required": [
+        "groupId",
+        "name",
+        "visibility",
+        "kind",
+        "compileCommand",
+        "compare",
+        "storageId"
+      ],
+      "title": "TestGroupSnapshot",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "assignmentId": {
+      "pattern": "^[0-9a-f]{24}$",
+      "title": "Assignmentid",
+      "type": "string"
+    },
+    "compileCommand": {
+      "title": "Compilecommand",
+      "type": "string"
+    },
+    "files": {
+      "items": {
+        "$ref": "#/$defs/SubmittedFile"
+      },
+      "maxItems": 10,
+      "minItems": 1,
+      "title": "Files",
+      "type": "array"
+    },
+    "mode": {
+      "enum": [
+        "self_check",
+        "assessment"
+      ],
+      "title": "Mode",
+      "type": "string"
+    },
+    "rules": {
+      "$ref": "#/$defs/CheckRules",
+      "default": {
+        "allowedIncludes": [],
+        "bannedPatterns": []
+      }
+    },
+    "starter": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StarterRef"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "studentRef": {
+      "pattern": "^[A-Za-z0-9_-]{8,64}$",
+      "title": "Studentref",
+      "type": "string"
+    },
+    "submissionId": {
+      "pattern": "^[0-9a-f]{24}$",
+      "title": "Submissionid",
+      "type": "string"
+    },
+    "submitFiles": {
+      "items": {
+        "pattern": "^[A-Za-z0-9._-]{1,64}$",
+        "type": "string"
+      },
+      "maxItems": 10,
+      "minItems": 1,
+      "title": "Submitfiles",
+      "type": "array"
+    },
+    "testGroups": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/TestGroupSnapshot"
+      },
+      "maxItems": 50,
+      "title": "Testgroups",
+      "type": "array"
+    }
+  },
+  "required": [
+    "submissionId",
+    "assignmentId",
+    "mode",
+    "studentRef",
+    "files",
+    "compileCommand",
+    "submitFiles"
+  ],
+  "title": "AssessmentRequest",
+  "type": "object"
+}

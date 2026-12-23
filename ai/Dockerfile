@@ -7,6 +7,8 @@ COPY pyproject.toml ./
 COPY app/ app/
 COPY pipelines/ pipelines/
 COPY jobs/ jobs/
+COPY cpp/ cpp/
+COPY runner/ runner/
 COPY evaluation/ evaluation/
 COPY contracts/ contracts/
 

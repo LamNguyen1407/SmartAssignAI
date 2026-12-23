@@ -1,5 +1,383 @@
 {
   "$defs": {
+    "AssessmentResultView": {
+      "properties": {
+        "compile": {
+          "$ref": "#/$defs/CompileResult"
+        },
+        "environment": {
+          "$ref": "#/$defs/CheckEnvironment"
+        },
+        "mode": {
+          "enum": [
+            "self_check",
+            "assessment"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "rules": {
+          "$ref": "#/$defs/RulesResult"
+        },
+        "schemaVersion": {
+          "const": 1,
+          "default": 1,
+          "title": "Schemaversion",
+          "type": "integer"
+        },
+        "summary": {
+          "$ref": "#/$defs/ResultSummary"
+        },
+        "tests": {
+          "$ref": "#/$defs/TestsResult"
+        }
+      },
+      "required": [
+        "mode",
+        "summary",
+        "rules",
+        "compile",
+        "tests",
+        "environment"
+      ],
+      "title": "AssessmentResultView",
+      "type": "object"
+    },
+    "BuildResult": {
+      "properties": {
+        "exitCode": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Exitcode"
+        },
+        "log": {
+          "title": "Log",
+          "type": "string"
+        },
+        "logTruncated": {
+          "title": "Logtruncated",
+          "type": "boolean"
+        },
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "failed",
+            "time_limit",
+            "memory_limit",
+            "output_limit",
+            "skipped"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ok",
+        "status",
+        "exitCode",
+        "log",
+        "logTruncated"
+      ],
+      "title": "BuildResult",
+      "type": "object"
+    },
+    "CaseDiff": {
+      "properties": {
+        "actual": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Actual"
+        },
+        "expected": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expected"
+        },
+        "line": {
+          "title": "Line",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "line",
+        "expected",
+        "actual"
+      ],
+      "title": "CaseDiff",
+      "type": "object"
+    },
+    "CaseResult": {
+      "properties": {
+        "diff": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaseDiff"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "durationMs": {
+          "title": "Durationms",
+          "type": "integer"
+        },
+        "exitCode": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Exitcode"
+        },
+        "expectedExitCode": {
+          "title": "Expectedexitcode",
+          "type": "integer"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "stderr": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stderr"
+        },
+        "verdict": {
+          "enum": [
+            "time_limit",
+            "memory_limit",
+            "output_limit",
+            "runtime_error",
+            "wrong_exit_code",
+            "wrong_output",
+            "passed",
+            "not_run"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "verdict",
+        "exitCode",
+        "expectedExitCode",
+        "durationMs"
+      ],
+      "title": "CaseResult",
+      "type": "object"
+    },
+    "CheckEnvironment": {
+      "properties": {
+        "image": {
+          "title": "Image",
+          "type": "string"
+        },
+        "outputLimitBytes": {
+          "title": "Outputlimitbytes",
+          "type": "integer"
+        },
+        "runMemoryMb": {
+          "title": "Runmemorymb",
+          "type": "integer"
+        },
+        "runTimeLimitMs": {
+          "title": "Runtimelimitms",
+          "type": "integer"
+        },
+        "sanitizerTimeFactor": {
+          "title": "Sanitizertimefactor",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "image",
+        "runTimeLimitMs",
+        "runMemoryMb",
+        "outputLimitBytes",
+        "sanitizerTimeFactor"
+      ],
+      "title": "CheckEnvironment",
+      "type": "object"
+    },
+    "CompileResult": {
+      "properties": {
+        "exitCode": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Exitcode"
+        },
+        "log": {
+          "title": "Log",
+          "type": "string"
+        },
+        "logTruncated": {
+          "title": "Logtruncated",
+          "type": "boolean"
+        },
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "sanitizer": {
+          "$ref": "#/$defs/BuildResult"
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "failed",
+            "time_limit",
+            "memory_limit",
+            "output_limit",
+            "skipped"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ok",
+        "status",
+        "exitCode",
+        "log",
+        "logTruncated",
+        "sanitizer"
+      ],
+      "title": "CompileResult",
+      "type": "object"
+    },
+    "GroupResult": {
+      "properties": {
+        "build": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BuildResult"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cases": {
+          "items": {
+            "$ref": "#/$defs/CaseResult"
+          },
+          "title": "Cases",
+          "type": "array"
+        },
+        "groupId": {
+          "title": "Groupid",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "io",
+            "driver"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "passed": {
+          "title": "Passed",
+          "type": "integer"
+        },
+        "skippedReason": {
+          "anyOf": [
+            {
+              "enum": [
+                "rules_blocked",
+                "compile_failed",
+                "build_failed",
+                "job_time_limit"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Skippedreason"
+        },
+        "status": {
+          "enum": [
+            "ran",
+            "skipped"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "total": {
+          "title": "Total",
+          "type": "integer"
+        },
+        "visibility": {
+          "enum": [
+            "public",
+            "hidden"
+          ],
+          "title": "Visibility",
+          "type": "string"
+        }
+      },
+      "required": [
+        "groupId",
+        "name",
+        "kind",
+        "visibility",
+        "status",
+        "skippedReason",
+        "build",
+        "passed",
+        "total",
+        "cases"
+      ],
+      "title": "GroupResult",
+      "type": "object"
+    },
     "IngestionResultView": {
       "properties": {
         "chunkCount": {
@@ -76,6 +454,84 @@
       "title": "JobErrorView",
       "type": "object"
     },
+    "MemoryFinding": {
+      "properties": {
+        "case": {
+          "title": "Case",
+          "type": "string"
+        },
+        "code": {
+          "enum": [
+            "memory_leak",
+            "memory_error",
+            "undefined_behavior"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "groupId": {
+          "title": "Groupid",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "groupId",
+        "case",
+        "summary"
+      ],
+      "title": "MemoryFinding",
+      "type": "object"
+    },
+    "MemoryResult": {
+      "properties": {
+        "checked": {
+          "title": "Checked",
+          "type": "boolean"
+        },
+        "detected": {
+          "title": "Detected",
+          "type": "boolean"
+        },
+        "findings": {
+          "items": {
+            "$ref": "#/$defs/MemoryFinding"
+          },
+          "title": "Findings",
+          "type": "array"
+        },
+        "skippedReason": {
+          "anyOf": [
+            {
+              "enum": [
+                "rules_blocked",
+                "compile_failed",
+                "sanitizer_build_failed",
+                "run_incomplete",
+                "leak_check_unavailable"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Skippedreason"
+        }
+      },
+      "required": [
+        "checked",
+        "detected",
+        "skippedReason",
+        "findings"
+      ],
+      "title": "MemoryResult",
+      "type": "object"
+    },
     "OutlineItem": {
       "properties": {
         "page": {
@@ -121,6 +577,108 @@
       "title": "OutlineItem",
       "type": "object"
     },
+    "ResultSummary": {
+      "properties": {
+        "compileOk": {
+          "title": "Compileok",
+          "type": "boolean"
+        },
+        "memoryClean": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Memoryclean"
+        },
+        "rulesOk": {
+          "title": "Rulesok",
+          "type": "boolean"
+        },
+        "testsPassed": {
+          "title": "Testspassed",
+          "type": "integer"
+        },
+        "testsTotal": {
+          "title": "Teststotal",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "rulesOk",
+        "compileOk",
+        "testsPassed",
+        "testsTotal",
+        "memoryClean"
+      ],
+      "title": "ResultSummary",
+      "type": "object"
+    },
+    "RuleViolation": {
+      "properties": {
+        "code": {
+          "enum": [
+            "missing_file",
+            "file_too_large",
+            "banned_include",
+            "banned_pattern"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "detail": {
+          "title": "Detail",
+          "type": "string"
+        },
+        "file": {
+          "title": "File",
+          "type": "string"
+        },
+        "line": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Line"
+        }
+      },
+      "required": [
+        "code",
+        "file",
+        "line",
+        "detail"
+      ],
+      "title": "RuleViolation",
+      "type": "object"
+    },
+    "RulesResult": {
+      "properties": {
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "violations": {
+          "items": {
+            "$ref": "#/$defs/RuleViolation"
+          },
+          "title": "Violations",
+          "type": "array"
+        }
+      },
+      "required": [
+        "ok",
+        "violations"
+      ],
+      "title": "RulesResult",
+      "type": "object"
+    },
     "SuggestionsView": {
       "properties": {
         "protectedIdentifiers": {
@@ -135,6 +693,26 @@
         "protectedIdentifiers"
       ],
       "title": "SuggestionsView",
+      "type": "object"
+    },
+    "TestsResult": {
+      "properties": {
+        "groups": {
+          "items": {
+            "$ref": "#/$defs/GroupResult"
+          },
+          "title": "Groups",
+          "type": "array"
+        },
+        "memory": {
+          "$ref": "#/$defs/MemoryResult"
+        }
+      },
+      "required": [
+        "groups",
+        "memory"
+      ],
+      "title": "TestsResult",
       "type": "object"
     },
     "WarningView": {
@@ -204,9 +782,13 @@
           "$ref": "#/$defs/IngestionResultView"
         },
         {
+          "$ref": "#/$defs/AssessmentResultView"
+        },
+        {
           "type": "null"
         }
-      ]
+      ],
+      "title": "Result"
     },
     "stage": {
       "title": "Stage",
@@ -215,6 +797,18 @@
     "status": {
       "title": "Status",
       "type": "string"
+    },
+    "submissionId": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Submissionid"
     },
     "type": {
       "title": "Type",

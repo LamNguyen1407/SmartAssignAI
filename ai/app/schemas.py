@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from pydantic.alias_generators import to_camel
 
 from jobs.queue import Job
+from runner.models import AssessmentResultView
 
 ObjectIdStr = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{24}$")]
 
@@ -38,6 +39,10 @@ class IngestionRequest(_Request):
 
 
 class IngestionAccepted(_Model):
+    job_id: str
+
+
+class AssessmentAccepted(_Model):
     job_id: str
 
 
@@ -81,8 +86,9 @@ class JobView(_Model):
     stage: str
     attempts: int
     document_id: str | None
+    submission_id: str | None = None
     error: JobErrorView | None
-    result: IngestionResultView | None
+    result: IngestionResultView | AssessmentResultView | None
     created_at: datetime
     updated_at: datetime
 
@@ -95,7 +101,19 @@ class JobQueryResult(_Model):
     jobs: list[JobView]
 
 
+class JobStatsItem(_Model):
+    type: str
+    status: str
+    count: int
+    oldest_created_at: datetime
+
+
+class JobStatsView(_Model):
+    counts: list[JobStatsItem]
+
+
 def job_view(job: Job) -> JobView:
+    result_model = AssessmentResultView if job.type == "assessment" else IngestionResultView
     return JobView(
         job_id=job.job_id,
         type=job.type,
@@ -103,8 +121,9 @@ def job_view(job: Job) -> JobView:
         stage=job.stage,
         attempts=job.attempts,
         document_id=job.document_id,
+        submission_id=job.submission_id,
         error=JobErrorView(code=job.error.code, message=job.error.message) if job.error else None,
-        result=IngestionResultView.model_validate(job.result) if job.result else None,
+        result=result_model.model_validate(job.result) if job.result else None,
         created_at=job.created_at,
         updated_at=job.updated_at,
     )

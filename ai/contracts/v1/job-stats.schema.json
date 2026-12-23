@@ -1,0 +1,47 @@
+{
+  "$defs": {
+    "JobStatsItem": {
+      "properties": {
+        "count": {
+          "title": "Count",
+          "type": "integer"
+        },
+        "oldestCreatedAt": {
+          "format": "date-time",
+          "title": "Oldestcreatedat",
+          "type": "string"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "type": {
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "status",
+        "count",
+        "oldestCreatedAt"
+      ],
+      "title": "JobStatsItem",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "counts": {
+      "items": {
+        "$ref": "#/$defs/JobStatsItem"
+      },
+      "title": "Counts",
+      "type": "array"
+    }
+  },
+  "required": [
+    "counts"
+  ],
+  "title": "JobStatsView",
+  "type": "object"
+}

@@ -20,7 +20,13 @@ EXAMPLE_MODELS = {
     "job-succeeded.json": "job",
     "job-failed.json": "job",
     "answer-request.json": "answer-request",
+    "assessment-request.json": "assessment-request",
+    "job-assessment-succeeded.json": "job",
+    "job-assessment-failed.json": "job",
+    "job-stats.json": "job-stats",
 }
+# Khoá chỉ thêm sau M1 mà fixture của M1 chưa có (C4); giá trị phải là null.
+ADDED_SINCE_M1 = {"job-succeeded.json": {"submissionId"}, "job-failed.json": {"submissionId"}}
 
 
 def test_committed_schemas_match_models() -> None:
@@ -35,8 +41,10 @@ def test_examples_validate(filename: str) -> None:
     raw = (CONTRACTS / "examples" / filename).read_text("utf-8")
     assert raw.endswith("}\n") and not raw.endswith("\n\n")
     model = CONTRACT_MODELS[EXAMPLE_MODELS[filename]]
-    parsed = model.model_validate_json(raw)
-    assert json.loads(parsed.model_dump_json(by_alias=True)).keys() == json.loads(raw).keys()
+    dumped = json.loads(model.model_validate_json(raw).model_dump_json(by_alias=True))
+    added = ADDED_SINCE_M1.get(filename, set())
+    assert dumped.keys() == json.loads(raw).keys() | added
+    assert all(dumped[key] is None for key in added)
 
 
 @pytest.mark.mongo
@@ -77,7 +85,7 @@ async def test_real_job_response_has_the_keys_of_fixture_f2(db, mongo_uri: str) 
             real = (await c.get(f"/v1/jobs/{job_id}")).json()
         assert real["status"] == "succeeded", real
         f2 = json.loads((CONTRACTS / "examples" / "job-succeeded.json").read_text("utf-8"))
-        assert key_paths(real) == key_paths(f2)
+        assert key_paths(real) == key_paths({**f2, "submissionId": None})
     finally:
         await close_deps(deps)
 
