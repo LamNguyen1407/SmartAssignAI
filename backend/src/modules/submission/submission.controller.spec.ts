@@ -220,7 +220,7 @@ describe('POST /assignments/:id/submissions', () => {
   };
 
   it.each<[string, Files, string, string]>([
-    ['invalid_mode', GOOD, 'assessment', ''],
+    ['invalid_mode', GOOD, 'grading', ''],
     ['missing_files', [GOOD[0]], 'self_check', 'charging.h'],
     ['missing_files', [], 'self_check', 'charging.cpp, charging.h'],
     ['unexpected_file', [...GOOD, ['x.cpp', 'x']], 'self_check', 'x.cpp'],

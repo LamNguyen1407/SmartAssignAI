@@ -7,21 +7,28 @@ import { Test } from '@nestjs/testing';
 import * as cookieParser from 'cookie-parser';
 import { requestIdMiddleware } from 'src/common/request-id.middleware';
 import { AI_SERVICE_CONFIG, AiServiceConfig } from 'src/config/ai-service';
+import { ASSESSMENT_CONFIG } from 'src/config/assessment';
 import {
   CHECK_CONFIG_LIMITS,
   resolveCheckConfigLimits,
 } from 'src/config/check-config';
 import { SELF_CHECK_CONFIG, SelfCheckConfig } from 'src/config/self-check';
 import { Assignment } from 'src/model/schemas/assignment.schema';
+import { Course } from 'src/model/schemas/course.schema';
 import { Criterion } from 'src/model/schemas/criterion.schema';
 import { DocumentFile } from 'src/model/schemas/document.schema';
 import { SelfCheckQuota } from 'src/model/schemas/selfCheckQuota.schema';
 import { Submission } from 'src/model/schemas/submission.schema';
 import { TestGroup } from 'src/model/schemas/testGroup.schema';
+import { User } from 'src/model/schemas/user.schema';
 import { AiClientService } from 'src/modules/ai/ai-client.service';
+import { AssessmentSnapshotService } from 'src/modules/assessment/assessment-snapshot.service';
+import { AssessmentSubmissionService } from 'src/modules/assessment/assessment-submission.service';
 import { AssignmentAccess } from 'src/modules/assignment/assignment-access';
 import { CheckConfigService } from 'src/modules/check-config/check-config.service';
 import { TestGroupService } from 'src/modules/check-config/test-group.service';
+import { CriterionService } from 'src/modules/criterion/criterion.service';
+import { ConsentService } from 'src/modules/me/consent.service';
 import { FileStorage } from 'src/modules/storage/file-storage';
 import { JwtStrategy } from 'src/modules/strategies/jwt.strategy';
 import {
@@ -49,9 +56,13 @@ export async function bootSubmissionApp(
     groups?: object[];
     submissions?: object[];
     quotas?: object[];
+    criteria?: object[];
+    courses?: object[];
+    users?: object[];
   } = {},
   opts: {
     dailyQuota?: number;
+    maxSubmissions?: number;
     clock?: () => Date;
     models?: { submission: any; quota: any };
   } = {},
@@ -72,6 +83,9 @@ export async function bootSubmissionApp(
   const assignmentModel = fakeModel((seed.assignments ?? []) as any[]);
   const documentModel = fakeModel((seed.documents ?? []) as any[]);
   const groupModel = fakeModel((seed.groups ?? []) as any[]);
+  const criterionModel = fakeModel((seed.criteria ?? []) as any[]);
+  const courseModel = fakeModel((seed.courses ?? []) as any[]);
+  const userModel = fakeModel((seed.users ?? []) as any[]);
   const submissionModel =
     opts.models?.submission ?? fakeModel((seed.submissions ?? []) as any[]);
   const quotaModel =
@@ -100,6 +114,10 @@ export async function bootSubmissionApp(
     controllers: [SubmissionController],
     providers: [
       SubmissionService,
+      AssessmentSubmissionService,
+      AssessmentSnapshotService,
+      CriterionService,
+      ConsentService,
       SelfCheckQuotaService,
       CheckConfigService,
       TestGroupService,
@@ -109,11 +127,20 @@ export async function bootSubmissionApp(
       { provide: getModelToken(Assignment.name), useValue: assignmentModel },
       { provide: getModelToken(DocumentFile.name), useValue: documentModel },
       { provide: getModelToken(TestGroup.name), useValue: groupModel },
-      { provide: getModelToken(Criterion.name), useValue: fakeModel() },
+      { provide: getModelToken(Criterion.name), useValue: criterionModel },
+      { provide: getModelToken(Course.name), useValue: courseModel },
+      { provide: getModelToken(User.name), useValue: userModel },
       { provide: getModelToken(Submission.name), useValue: submissionModel },
       { provide: getModelToken(SelfCheckQuota.name), useValue: quotaModel },
       { provide: AI_SERVICE_CONFIG, useValue: aiConfig },
       { provide: SELF_CHECK_CONFIG, useValue: config },
+      {
+        provide: ASSESSMENT_CONFIG,
+        useValue: {
+          submissionViewMaxBytes: 1048576,
+          maxSubmissions: opts.maxSubmissions ?? 5,
+        },
+      },
       { provide: SELF_CHECK_CLOCK, useValue: opts.clock ?? (() => new Date()) },
       { provide: CHECK_CONFIG_LIMITS, useValue: resolveCheckConfigLimits({}) },
       { provide: FileStorage, useValue: storage },
@@ -132,6 +159,9 @@ export async function bootSubmissionApp(
     assignmentModel,
     documentModel,
     groupModel,
+    criterionModel,
+    courseModel,
+    userModel,
     submissionModel,
     quotaModel,
     requestsTo: (url: string) => server.requests.filter((r) => r.url === url),

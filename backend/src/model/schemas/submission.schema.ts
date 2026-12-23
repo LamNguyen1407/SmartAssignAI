@@ -1,6 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import mongoose, { Document } from 'mongoose';
 import { AssessmentResult } from 'src/modules/ai/ai-contract';
+import { AssessmentSnapshot } from 'src/modules/assessment/snapshot';
 import { SelfCheckSnapshot } from 'src/modules/submission/self-check-snapshot';
 
 export const SUBMISSION_MODES = ['self_check', 'assessment'] as const;
@@ -31,8 +32,9 @@ export class SubmissionError {
   @Prop() message: string;
 }
 
-// Bài nộp của một bài tập lớn, kèm bản chụp cấu hình tại lúc nộp.
-@Schema({ timestamps: true, collection: 'submissions' })
+// Bài nộp của một bài tập lớn, kèm bản chụp cấu hình tại lúc nộp. `minimize: false`: bản chụp đánh giá
+// có `config: {}` của tiêu chí `review`, mất nó thì lần gửi lại sai hình.
+@Schema({ timestamps: true, collection: 'submissions', minimize: false })
 export class Submission extends Document {
   @Prop({
     type: mongoose.Schema.Types.ObjectId,
@@ -54,11 +56,22 @@ export class Submission extends Document {
   @Prop({ type: mongoose.Schema.Types.ObjectId, required: true, ref: 'User' })
   uploadedBy: string;
 
+  // Ba field của bài đánh giá (M5). Tên chỉ cho người quản lý bài thấy, không gửi sang ai-api.
+  @Prop({ type: String, default: null })
+  studentLabel: string | null;
+
+  @Prop({ default: false })
+  llmReviewAllowed: boolean;
+
+  // Số dòng đếm từ 1 có danh tính, theo tên file.
+  @Prop({ type: mongoose.Schema.Types.Mixed, default: {} })
+  redactedLines: Record<string, number[]>;
+
   @Prop({ type: [SchemaFactory.createForClass(SubmissionFile)], default: [] })
   files: SubmissionFile[];
 
   @Prop({ type: mongoose.Schema.Types.Mixed, required: true })
-  snapshot: SelfCheckSnapshot;
+  snapshot: SelfCheckSnapshot | AssessmentSnapshot;
 
   @Prop({ required: true })
   snapshotHash: string;
@@ -99,5 +112,13 @@ SubmissionSchema.index({
   assignmentId: 1,
   mode: 1,
   uploadedBy: 1,
+  createdAt: -1,
+});
+// Bài đánh giá mới nhất và số bài đã nộp của một sinh viên.
+SubmissionSchema.index({
+  assignmentId: 1,
+  mode: 1,
+  source: 1,
+  studentRef: 1,
   createdAt: -1,
 });

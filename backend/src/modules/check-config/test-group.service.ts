@@ -68,12 +68,14 @@ export class TestGroupService {
   async list(user: AuthUser, assignment: Assignment): Promise<TestGroupView[]> {
     const assignmentId = String(assignment['_id']);
     const groups = this.access.canManage(user, assignment)
-      ? await this.groupModel
-          .find({ assignmentId })
-          .sort({ createdAt: 1 })
-          .exec()
+      ? await this.allGroups(assignmentId)
       : await this.publicGroups(assignmentId);
     return groups.map((group) => this.toView(group, assignment));
+  }
+
+  // Gồm nhóm ẩn: chỉ cho người quản lý bài và bản chụp đánh giá.
+  async allGroups(assignmentId: string): Promise<TestGroup[]> {
+    return this.groupModel.find({ assignmentId }).sort({ createdAt: 1 }).exec();
   }
 
   async publicGroups(assignmentId: string): Promise<TestGroup[]> {

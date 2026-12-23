@@ -21,8 +21,12 @@ import {
   Submission,
   SubmissionSchema,
 } from 'src/model/schemas/submission.schema';
+import { User, UserSchema } from 'src/model/schemas/user.schema';
+import { AssessmentSubmissionService } from '../assessment/assessment-submission.service';
+import { AssessmentModule } from '../assessment/assessment.module';
 import { AssignmentModule } from '../assignment/assignment.module';
 import { CheckConfigModule } from '../check-config/check-config.module';
+import { MeModule } from '../me/me.module';
 import { StorageModule } from '../storage/storage.module';
 import {
   SELF_CHECK_CLOCK,
@@ -39,6 +43,7 @@ import { SubmissionService, submitUploadLimits } from './submission.service';
       { name: DocumentFile.name, schema: DocumentFileSchema },
       { name: SelfCheckQuota.name, schema: SelfCheckQuotaSchema },
       { name: Submission.name, schema: SubmissionSchema },
+      { name: User.name, schema: UserSchema },
     ]),
     // FilesInterceptor trộn tuỳ chọn của module này (giới hạn kích thước, số file, số field).
     MulterModule.registerAsync({
@@ -46,8 +51,10 @@ import { SubmissionService, submitUploadLimits } from './submission.service';
         limits: submitUploadLimits(resolveSelfCheckConfig()),
       }),
     }),
+    AssessmentModule,
     AssignmentModule,
     CheckConfigModule,
+    MeModule,
     StorageModule,
   ],
   controllers: [SelfCheckController, SubmissionController],
@@ -56,6 +63,7 @@ import { SubmissionService, submitUploadLimits } from './submission.service';
     { provide: SELF_CHECK_CLOCK, useValue: () => new Date() },
     SelfCheckQuotaService,
     SubmissionService,
+    AssessmentSubmissionService,
   ],
 })
 export class SubmissionModule {}

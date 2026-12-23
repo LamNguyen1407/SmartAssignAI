@@ -23,11 +23,13 @@ import {
 } from '../ai/ai-client.service';
 import {
   AssessmentJobView,
+  AssessmentRequest,
   AssessmentResult,
   AssessmentSummary,
   JobError,
 } from '../ai/ai-contract';
 import { logAiError } from '../ai/log-ai-error';
+import { buildOutcomeRequest } from '../assessment/snapshot';
 import { AssignmentAccess, AuthUser } from '../assignment/assignment-access';
 import { decodeFilename } from '../assignment/spec-version.service';
 import { CheckConfigService } from '../check-config/check-config.service';
@@ -156,36 +158,21 @@ export class SubmissionService {
     if (existing) return { view: toView(existing, true), reused: true };
 
     const ticket = await this.quota.consume(user);
-    const stored: SubmissionFile[] = [];
     let doc: Submission;
     try {
-      for (const { name, size, sha256, data } of sources) {
-        const storageId = await this.storage.save(name, data, {
-          assignmentId: owner.assignmentId,
-          kind: 'submission',
-        });
-        stored.push({ name, size, sha256, storageId });
-      }
-      doc = await this.submissionModel.create({
+      doc = await this.store(sources, {
         ...owner,
         source: 'student',
         studentRef: hmacRef(
           this.config.studentRefSecret,
           `${owner.assignmentId}:${owner.uploadedBy}`,
         ),
-        files: stored,
         snapshot,
         snapshotHash,
         contentKey,
         dedupeKey,
-        status: 'queued',
-        stage: null,
-        checkResult: null,
-        error: null,
-        jobId: null,
       });
     } catch (error) {
-      await this.discardFiles(stored);
       await this.quota.refund(ticket);
       if (!isDedupeConflict(error)) throw error;
       // Thua một request giống hệt chạy song song: trả bài của request đó.
@@ -198,6 +185,35 @@ export class SubmissionService {
     await this.send(doc, ticket, requestId);
     const fresh = await this.submissionModel.findById(doc._id).exec();
     return { view: toView(fresh ?? doc), reused: false };
+  }
+
+  // Lưu file rồi tạo bài ở `queued`, chưa gửi; lỗi ở giữa thì xoá các file đã lưu và ném tiếp.
+  async store(
+    sources: UploadedSource[],
+    fields: { assignmentId: string } & Partial<Submission>,
+  ): Promise<Submission> {
+    const stored: SubmissionFile[] = [];
+    try {
+      for (const { name, size, sha256, data } of sources) {
+        const storageId = await this.storage.save(name, data, {
+          assignmentId: fields.assignmentId,
+          kind: 'submission',
+        });
+        stored.push({ name, size, sha256, storageId });
+      }
+      return await this.submissionModel.create({
+        ...fields,
+        files: stored,
+        status: 'queued',
+        stage: null,
+        checkResult: null,
+        error: null,
+        jobId: null,
+      });
+    } catch (error) {
+      await this.discardFiles(stored);
+      throw error;
+    }
   }
 
   // Người nộp đọc được cả khi bài tập lớn đã đóng; người khác phải quản lý bài, không thì 404.
@@ -279,7 +295,7 @@ export class SubmissionService {
   // ---- theo dõi trạng thái: kéo từ ai-api khi có người đọc, không cron -----
 
   // Trả true nếu có bài đang chờ (có thể đã đổi trong DB, cần đọc lại).
-  private async sync(docs: Submission[], requestId: string): Promise<boolean> {
+  async sync(docs: Submission[], requestId: string): Promise<boolean> {
     const pending = docs.filter(
       (doc) => doc.status === 'queued' || doc.status === 'running',
     );
@@ -292,12 +308,7 @@ export class SubmissionService {
       return true;
     }
     for (const doc of pending.filter((doc) => !doc.jobId)) {
-      const { createdAt } = doc as Submission & { createdAt: Date };
-      const ticket = {
-        userId: String(doc.uploadedBy),
-        day: quotaDay(createdAt).day, // ngày nộp, không phải ngày đọc
-      };
-      if (!(await this.send(doc, ticket, requestId))) return true;
+      if (!(await this.send(doc, ticketOf(doc), requestId))) return true;
     }
     return true;
   }
@@ -336,7 +347,13 @@ export class SubmissionService {
       set = { status: job.status, stage: job.stage };
     } else if (job.status === 'succeeded') {
       if (!job.result) return;
-      set = { status: 'done', stage: 'done', checkResult: job.result };
+      if (doc.mode === 'assessment') {
+        // Kết quả có tên case của nhóm ẩn nên không chép vào bài nộp, chỉ ghi là đã chạy xong.
+        if (job.stage === doc.stage) return;
+        set = { stage: job.stage };
+      } else {
+        set = { status: 'done', stage: 'done', checkResult: job.result };
+      }
     } else if (job.status === 'failed') {
       set = {
         status: 'failed',
@@ -356,8 +373,8 @@ export class SubmissionService {
   }
 
   // Gửi bài chưa có job; trả false khi ai-api không dùng được (bài giữ `queued`). Bị từ chối thì
-  // bài hỏng và lượt được hoàn, đúng một lần dù nhiều request cùng gửi.
-  private async send(
+  // bài hỏng và lượt (nếu có) được hoàn, đúng một lần dù nhiều request cùng gửi.
+  async send(
     doc: Submission,
     ticket: SelfCheckTicket | null,
     requestId: string,
@@ -365,7 +382,7 @@ export class SubmissionService {
     const unsent = { _id: doc._id, status: 'queued', jobId: null };
     try {
       const { jobId } = await this.ai.createAssessment(
-        buildAssessmentRequest(doc),
+        requestOf(doc),
         requestId,
       );
       await this.submissionModel.updateOne(unsent, { $set: { jobId } }).exec();
@@ -401,13 +418,35 @@ function requireSelfCheckMode(mode: unknown): void {
   }
 }
 
-const isDedupeConflict = (error: {
+// Dựng chỉ từ bài đã lưu, để gửi lại lúc nào cũng ra đúng nội dung cũ.
+function requestOf(doc: Submission): AssessmentRequest {
+  if (doc.snapshot.mode === 'self_check') return buildAssessmentRequest(doc);
+  return buildOutcomeRequest(doc.snapshot, {
+    submissionId: String(doc._id),
+    assignmentId: String(doc.assignmentId),
+    studentRef: doc.studentRef,
+    files: doc.files,
+    redactedLines: doc.redactedLines,
+  });
+}
+
+// Lượt phải hoàn khi bài bị từ chối; bài đánh giá không dùng lượt nào (D22).
+function ticketOf(doc: Submission): SelfCheckTicket | null {
+  if (doc.mode === 'assessment') return null;
+  const { createdAt } = doc as Submission & { createdAt: Date };
+  return {
+    userId: String(doc.uploadedBy),
+    day: quotaDay(createdAt).day, // ngày nộp, không phải ngày đọc
+  };
+}
+
+export const isDedupeConflict = (error: {
   code?: number;
   keyPattern?: Record<string, unknown>;
 }) => error.code === MONGO_DUPLICATE_KEY && !!error.keyPattern?.dedupeKey;
 
 // Đúng các file phải nộp, mỗi file một lần, không file rỗng.
-function requireSubmitFiles(
+export function requireSubmitFiles(
   files: Express.Multer.File[],
   submitFiles: string[],
 ): UploadedSource[] {
@@ -456,12 +495,12 @@ function toListItem(doc: Submission): SubmissionListItem {
   };
 }
 
-function toView(doc: Submission, reused = false): SubmissionView {
+export function toView(doc: Submission, reused = false): SubmissionView {
   const { createdAt, updatedAt } = doc as Submission & {
     createdAt: Date;
     updatedAt: Date;
   };
-  return {
+  const view = {
     id: String(doc._id),
     assignmentId: String(doc.assignmentId),
     mode: doc.mode,
@@ -476,5 +515,15 @@ function toView(doc: Submission, reused = false): SubmissionView {
     reused,
     createdAt,
     updatedAt,
+  };
+  if (doc.mode === 'self_check') return view;
+  // Bài đánh giá chưa công bố chỉ báo "đã nhận": bước chạy, thời điểm và loại lỗi phụ thuộc test ẩn (D54).
+  return {
+    ...view,
+    status: 'queued',
+    stage: null,
+    checkResult: null,
+    error: null,
+    updatedAt: createdAt,
   };
 }

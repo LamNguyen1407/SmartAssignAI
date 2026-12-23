@@ -15,6 +15,7 @@ import { CheckConfigModule } from './modules/check-config/check-config.module';
 import { SubmissionModule } from './modules/submission/submission.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { CriterionModule } from './modules/criterion/criterion.module';
+import { AssessmentModule } from './modules/assessment/assessment.module';
 
 @Module({
   imports: [
@@ -37,6 +38,7 @@ import { CriterionModule } from './modules/criterion/criterion.module';
     SubmissionModule,
     AdminModule,
     CriterionModule,
+    AssessmentModule,
   ],
   controllers: [AppController],
   providers: [AppService, EmailService],

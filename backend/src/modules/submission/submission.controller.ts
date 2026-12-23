@@ -15,16 +15,20 @@ import { FilesInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
 import { RequestWithId } from 'src/common/request-id.middleware';
 import { ListSubmissionsQueryDto } from 'src/model/dtos/submission/listSubmissions.dto';
+import { AssessmentSubmissionService } from '../assessment/assessment-submission.service';
 import { AuthUser } from '../assignment/assignment-access';
 import { AuthJwtGuard } from '../guards/jwt.guard';
 import { MAX_SUBMISSION_FILES, SubmissionService } from './submission.service';
 
 type AuthedRequest = RequestWithId & { user: AuthUser };
 
-// Bài nộp tự kiểm tra (C9 của hợp đồng M4).
+// Bài nộp tự kiểm tra (C9 của hợp đồng M4) và bài nộp đánh giá (H4 của M5).
 @Controller()
 export class SubmissionController {
-  constructor(private readonly submissions: SubmissionService) {}
+  constructor(
+    private readonly submissions: SubmissionService,
+    private readonly assessments: AssessmentSubmissionService,
+  ) {}
 
   // 201 khi tạo bài mới, 200 khi trả lại bài trùng nội dung.
   @UseGuards(AuthJwtGuard)
@@ -37,13 +41,21 @@ export class SubmissionController {
     @UploadedFiles() files: Express.Multer.File[] | undefined,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const { view, reused } = await this.submissions.submitSelfCheck(
-      req.user,
-      id,
-      mode,
-      files ?? [],
-      req.requestId,
-    );
+    const { view, reused } =
+      mode === 'assessment'
+        ? await this.assessments.submit(
+            req.user,
+            id,
+            files ?? [],
+            req.requestId,
+          )
+        : await this.submissions.submitSelfCheck(
+            req.user,
+            id,
+            mode,
+            files ?? [],
+            req.requestId,
+          );
     if (reused) res.status(200);
     return view;
   }
