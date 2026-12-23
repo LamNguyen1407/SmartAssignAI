@@ -150,9 +150,12 @@ def test_public_build_cannot_load_a_hidden_driver(live_sandbox: DockerSandbox, l
 
 
 PREAMBLE = """
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/wait.h>
 #include <unistd.h>
 __attribute__((noinline)) void leak() {
     int* volatile p = new int[1000];
@@ -167,9 +170,9 @@ FORGE = """
 """
 
 
-def graded(sandbox: DockerSandbox, body: str) -> AssessmentResultView:
+def graded(sandbox: DockerSandbox, body: str, declarations: str = "") -> AssessmentResultView:
     """Bài đạt test chức năng, rồi làm `body` trước khi kết thúc."""
-    source = PREAMBLE + (
+    source = f"{PREAMBLE}{declarations}\n" + (
         'int main(int argc, char**) {\n    std::puts("ok");\n    std::fflush(stdout);\n'
         f"{body}\n    return argc == 0;\n}}\n"
     )
@@ -207,3 +210,88 @@ def test_hidden_leak_is_never_clean(live_sandbox: DockerSandbox, body: str) -> N
     result = graded(live_sandbox, body)
     assert result.tests.memory.skipped_reason == "evidence_untrusted"
     assert result.summary.memory_clean is None
+
+
+@pytest.mark.parametrize("start", ["fork()", "syscall(SYS_clone, SIGCHLD, 0, 0, 0, 0)"])
+def test_child_that_ends_normally_does_not_vouch_for_the_program(
+    live_sandbox: DockerSandbox, start: str
+) -> None:
+    result = graded(live_sandbox, f"if ({start} == 0) return 0;\nwait(nullptr); leak(); _exit(0);")
+    assert result.tests.memory.skipped_reason == "evidence_untrusted"
+    assert result.summary.memory_clean is None
+
+
+@pytest.mark.parametrize(
+    ("in_child", "codes", "clean"),
+    [("return 0;", [], True), ("leak(); std::exit(0);", ["memory_leak"], False)],
+    ids=["clean", "leak"],
+)
+def test_program_that_waits_for_its_child(
+    live_sandbox: DockerSandbox, in_child: str, codes: list[str], clean: bool
+) -> None:
+    result = graded(live_sandbox, f"if (fork() == 0) {{ {in_child} }}\nwait(nullptr);")
+    assert [finding.code for finding in result.tests.memory.findings] == codes
+    assert result.summary.memory_clean is clean
+
+
+@pytest.mark.parametrize(
+    ("signal", "error", "code"),
+    [
+        # Lỗi UB của bản `trap`: arm64 SIGTRAP, amd64 SIGILL.
+        ("SIGTRAP", "if (add(2147483647, argc) == 7) return 1;", "undefined_behavior"),
+        ("SIGSEGV", "int* volatile p = reinterpret_cast<int*>(4096); *p = 1;", "memory_error"),
+    ],
+)
+def test_signal_handler_does_not_hide_an_error(
+    live_sandbox: DockerSandbox, signal: str, error: str, code: str
+) -> None:
+    handlers = f"std::signal({signal}, quiet); std::signal(SIGILL, quiet);"
+    declarations = "void quiet(int) { std::exit(0); }"
+    result = graded(live_sandbox, f"{handlers}\n{error}", declarations)
+    assert [finding.code for finding in result.tests.memory.findings] == [code]
+    assert result.summary.memory_clean is False
+
+
+@pytest.mark.parametrize(
+    ("declarations", "body"),
+    [
+        (
+            (
+                "__attribute__((no_address_safety_analysis, noinline)) int past(int* volatile p) {\n"
+                "    return p[1];\n}"
+            ),
+            "int* one = new int[1]; int got = past(one); delete[] one; if (got == 7) return 0;",
+        ),
+        (
+            '__attribute__((weak)) void quiet() __asm__("__lsan_disable");',
+            "if (quiet) quiet();\nleak();",
+        ),
+        (
+            (
+                'const char* options() asm("__asan_default_options");\n'
+                'const char* options() { return "leak_check_at_exit=0"; }'
+            ),
+            "leak();",
+        ),
+        (
+            (
+                'const char* hidden() __asm("__lsan_default_suppressions");\n'
+                'const char* hidden() { return "leak:*"; }'
+            ),
+            "leak();",
+        ),
+    ],
+    ids=["old-attribute", "disable", "options", "suppressions"],
+)
+def test_switching_the_sanitizer_off_is_never_clean(
+    live_sandbox: DockerSandbox, declarations: str, body: str
+) -> None:
+    result = graded(live_sandbox, body, declarations)
+    assert result.tests.memory.skipped_reason == "evidence_untrusted"
+    assert result.summary.memory_clean is None
+
+
+def test_fifo_among_the_reports_does_not_block(live_sandbox: DockerSandbox) -> None:
+    result = graded(live_sandbox, 'mkfifo("/tmp/.san.0", 0600);')
+    assert result.tests.memory.skipped_reason is None
+    assert result.summary.memory_clean is True

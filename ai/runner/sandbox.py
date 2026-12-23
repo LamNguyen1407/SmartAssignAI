@@ -29,7 +29,8 @@ class SandboxRun:
     `inputs`: workspace thứ hai, gắn chỉ đọc vào `CASE_ROOT`; khi có, `cwd` và `stdin` tính theo nó
     và `cwd=""` là gốc của nó.
     `report_only`: bỏ stderr của chương trình, `SandboxResult.stderr` chỉ có file báo cáo ở
-    `REPORT_PATH`. Chương trình cùng người dùng với wrapper nên vẫn cố ý ghi được file đó.
+    `REPORT_PATH`, của chính chương trình trước, và dòng thống kê lúc thoát của tiến trình khác bị đổi
+    đầu dòng. Chương trình cùng người dùng với wrapper nên vẫn cố ý ghi được file đó.
     """
 
     argv: tuple[str, ...]

@@ -178,6 +178,13 @@ def test_finished_normally(report: bytes, finished: bool) -> None:
         b"#if __has_feature(address_sanitizer)\n#endif",
         b"#if __has_extension(x)\n#endif",
         b"#define NAME __leak_sanitizer__",
+        # Tên cũ của `no_sanitize_address` trong GCC.
+        b"__attribute__((no_address_safety_analysis)) void f() {}",
+        b"__attribute__((__no_address_safety_analysis__)) void f() {}",
+        # Nhãn asm giấu tên trong chuỗi.
+        b'void quiet() __asm__("__lsan_disable");',
+        b'const char* f() asm("__asan_default_options");',
+        b'void f() { __asm("nop"); }',
     ],
 )
 def test_interference(source: bytes) -> None:
@@ -187,10 +194,10 @@ def test_interference(source: bytes) -> None:
 
 def test_ordinary_code_is_not_interference() -> None:
     source = (
-        b"// __lsan_disable() no_sanitize __has_feature\n"
+        b"// __lsan_disable() no_sanitize __has_feature asm\n"
         b'const char* t = "__asan_default_options __SANITIZE_ADDRESS__";\n'
         b"#if __has_include(<map>)\n#endif\n"
-        b"int input_sanitizer = 0; int sanitizer_count, my__asan_x;\n"
+        b"int input_sanitizer = 0; int sanitizer_count, my__asan_x, asm_count;\n"
         b"int main() { exit(input_sanitizer); }\n"
     )
     assert sanitizer_interference({"a.cpp": source, "b.cpp": b""}) is False

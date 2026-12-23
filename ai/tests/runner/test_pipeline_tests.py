@@ -484,7 +484,8 @@ def test_assessment_reads_only_the_sanitizer_report() -> None:
     assert sanitized.env == {
         "ASAN_OPTIONS": (
             "detect_leaks=1:abort_on_error=0:allocator_may_return_null=1:"
-            "handle_sigill=1:handle_sigtrap=1:atexit=1:log_path=/tmp/.san"
+            "handle_sigill=2:handle_sigtrap=2:handle_segv=2:handle_sigbus=2:handle_sigfpe=2:"
+            "atexit=1:log_path=/tmp/.san"
         ),
         "LSAN_OPTIONS": "exitcode=23:log_path=/tmp/.san",
     }
@@ -512,6 +513,8 @@ def test_self_check_still_reads_stderr() -> None:
         (fake_result(124, timed_out=True), "run_incomplete", None),
         (fake_result(124, stderr=EXIT_STATS, timed_out=True), "run_incomplete", None),
         (fake_result(23), "run_incomplete", None),
+        # Bản thường thoát 0: mã 23 là của sanitizer dù báo cáo có dòng thống kê.
+        (fake_result(23, stderr=EXIT_STATS), "run_incomplete", None),
         (fake_result(132), "run_incomplete", None),
         (fake_result(133), "run_incomplete", None),
         (fake_result(1, stderr=LSAN_FATAL), "leak_check_unavailable", None),

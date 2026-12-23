@@ -31,13 +31,16 @@ _TRAP = re.compile(r"(?:TRAP|ILL)\b")
 _SUMMARY = re.compile(r"^SUMMARY: AddressSanitizer: (.*)", re.MULTILINE)
 # ASan ghi dòng này khi tiến trình kết thúc bình thường (`atexit=1`).
 _EXIT_STATS = re.compile(rb"^AddressSanitizer exit stats:", re.MULTILINE)
-# Bài nộp gọi API, đọc macro hay tắt sanitizer cho hàm của mình.
+# Bài nộp gọi API, đọc macro hay tắt sanitizer cho hàm của mình. `asm` cũng tính: nhãn
+# `asm("__lsan_disable")` giấu tên trong chuỗi, mà chuỗi không nằm trong các token được so.
 _INTERFERENCE = re.compile(
     r"__(?:asan|lsan|ubsan|sanitizer|interceptor)_.*"
     r"|_*no_sanitize.*"
+    r"|_*no_address_safety_analysis_*"
     r"|__SANITIZE_.*"
     r"|_*(?:address|leak|undefined_behavior|thread|memory|hwaddress)_sanitizer_*"
     r"|__has_feature|__has_extension"
+    r"|asm|__asm|__asm__"
 )
 
 

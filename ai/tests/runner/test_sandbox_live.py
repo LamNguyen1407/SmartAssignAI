@@ -282,7 +282,8 @@ EVIDENCE_FLAGS = (
 EVIDENCE_ENV = {
     "ASAN_OPTIONS": (
         "detect_leaks=1:abort_on_error=0:allocator_may_return_null=1:"
-        "handle_sigill=1:handle_sigtrap=1:atexit=1:log_path=/tmp/.san"
+        "handle_sigill=2:handle_sigtrap=2:handle_segv=2:handle_sigbus=2:handle_sigfpe=2:"
+        "atexit=1:log_path=/tmp/.san"
     ),
     "LSAN_OPTIONS": "exitcode=23:log_path=/tmp/.san",
 }

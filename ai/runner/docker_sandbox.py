@@ -50,12 +50,28 @@ DOCKER_HOST_HINT = "DOCKER_HOST=unix://$HOME/.colima/default/docker.sock"
 # (chịu `ulimit fsize`) để chương trình không ghi thẳng vào log của Docker.
 _WRAPPER = (
     'cd "$1" || exit 120; t=$2; in=$3; lim=$4; shift 4; '
-    'timeout -k 1 "$t" "$@" <"$in" >/tmp/.out 2>{stderr}; rc=$?; '
+    "{run}; rc=$?; "
     'head -c "$lim" /tmp/.out; {report} >&2; exit $rc'
 )
-WRAPPER = _WRAPPER.format(stderr="/tmp/.err", report='head -c "$lim" /tmp/.err')
+WRAPPER = _WRAPPER.format(
+    run='timeout -k 1 "$t" "$@" <"$in" >/tmp/.out 2>/tmp/.err', report='head -c "$lim" /tmp/.err'
+)
+# `sh` in pid của mình rồi `exec` chương trình, nên đó là pid của chương trình. Báo cáo của chính nó
+# đứng đầu và nguyên văn; ở báo cáo của tiến trình khác, dòng thống kê lúc thoát bị đổi đầu dòng để
+# một tiến trình con kết thúc bình thường không làm chứng thay cho chương trình. `-type f`: đọc
+# FIFO thì treo.
+_FIND_REPORTS = "find /tmp/ -maxdepth 1 -type f"
 REPORT_WRAPPER = _WRAPPER.format(
-    stderr="/dev/null", report=f'cat {REPORT_PATH}.* 2>/dev/null | head -c "$lim"'
+    run=(
+        """{ pid=$(timeout -k 1 "$t" sh -c 'echo $$; exec "$@" >/tmp/.out' sbx "$@" <"$in"); } """
+        "2>/dev/null"
+    ),
+    report=(
+        f'{{ own="{REPORT_PATH}.${{pid%%[!0-9]*}}"; '
+        f'{_FIND_REPORTS} -path "$own" -exec cat {{}} +; '
+        f'{_FIND_REPORTS} -path "{REPORT_PATH}.*" ! -path "$own" '
+        '-exec sed "s/^AddressSanitizer exit stats:/child &/" {} +; } 2>/dev/null | head -c "$lim"'
+    ),
 )
 # Mã thoát của `timeout`: hết giờ, và phải KILL (128 + 9):
 # https://www.gnu.org/software/coreutils/manual/html_node/timeout-invocation.html

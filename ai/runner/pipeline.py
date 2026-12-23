@@ -59,11 +59,12 @@ SANITIZER_ENV: Mapping[str, str] = {
     "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=0",
 }
 # Lượt sanitizer của chế độ đánh giá: báo cáo vào file, lỗi UB (bản dựng `trap`) thành báo cáo của
-# ASan, và `atexit` ghi thống kê khi tiến trình kết thúc bình thường.
+# ASan, và `atexit` ghi thống kê khi tiến trình kết thúc bình thường. Giá trị 2: chương trình không
+# thay được handler của ASan, nên không giấu được lỗi bằng một handler gọi `exit(0)`.
 REPORT_ENV: Mapping[str, str] = {
     "ASAN_OPTIONS": (
-        f"{SANITIZER_ENV['ASAN_OPTIONS']}:handle_sigill=1:handle_sigtrap=1:atexit=1"
-        f":log_path={REPORT_PATH}"
+        f"{SANITIZER_ENV['ASAN_OPTIONS']}:handle_sigill=2:handle_sigtrap=2:handle_segv=2"
+        f":handle_sigbus=2:handle_sigfpe=2:atexit=1:log_path={REPORT_PATH}"
     ),
     "LSAN_OPTIONS": f"{SANITIZER_ENV['LSAN_OPTIONS']}:log_path={REPORT_PATH}",
 }
@@ -179,11 +180,10 @@ class _MemoryEvidence:
             return
         check_failed = leak_check_failed(result.stderr)
         if not findings and not check_failed:
-            finished = self.graded and finished_normally(result.stderr)
             # Mã thoát báo rò rỉ mà mất báo cáo (chương trình đã đóng stderr): chưa kiểm xong.
-            if result.exit_code == _EXIT_LEAK != normal_exit and not finished:
+            if result.exit_code == _EXIT_LEAK != normal_exit:
                 return
-            if self.graded and not finished:
+            if self.graded and not finished_normally(result.stderr):
                 self.untrusted = True
                 return
         self.finished_runs += 1
