@@ -247,7 +247,7 @@ function FinishedResult({ result, onAsk }: { result: CheckResult; onAsk?: OnAsk 
             <ul className="flex flex-col gap-2 text-sm">
               {violations.map((v, i) => (
                 <li key={i} className="flex flex-wrap items-center gap-2">
-                  <span className="break-all">{violationText(v)}</span>
+                  <span className="min-w-0 wrap-anywhere">{violationText(v)}</span>
                   <AskButton question={questionForViolation(v)} onAsk={onAsk} />
                 </li>
               ))}

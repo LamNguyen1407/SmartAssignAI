@@ -63,7 +63,7 @@ export default function SilderLayout({ children }: { children: React.ReactNode }
                 width={260}
                 collapsedWidth={80}
                 onBreakpoint={(broken) => setCollapsed(broken)}
-                className="!sticky !top-0 !left-0 !h-screen !bg-[#1E293B] shadow-xl z-[1001]"
+                className="!sticky !top-0 !left-0 !h-screen !bg-[#1E293B] shadow-xl z-[1000]"
             >
                 <div className="flex h-16 items-center px-6 my-4">
                     <div className="flex h-9 w-9 min-w-[36px] items-center justify-center rounded-xl bg-slate-900 font-bold text-white shadow-lg">
