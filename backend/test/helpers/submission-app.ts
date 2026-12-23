@@ -1,0 +1,142 @@
+import { HttpModule } from '@nestjs/axios';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { getModelToken } from '@nestjs/mongoose';
+import { MulterModule } from '@nestjs/platform-express';
+import { Test } from '@nestjs/testing';
+import * as cookieParser from 'cookie-parser';
+import { requestIdMiddleware } from 'src/common/request-id.middleware';
+import { AI_SERVICE_CONFIG, AiServiceConfig } from 'src/config/ai-service';
+import {
+  CHECK_CONFIG_LIMITS,
+  resolveCheckConfigLimits,
+} from 'src/config/check-config';
+import { SELF_CHECK_CONFIG, SelfCheckConfig } from 'src/config/self-check';
+import { Assignment } from 'src/model/schemas/assignment.schema';
+import { DocumentFile } from 'src/model/schemas/document.schema';
+import { SelfCheckQuota } from 'src/model/schemas/selfCheckQuota.schema';
+import { Submission } from 'src/model/schemas/submission.schema';
+import { TestGroup } from 'src/model/schemas/testGroup.schema';
+import { AiClientService } from 'src/modules/ai/ai-client.service';
+import { AssignmentAccess } from 'src/modules/assignment/assignment-access';
+import { CheckConfigService } from 'src/modules/check-config/check-config.service';
+import { TestGroupService } from 'src/modules/check-config/test-group.service';
+import { FileStorage } from 'src/modules/storage/file-storage';
+import { JwtStrategy } from 'src/modules/strategies/jwt.strategy';
+import {
+  SELF_CHECK_CLOCK,
+  SelfCheckQuotaService,
+} from 'src/modules/submission/self-check-quota.service';
+import { SubmissionController } from 'src/modules/submission/submission.controller';
+import {
+  SubmissionService,
+  submitUploadLimits,
+} from 'src/modules/submission/submission.service';
+import { listenLocal, TEST_JWT_SECRET } from './auth';
+import { FakeAiHandler, sendJson, startFakeAiServer } from './fake-ai-server';
+import { FakeFileStorage } from './fake-file-storage';
+import { fakeModel, newId } from './fake-model';
+
+export const STUDENT_REF_SECRET = 'R'.repeat(32);
+export const SUBMIT_FILE_MAX_BYTES = 1024;
+
+// App HTTP của bài nộp trên ai-api giả; model mặc định là model giả, test tranh chấp truyền model thật.
+export async function bootSubmissionApp(
+  seed: {
+    assignments?: object[];
+    documents?: object[];
+    groups?: object[];
+    submissions?: object[];
+    quotas?: object[];
+  } = {},
+  opts: {
+    dailyQuota?: number;
+    clock?: () => Date;
+    models?: { submission: any; quota: any };
+  } = {},
+) {
+  process.env.JWT_SECRET = TEST_JWT_SECRET;
+  const jobs = new Map<string, object>();
+  const respond: FakeAiHandler = (req, res) =>
+    req.url === '/v1/jobs/query'
+      ? sendJson(res, 200, {
+          jobs: req.json.ids.map((id: string) => jobs.get(id)).filter(Boolean),
+        })
+      : sendJson(res, 202, { jobId: newId() });
+  // Test đổi `ai.handler` để giả ai-api hỏng hay từ chối.
+  const ai = { handler: respond };
+  const server = await startFakeAiServer((req, res) => ai.handler(req, res));
+
+  const storage = new FakeFileStorage();
+  const assignmentModel = fakeModel((seed.assignments ?? []) as any[]);
+  const documentModel = fakeModel((seed.documents ?? []) as any[]);
+  const groupModel = fakeModel((seed.groups ?? []) as any[]);
+  const submissionModel =
+    opts.models?.submission ?? fakeModel((seed.submissions ?? []) as any[]);
+  const quotaModel =
+    opts.models?.quota ?? fakeModel((seed.quotas ?? []) as any[]);
+  const aiConfig: AiServiceConfig = {
+    baseUrl: server.url,
+    token: 'T'.repeat(40),
+    requestTimeoutMs: 2000,
+    streamIdleTimeoutMs: 1000,
+    specMaxBytes: 1024,
+    chatMaxCodeLines: 10,
+    chatHistoryMaxMessages: 40,
+    userRefSecret: 'S'.repeat(32),
+  };
+  const config: SelfCheckConfig = {
+    studentRefSecret: STUDENT_REF_SECRET,
+    dailyQuota: opts.dailyQuota ?? 10,
+    submitFileMaxBytes: SUBMIT_FILE_MAX_BYTES,
+  };
+  const moduleRef = await Test.createTestingModule({
+    imports: [
+      ConfigModule.forRoot({ ignoreEnvFile: true }),
+      HttpModule,
+      MulterModule.register({ limits: submitUploadLimits(config) }),
+    ],
+    controllers: [SubmissionController],
+    providers: [
+      SubmissionService,
+      SelfCheckQuotaService,
+      CheckConfigService,
+      TestGroupService,
+      AssignmentAccess,
+      AiClientService,
+      JwtStrategy,
+      { provide: getModelToken(Assignment.name), useValue: assignmentModel },
+      { provide: getModelToken(DocumentFile.name), useValue: documentModel },
+      { provide: getModelToken(TestGroup.name), useValue: groupModel },
+      { provide: getModelToken(Submission.name), useValue: submissionModel },
+      { provide: getModelToken(SelfCheckQuota.name), useValue: quotaModel },
+      { provide: AI_SERVICE_CONFIG, useValue: aiConfig },
+      { provide: SELF_CHECK_CONFIG, useValue: config },
+      { provide: SELF_CHECK_CLOCK, useValue: opts.clock ?? (() => new Date()) },
+      { provide: CHECK_CONFIG_LIMITS, useValue: resolveCheckConfigLimits({}) },
+      { provide: FileStorage, useValue: storage },
+    ],
+  }).compile();
+  const app: INestApplication = moduleRef.createNestApplication();
+  app.use(requestIdMiddleware);
+  app.use(cookieParser());
+  app.useGlobalPipes(new ValidationPipe());
+  await listenLocal(app);
+  return {
+    app,
+    ai,
+    jobs,
+    storage,
+    assignmentModel,
+    documentModel,
+    groupModel,
+    submissionModel,
+    quotaModel,
+    requestsTo: (url: string) => server.requests.filter((r) => r.url === url),
+    stopAi: () => server.close(),
+    close: async () => {
+      await app.close();
+      await server.close();
+    },
+  };
+}

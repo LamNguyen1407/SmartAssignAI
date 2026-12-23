@@ -1,30 +1,56 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { MulterModule } from '@nestjs/platform-express';
 import {
   resolveSelfCheckConfig,
   SELF_CHECK_CONFIG,
 } from 'src/config/self-check';
 import {
+  DocumentFile,
+  DocumentFileSchema,
+} from 'src/model/schemas/document.schema';
+import {
   SelfCheckQuota,
   SelfCheckQuotaSchema,
 } from 'src/model/schemas/selfCheckQuota.schema';
+import {
+  Submission,
+  SubmissionSchema,
+} from 'src/model/schemas/submission.schema';
+import { AssignmentModule } from '../assignment/assignment.module';
+import { CheckConfigModule } from '../check-config/check-config.module';
+import { StorageModule } from '../storage/storage.module';
 import {
   SELF_CHECK_CLOCK,
   SelfCheckQuotaService,
 } from './self-check-quota.service';
 import { SelfCheckController } from './self-check.controller';
+import { SubmissionController } from './submission.controller';
+import { SubmissionService, submitUploadLimits } from './submission.service';
 
 @Module({
   imports: [
     MongooseModule.forFeature([
+      { name: DocumentFile.name, schema: DocumentFileSchema },
       { name: SelfCheckQuota.name, schema: SelfCheckQuotaSchema },
+      { name: Submission.name, schema: SubmissionSchema },
     ]),
+    // FilesInterceptor trộn tuỳ chọn của module này (giới hạn kích thước, số file, số field).
+    MulterModule.registerAsync({
+      useFactory: () => ({
+        limits: submitUploadLimits(resolveSelfCheckConfig()),
+      }),
+    }),
+    AssignmentModule,
+    CheckConfigModule,
+    StorageModule,
   ],
-  controllers: [SelfCheckController],
+  controllers: [SelfCheckController, SubmissionController],
   providers: [
     { provide: SELF_CHECK_CONFIG, useFactory: () => resolveSelfCheckConfig() },
     { provide: SELF_CHECK_CLOCK, useValue: () => new Date() },
     SelfCheckQuotaService,
+    SubmissionService,
   ],
 })
 export class SubmissionModule {}

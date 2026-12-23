@@ -1,0 +1,47 @@
+import {
+  Body,
+  Controller,
+  Param,
+  Post,
+  Req,
+  Res,
+  UploadedFiles,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FilesInterceptor } from '@nestjs/platform-express';
+import { Response } from 'express';
+import { RequestWithId } from 'src/common/request-id.middleware';
+import { AuthUser } from '../assignment/assignment-access';
+import { AuthJwtGuard } from '../guards/jwt.guard';
+import { MAX_SUBMISSION_FILES, SubmissionService } from './submission.service';
+
+type AuthedRequest = RequestWithId & { user: AuthUser };
+
+// Bài nộp tự kiểm tra (C9 của hợp đồng M4).
+@Controller()
+export class SubmissionController {
+  constructor(private readonly submissions: SubmissionService) {}
+
+  // 201 khi tạo bài mới, 200 khi trả lại bài trùng nội dung.
+  @UseGuards(AuthJwtGuard)
+  @UseInterceptors(FilesInterceptor('files', MAX_SUBMISSION_FILES))
+  @Post('assignments/:id/submissions')
+  async submit(
+    @Req() req: AuthedRequest,
+    @Param('id') id: string,
+    @Body('mode') mode: unknown,
+    @UploadedFiles() files: Express.Multer.File[] | undefined,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { view, reused } = await this.submissions.submitSelfCheck(
+      req.user,
+      id,
+      mode,
+      files ?? [],
+      req.requestId,
+    );
+    if (reused) res.status(200);
+    return view;
+  }
+}
