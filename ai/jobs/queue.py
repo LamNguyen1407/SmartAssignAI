@@ -1,7 +1,7 @@
 """Hàng đợi job trên MongoDB (collection `jobs`): idempotent, có lease, nhận job nguyên tử."""
 
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -13,7 +13,10 @@ from pymongo.errors import DuplicateKeyError
 
 JOB_STATUSES = ("queued", "running", "succeeded", "failed")
 INGESTION_STAGES = ("queued", "reading", "chunking", "embedding", "storing", "done")
-ASSESSMENT_STAGES = ("queued", "rules", "compile", "tests", "done")
+# Một job đánh giá qua hai tiến trình: `runner` làm tới `static` rồi `hand_off` cho `ai-worker`.
+RUNNER_STAGES = ("queued", "rules", "compile", "tests", "static")
+AI_WORKER_STAGES = ("review", "aggregate")
+ASSESSMENT_STAGES = (*RUNNER_STAGES, *AI_WORKER_STAGES, "done")
 BACKOFF_S = 30
 
 
@@ -43,6 +46,8 @@ class Job:
 class ClaimedJob:
     job: Job
     lease_token: str
+    # lần nhận trước hết lease khi đang chạy (tiến trình chết giữa chừng), không phải nhận từ hàng
+    after_lost_lease: bool = False
 
 
 @dataclass(frozen=True)
@@ -56,6 +61,18 @@ class JobCount:
 def idempotency_key(job_type: str, subject_id: str, rev: str | None = None) -> str:
     key = f"{job_type}:{subject_id}"
     return f"{key}:{rev}" if rev else key
+
+
+def _claimable(
+    types: Sequence[str], stages: Mapping[str, Sequence[str]] | None
+) -> list[dict[str, Any]]:
+    """Điều kiện theo loại job; loại có trong `stages` thì chỉ lấy các stage đó."""
+    stages = stages or {}
+    conditions: list[dict[str, Any]] = [{"type": {"$in": [t for t in types if t not in stages]}}]
+    conditions += [
+        {"type": t, "stage": {"$in": list(stages[t])}} for t in dict.fromkeys(types) if t in stages
+    ]
+    return conditions
 
 
 def _utc_now() -> datetime:
@@ -136,6 +153,7 @@ class JobQueue:
                     "status": "queued",
                     "stage": "queued",
                     "attempts": 0,
+                    "result": None,
                     "error": None,
                     "payload": payload,
                     "availableAt": now,
@@ -151,14 +169,17 @@ class JobQueue:
         assert existing is not None  # khoá unique đã báo trùng nên bản ghi phải có
         return _to_job(existing), False
 
-    async def claim(self, *, types: Sequence[str]) -> ClaimedJob | None:
+    async def claim(
+        self, *, types: Sequence[str], stages: Mapping[str, Sequence[str]] | None = None
+    ) -> ClaimedJob | None:
         if not types:
             raise ValueError("types must not be empty")
         now = self._clock()
+        mine = {"$or": _claimable(types, stages)}
         # job hết lease mà đã chạm trần số lần thử: đánh failed, không trao cho ai
         await self._jobs.update_many(
             {
-                "type": {"$in": list(types)},
+                **mine,
                 "status": "running",
                 "lockedUntil": {"$lt": now},
                 "attempts": {"$gte": self._max_attempts},
@@ -176,29 +197,36 @@ class JobQueue:
             },
         )
         token = uuid.uuid4().hex
+        lease = {
+            "status": "running",
+            "leaseToken": token,
+            "lockedUntil": now + self._lease,
+            "updatedAt": now,
+        }
         raw = await self._jobs.find_one_and_update(
             {
-                "type": {"$in": list(types)},
-                "$or": [
-                    {"status": "queued", "availableAt": {"$lte": now}},
-                    {"status": "running", "lockedUntil": {"$lt": now}},
-                ],
+                "$and": [
+                    mine,
+                    {
+                        "$or": [
+                            {"status": "queued", "availableAt": {"$lte": now}},
+                            {"status": "running", "lockedUntil": {"$lt": now}},
+                        ]
+                    },
+                ]
             },
-            {
-                "$set": {
-                    "status": "running",
-                    "leaseToken": token,
-                    "lockedUntil": now + self._lease,
-                    "updatedAt": now,
-                },
-                "$inc": {"attempts": 1},
-            },
+            {"$set": lease, "$inc": {"attempts": 1}},
             sort=[("availableAt", ASCENDING)],
-            return_document=ReturnDocument.AFTER,
+            # bản trước khi sửa cho biết job đến từ hàng đợi hay từ một lease đã hết
+            return_document=ReturnDocument.BEFORE,
         )
         if raw is None:
             return None
-        return ClaimedJob(job=_to_job(raw), lease_token=token)
+        return ClaimedJob(
+            job=_to_job({**raw, **lease, "attempts": raw["attempts"] + 1}),
+            lease_token=token,
+            after_lost_lease=raw["status"] == "running",
+        )
 
     def _held(self, claimed: ClaimedJob) -> dict[str, Any]:
         return {
@@ -230,14 +258,40 @@ class JobQueue:
         )
         return res.matched_count == 1
 
-    async def fail(self, claimed: ClaimedJob, error: JobError, *, retryable: bool) -> None:
+    async def hand_off(self, claimed: ClaimedJob, *, stage: str, result: dict) -> bool:
+        """Trả job về hàng đợi ở `stage` cho tiến trình khác; đếm lại số lần thử từ đầu."""
+        now = self._clock()
+        res = await self._jobs.update_one(
+            self._held(claimed),
+            {
+                "$set": {
+                    "status": "queued",
+                    "stage": stage,
+                    "result": result,
+                    "attempts": 0,
+                    "availableAt": now,
+                    "updatedAt": now,
+                },
+                "$unset": {"leaseToken": "", "lockedUntil": ""},
+            },
+        )
+        return res.matched_count == 1
+
+    async def fail(
+        self,
+        claimed: ClaimedJob,
+        error: JobError,
+        *,
+        retryable: bool,
+        requeue_stage: str = "queued",
+    ) -> None:
         now = self._clock()
         attempts = claimed.job.attempts
         if retryable and attempts < self._max_attempts:
             update: dict[str, Any] = {
                 "$set": {
                     "status": "queued",
-                    "stage": "queued",
+                    "stage": requeue_stage,
                     "availableAt": now + timedelta(seconds=BACKOFF_S * attempts),
                     "updatedAt": now,
                 },
