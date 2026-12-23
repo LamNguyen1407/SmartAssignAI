@@ -51,12 +51,20 @@ describe('piiTermsFromUser', () => {
 });
 
 describe('piiTermsFromLabel', () => {
-  it('takes the label, its digits and its words', () => {
+  it('takes the label, its digits, its words and every two words in a row', () => {
     expect(piiTermsFromLabel('0000001_Sinh_Vien_Mau').sort()).toEqual([
       '0000001',
       '0000001 sinh vien mau',
+      'sinh vien',
       'sinh vien mau',
+      'vien mau',
     ]);
+  });
+
+  it('skips two words in a row that are shorter than 5 characters', () => {
+    const terms = piiTermsFromLabel('0000001_Le_Y_Nhu');
+    expect(terms).toContain('y nhu');
+    expect(terms).not.toContain('le y');
   });
 
   it.each(['file_', 'onlinetext_'])(
@@ -102,7 +110,6 @@ describe('findPiiLines', () => {
 
   // Họ tên không bắt đầu bằng một nhãn danh tính, nên chỉ term của tên bắt được các dòng này.
   it.each([
-    '0000001 - Nguyễn Văn Mẫu',
     '0000001_NguyenVanMau',
     '0000001_NguyễnVănMẫu',
     'NGUYENVANMAU_0000001',
@@ -132,6 +139,30 @@ describe('findPiiLines', () => {
     const content =
       '// Nguyễn Văn Mẫu\nint a;\n// NGUYEN_VAN_MAU\nint mau = nguyen + van;\nint mau;';
     expect(linesOf(content, terms)).toEqual([1, 3, 4]);
+  });
+
+  // Không biết từ nào thuộc họ tên nên mỗi hai từ liền nhau là một term: thà ẩn thừa.
+  it.each([
+    '0000001 - Nguyễn Văn Mẫu',
+    '0000001 - Nguyễn Văn Mẫu - BTL',
+    'BTL_Nguyen_Van_Mau_0000001',
+    'Nguyen_Van_Mau_Tran_Thi_Mau',
+  ])('finds the name between other words of the folder %j', (label) => {
+    const content = [
+      '// Author: Nguyễn Văn Mẫu',
+      'int a;',
+      '// Nguyen Van Mau',
+      '/* NGUYEN_VAN_MAU */',
+      'int mau = nguyen + van;',
+      'int mau;',
+      'int van = 1;',
+    ].join('\n');
+    expect(linesOf(content, piiTermsFromLabel(label))).toEqual([1, 3, 4, 5]);
+  });
+
+  it('finds a name of two short words next to another word', () => {
+    const terms = piiTermsFromLabel('0000001_Vu_An_BTL');
+    expect(linesOf('// Author: Vũ An\nint an = vu;', terms)).toEqual([1]);
   });
 
   it.each(['0000001_LeVanMy_BTL', 'BTL_LêVănMỹ_0000001'])(

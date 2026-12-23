@@ -71,6 +71,16 @@ const joinedWords = (label: string, text: string): string[] => [
     .filter(longEnough),
 ];
 
+// Đoạn từ 3 từ trở lên có thể lẫn từ ngoài họ tên (`Nguyen_Van_Mau_BTL`) mà không biết là từ nào,
+// nên mỗi hai từ liền nhau là một term: thà ẩn thừa.
+const wordPairs = (words: string[]): string[] =>
+  words.length < 3
+    ? []
+    : words
+        .slice(1)
+        .map((word, i) => `${words[i]} ${word}`)
+        .filter(longEnough);
+
 // `label` là tên thư mục bài nộp do LMS đặt, thường gồm họ tên và mã số.
 export function piiTermsFromLabel(label: string): string[] {
   const text = normalizeForPii(label).replace(LMS_SUFFIX, '');
@@ -87,6 +97,7 @@ export function piiTermsFromLabel(label: string): string[] {
     ...names
       .filter((words) => words.length >= 2 || words.some(longEnough))
       .map((words) => words.join(' ')),
+    ...names.flatMap(wordPairs),
     // Đứng riêng thành term, vì cạnh nó có thể là từ khác: `NguyenVanMau_BTL`.
     ...joinedWords(label, text),
   ];
