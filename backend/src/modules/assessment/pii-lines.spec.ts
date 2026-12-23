@@ -51,7 +51,7 @@ describe('piiTermsFromUser', () => {
 });
 
 describe('piiTermsFromLabel', () => {
-  it('takes the label, its digits, its words and every two words in a row', () => {
+  it('takes the label, its digits, its words and every run of words', () => {
     expect(piiTermsFromLabel('0000001_Sinh_Vien_Mau').sort()).toEqual([
       '0000001',
       '0000001 sinh vien mau',
@@ -61,10 +61,12 @@ describe('piiTermsFromLabel', () => {
     ]);
   });
 
-  it('skips two words in a row that are shorter than 5 characters', () => {
-    const terms = piiTermsFromLabel('0000001_Le_Y_Nhu');
-    expect(terms).toContain('y nhu');
-    expect(terms).not.toContain('le y');
+  it('takes no run of single letters', () => {
+    expect(piiTermsFromLabel('0000001_Le_Y_Nhu')).toContain('le y');
+    const terms = piiTermsFromLabel('Nhom_A_B_C');
+    expect(terms).toContain('nhom a');
+    expect(terms).not.toContain('a b');
+    expect(terms).not.toContain('a b c');
   });
 
   it.each(['file_', 'onlinetext_'])(
@@ -95,12 +97,24 @@ describe('findPiiLines', () => {
       'int mau = 1;',
       'int sinhvienmau;',
     ].join('\n');
-    expect(linesOf(content, piiTermsFromUser(user()))).toEqual([1, 3, 4, 5]);
+    expect(linesOf(content, piiTermsFromUser(user()))).toEqual([1, 3, 4, 5, 7]);
   });
 
-  it('finds a student id as a whole number only', () => {
-    const terms = piiTermsFromUser(user({ username: '0000001' }));
-    expect(linesOf('int x = 10000012;\n// ma 0000001\n', terms)).toEqual([2]);
+  it('finds a student id next to letters, but not inside a longer number', () => {
+    const content = [
+      'int x = 10000012;',
+      '// ma 0000001',
+      '// SV0000001',
+      'int sv0000001a;',
+      'int y = 00000011;',
+      'int z = 10000001;',
+    ].join('\n');
+    for (const terms of [
+      piiTermsFromUser(user({ username: '0000001' })),
+      piiTermsFromLabel('sv0000001'),
+    ]) {
+      expect(linesOf(content, terms)).toEqual([2, 3, 4]);
+    }
   });
 
   it('finds the student of a class folder by name', () => {
@@ -173,9 +187,35 @@ describe('findPiiLines', () => {
     },
   );
 
-  it('finds a name written without separators for such a folder', () => {
-    const terms = piiTermsFromLabel('0000001_NguyenVanMau');
-    expect(linesOf('int a;\nnamespace NguyenVanMau {}', terms)).toEqual([2]);
+  it.each([
+    '0000001_NguyenVanMau',
+    '0000001 - Nguyễn Văn Mẫu',
+    'BTL_Nguyen_Van_Mau_0000001',
+    'Nguyen_Van_Mau_Tran_Thi_Mau',
+  ])('finds the name written without separators for the folder %j', (label) => {
+    const content = 'int a;\nnamespace NguyenVanMau {}\nint NGUYENVANMAU;';
+    expect(linesOf(content, piiTermsFromLabel(label))).toEqual([2, 3]);
+  });
+
+  // Tên ngắn viết liền: hai âm tiết trở lên, hoặc có chữ hoa bên trong.
+  it.each([
+    ['0000001_levanan_btl', '// Lê Văn An'],
+    ['0000001_LEVANAN_BTL', '// Le Van An'],
+    ['0000001_VuAn', '// Vũ An'],
+    ['BTL_VuAn_0000001', '// vu_an'],
+    // Tám chữ trở lên, kể cả khi các nguyên âm dính nhau thành một cụm.
+    ['0000001_thuyoanh_btl', '// Thuý Oanh'],
+    // Mã số viết liền tên.
+    ['0000001leanh', '// Lê Anh'],
+    ['0000001_Ho_Y_BTL', '// Hồ Y'],
+    ['0000001_To_Y_Vy_BTL', '// Tô Ý Vy'],
+  ])('finds the short name of the folder %j', (label, line) => {
+    expect(linesOf(`int an;\n${line}`, piiTermsFromLabel(label))).toEqual([2]);
+  });
+
+  it('does not take one syllable next to other words for a name', () => {
+    const terms = piiTermsFromLabel('0000001_nguyen_btl');
+    expect(linesOf('// nguyen', terms)).toEqual([]);
   });
 
   it.each([
@@ -225,6 +265,19 @@ describe('findPiiLines', () => {
       { name: 'b.h', content: '// MSSV: 1' },
     ];
     expect(findPiiLines(files, [])).toEqual({ 'b.h': [1] });
+  });
+
+  it('scans a large file against the longest folder name in time', () => {
+    // 33 từ hai chữ khác nhau: nhiều term nhất trong 100 ký tự.
+    const words = Array.from(
+      { length: 33 },
+      (_, i) => 'abcdef'[Math.floor(i / 6)] + 'mnpqrs'[i % 6],
+    );
+    const terms = piiTermsFromLabel(words.join('_'));
+    const started = Date.now();
+    linesOf('am an ap a '.repeat(23831), terms);
+    linesOf('int am;\n'.repeat(32768), terms);
+    expect(Date.now() - started).toBeLessThan(4000);
   });
 
   it('reads a long hostile line in linear time', () => {
