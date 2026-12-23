@@ -1,8 +1,8 @@
 """Người chấm bám nguồn: tỉ lệ ý trong câu trả lời được ngữ cảnh đã dùng hỗ trợ (M2d-7).
 
 Định nghĩa theo faithfulness của Ragas. Mọi nhánh dùng một định nghĩa: ngữ cảnh là các đơn vị đã có
-trong prompt của câu đó (`unitRefs` ở `retrieval`, cả đề ở `full_context`), lấy bằng cách đọc lại
-file đề. Câu `low_confidence` không được chấm mà được đếm riêng trong bảng.
+trong prompt của câu đó (mục lục và `unitRefs` ở `retrieval`, cả đề ở `full_context`), lấy bằng
+cách đọc lại file đề. Câu `low_confidence` không được chấm mà được đếm riêng trong bảng.
 """
 
 import argparse
@@ -25,7 +25,8 @@ from evaluation.dataset import Question, load_dataset
 from evaluation.judge import DEFAULT_JUDGE_MODEL, ENV_JUDGE_MODEL, _real_client
 from evaluation.report import _read_sheet
 from evaluation.report_m1 import RunData, _scope, load_run
-from pipelines.answer.prompt import fence_safe
+from pipelines.answer.prompt import fence_safe, outline_block
+from pipelines.kb.store import KbPage
 from pipelines.llm.client import LlmClient
 from pipelines.llm.factory import build_llm_client
 from pipelines.llm.fake import FakeReply
@@ -112,17 +113,37 @@ def load_units(spec_file: Path, fmt: str, outline: Sequence[dict]) -> dict[str, 
     return {u.ref: u.text for u in units}
 
 
+def _outline(run: RunData, units: Mapping[str, str]) -> list[str]:
+    """Khối `<muc_luc>` có trong mọi prompt `retrieval`: tiêu đề của cả các mục không được truy xuất."""
+    pages = [
+        KbPage(
+            document_id="evaluation",
+            run_id="evaluation",
+            order=i,
+            ref=e["ref"],
+            page=e["page"],
+            section_path=tuple(e["sectionPath"]),
+            section_no=e["sectionNo"],
+            text=units[e["ref"]],
+        )
+        for i, e in enumerate(run.run_meta.get("outline") or [])
+    ]
+    return [outline_block(pages)] if pages else []
+
+
 def contexts_for_run(run: RunData, units: Mapping[str, str]) -> dict[str, list[str]]:
+    outline = _outline(run, units)
     contexts: dict[str, list[str]] = {}
     for id_, r in run.results.items():
         if not isinstance(r, A2Result) or r.error is not None:
             continue
         refs = r.retrieval["unitRefs"] if r.retrieval else units
-        contexts[id_] = [f"=== [{ref}] ===\n{units[ref]}" for ref in dict.fromkeys(refs)]
+        contexts[id_] = outline[:] if r.retrieval else []
+        contexts[id_] += [f"=== [{ref}] ===\n{units[ref]}" for ref in dict.fromkeys(refs)]
     return contexts
 
 
-def _load_judged(path: Path) -> dict[str, FaithfulnessResult]:
+def load_judged(path: Path) -> dict[str, FaithfulnessResult]:
     if not path.exists():
         return {}
     rows = [json.loads(x) for x in path.read_text("utf-8").splitlines() if x.strip()]
@@ -141,7 +162,7 @@ async def judge_faithfulness(
     """Điểm theo id; `None` khi câu trả lời không có ý nào hoặc không đọc được lời chấm."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
     _drop_partial_tail(out_path)
-    done = _load_judged(out_path)
+    done = load_judged(out_path)
     contexts = contexts_for_run(run, units)
     scores: dict[str, float | None] = {}
     with out_path.open("a", encoding="utf-8") as out:
@@ -244,7 +265,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 4
     _write_csv(scores, args.run / "faithfulness.csv")
-    judged = _load_judged(out_path)
+    judged = load_judged(out_path)
     meta = {
         "promptId": FAITHFULNESS_PROMPT_ID,
         "judgeModelRequested": requested,

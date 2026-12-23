@@ -269,6 +269,36 @@ def test_partial_faithfulness_is_shown_and_warned(ws: Workspace) -> None:
     assert any("a1-main" in w and "1/4" in w for w in manifest_warnings(ws.manifest()))
 
 
+def test_answers_without_claims_are_not_waiting_for_a_score(ws: Workspace) -> None:
+    for run in (ws.a1, ws.a2):
+        write_csv(run / "faithfulness.csv", ["id", "score"],
+                  [["M1", 1], ["M2", 1], ["M3", ""], ["M4", ""]])  # fmt: skip
+        (run / "faithfulness.json").write_text(json.dumps({"judgeModelsServed": ["j"]}), "utf-8")
+        write_jsonl(
+            run / "faithfulness.jsonl",
+            [
+                {"id": "M1", "supported": 1, "total": 1, "model": "j"},
+                {"id": "M2", "supported": 2, "total": 2, "model": "j"},
+                {"id": "M3", "supported": None, "total": None, "model": "j"},
+                {"id": "M3", "supported": 0, "total": 0, "model": "j"},  # chấm lại: không có ý nào
+                {"id": "M4", "supported": None, "total": None, "model": "j"},  # chưa đọc được
+            ],
+        )
+    assert "2/3 câu" in ws.cells("Bám nguồn")[1]
+    assert any("a1-main" in w and "2/3" in w for w in manifest_warnings(ws.manifest()))
+    for run in (ws.a1, ws.a2):
+        write_csv(run / "faithfulness.csv", ["id", "score"],
+                  [["M1", 1], ["M2", 1], ["M3", ""], ["M4", 1]])  # fmt: skip
+    assert "3/3 câu" in ws.cells("Bám nguồn")[1]
+    assert not any("bám nguồn" in w for w in manifest_warnings(ws.manifest()))
+
+
+def test_warns_when_faithfulness_was_never_measured(ws: Workspace) -> None:
+    write_csv(ws.a1 / "faithfulness.csv", ["id", "score"], [[f"M{i}", 1] for i in range(1, 5)])
+    warnings = [w for w in manifest_warnings(ws.manifest()) if "chưa đo bám nguồn" in w]
+    assert len(warnings) == 1 and "a2-main" in warnings[0]
+
+
 def test_differences_are_paired_by_question(ws: Workspace) -> None:
     # A1 kém A2 đúng 0,5 ở mọi câu; điểm giữa các câu rất khác nhau
     for run, scores in ((ws.a1, [0, 0.5, 0, 0.5, 0]), (ws.a2, [0.5, 1, 0.5, 1, 0.5])):
@@ -318,6 +348,9 @@ def test_citation_place_over_repeats_counts_cited_answers(ws: Workspace) -> None
 
 
 def test_complete_manifest_passes_with_a_warning_for_a0(ws: Workspace) -> None:
+    for run in (ws.a1, ws.a2):
+        write_csv(run / "faithfulness.csv", ["id", "score"], [[f"M{i}", 1] for i in range(1, 5)])
+        (run / "faithfulness.json").write_text(json.dumps({"judgeModelsServed": ["j"]}), "utf-8")
     assert ws.errors() == []
     warnings = manifest_warnings(ws.manifest())
     assert len(warnings) == 1 and "A0" in warnings[0] and "guardrail" in warnings[0]
