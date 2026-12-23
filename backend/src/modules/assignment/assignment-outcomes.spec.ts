@@ -1,5 +1,5 @@
 import { HttpModule } from '@nestjs/axios';
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { INestApplication, Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
 import { MulterModule } from '@nestjs/platform-express';
@@ -317,7 +317,7 @@ describe('Assignment outcomes (HTTP)', () => {
 
   describe('suggestions of the current spec', () => {
     // Tải đề, để job nạp chạy xong rồi xác nhận phiên bản đó.
-    const confirmSpec = async (fixture: string) => {
+    const confirmSpec = async (fixture: string, outcomes?: unknown) => {
       const base = `/assignments/${assignA}/spec-versions`;
       const cookie = authCookie(lecturer);
       const { documentId } = (
@@ -328,6 +328,9 @@ describe('Assignment outcomes (HTTP)', () => {
           .expect(201)
       ).body;
       job = { ...readContractJson<JobView>(fixture), jobId, documentId };
+      if (outcomes !== undefined) {
+        job.result.suggestions.outcomes = outcomes as any;
+      }
       const detail = await http()
         .get(`${base}/${documentId}`)
         .set('Cookie', cookie)
@@ -360,6 +363,48 @@ describe('Assignment outcomes (HTTP)', () => {
       await confirmSpec('ai-contract/job-succeeded.json');
       expect((await get().expect(200)).body.suggestedOutcomes).toEqual([]);
     });
+
+    it('drops malformed suggestions one by one, cuts the list at 20 and logs counts only', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      const good = Array.from({ length: 22 }, (_, i) => ({
+        code: `C${i}`,
+        description: i === 0 ? '😀'.repeat(1000) : `Mô tả ${i}`,
+      }));
+      const bad = [
+        null,
+        'C1',
+        {},
+        { code: 'BAD' },
+        { code: 1, description: 'x' },
+        { code: 'BAD', description: '' },
+        { code: 'BAD', description: 'x'.repeat(1001) },
+        { code: 'BAD CODE', description: 'x' },
+        { code: 'B'.repeat(21), description: 'x' },
+        { code: 'Mục'.normalize('NFD'), description: 'x' },
+      ];
+      await confirmSpec('ai-contract/job-ingestion-outcomes.json', [
+        ...bad,
+        ...good.map((outcome) => ({ ...outcome, extra: 1 })),
+      ]);
+      expect((await get().expect(200)).body.suggestedOutcomes).toEqual(
+        good.slice(0, 20),
+      );
+      expect(warn).toHaveBeenCalledTimes(1);
+      const line = String(warn.mock.calls[0][0]);
+      expect(line).toContain('malformed=10 over_limit=2');
+      expect(line).not.toMatch(/BAD|Mô tả/);
+      warn.mockRestore();
+    });
+
+    it.each([[{ code: 'C1' }], ['C1'], [null]])(
+      'takes suggestions of %j as none',
+      async (outcomes) => {
+        const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+        await confirmSpec('ai-contract/job-ingestion-outcomes.json', outcomes);
+        expect((await get().expect(200)).body.suggestedOutcomes).toEqual([]);
+        warn.mockRestore();
+      },
+    );
 
     it('leaves the spec version view unchanged', async () => {
       const { detail } = await confirmSpec(

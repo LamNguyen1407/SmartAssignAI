@@ -26,6 +26,7 @@ import { FileStorage } from '../storage/file-storage';
 import { AuthUser } from './assignment-access';
 import { AssignmentService } from './assignment.service';
 import { detectSpecFormat } from './spec-format';
+import { cleanSuggestedOutcomes } from './suggested-outcomes';
 
 const MIMETYPES: Record<SpecFormat, string> = {
   pdf: 'application/pdf',
@@ -497,6 +498,12 @@ export class SpecVersionService {
     } else if (job.status === 'succeeded') {
       const result = job.result;
       if (!result) return;
+      const suggested = cleanSuggestedOutcomes(result.suggestions?.outcomes);
+      if (suggested.malformed + suggested.overLimit > 0) {
+        this.logger.warn(
+          `Bỏ gợi ý chuẩn đầu ra documentId=${doc._id} malformed=${suggested.malformed} over_limit=${suggested.overLimit}`,
+        );
+      }
       set = {
         ingestStatus: 'ready',
         ingestError: null,
@@ -516,10 +523,7 @@ export class SpecVersionService {
           })),
           suggestedProtectedIdentifiers:
             result.suggestions?.protectedIdentifiers ?? [],
-          suggestedOutcomes: (result.suggestions?.outcomes ?? []).map((o) => ({
-            code: o.code,
-            description: o.description,
-          })),
+          suggestedOutcomes: suggested.outcomes,
         },
       };
     } else if (job.status === 'failed') {
