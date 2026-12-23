@@ -13,6 +13,8 @@ import { SpecPreviewDrawer } from "./SpecPreviewDrawer";
 const f7 = readJsonFixture<SpecVersionDetail>("spec-version-detail.json");
 const f8 = readJsonFixture<AssignmentView>("assignment-view.json");
 const IDENTIFIERS = ["normalizePlate", "calculateFee"];
+const AI_DRAFT_NOTE =
+  "Bản nháp do AI viết từ phần thay đổi: hãy đọc và sửa trước khi xác nhận.";
 const DRAFT = "- Mục 3.2: kết quả ví dụ 2 đổi từ 90.000 thành 91.000.";
 
 // The section and the draft of F15.
@@ -150,6 +152,24 @@ describe("SpecPreviewDrawer with a previous version", () => {
     expect(await summaryBox()).toHaveValue(DRAFT);
     await userEvent.click(confirmButton());
     await waitFor(() => expect(confirm.mock.calls).toEqual([["a1", f7.documentId, IDENTIFIERS, DRAFT]]));
+  });
+
+  it("marks the prefilled summary as an AI draft until the lecturer edits it", async () => {
+    renderDrawer(diff);
+    const box = await summaryBox();
+    expect(screen.getByText(AI_DRAFT_NOTE)).toBeInTheDocument();
+    expect(box).toHaveAccessibleDescription(AI_DRAFT_NOTE);
+    fireEvent.change(box, { target: { value: "Ví dụ 2 đổi kết quả." } });
+    expect(screen.queryByText(AI_DRAFT_NOTE)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["llm", "confirmed"],
+    ["lecturer", "draft"],
+  ] as const)("does not call a summary (%s, %s) an AI draft", async (source, status) => {
+    renderDrawer({ ...diff, changeSummary: { text: DRAFT, source, status } });
+    expect(await summaryBox()).toHaveValue(DRAFT);
+    expect(screen.queryByText(AI_DRAFT_NOTE)).not.toBeInTheDocument();
   });
 
   it("confirms with the edited summary, trimmed", async () => {

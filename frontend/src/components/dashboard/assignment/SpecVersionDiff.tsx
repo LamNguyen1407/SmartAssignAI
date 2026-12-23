@@ -147,6 +147,11 @@ export function SpecVersionDiff({
   const renumbered = sections.filter((s) => isRenumberedOnly(s, truncated));
   const edited = sections.filter((s) => !isRenumberedOnly(s, truncated));
   const tooLong = charCount(value.trim()) > CHANGE_SUMMARY_MAX;
+  const isAiDraft =
+    changeSummary?.source === "llm" &&
+    changeSummary.status === "draft" &&
+    value === changeSummary.text;
+  const draftNoteId = `${id}-draft`;
   return (
     <div className="flex flex-col gap-3">
       {state === "unavailable" ? (
@@ -178,6 +183,11 @@ export function SpecVersionDiff({
         label="Tóm tắt thay đổi"
         error={tooLong ? "Tóm tắt dài tối đa 4.000 ký tự." : undefined}
       >
+        {isAiDraft && (
+          <p id={draftNoteId} className="m-0 text-sm font-medium text-amber-700">
+            Bản nháp do AI viết từ phần thay đổi: hãy đọc và sửa trước khi xác nhận.
+          </p>
+        )}
         <Input.TextArea
           id={id}
           value={value}
@@ -185,7 +195,7 @@ export function SpecVersionDiff({
           autoSize={{ minRows: 3, maxRows: 10 }}
           status={tooLong ? "error" : undefined}
           aria-invalid={tooLong}
-          aria-describedby={tooLong ? errorId(id) : undefined}
+          aria-describedby={tooLong ? errorId(id) : isAiDraft ? draftNoteId : undefined}
         />
         <p className="m-0 text-xs text-gray-500">
           Sinh viên chỉ thấy tóm tắt sau khi bạn xác nhận
