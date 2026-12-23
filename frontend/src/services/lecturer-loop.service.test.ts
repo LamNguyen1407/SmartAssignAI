@@ -127,6 +127,9 @@ describe("polling (E4)", () => {
   it("stops polling the FAQ when nothing is in flight", () => {
     expect(faqPollInterval([ready, { ...ready, ingestStatus: "failed" }])).toBe(false);
     expect(faqPollInterval([{ ...ready, status: "retired" }])).toBe(false);
+    // Retired before its ingestion ended: the backend never moves ingestStatus on.
+    expect(faqPollInterval([{ ...ready, status: "retired", ingestStatus: "queued" }])).toBe(false);
+    expect(faqPollInterval([{ ...ready, status: "retired", ingestStatus: "running" }])).toBe(false);
     expect(faqPollInterval(undefined)).toBe(false);
   });
 

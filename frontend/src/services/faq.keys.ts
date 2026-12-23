@@ -8,10 +8,13 @@ export const faqKeys = {
     ["faq", "list", assignmentId, status ?? null] as const,
 };
 
-// Poll while an entry is on its way into or out of the knowledge base.
+// Poll while an entry is on its way into or out of the knowledge base. An entry
+// retired before its ingestion ended keeps `queued` or `running` for good.
 export function faqPollInterval(items: FaqView[] | undefined): number | false {
   return items?.some(
-    (f) => f.ingestStatus === "queued" || f.ingestStatus === "running" || f.removalPending,
+    (f) =>
+      f.removalPending ||
+      (f.status === "published" && (f.ingestStatus === "queued" || f.ingestStatus === "running")),
   )
     ? 3000
     : false;
