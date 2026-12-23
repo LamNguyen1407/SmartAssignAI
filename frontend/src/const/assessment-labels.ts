@@ -8,9 +8,9 @@ export const EVIDENCE_LABELS: Record<CriterionEvidence, string> = {
 };
 
 export const STATIC_RULE_LABELS: Record<StaticRule["kind"], string> = {
-  sanitizer_clean: "Không có lỗi bộ nhớ khi chạy test",
+  sanitizer_clean: "Không lỗi bộ nhớ khi chạy test",
   cppcheck_no_errors: "cppcheck không báo lỗi mức error",
-  max_cyclomatic: "Độ phức tạp của mỗi hàm không vượt giới hạn",
+  max_cyclomatic: "Độ phức tạp vòng của mọi hàm trong giới hạn",
 };
 
 export const SOURCE_LABELS: Record<"student" | "bulk", string> = {
