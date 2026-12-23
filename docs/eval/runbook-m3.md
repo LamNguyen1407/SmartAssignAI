@@ -195,8 +195,8 @@ Theo mục 7 của [kế hoạch đánh giá](plan.md). Chủ repo tổ chức.
 
 **Bộ dò dữ liệu cá nhân** (`backend/src/common/personal-data.ts`) chỉ nhắc giảng viên, không sửa chữ.
 
-- Bỏ sót: tên người, tài khoản mạng xã hội, địa chỉ, mã sinh viên có chữ cái, mã ngắn dưới 7 hoặc 9–10 chữ số không có nhãn, số viết bằng chữ hoặc nằm trong ảnh, số điện thoại nước khác, một số cách viết số điện thoại (M3c-F3).
-- Báo nhầm: số tự nhiên 7–8 chữ số, ví dụ một giới hạn đầu vào `1000000`. Giảng viên đánh dấu xác nhận là lưu được.
+- Bỏ sót: tên người, tài khoản mạng xã hội, địa chỉ, mã sinh viên có chữ cái xen giữa (`B21DCCN123`), mã ngắn dưới 7 hoặc 9–10 chữ số không có nhãn, mã cách nhãn bằng chữ khác (`MSSV của em là 12345`) hoặc mang nhãn ngoài danh sách (`studentId`, `mã số sv`), số viết bằng chữ hoặc nằm trong ảnh, số điện thoại nước khác, số bàn 11 chữ số (`028 3812 3456`), tổng đài `1900`/`1800`, số điện thoại ngăn bằng dấu phẩy, gạch chéo, gạch dưới hoặc từ ba dấu ngăn liền nhau (`0912 - 345 - 678`).
+- Báo nhầm: số tự nhiên 7–8 chữ số, ví dụ một giới hạn đầu vào `1000000`; dãy số rời bắt đầu bằng 0 đủ mười chữ số, ví dụ một dòng dữ liệu mẫu `0 12 345 6789`. Giảng viên đánh dấu xác nhận là lưu được.
 
 **So phiên bản đề** không thấy ba loại thay đổi (M3b-R1-N2): cùng định dạng, một giá trị chuyển sang ô trống bên cạnh trong bảng; khác định dạng, dấu đầu dòng đứng trước con số; một bên là DOCX, số thứ tự ở đầu dòng đổi sang số đã có trong danh sách.
 
