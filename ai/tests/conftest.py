@@ -130,16 +130,14 @@ async def db(mongo_uri: str) -> AsyncIterator[AsyncDatabase]:
         await client.close()
 
 
-@pytest.fixture(scope="session")
-def live_sandbox() -> Iterator["DockerSandbox"]:
+def _open_sandbox(image: str) -> Iterator["DockerSandbox"]:
     # import ở đây để bản chép conftest của test khác không kéo docker-py vào
     import docker
 
-    from runner.docker_sandbox import DEFAULT_SANDBOX_IMAGE, LABEL_RUNNER, DockerSandbox
+    from runner.docker_sandbox import LABEL_RUNNER, DockerSandbox
     from runner.sandbox import SandboxUnavailable
 
     runner_id = "pytest-" + uuid.uuid4().hex[:8]
-    image = os.environ.get("SANDBOX_IMAGE") or DEFAULT_SANDBOX_IMAGE
     try:
         sandbox = DockerSandbox.from_env(image=image, runner_id=runner_id)
         sandbox.ping()
@@ -157,6 +155,19 @@ def live_sandbox() -> Iterator["DockerSandbox"]:
     finally:
         client.close()
     assert leftovers == 0, "sandbox để sót container hoặc volume"
+
+
+@pytest.fixture(scope="session")
+def live_sandbox() -> Iterator["DockerSandbox"]:
+    from runner.docker_sandbox import DEFAULT_SANDBOX_IMAGE
+
+    yield from _open_sandbox(os.environ.get("SANDBOX_IMAGE") or DEFAULT_SANDBOX_IMAGE)
+
+
+@pytest.fixture(scope="session")
+def live_static_sandbox() -> Iterator["DockerSandbox"]:
+    """Sandbox của S4; image build tại máy theo `runner/static.Dockerfile`."""
+    yield from _open_sandbox("smartassign-runner-static:m5")
 
 
 async def wait_searchable(
