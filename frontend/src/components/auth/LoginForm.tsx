@@ -6,7 +6,7 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { loginSchema, LoginSchema } from "@/interface/loginForm.interface";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { LoginUser } from "@/services/auth.service";
 import { useRouter } from "next/navigation";
 import { toast } from "react-toastify";
@@ -15,6 +15,7 @@ import { useAuthStore } from "@/stores/useAuthStore";
 
 export default function LoginForm() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const checkAuth = useAuthStore((state) => state.checkAuth);
 
   const { mutate: loginMutation, isPending: isLoginPending } = useMutation({
@@ -22,6 +23,8 @@ export default function LoginForm() {
       return await LoginUser(data);
     },
     onSuccess: (data) => {
+      // An expired session never went through the logout, which also does this (D57).
+      queryClient.clear();
       const role = data.data.data.role;
       checkAuth();
       toast.success("Login successfully!");

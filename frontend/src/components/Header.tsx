@@ -5,7 +5,7 @@ import { Button, Drawer, Dropdown, Avatar, Menu, Space } from "antd";
 import { MenuOutlined, UserOutlined, LogoutOutlined, SettingOutlined, MessageOutlined, FileDoneOutlined } from "@ant-design/icons";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { LogoutUser } from "@/services/auth.service";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { toast } from "react-toastify";
 import type { MenuProps } from 'antd';
@@ -15,10 +15,13 @@ const Header = () => {
     const { name, role } = useAuthStore();
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const router = useRouter();
+    const queryClient = useQueryClient();
 
     const { mutate: LogoutMutation, isPending: isLogoutPending } = useMutation({
         mutationFn: async () => {
             await LogoutUser();
+            // The cache outlives the page change; the next user must not see it (D57).
+            queryClient.clear();
             router.push("/login")
         },
         onSuccess: () => {

@@ -17,7 +17,7 @@ import type { MenuProps } from 'antd';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { LogoutUser } from '@/services/auth.service';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { cn } from "@/lib/utils";
 
@@ -27,6 +27,7 @@ export default function SilderLayout({ children }: { children: React.ReactNode }
     const [collapsed, setCollapsed] = useState(false);
     const { name, role } = useAuthStore();
     const router = useRouter();
+    const queryClient = useQueryClient();
 
     const {
         token: { colorBgContainer, borderRadiusLG },
@@ -35,6 +36,8 @@ export default function SilderLayout({ children }: { children: React.ReactNode }
     const { mutate: LogoutMutation, isPending: isLogoutPending } = useMutation({
         mutationFn: async () => {
             await LogoutUser();
+            // The cache outlives the page change; the next user must not see it (D57).
+            queryClient.clear();
             router.push("/login")
         },
         onSuccess: () => toast.success("Logout successfully"),

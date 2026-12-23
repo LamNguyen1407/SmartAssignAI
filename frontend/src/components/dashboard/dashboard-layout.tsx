@@ -15,7 +15,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Home, FileText, MessageSquare, User, Sparkles, Menu, LogOut } from "lucide-react"
 import Link from "next/link"
-import { useMutation } from "@tanstack/react-query"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "react-toastify"
 import { LogoutUser } from "@/services/auth.service"
 import { useRouter } from "next/navigation"
@@ -30,10 +30,13 @@ const navigation = [
 export function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const router = useRouter();
+  const queryClient = useQueryClient();
 
   const {mutate: LogoutMutation, isPending: isLogoutPending} = useMutation({
     mutationFn: async () => {
       await LogoutUser();
+      // The cache outlives the page change; the next user must not see it (D57).
+      queryClient.clear();
       router.push("/login")
     },
     onSuccess: () => {
