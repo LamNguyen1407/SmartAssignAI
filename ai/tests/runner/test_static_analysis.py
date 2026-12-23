@@ -114,8 +114,13 @@ def test_parse_cuts_long_messages() -> None:
 @pytest.mark.parametrize(
     ("xml", "reason"),
     [
-        (f"<!DOCTYPE results>{report()}", "tool_failed"),
-        (f'<!DOCTYPE r [<!ENTITY a "b">]>{report(error(message="&a;"))}', "tool_failed"),
+        (report().replace("<results", "<!DOCTYPE results><results"), "tool_failed"),
+        (
+            report(error(message="&a;")).replace(
+                "<results", '<!DOCTYPE results [<!ENTITY a "b">]><results'
+            ),
+            "tool_failed",
+        ),
         (report().replace("<errors>", '<!ENTITY a "b"><errors>'), "tool_failed"),
         ("not xml", "tool_failed"),
         ("", "tool_failed"),
