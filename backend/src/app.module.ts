@@ -12,6 +12,7 @@ import { UserModule } from './modules/user/user.module';
 import { AssignmentModule } from './modules/assignment/assignment.module';
 import { MeModule } from './modules/me/me.module';
 import { MessageModule } from './modules/message/message.module';
+import { NotificationModule } from './modules/notification/notification.module';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { MessageModule } from './modules/message/message.module';
     MeModule,
     // (M3)
     MessageModule,
+    NotificationModule,
   ],
   controllers: [AppController],
   providers: [AppService, EmailService],
