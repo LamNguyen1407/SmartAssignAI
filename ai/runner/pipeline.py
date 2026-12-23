@@ -252,7 +252,11 @@ def _layout(inp: CheckInput, plans: Sequence[_BuildPlan]) -> dict[str, bytes]:
     }
     files: dict[str, bytes] = {}
     for plan in plans:
-        tree = {**inp.starter, **submitted, **plan.sources}
+        overlay = {**submitted, **plan.sources}
+        folders = tuple(f"{name}/" for name in overlay)
+        # File chồng lên thắng cả thư mục cùng tên trong file khung.
+        starter = {path: data for path, data in inp.starter.items() if not path.startswith(folders)}
+        tree = {**starter, **overlay}
         for directory in (plan.directory, plan.sanitizer_directory):
             files.update({f"{directory}/{path}": data for path, data in tree.items()})
     for index, group in enumerate(inp.groups):

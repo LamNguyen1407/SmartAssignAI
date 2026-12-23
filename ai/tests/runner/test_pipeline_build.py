@@ -66,6 +66,17 @@ def test_build_overlays_only_submit_files() -> None:
     assert b"EVIL" not in staged.values()
 
 
+def test_submit_file_replaces_starter_folder_of_the_same_name() -> None:
+    sandbox = scripted({})
+    starter = {"main.cpp": b"MAIN", "charging.cpp/old.txt": b"OLD"}
+    run_self_check(make_input(starter=starter), sandbox, CONFIG, ignore_progress)
+    [staged] = sandbox.staged
+    assert [path for path in staged if path.startswith("b0/")] == [
+        "b0/main.cpp",
+        "b0/charging.cpp",
+    ]
+
+
 def test_compile_then_sanitizer() -> None:
     sandbox = scripted({})
     result = run_self_check(make_input(), sandbox, CONFIG, ignore_progress)
