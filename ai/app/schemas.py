@@ -63,8 +63,14 @@ class WarningView(_Model):
     count: int | None = None
 
 
+class OutcomeSuggestionView(_Model):
+    code: str
+    description: str
+
+
 class SuggestionsView(_Model):
     protected_identifiers: list[str]
+    outcomes: list[OutcomeSuggestionView] = []
 
 
 class IngestionResultView(_Model):

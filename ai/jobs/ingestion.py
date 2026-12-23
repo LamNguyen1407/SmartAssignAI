@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Protocol
 
 from bson import ObjectId
@@ -16,6 +16,7 @@ from app.settings import Settings
 from jobs.queue import ClaimedJob, JobError, JobQueue
 from pipelines.kb.chunking import ChunkContext, build_chunks
 from pipelines.kb.identifiers import suggest_identifiers
+from pipelines.kb.outcomes import suggest_outcomes
 from pipelines.kb.store import KbChunk, KbDocument, KbPage, KbStore
 from pipelines.kb.tokens import estimate_tokens
 from pipelines.llm.embedding import Embedder
@@ -214,7 +215,10 @@ async def run_ingestion(claimed: ClaimedJob, deps: IngestionDeps) -> None:
                 for u in units
             ],
             "warnings": warnings,
-            "suggestions": {"protectedIdentifiers": suggest_identifiers(units)},
+            "suggestions": {
+                "protectedIdentifiers": suggest_identifiers(units),
+                "outcomes": [asdict(s) for s in suggest_outcomes(units)],
+            },
             "embeddingModel": deps.embedder.model,
         }
         if not await deps.queue.complete(claimed, outcome):

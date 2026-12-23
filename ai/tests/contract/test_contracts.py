@@ -28,11 +28,13 @@ EXAMPLE_MODELS = {
     "job-stats.json": "job-stats",
     "assessment-request-assessment-mode.json": "assessment-request",
     "job-assessment-mode-succeeded.json": "job",
+    "job-ingestion-outcomes.json": "job",
 }
 # Khoá thêm sau khi fixture đã chốt byte, kèm mặc định phải có: C4 của M4, H1 của M5.
 ADDED_LATER = {
     "job-succeeded.json": {"submissionId": None},
     "job-failed.json": {"submissionId": None},
+    "job-ingestion-outcomes.json": {"submissionId": None},
     "assessment-request.json": {
         "llmReviewAllowed": False,
         "criteria": [],
@@ -64,7 +66,7 @@ def test_examples_validate(filename: str) -> None:
 
 @pytest.mark.mongo
 @pytest.mark.anyio
-async def test_real_job_response_has_the_keys_of_fixture_f2(db, mongo_uri: str) -> None:
+async def test_real_job_response_has_the_keys_of_fixture_f_m5_4(db, mongo_uri: str) -> None:
     deps = await build_deps(
         make_settings(mongodb_uri=mongo_uri, mongodb_db=db.name, full_context_token_budget=10)
     )
@@ -99,8 +101,10 @@ async def test_real_job_response_has_the_keys_of_fixture_f2(db, mongo_uri: str) 
             )
             real = (await c.get(f"/v1/jobs/{job_id}")).json()
         assert real["status"] == "succeeded", real
-        f2 = json.loads((CONTRACTS / "examples" / "job-succeeded.json").read_text("utf-8"))
-        assert key_paths(real) == key_paths({**f2, "submissionId": None})
+        example = json.loads(
+            (CONTRACTS / "examples" / "job-ingestion-outcomes.json").read_text("utf-8")
+        )
+        assert key_paths(real) == key_paths({**example, "submissionId": None})
     finally:
         await close_deps(deps)
 

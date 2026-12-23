@@ -1004,6 +1004,24 @@
       "title": "OutcomeSnapshot",
       "type": "object"
     },
+    "OutcomeSuggestionView": {
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "description"
+      ],
+      "title": "OutcomeSuggestionView",
+      "type": "object"
+    },
     "OutlineItem": {
       "properties": {
         "page": {
@@ -1296,6 +1314,14 @@
     },
     "SuggestionsView": {
       "properties": {
+        "outcomes": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/OutcomeSuggestionView"
+          },
+          "title": "Outcomes",
+          "type": "array"
+        },
         "protectedIdentifiers": {
           "items": {
             "type": "string"

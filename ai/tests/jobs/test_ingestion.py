@@ -139,6 +139,7 @@ async def test_ingests_sample_markdown(db) -> None:
     assert result["unitCount"] == len(units)
     assert result["specTokens"] > 0
     assert "normalizePlate" in result["suggestions"]["protectedIdentifiers"]
+    assert result["suggestions"]["outcomes"][0]["code"] == "CĐR1"
     pages = await h.kb.load_active_pages(DOC)
     assert [p.ref for p in pages] == [u.ref for u in units]
     doc = await h.kb.get_document(DOC)

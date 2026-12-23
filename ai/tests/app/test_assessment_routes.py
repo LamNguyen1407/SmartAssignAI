@@ -124,7 +124,9 @@ async def test_ingestion_job_view_has_null_submission(deps: Deps) -> None:
         assert claimed is not None and await deps.queue.complete(claimed, INGESTION_RESULT)
         body = (await c.get(f"/v1/jobs/{job_id}")).json()
     assert body["submissionId"] is None and body["documentId"] == INGESTION["documentId"]
-    assert body["result"] == INGESTION_RESULT
+    # job nạp trước M5 không có `outcomes`: đọc ra danh sách rỗng, mọi khoá khác giữ nguyên
+    suggestions = {**INGESTION_RESULT["suggestions"], "outcomes": []}
+    assert body["result"] == {**INGESTION_RESULT, "suggestions": suggestions}
     IngestionResultView.model_validate(body["result"])
 
 
