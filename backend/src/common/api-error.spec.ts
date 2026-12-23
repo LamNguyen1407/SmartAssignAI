@@ -35,6 +35,7 @@ const C10: Record<string, number> = {
   empty_file: 400,
   self_check_not_configured: 409,
   starter_upload_conflict: 409,
+  self_check_quota_exceeded: 429,
 };
 
 describe('api-error', () => {
@@ -67,6 +68,18 @@ describe('api-error', () => {
     expect(err.getResponse()).toEqual(
       readContractJson('browser-contract/quota-exceeded.json'),
     );
+  });
+
+  it('builds the self-check quota error with limit and resetAt', () => {
+    const extra = { limit: 10, resetAt: '2026-12-11T17:00:00.000Z' };
+    const err = apiError('self_check_quota_exceeded', 'x', extra);
+    expect(err.getStatus()).toBe(429);
+    expect(err.getResponse()).toEqual({
+      statusCode: 429,
+      code: 'self_check_quota_exceeded',
+      message: 'x',
+      ...extra,
+    });
   });
 
   it('matches the IP limit fixture without extra fields', () => {

@@ -70,6 +70,7 @@ describeMongo('AppModule without the legacy LLM variables', (uri) => {
     env.JWT_SECRET = randomBytes(32).toString('hex');
     env.AI_SERVICE_TOKEN = randomBytes(32).toString('hex');
     env.USER_REF_SECRET = randomBytes(32).toString('hex');
+    env.STUDENT_REF_SECRET = randomBytes(32).toString('hex');
     process.env = env;
   });
 
