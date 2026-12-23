@@ -66,7 +66,7 @@ export default function SilderLayout({ children }: { children: React.ReactNode }
                 width={260}
                 collapsedWidth={80}
                 onBreakpoint={(broken) => setCollapsed(broken)}
-                className="!sticky !top-0 !left-0 !h-screen !bg-[#1E293B] shadow-xl z-[1001]"
+                className="!sticky !top-0 !left-0 !h-screen !bg-[#1E293B] shadow-xl z-[101]"
             >
                 <div className="flex h-16 items-center px-6 my-4">
                     <div className="flex h-9 w-9 min-w-[36px] items-center justify-center rounded-xl bg-slate-900 font-bold text-white shadow-lg">
@@ -95,7 +95,7 @@ export default function SilderLayout({ children }: { children: React.ReactNode }
 
             <Layout className="bg-transparent flex flex-col">
                 <Header
-                    className="!bg-slate-800/95 backdrop-blur-md !rounded-[1.5rem] shadow-sm border border-gray-100 !mx-5 !mt-4 !px-6 !h-16 sticky top-4 z-[1000] transition-all flex items-center justify-between"
+                    className="!bg-slate-800/95 backdrop-blur-md !rounded-[1.5rem] shadow-sm border border-gray-100 !mx-5 !mt-4 !px-6 !h-16 sticky top-4 z-[100] transition-all flex items-center justify-between"
                     style={{ lineHeight: 'normal' }}
                 >
                     <div className="flex items-center gap-3">

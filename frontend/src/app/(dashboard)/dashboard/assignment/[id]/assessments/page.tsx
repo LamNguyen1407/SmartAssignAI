@@ -25,18 +25,18 @@ const COLUMNS: ColumnsType<QueueRow> = [
     render: (name: string, { assessmentId }) =>
       assessmentId ? <Link href={`/dashboard/assessment/${assessmentId}`}>{name}</Link> : name,
   },
-  { title: "Nguồn", dataIndex: "source", width: 110 },
-  { title: "Thời điểm", dataIndex: "createdAt", width: 150, render: formatDateTime },
+  { title: "Nguồn", dataIndex: "source", width: 95 },
+  { title: "Thời điểm", dataIndex: "createdAt", width: 135, render: formatDateTime },
   {
     title: "Bài được tính",
     dataIndex: "isLatest",
-    width: 120,
+    width: 90,
     render: (isLatest: boolean) => (isLatest ? "Có" : "Không"),
   },
   {
     title: "Chấm",
     dataIndex: "grading",
-    width: 200,
+    width: 140,
     render: (grading: string, { problem }) =>
       problem ? (
         <>
@@ -50,7 +50,7 @@ const COLUMNS: ColumnsType<QueueRow> = [
   {
     title: "Duyệt",
     dataIndex: "review",
-    width: 120,
+    width: 105,
     render: (review: string | null) => review ?? "—",
   },
   {
@@ -135,7 +135,7 @@ function AssessmentQueue() {
           dataSource={(submissions.data ?? []).map(toQueueRow)}
           loading={submissions.isPending || submissions.isPlaceholderData}
           pagination={{ pageSize: 20, hideOnSinglePage: true, showSizeChanger: false }}
-          scroll={{ x: 1000 }}
+          scroll={{ x: 900 }}
           locale={{ emptyText: submissions.isPending ? null : "Chưa có bài nộp đánh giá nào." }}
         />
       )}

@@ -20,7 +20,7 @@ function TestGroupEvidence({
     <details>
       <summary className="cursor-pointer">
         <span className="font-medium break-all">{groupRef.name}</span>{" "}
-        {groupRef.visibility === "hidden" && <Tag color="purple">Ẩn</Tag>}
+        {groupRef.visibility === "hidden" && <Tag color="purple">Ẩn</Tag>}{" "}
         <span>{`${groupRef.passed}/${groupRef.total} test đạt`}</span>
         {group?.skippedReason && (
           <span className="text-gray-500">{` · ${SKIP_REASON_LABELS[group.skippedReason] ?? "Chưa chạy"}`}</span>

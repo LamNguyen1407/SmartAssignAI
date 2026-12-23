@@ -92,6 +92,7 @@ export function OutcomeListFields({
           ))}
           <div>
             <Button
+              className="!h-auto max-w-full !whitespace-normal"
               icon={<PlusOutlined />}
               disabled={fields.length >= MAX_OUTCOMES}
               onClick={() => add({ code: "", description: "", courseOutcomeCodes: [] })}
