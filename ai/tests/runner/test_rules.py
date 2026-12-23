@@ -49,6 +49,36 @@ def test_banned_include_reports_line_and_path() -> None:
     assert blocks_build(result) is False
 
 
+@pytest.mark.parametrize(
+    ("source", "line"),
+    [
+        pytest.param(b"\xef\xbb\xbf#include <map>\n", 1, id="bom"),
+        pytest.param(b"int a;\n\0#include <map>\n", 2, id="nul-before-hash"),
+        pytest.param(b"#\0include <map>\n", 1, id="nul-after-hash"),
+        pytest.param(b"int a;\r#include <map>\r", 2, id="lone-cr"),
+        pytest.param(b"// x\r#include <map>\n", 2, id="lone-cr-after-comment"),
+        pytest.param(b"int a;\r\n#inc\\\rlude <map>\r\n", 2, id="lone-cr-splice"),
+    ],
+)
+def test_include_is_found_after_input_cleanup(source: bytes, line: int) -> None:
+    """GCC bỏ BOM, coi NUL là khoảng trắng và CR đứng một mình là hết dòng."""
+    result = check(source)
+    assert result.ok is False
+    assert result.violations == [
+        RuleViolation(code="banned_include", file="charging.cpp", line=line, detail="<map>")
+    ]
+
+
+def test_banned_word_after_lone_cr_comment() -> None:
+    assert check(b'// x\rvoid f(){ printf("x"); }\n').violations == [banned("rule:no_output", 2)]
+
+
+def test_bom_file_with_allowed_includes_is_ok() -> None:
+    result = check(b'\xef\xbb\xbf#include "charging.h"\r\n#include <cmath>\r\n')
+    assert result.ok is True
+    assert result.violations == []
+
+
 def test_quote_and_angle_are_distinct() -> None:
     assert check(b'#include "charging.h"\n').ok is True
     assert [v.detail for v in check(b"#include <charging.h>\n").violations] == ["<charging.h>"]

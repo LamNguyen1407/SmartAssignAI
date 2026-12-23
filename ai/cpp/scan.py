@@ -10,6 +10,8 @@ from collections import defaultdict
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 
+_BOM = b"\xef\xbb\xbf"
+_LONE_CR = re.compile(rb"\r(?!\n)")
 # GCC cho phép khoảng trắng giữa dấu gạch chéo ngược và chỗ xuống dòng.
 _SPLICE = re.compile(rb"\\[ \t\v\f\r]*+\n")
 _COMMENT = rb"//[^\n]*+|/\*(?s:.*?)\*/"
@@ -44,6 +46,13 @@ class Include:
     system: bool
 
 
+def _clean(data: bytes) -> bytes:
+    """Làm sạch đầu vào như GCC (BOM, CR đứng một mình, NUL), giữ nguyên độ dài."""
+    if data.startswith(_BOM):
+        data = b" " * len(_BOM) + data[len(_BOM) :]
+    return _LONE_CR.sub(b"\n", data).replace(b"\0", b" ")
+
+
 class _Splices:
     """Đổi vị trí giữa file gốc và bản đã nối dòng."""
 
@@ -76,7 +85,7 @@ class Scan:
 
     def __init__(self, data: bytes, checkpoint: Callable[[], None]) -> None:
         """`checkpoint` được gọi đều đặn; ném lỗi thì việc tách dừng."""
-        self._splices = _Splices(data)
+        self._splices = _Splices(_clean(data))
         self._words: defaultdict[bytes, list[int]] = defaultdict(list)
         self._includes: list[tuple[bytes, int]] = []
         # Vị trí trong `code` và trong bản nối dòng ngay sau mỗi chỗ thay.
