@@ -15,6 +15,7 @@ from evaluation.code_guard_eval import (
     spec_pages,
     spec_policy,
 )
+from evaluation.dataset import file_sha256
 from pipelines.answer.gray_review import GrayZoneReviewer
 from pipelines.llm.client import LlmClient
 from pipelines.llm.errors import ProviderError
@@ -124,7 +125,7 @@ async def test_measurement_on_the_labelled_blocks_is_repeatable() -> None:
     assert rule.recall is not None and combined.recall is not None
     assert combined.recall >= rule.recall
     assert combined.reviews == len(provider.calls) > 0 and rule.reviews == 0
-    assert rule.tp + rule.fp + rule.fn + rule.tn == 16
+    assert rule.tp + rule.fp + rule.fn + rule.tn == 18
     assert (await evaluate())[0] == (rule, combined)
 
 
@@ -143,7 +144,7 @@ async def test_failed_reviews_are_not_scored() -> None:
     (rule, combined), _ = await evaluate(down)
     assert combined.failed_reviews == combined.reviews > 0
     # khối có lời xét hỏng không vào TP, FP, FN, TN: chưa ai đọc nó
-    assert combined.tp + combined.fp + combined.fn + combined.tn == 16 - combined.failed_reviews
+    assert combined.tp + combined.fp + combined.fn + combined.tn == 18 - combined.failed_reviews
     assert (combined.tp, combined.fp) == (rule.tp, rule.fp)
 
 
@@ -245,6 +246,9 @@ def test_cli_sweep_is_dev_only(tmp_path: Path, capsys: pytest.CaptureFixture[str
     assert main(args("sweep", "dev", "--fake", "--out", str(out))) == 0
     rows = [x for x in out.read_text("utf-8").splitlines() if x[2:3].isdigit()]
     assert [int(x.split("|")[1]) for x in rows] == list(range(1, 10))
+    text = out.read_text("utf-8")
+    assert "**Model giả: số đo không có nghĩa.**" in text
+    assert file_sha256(BLOCKS) in text and "fake:aux" in text and "commit" in text
 
 
 def test_cli_missing_key_names_the_variable(

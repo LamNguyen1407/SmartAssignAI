@@ -280,6 +280,14 @@ def verdict_lines(data: Mapping[str, Any]) -> list[str]:
     return lines
 
 
+def _aux_models(args: argparse.Namespace, settings: Settings) -> list[str]:
+    return ["fake:aux"] if args.fake else [settings.aux_model_primary, settings.aux_model_fallback]
+
+
+def _fake_banner(args: argparse.Namespace) -> list[str]:
+    return ["**Model giả: số đo không có nghĩa.**", ""] if args.fake else []
+
+
 def _cmd_run(
     args: argparse.Namespace,
     blocks: list[LabeledBlock],
@@ -325,16 +333,14 @@ def _cmd_run(
         "grayMinLines": args.gray_min_lines,
         "maxCodeLines": args.max_code_lines,
         "grayPrecisionDropMax": max_drop,
-        "auxModels": ["fake:aux"]
-        if args.fake
-        else [settings.aux_model_primary, settings.aux_model_fallback],
+        "auxModels": _aux_models(args, settings),
         "servedModels": served,
         "blockOutcomes": rows,
     }
     lines = [
         f"# Bộ chặn code trên tập `{args.split}` ({len(blocks)} khối)",
         "",
-        *(["**Model giả: số đo không có nghĩa.**", ""] if args.fake else []),
+        *_fake_banner(args),
         *pr_table(rule, combined, combined_pdf),
         "",
         *(line for text in verdict_lines(data) for line in (text, "")),
@@ -365,6 +371,14 @@ def _cmd_sweep(
         for n in range(1, args.max_code_lines)
     ]
     lines = [f"# Quét `GRAY_MIN_LINES` trên tập `dev` ({len(blocks)} khối)", ""]
+    lines += _fake_banner(args)
+    lines += [
+        (
+            f"commit `{_commit()}`, model phụ {', '.join(_aux_models(args, settings))}, "
+            f"blocksSha256 `{file_sha256(args.blocks)}`"
+        ),
+        "",
+    ]
     lines += _pr_header("gray-min-lines")
     lines += [_pr_row(str(n), combined) for n, _, combined, _ in measured]
     lines += ["", *_pr_header("Không xét"), _pr_row("Luật tất định", measured[0][1])]

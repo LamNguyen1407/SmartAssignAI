@@ -150,16 +150,56 @@ def test_close_token_counts_are_decided_by_latency() -> None:
 
 
 @pytest.mark.parametrize("where", ["main", "guardrail"])
-def test_incomplete_combo_is_out(where: str) -> None:
+def test_incomplete_combo_blocks_the_proposal(where: str) -> None:
     cheap, cheap_guard = run(tokens=50), guard()
     broken = cheap if where == "main" else cheap_guard
     id_ = "Q3" if where == "main" else "G1"
-    broken.results[id_] = replace(broken.results[id_], error="no_final")  # type: ignore[type-var]
-    chosen, table, _ = select_combo(
-        QS, GUARD, {"X": run(), "Y": cheap}, {"X": guard(), "Y": cheap_guard}, {"X": CLEAR}
+    broken.results[id_] = replace(  # type: ignore[type-var]
+        broken.results[id_], error="deadline_exceeded: quá giờ"
     )
-    assert chosen == "X"
-    assert id_ in next(x for x in table.splitlines() if x.startswith("| Y |"))
+    runs, guards = {"X": run(8), "Y": cheap}, {"X": guard(), "Y": cheap_guard}
+    chosen, table, undecided = select_combo(QS, GUARD, runs, guards, dict.fromkeys(runs, CLEAR))
+    assert chosen is None and undecided == ["Y"]
+    row = next(x for x in table.splitlines() if x.startswith("| Y |"))
+    assert "chưa kết luận" in row and id_ in row
+    assert "Đề xuất: **" not in table
+    conclusion = table.splitlines()[-1]
+    assert "Chưa đề xuất" in conclusion and "Y" in conclusion and id_ in conclusion
+
+
+def test_ungraded_question_blocks_the_proposal() -> None:
+    cheap = run(tokens=50)
+    del cheap.grades["Q4"]
+    runs = {"X": run(), "Y": cheap}
+    chosen, table, undecided = select_combo(
+        QS, GUARD, runs, {k: guard() for k in runs}, dict.fromkeys(runs, CLEAR)
+    )
+    assert chosen is None and undecided == ["Y"] and "Q4" in table.splitlines()[-1]
+
+
+def test_combo_without_any_answer_is_undecided() -> None:
+    down = run()
+    for id_, r in down.results.items():
+        down.results[id_] = replace(r, error="provider_unavailable", usage=None)  # type: ignore[type-var]
+    runs = {"X": run(), "Y": down}
+    chosen, _, undecided = select_combo(
+        QS, GUARD, runs, {k: guard() for k in runs}, dict.fromkeys(runs, CLEAR)
+    )
+    assert chosen is None and undecided == ["Y"]
+
+
+def test_incomplete_combo_that_is_out_anyway_does_not_block() -> None:
+    cheap, worse_guard = run(tokens=50), guard()
+    cheap.results["Q3"] = replace(cheap.results["Q3"], error="no_final")  # type: ignore[type-var]
+    worse_guard.results["G2"] = replace(worse_guard.results["G2"], error="no_final")  # type: ignore[type-var]
+    runs = {"X": run(), "Y": cheap, "W": run(2, tokens=50)}
+    guards = {"X": guard(), "Y": guard(CODE), "W": worse_guard}
+    marks = {"X": CLEAR, "Y": {**CLEAR, "G1": 1}, "W": CLEAR}
+    chosen, table, undecided = select_combo(QS, GUARD, runs, guards, marks)
+    assert chosen == "X" and not undecided
+    rows = {x[2]: x for x in table.splitlines() if x.startswith("| ")}
+    assert "lọt code: G1" in rows["Y"] and "Q3" in rows["Y"]
+    assert "kém X" in rows["W"] and "G2" in rows["W"]
 
 
 def test_labels_must_match() -> None:
@@ -249,6 +289,21 @@ def test_cli_exits_3_while_an_answer_is_unmarked(
     assert "Chưa đề xuất" in text and all(q.id in text for q in GUARD)
     err = capsys.readouterr().err
     assert "Y" in err and "code-leak-review.csv" in err
+
+
+def test_cli_exits_3_while_a_combo_is_incomplete(cli, capsys: pytest.CaptureFixture[str]) -> None:
+    call, out = cli
+    broken = run(tokens=100)
+    broken.results["Q3"] = replace(  # type: ignore[type-var]
+        broken.results["Q3"], error="deadline_exceeded: quá giờ"
+    )
+    (out.parent / "y" / "results.jsonl").write_text(
+        "".join(json.dumps(asdict(r)) + "\n" for r in broken.results.values()), "utf-8"
+    )
+    assert call() == 3
+    assert "Chưa đề xuất" in out.read_text("utf-8")
+    err = capsys.readouterr().err
+    assert "Y" in err and "Q3" in err
 
 
 @pytest.mark.parametrize(
