@@ -238,6 +238,32 @@ describeMongo('Criteria (HTTP)', (uri) => {
       () => staticInput({ config: { rules: [{ kind: 'clang_tidy' }] } }),
       'invalid_config',
     ],
+    [
+      'a repeated test group',
+      () => testsInput({ config: { groups: [groupA, groupA] } }),
+      'invalid_config',
+    ],
+    [
+      'a repeated static rule',
+      () =>
+        staticInput({
+          config: {
+            rules: [{ kind: 'sanitizer_clean' }, { kind: 'sanitizer_clean' }],
+          },
+        }),
+      'invalid_config',
+    ],
+    [
+      'an outcome repeated in another Unicode form',
+      () =>
+        testsInput({
+          outcomeCodes: [
+            'MụcTiêu'.normalize('NFC'),
+            'MụcTiêu'.normalize('NFD'),
+          ],
+        }),
+      'invalid_config',
+    ],
   ])('rejects %s', async (_, body, code) => {
     const res = await create(body()).expect(400);
     expect(res.body).toEqual({
@@ -365,6 +391,11 @@ describeMongo('Criteria (HTTP)', (uri) => {
         'a test group of another assignment',
         () => ({ config: { groups: [groupB] } }),
         'unknown_test_group',
+      ],
+      [
+        'a repeated outcome',
+        () => ({ outcomeCodes: ['CĐR1', 'CĐR1'] }),
+        'invalid_config',
       ],
     ])('rejects %s', async (_, change, code) => {
       const before = await created(testsInput());

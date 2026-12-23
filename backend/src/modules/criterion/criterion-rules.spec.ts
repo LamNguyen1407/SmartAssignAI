@@ -2,21 +2,25 @@ import { validateCriterionShape } from './criterion-rules';
 
 const LEVELS = ['Chưa có', 'Một phần', 'Khá', 'Tốt'];
 const GROUP = '65f0c0ffee000000000c0001';
+const OTHER_GROUP = '65f0c0ffee000000000c0002';
 
 const review = (extra: object = {}) => ({
   evidence: 'review' as const,
   levels: LEVELS,
+  outcomeCodes: ['CĐR1'],
   config: {},
   ...extra,
 });
 const tests = (config: object, levels: string[] = []) => ({
   evidence: 'tests' as const,
   levels,
+  outcomeCodes: ['CĐR1'],
   config: config as Record<string, unknown>,
 });
 const rules = (...list: unknown[]) => ({
   evidence: 'static' as const,
   levels: [] as string[],
+  outcomeCodes: ['CĐR1'],
   config: { rules: list } as Record<string, unknown>,
 });
 
@@ -32,6 +36,13 @@ describe('validateCriterionShape', () => {
         { kind: 'max_cyclomatic', max: 1 },
         { kind: 'max_cyclomatic', max: 100 },
       ),
+    ],
+    [
+      'two test groups and two outcomes',
+      {
+        ...tests({ groups: [GROUP, OTHER_GROUP] }),
+        outcomeCodes: ['CĐR1', 'CĐR2'],
+      },
     ],
   ])('accepts %s', (_, input) => {
     expect(validateCriterionShape(input)).toBeNull();
@@ -77,6 +88,22 @@ describe('validateCriterionShape', () => {
         config: { rules: [{ kind: 'sanitizer_clean' }], x: 1 },
       },
     ],
+    [
+      'a repeated test group',
+      tests({ groups: [GROUP, OTHER_GROUP, GROUP.toUpperCase()] }),
+    ],
+    [
+      'a repeated rule',
+      rules({ kind: 'sanitizer_clean' }, { kind: 'sanitizer_clean' }),
+    ],
+    [
+      'a repeated max_cyclomatic with its keys in another order',
+      rules(
+        { kind: 'max_cyclomatic', max: 10 },
+        { max: 10, kind: 'max_cyclomatic' },
+      ),
+    ],
+    ['a repeated outcome', review({ outcomeCodes: ['CĐR1', 'CĐR1'] })],
   ])('answers invalid_config to %s', (_, input) => {
     expect(validateCriterionShape(input)).toEqual({ code: 'invalid_config' });
   });

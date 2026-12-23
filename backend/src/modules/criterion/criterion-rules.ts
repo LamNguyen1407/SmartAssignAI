@@ -8,6 +8,7 @@ import {
 export interface CriterionShape {
   evidence: EvidenceType;
   levels: string[];
+  outcomeCodes: string[];
   config: Record<string, unknown>;
 }
 
@@ -40,6 +41,9 @@ const isStaticRule = (rule: unknown): boolean => {
 const isNonEmptyListOf = (value: unknown, check: (item: unknown) => boolean) =>
   Array.isArray(value) && value.length > 0 && value.every(check);
 
+// Mục lặp bị từ chối: bộ chấm cộng theo từng mục nên lặp làm đổi điểm trong im lặng.
+const isUnique = (keys: string[]) => new Set(keys).size === keys.length;
+
 const isConfigValid = ({ evidence, config }: CriterionShape): boolean => {
   switch (evidence) {
     case 'review':
@@ -50,21 +54,30 @@ const isConfigValid = ({ evidence, config }: CriterionShape): boolean => {
         isNonEmptyListOf(
           config.groups,
           (id) => typeof id === 'string' && isObjectIdOrHexString(id),
-        )
+        ) &&
+        isUnique((config.groups as string[]).map((id) => id.toLowerCase()))
       );
     case 'static':
       return (
         hasExactKeys(config, ['rules']) &&
-        isNonEmptyListOf(config.rules, isStaticRule)
+        isNonEmptyListOf(config.rules, isStaticRule) &&
+        isUnique(
+          (config.rules as { kind: string; max?: number }[]).map(
+            ({ kind, max }) => `${kind}:${max}`,
+          ),
+        )
       );
   }
 };
 
-// Hình dạng của `levels` và `config` theo loại bằng chứng (CriterionSnapshot, H1).
+// Hình dạng của `levels` và `config` theo loại bằng chứng (CriterionSnapshot, H1); mã chuẩn đầu ra
+// lặp cũng là `invalid_config`.
 export function validateCriterionShape(
   input: CriterionShape,
 ): { code: 'invalid_levels' | 'invalid_config' } | null {
   const levelCount = input.evidence === 'review' ? REVIEW_LEVEL_COUNT : 0;
   if (input.levels.length !== levelCount) return { code: 'invalid_levels' };
-  return isConfigValid(input) ? null : { code: 'invalid_config' };
+  return isConfigValid(input) && isUnique(input.outcomeCodes)
+    ? null
+    : { code: 'invalid_config' };
 }

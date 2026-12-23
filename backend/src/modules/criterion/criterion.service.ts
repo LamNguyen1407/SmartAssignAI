@@ -20,7 +20,8 @@ const MONGO_DUPLICATE_KEY = 11000;
 
 const SHAPE_MESSAGES = {
   invalid_levels: `Tiêu chí review cần đúng ${REVIEW_LEVEL_COUNT} mức, loại khác không có mức`,
-  invalid_config: 'Cấu hình không đúng với loại bằng chứng của tiêu chí',
+  invalid_config:
+    'Cấu hình không đúng với loại bằng chứng của tiêu chí, hoặc có mục bị lặp',
 };
 
 const EDITABLE_FIELDS = [
@@ -188,7 +189,7 @@ export class CriterionService {
   // Hình dạng theo loại bằng chứng, rồi mọi mã và id phải thuộc chính bài này.
   private async assertValid(
     assignment: Assignment,
-    input: CriterionShape & { outcomeCodes: string[] },
+    input: CriterionShape,
   ): Promise<void> {
     const problem = validateCriterionShape(input);
     if (problem) throw apiError(problem.code, SHAPE_MESSAGES[problem.code]);
