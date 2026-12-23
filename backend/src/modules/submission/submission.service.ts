@@ -41,6 +41,7 @@ import {
 } from '../assessment/assessment-view';
 import { AssessmentService } from '../assessment/assessment.service';
 import { buildOutcomeRequest } from '../assessment/snapshot';
+import { StudentReport, toStudentReport } from '../assessment/student-report';
 import { AssignmentAccess, AuthUser } from '../assignment/assignment-access';
 import { decodeFilename } from '../assignment/spec-version.service';
 import { CheckConfigService } from '../check-config/check-config.service';
@@ -84,7 +85,7 @@ export interface SubmissionView {
   isLatest?: boolean;
   assessmentId?: string | null;
   assessmentStatus?: AssessmentStatus | 'pending' | null;
-  report?: null;
+  report?: StudentReport | null; // khác null chỉ khi đang công bố
 }
 
 export interface SubmissionListItem {
@@ -291,7 +292,8 @@ export class SubmissionService {
       checkResult: null,
       updatedAt: manages ? view.updatedAt : view.createdAt,
       isLatest: String(latest?._id) === String(doc._id),
-      report: null,
+      report:
+        assessment?.status === 'released' ? toStudentReport(assessment) : null,
     };
   }
 
