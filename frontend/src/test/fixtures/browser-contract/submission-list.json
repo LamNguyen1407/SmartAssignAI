@@ -1,0 +1,24 @@
+[
+  {
+    "id": "65f0c0ffee000000000a0002",
+    "mode": "self_check",
+    "source": "student",
+    "status": "failed",
+    "stage": "rules",
+    "files": [{"name": "charging.cpp"}],
+    "summary": null,
+    "errorCode": "invalid_test_group",
+    "createdAt": "2026-12-11T08:01:00.000Z"
+  },
+  {
+    "id": "65f0c0ffee000000000a0001",
+    "mode": "self_check",
+    "source": "student",
+    "status": "done",
+    "stage": "done",
+    "files": [{"name": "charging.cpp"}],
+    "summary": {"rulesOk": false, "compileOk": true, "testsPassed": 2, "testsTotal": 3, "memoryClean": false},
+    "errorCode": null,
+    "createdAt": "2026-12-11T08:00:00.000Z"
+  }
+]
