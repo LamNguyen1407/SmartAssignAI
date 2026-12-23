@@ -179,6 +179,46 @@ describe("SelfCheckResult, finished", () => {
   });
 });
 
+describe("SelfCheckResult, notes", () => {
+  it("says why a wrong case has no detail", () => {
+    const view = doneView((r) => {
+      r.tests.groups[0].cases[0].diff = null;
+    });
+    render(<SelfCheckResult submission={view} />);
+    expect(caseRow("edge-lines")).toHaveTextContent("20 test không đạt đầu tiên");
+  });
+
+  it("points out a difference that is only trailing whitespace", () => {
+    const view = doneView((r) => {
+      r.tests.groups[0].cases[0].diff = { line: 1, expected: "Total: 5", actual: "Total: 5  " };
+    });
+    render(<SelfCheckResult submission={view} />);
+    expect(caseRow("edge-lines")).toHaveTextContent("khoảng trắng ở cuối dòng");
+  });
+
+  it("does not present an assignment without tests as passed", () => {
+    const view = doneView((r) => {
+      r.tests.groups = [];
+      Object.assign(r.summary, { testsPassed: 0, testsTotal: 0 });
+    });
+    render(<SelfCheckResult submission={view} />);
+    expect(screen.getByText("Bài tập lớn chưa có test công khai")).toBeInTheDocument();
+    expect(screen.queryByText(/0\/0/)).not.toBeInTheDocument();
+  });
+
+  it("announces the result in the live region that announced the stages", () => {
+    const { rerender } = render(
+      <SelfCheckResult
+        submission={{ ...doneView(), status: "running", stage: "tests", checkResult: null }}
+      />,
+    );
+    const status = screen.getByRole("status");
+    rerender(<SelfCheckResult submission={doneView()} />);
+    expect(status).toBeInTheDocument();
+    expect(status).toHaveTextContent("Đã có kết quả kiểm tra");
+  });
+});
+
 describe("SelfCheckResult, asking the chatbot", () => {
   const ASK = { name: "Hỏi chatbot về lỗi này" };
 
@@ -205,6 +245,14 @@ describe("SelfCheckResult, asking the chatbot", () => {
     expect(onAsk).toHaveBeenLastCalledWith(questionForViolation(result.rules.violations[0]));
     await userEvent.click(finding);
     expect(onAsk).toHaveBeenLastCalledWith(questionForFinding(result.tests.memory.findings[0]));
+  });
+
+  it("offers no question for a case that did not run", () => {
+    const view = doneView((r) => {
+      Object.assign(r.tests.groups[0].cases[0], { verdict: "not_run", exitCode: null, diff: null });
+    });
+    render(<SelfCheckResult submission={view} onAsk={vi.fn()} />);
+    expect(within(caseRow("edge-lines")).queryByRole("button")).not.toBeInTheDocument();
   });
 
   it("asks about a compile error, but not about warnings of a good build", async () => {

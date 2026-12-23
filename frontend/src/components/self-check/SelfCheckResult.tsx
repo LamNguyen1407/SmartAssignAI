@@ -96,9 +96,13 @@ function SummaryCard({ result }: { result: CheckResult }) {
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
         <div className="flex flex-wrap gap-2">
-          <Badge variant={allPassed ? "secondary" : "destructive"}>
-            Đạt {summary.testsPassed}/{summary.testsTotal} test
-          </Badge>
+          {tests.groups.length === 0 ? (
+            <Badge variant="outline">Bài tập lớn chưa có test công khai</Badge>
+          ) : (
+            <Badge variant={allPassed ? "secondary" : "destructive"}>
+              Đạt {summary.testsPassed}/{summary.testsTotal} test
+            </Badge>
+          )}
           <Badge variant={summary.rulesOk ? "secondary" : "destructive"}>
             Quy định: {summary.rulesOk ? "Đạt" : "Có vi phạm"}
           </Badge>
@@ -127,6 +131,22 @@ function SummaryCard({ result }: { result: CheckResult }) {
   );
 }
 
+// Cases beyond the first 20 failures of a group come without a diff (contract C3).
+function diffNote({ verdict, diff }: CaseResult): string | null {
+  if (verdict === "wrong_output" && !diff) {
+    return "Chỉ 20 test không đạt đầu tiên của mỗi nhóm có chi tiết.";
+  }
+  if (
+    typeof diff?.expected === "string" &&
+    typeof diff.actual === "string" &&
+    diff.expected !== diff.actual &&
+    diff.expected.trimEnd() === diff.actual.trimEnd()
+  ) {
+    return "Hai dòng chỉ khác nhau ở khoảng trắng ở cuối dòng.";
+  }
+  return null;
+}
+
 function CaseRow({
   groupName,
   result,
@@ -138,6 +158,7 @@ function CaseRow({
 }) {
   const passed = result.verdict === "passed";
   const showExitCodes = result.verdict === "wrong_exit_code" || result.verdict === "runtime_error";
+  const note = diffNote(result);
   return (
     <li className="flex flex-col gap-2 border-t py-3 first:border-t-0">
       <div className="flex flex-wrap items-center gap-2">
@@ -161,13 +182,16 @@ function CaseRow({
           <Output>{result.diff.actual ?? "(hết dữ liệu)"}</Output>
         </div>
       )}
+      {note && <p className="text-sm text-muted-foreground">{note}</p>}
       {!passed && result.stderr && (
         <div className="flex flex-col gap-1 text-sm">
           <p className="text-muted-foreground">Thông báo lỗi (stderr)</p>
           <Output>{result.stderr}</Output>
         </div>
       )}
-      {!passed && <AskButton question={questionForCase(groupName, result)} onAsk={onAsk} />}
+      {!passed && result.verdict !== "not_run" && (
+        <AskButton question={questionForCase(groupName, result)} onAsk={onAsk} />
+      )}
     </li>
   );
 }
@@ -279,20 +303,29 @@ export function SelfCheckResult({
   submission: SubmissionView;
   onAsk?: OnAsk;
 }) {
-  if (submission.status === "queued" || submission.status === "running") {
-    return (
-      <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2Icon className="animate-spin" aria-hidden />
-        {STAGE_LABELS[submission.stage ?? "queued"] ?? "Đang chấm"}…
+  const pending = submission.status === "queued" || submission.status === "running";
+  const result = submission.status === "done" ? submission.checkResult : null;
+  return (
+    <div className="flex flex-col gap-4">
+      {/* One live region for the stages and the end, so the end is announced too. */}
+      <div
+        role="status"
+        className={pending ? "flex items-center gap-2 text-sm text-muted-foreground" : "sr-only"}
+      >
+        {pending && (
+          <>
+            <Loader2Icon className="animate-spin" aria-hidden />
+            {STAGE_LABELS[submission.stage ?? "queued"] ?? "Đang chấm"}…
+          </>
+        )}
+        {result && "Đã có kết quả kiểm tra."}
       </div>
-    );
-  }
-  if (submission.status === "failed" || !submission.checkResult) {
-    return (
-      <Alert variant="destructive">
-        <AlertDescription>{jobErrorText(submission.error?.code)}</AlertDescription>
-      </Alert>
-    );
-  }
-  return <FinishedResult result={submission.checkResult} onAsk={onAsk} />;
+      {result && <FinishedResult result={result} onAsk={onAsk} />}
+      {!pending && !result && (
+        <Alert variant="destructive">
+          <AlertDescription>{jobErrorText(submission.error?.code)}</AlertDescription>
+        </Alert>
+      )}
+    </div>
+  );
 }
