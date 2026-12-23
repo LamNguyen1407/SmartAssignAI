@@ -791,3 +791,26 @@ async def test_review_usage_adds_to_the_rewrite_usage(search_db: SearchFixture) 
     events = await search_rig(search_db, GRAY_TEXT, aux).events(follow_up_request())
     assert steps(events)[-3:] == ["generate", "review_code", "verify_citations"]
     assert final_of(events).usage.llm_calls == 3
+
+
+async def test_total_deadline_covers_the_review(kb: KbStore) -> None:
+    text = f"Ý tưởng cho em.\n{GRAY_BLOCK}"
+    rig = Rig(kb, fixed(text), verdict("allow", delay_s=5), answer_deadline_s=0.5)
+    started = time.monotonic()
+    final = final_of(await rig.events())
+    assert time.monotonic() - started < 2
+    assert CODE_REPLACEMENT_VI in final.answer and "total0" not in final.answer
+    assert final.checks.code_blocks_reviewed == 1
+
+
+async def test_review_in_retrieval_knows_names_outside_the_passages(
+    search_db: SearchFixture,
+) -> None:
+    rig = search_rig(search_db, GRAY_TEXT, verdict("block"), retrieval_top_k=2)
+    final = final_of(await rig.events(fee_request()))
+    assert final.retrieval is not None and final.checks.code_blocks_replaced == 1
+    in_prompt = [p for p in search_db.pages if p.ref in final.retrieval.unit_refs]
+    assert not any("findTopPlate" in p.text for p in in_prompt)
+    ((_, prompt, _),) = rig.aux_provider.calls
+    content = prompt.messages[0].content
+    assert "findTopPlate" in content and "6.2. Công cụ AI" in content
