@@ -51,6 +51,8 @@ export function EscalateDialog({
   const sending = useRef(false); // blocks a second click before isPending reaches the button
 
   const escalate = useMutation({
+    // Offline, the default would wait for the network and leave the dialog stuck.
+    networkMode: "always",
     mutationFn: () => escalateMessage(messageId),
     onSuccess: () => {
       setOpen(false);

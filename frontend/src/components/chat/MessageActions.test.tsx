@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AxiosError } from "axios";
@@ -135,6 +135,25 @@ describe("Hỏi giảng viên (E1)", () => {
     expect(cancel).toBeEnabled();
     await userEvent.click(cancel);
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  });
+
+  it("says so at once when the browser is offline, and can be closed", async () => {
+    vi.spyOn(messages, "escalateMessage").mockRejectedValue(
+      new AxiosError("SECRET", "ERR_NETWORK"),
+    );
+    onlineManager.setOnline(false);
+    try {
+      renderActions();
+      const dialog = await openDialog();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Gửi cho giảng viên" }));
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+        API_ERROR_MESSAGES.network_error,
+      );
+      await userEvent.click(within(dialog).getByRole("button", { name: "Huỷ" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
   it("keeps the dialog open with the reason when sending fails, and allows another try", async () => {
