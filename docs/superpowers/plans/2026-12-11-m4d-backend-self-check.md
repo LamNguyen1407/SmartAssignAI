@@ -200,3 +200,8 @@
 - **Hợp đồng:** sáu route cuối của C9; F-M4-1 (Task 2, 4), F-M4-2, 3, 4 (Task 5), F-M4-7 (Task 6), F-M4-8 (Task 2, 7) có test.
 - **Pending owner:** O7 — `STUDENT_REF_SECRET` trong `backend/.env` thật; implementer không mở hay sửa `.env`.
 - **Review Focus:** 5 mục, test ở Task 3–6. **Số task:** 7.
+
+## Sửa sau review (người điều phối, 2026-12-23)
+
+- **Task 6, `GET /assignments/:id/submissions`:** thêm query tuỳ chọn `mine` (C9 đã sửa). `mine=true` → mọi vai trò, kể cả người quản lý bài, chỉ nhận bài có `uploadedBy` bằng người gọi; điều kiện này nằm trong câu truy vấn, trước giới hạn 50. Vắng `mine` → như cũ. Giá trị khác `true` → 400 theo DTO. Test qua route: giảng viên quản lý bài gọi có `mine=true` chỉ thấy bài của chính mình trong khi không có `mine` thì thấy bài của sinh viên; sinh viên gọi có và không có `mine` cho cùng kết quả. Lý do: trang `/self-check` của frontend (M4e) gọi `mine=true` để mục "Các lần kiểm tra trước" không lẫn bài của sinh viên khác khi người dùng là giảng viên hay admin.
+- **Bản chụp cấu hình (C2):** `starter.filename` lưu ở backend không giới hạn độ dài (M4c); khi dựng bản chụp phải cắt còn 255 ký tự.

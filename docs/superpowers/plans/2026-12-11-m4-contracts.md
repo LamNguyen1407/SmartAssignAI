@@ -127,7 +127,7 @@ Tách bằng `shlex.split` (Python) / bộ tách chỉ hỗ trợ khoảng trắ
 | `DELETE /assignments/:id/test-groups/:groupId` | quản lý bài | — | 204 (file GridFS giữ lại) | 404 |
 | `POST /assignments/:id/submissions` | thấy bài | multipart `files` (1–10 file), field `mode` | 201 `SubmissionView`; 200 `SubmissionView` với `reused: true` (D3) | 400 `invalid_mode`, `missing_files`, `unexpected_file`, `duplicate_file`, `empty_file`; 409 `self_check_not_configured`; 413; 429 `self_check_quota_exceeded` (C11) |
 | `GET /submissions/:id` | người nộp; người quản lý bài | — | `SubmissionView` (kéo job trước khi trả, không cron — spec mục 7.1) | 404 |
-| `GET /assignments/:id/submissions?mode=self_check` | thấy bài: bài của mình; quản lý bài: mọi bài | — | `SubmissionListItem[]` mới nhất trước, ≤ 50 | 400 `invalid_mode` (thiếu `mode` hoặc khác `self_check`) |
+| `GET /assignments/:id/submissions?mode=self_check[&mine=true]` | thấy bài: bài của mình; quản lý bài: mọi bài; có `mine=true` thì mọi vai trò chỉ nhận bài `uploadedBy` = người gọi, lọc **trước** giới hạn 50 (sửa sau review M4e, 2026-12-23) | — | `SubmissionListItem[]` mới nhất trước, ≤ 50 | 400 `invalid_mode` (thiếu `mode` hoặc khác `self_check`); `mine` khác `true`/vắng → 400 theo DTO |
 | `GET /self-check/quota` | đã đăng nhập | — | `QuotaStatus` | |
 | `GET /admin/jobs/stats` | `admin` | — | `JobStatsView` (C1, chuyển nguyên) | 503 `ai_unavailable` |
 
