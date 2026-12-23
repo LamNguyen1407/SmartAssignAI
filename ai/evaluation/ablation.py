@@ -293,6 +293,9 @@ def manifest_warnings(manifest: Manifest) -> list[str]:
     if len(served) > 1:
         groups = "; ".join(f"{', '.join(m)}: {', '.join(labels)}" for m, labels in served.items())
         warnings.append(f"các lần chạy A1, A2 được model khác nhau trả lời ({groups})")
+    guard, guard_name = _guard(manifest)
+    if guard and (failed := guard["combined"].get("failed_reviews")):
+        warnings.append(f"{guard_name}: {failed} lời xét hỏng được tính là chặn, nên đo lại")
     return warnings
 
 

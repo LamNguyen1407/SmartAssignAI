@@ -345,6 +345,13 @@ def test_check_gray_verdict_matches(ws: Workspace) -> None:
     only(ws.errors(), "codeGuard")
 
 
+def test_failed_gray_reviews_are_a_warning(ws: Workspace) -> None:
+    guard = json.loads((ws.base / "guard.json").read_text("utf-8"))
+    edit_json(ws.base / "guard.json", combined={**guard["combined"], "failed_reviews": 3})
+    assert ws.errors() == []
+    assert any("guard.json" in w and "3" in w for w in manifest_warnings(ws.manifest()))
+
+
 def test_check_rejects_code_guard_measured_on_dev(ws: Workspace) -> None:
     edit_json(ws.base / "guard.json", split="dev")
     only(ws.errors(), "guard.json", "dev")
