@@ -35,7 +35,7 @@ Field JSON camelCase. Lỗi của `ai-api`: `{code, message}` (K1). Lỗi nghi�
 ```
 {schemaVersion: 1, mode,
  summary: {rulesOk, compileOk, testsPassed, testsTotal, memoryClean: bool|null},
- rules: {ok, violations: [{code, file, line: int|null, detail}]},
+ rules: {ok, violations: [{code, file, line: int|null, detail}]},   // ≤ 100 vi phạm mỗi job: giữ 100 mục đầu theo thứ tự file rồi dòng (sửa sau review, 2026-12-23)
  compile: Build & {sanitizer: Build},
  tests: {groups: [{groupId, name, kind, visibility, status: "ran"|"skipped",
                    skippedReason: null|"rules_blocked"|"compile_failed"|"build_failed"|"job_time_limit",
@@ -103,6 +103,33 @@ Tách bằng `shlex.split` (Python) / bộ tách chỉ hỗ trợ khoảng trắ
 | `g++ --output=b -o a a.cpp` | sai: `--output` |
 | `g++ -o -c a.cpp` | sai: tên file chạy bắt đầu bằng `-` |
 | `g++ -o . a.cpp` | sai: tên file chạy là `.` |
+| `g++ --prefix=./tools/ -o a a.cpp` | sai: tuỳ chọn ngoài danh sách cho phép |
+| `g++ -Wl,-plugin,./x.so -o a a.cpp` | sai: tuỳ chọn ngoài danh sách cho phép |
+| `g++ -Xlinker -plugin -o a a.cpp` | sai: tuỳ chọn ngoài danh sách cho phép |
+| `g++ -I/etc -o a a.cpp` | sai: tuỳ chọn ngoài danh sách cho phép |
+| `g++ -include/etc/passwd -o a a.cpp` | sai: tuỳ chọn ngoài danh sách cho phép |
+| `g++ -MD -MF/tmp/x -o a a.cpp` | sai: tuỳ chọn ngoài danh sách cho phép |
+| `g++ -fdump-tree-all=/tmp/x -o a a.cpp` | sai: tuỳ chọn ngoài danh sách cho phép |
+| `g++ -c -o a a.cpp` | sai: tuỳ chọn ngoài danh sách cho phép |
+| `g++ -Iinclude -DNDEBUG -DMAX_SLOTS=10 -pedantic -pthread -g -fno-elide-constructors -o a a.cpp -lm` | hợp lệ, `a` |
+| `g++ -std=gnu++20 -O0 -Wno-unused-parameter -Werror=return-type -o a a.cpp` | hợp lệ, `a` |
+
+**Danh sách cho phép với token bắt đầu bằng `-` (sửa sau review M4c-F2, 2026-12-23; thay cho danh sách cấm ở đoạn trên, danh sách cấm cũ vẫn là các dòng test).** Ngoài cặp `-o <tên>`, một token bắt đầu bằng `-` chỉ hợp lệ khi khớp trọn một trong các mẫu sau; mọi token `-…` khác đều sai:
+
+| Mẫu (khớp trọn token) | Ví dụ |
+|---|---|
+| `^-std=(c|gnu)\+\+[0-9a-z]{2}$` | `-std=c++17`, `-std=gnu++20` |
+| `^-O[0-3sg]?$` | `-O2`, `-O0`, `-Og` |
+| `^-g[0-3]?$` | `-g` |
+| `^-w$` hoặc `^-W[A-Za-z][A-Za-z0-9=+-]*$` (không có dấu phẩy, nên `-Wl,…`, `-Wa,…`, `-Wp,…` sai) | `-Wall`, `-Werror=return-type` |
+| `^-pedantic(-errors)?$` | `-pedantic` |
+| `^-pthread$` | `-pthread` |
+| `^-D[A-Za-z_][A-Za-z0-9_]*(=[A-Za-z0-9_.+-]*)?$` | `-DNDEBUG`, `-DMAX_SLOTS=10` |
+| `^-I[A-Za-z0-9_.][A-Za-z0-9_./-]*$` (dính liền; luật chung vẫn cấm `..` và đường tuyệt đối) | `-Iinclude`, `-I.` |
+| `^-l[A-Za-z0-9_+-]+$` | `-lm` |
+| đúng một trong `-fno-elide-constructors`, `-fno-exceptions`, `-fno-rtti`, `-fpermissive` | |
+
+Token không bắt đầu bằng `-` giữ luật cũ. Hai bản cài đặt (Python, TS) cùng dùng đúng các mẫu trên và cùng qua toàn bộ bảng.
 
 ## C8. Quy định S1 (spec mục 11.2, 21)
 
