@@ -326,3 +326,10 @@ def test_matches_contract_example() -> None:
 def test_no_total_score() -> None:
     dumped = contract_final()[0].model_dump(by_alias=True)
     assert not {"total", "grade", "finalScore", "score"} & set(dumped)
+
+
+def test_line_counts_of_the_review_reach_the_result() -> None:
+    review = reviewed(lines_sent=341, lines_total=582)
+    final = build_final_result(make_request([REVIEW]), make_result(), review)
+    assert final.review is not None
+    assert (final.review.lines_sent, final.review.lines_total) == (341, 582)

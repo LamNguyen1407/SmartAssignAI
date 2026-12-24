@@ -1,7 +1,7 @@
 import { Alert } from "antd";
 import { BUILD_STATUS_LABELS, violationText } from "@/const/self-check-labels";
 import type { AssessmentView } from "@/interface/assessment.interface";
-import { reviewReasonText } from "@/lib/assessment";
+import { partialReadText, reviewProblemText } from "@/lib/assessment";
 
 // What the lecturer has to know before reading the criteria.
 export function ReviewNotices({ view }: { view: AssessmentView }) {
@@ -9,24 +9,26 @@ export function ReviewNotices({ view }: { view: AssessmentView }) {
   const unread = criteria.some((c) => c.evidence === "review" && c.effectiveScore === null)
     ? " Các tiêu chí đọc code chưa có điểm."
     : "";
+  const problem = reviewProblemText(review);
+  const { linesSent, linesTotal } = review;
   const { violations } = evidence.rules;
   const { compile } = evidence;
   return (
     <>
-      {review.status === "failed" && (
+      {problem && (
         <Alert
-          type="warning"
+          type={review.status === "failed" ? "warning" : "info"}
           showIcon
-          title={`Mô hình không đọc được bài này: ${reviewReasonText(review.reason)}.${unread}`}
+          title={`${problem}${unread}`}
         />
       )}
-      {review.status === "skipped" && (
-        <Alert
-          type="info"
-          showIcon
-          title={`Mô hình không đọc bài này: ${reviewReasonText(review.reason)}.${unread}`}
-        />
-      )}
+      {/* Without room for any code, the notice above already says so. */}
+      {review.reason !== "no_room_for_code" &&
+        linesSent !== null &&
+        linesTotal !== null &&
+        linesSent < linesTotal && (
+          <Alert type="warning" showIcon title={partialReadText(linesSent, linesTotal)} />
+        )}
       {review.droppedComments > 0 && (
         <Alert
           type="info"

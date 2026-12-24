@@ -1183,6 +1183,30 @@
           "title": "Droppedcomments",
           "type": "integer"
         },
+        "linesSent": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Linessent"
+        },
+        "linesTotal": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Linestotal"
+        },
         "model": {
           "anyOf": [
             {
@@ -1201,6 +1225,7 @@
                 "not_allowed",
                 "disabled",
                 "no_targets",
+                "no_room_for_code",
                 "invalid_output",
                 "provider_unavailable",
                 "interrupted"

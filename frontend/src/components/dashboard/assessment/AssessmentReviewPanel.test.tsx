@@ -271,6 +271,8 @@ describe("AssessmentReviewPanel missing evidence", () => {
         droppedComments: 2,
         model: null,
         traceId: null,
+        linesSent: null,
+        linesTotal: null,
       },
     },
   );
@@ -286,6 +288,44 @@ describe("AssessmentReviewPanel missing evidence", () => {
       screen.getByText("2 nhận xét của AI bị loại vì trích dẫn sai"),
     ).toBeInTheDocument();
     expect(document.body.textContent).not.toContain("provider_unavailable");
+  });
+
+  it("says that the AI read only a part of the code", () => {
+    renderPanel({ ...view, review: { ...view.review, linesSent: 341, linesTotal: 582 } });
+    expect(
+      screen.getByText(
+        "AI chỉ đọc 341/582 dòng code vì bài dài hơn giới hạn; mức AI đề xuất có thể thiếu căn cứ.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    [582, 582],
+    [null, null],
+    [undefined, undefined], // a record from before the counts
+  ])("says nothing about the lines when %s of %s were read", (linesSent, linesTotal) => {
+    renderPanel({ ...view, review: { ...view.review, linesSent, linesTotal } as typeof view.review });
+    expect(screen.queryByText(/AI chỉ đọc/)).not.toBeInTheDocument();
+  });
+
+  it("says that the criteria left no room for the code, and only that", () => {
+    renderPanel({
+      ...partly,
+      review: {
+        ...partly.review,
+        status: "skipped",
+        reason: "no_room_for_code",
+        droppedComments: 0,
+        linesSent: 0,
+        linesTotal: 194,
+      },
+    });
+    expect(
+      screen.getByText(
+        "AI không đọc code: phần mô tả tiêu chí đã chiếm hết giới hạn của prompt. Các tiêu chí đọc code chưa có điểm.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/AI chỉ đọc/)).not.toBeInTheDocument();
   });
 
   it("does not call the code criteria unscored once the lecturer scored them", () => {

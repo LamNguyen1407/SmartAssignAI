@@ -45,6 +45,8 @@ class ReviewOutcome:
     dropped_comments: int = 0
     model: str | None = None
     trace_id: str | None = None
+    lines_sent: int | None = None
+    lines_total: int | None = None
 
 
 class ReviewStep(Protocol):

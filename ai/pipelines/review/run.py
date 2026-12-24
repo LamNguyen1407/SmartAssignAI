@@ -9,7 +9,7 @@ from dataclasses import replace
 
 from app.settings import Settings
 from app.tracing import TraceHandle, Tracer
-from pipelines.assessment.review_types import ReviewInput, ReviewOutcome, skipped_review
+from pipelines.assessment.review_types import ReviewInput, ReviewOutcome
 from pipelines.kb.tokens import estimate_tokens
 from pipelines.llm.client import LlmClient
 from pipelines.llm.types import (
@@ -58,8 +58,14 @@ class LlmReviewStep:
                     "assessment_review_no_code",
                     extra={"fields": {"limit": self._settings.review_max_prompt_tokens}},
                 )
-                # hợp đồng chưa có `reason` cho trường hợp này; `no_targets` sẽ báo sai cho giảng viên
-                return skipped_review(None)
+                # mọi dòng đã đưa vào mà vẫn không trích được (bị ẩn hết) thì không phải do thiếu chỗ
+                cut = code.line_count < code.total_lines
+                return ReviewOutcome(
+                    status="skipped",
+                    reason="no_room_for_code" if cut else None,
+                    lines_sent=code.line_count,
+                    lines_total=code.total_lines,
+                )
             if code.truncated:
                 logger.warning("assessment_review_code_cut", extra={"fields": _sizes(code)})
             try:
@@ -68,7 +74,12 @@ class LlmReviewStep:
                 raise LlmUnavailable(type(exc).__name__) from exc
             if output is None:
                 return ReviewOutcome(
-                    status="failed", reason="invalid_output", model=model, trace_id=handle.trace_id
+                    status="failed",
+                    reason="invalid_output",
+                    model=model,
+                    trace_id=handle.trace_id,
+                    lines_sent=code.line_count,
+                    lines_total=code.total_lines,
                 )
             verified = verify_review(
                 output, inp, code, gray_min_lines=self._settings.gray_min_lines
@@ -90,6 +101,8 @@ class LlmReviewStep:
                 dropped_comments=verified.dropped,
                 model=model,
                 trace_id=handle.trace_id,
+                lines_sent=code.line_count,
+                lines_total=code.total_lines,
             )
 
     def _fit_prompt(self, inp: ReviewInput) -> tuple[NumberedCode, Prompt]:

@@ -416,10 +416,14 @@ export interface ReviewOutcome {
     | 'no_targets'
     | 'invalid_output'
     | 'provider_unavailable'
-    | 'interrupted';
+    | 'interrupted'
+    | 'no_room_for_code';
   droppedComments: number;
   model: string | null;
   traceId: string | null;
+  // Số dòng code đã vào prompt và tổng số dòng của bài; null khi S5 không dựng prompt.
+  linesSent: number | null;
+  linesTotal: number | null;
 }
 
 export interface OutcomeJobResult extends AssessmentResult {

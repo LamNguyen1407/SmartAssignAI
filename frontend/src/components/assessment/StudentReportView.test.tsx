@@ -146,6 +146,20 @@ describe("StudentReportView", () => {
     expect(screen.queryByRole("button", { name: "Xem code" })).not.toBeInTheDocument();
   });
 
+  it("warns next to the comments when the AI read only a part of the code", () => {
+    renderReport({ aiCoverage: { linesSent: 341, linesTotal: 582 } });
+    expect(
+      screen.getByText(
+        "AI chỉ đọc 341/582 dòng code vì bài dài hơn giới hạn; mức AI đề xuất có thể thiếu căn cứ.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("has no such warning when the AI read all of it", () => {
+    renderReport();
+    expect(screen.queryByText(/AI chỉ đọc/)).not.toBeInTheDocument();
+  });
+
   it("shows comments and suggestions as plain text", () => {
     renderReport({
       criteria: [{ ...review, comment: "<b>x</b> **y**" }],

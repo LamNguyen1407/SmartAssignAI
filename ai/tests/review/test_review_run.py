@@ -248,7 +248,8 @@ async def test_no_code_in_the_budget_asks_nothing(caplog: pytest.LogCaptureFixtu
     rig = Rig(review_max_prompt_tokens=100)
     outcome = await rig.review()
     # `no_targets` nghĩa là không có tiêu chí nào cần đọc code, sai với trường hợp này
-    assert (outcome.status, outcome.reason) == ("skipped", None)
+    assert (outcome.status, outcome.reason) == ("skipped", "no_room_for_code")
+    assert outcome.lines_sent is not None and outcome.lines_sent < 20 == outcome.lines_total
     assert rig.provider.calls == []
     [record] = [r for r in caplog.records if r.getMessage() == "assessment_review_no_code"]
     assert record.levelno == logging.WARNING and record.fields == {"limit": 100}
@@ -304,3 +305,18 @@ async def test_fake_provider_setting_reviews_without_network() -> None:
     client = build_llm_clients(make_settings()).review
     outcome = await LlmReviewStep(client, RecordingTracer(), make_settings()).review(make_input())
     assert (outcome.status, outcome.model) == ("done", "fake-review")
+
+
+async def test_job_result_says_how_much_code_was_read() -> None:
+    outcome = await Rig(review_max_code_lines=5).review()
+    assert (outcome.status, outcome.lines_sent, outcome.lines_total) == ("done", 5, 20)
+
+
+async def test_code_hidden_in_full_is_not_reported_as_missing_room() -> None:
+    outcome = await Rig().review(make_input(redacted_lines={FILE: list(range(1, 21))}))
+    assert (outcome.status, outcome.reason) == ("skipped", None)
+
+
+async def test_unreadable_answer_still_says_how_much_code_was_read() -> None:
+    outcome = await Rig(replies("xin lỗi", "vẫn sai"), review_max_code_lines=5).review()
+    assert (outcome.reason, outcome.lines_sent, outcome.lines_total) == ("invalid_output", 5, 20)

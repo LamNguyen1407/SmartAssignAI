@@ -483,6 +483,7 @@ class ReviewSummary(_Camel):
             "not_allowed",
             "disabled",
             "no_targets",
+            "no_room_for_code",
             "invalid_output",
             "provider_unavailable",
             "interrupted",
@@ -492,6 +493,8 @@ class ReviewSummary(_Camel):
     dropped_comments: int
     model: str | None
     trace_id: str | None
+    lines_sent: int | None = None
+    lines_total: int | None = None
 
 
 class OutcomeRow(_Camel):

@@ -1,3 +1,4 @@
+import type { AssessmentView } from "@/interface/assessment.interface";
 import type { SubmissionAssessmentStatus } from "@/interface/submission.interface";
 
 export const NOT_ENOUGH_EVIDENCE = "Chưa đủ bằng chứng";
@@ -34,4 +35,25 @@ const REVIEW_REASONS = new Map([
 // The contract may add reasons before this page knows them.
 export function reviewReasonText(reason: string | null): string {
   return (reason !== null && REVIEW_REASONS.get(reason)) || "Không rõ lý do";
+}
+
+// Reasons that say by themselves what did not happen.
+const REVIEW_SENTENCES = new Map([
+  [
+    "no_room_for_code",
+    "AI không đọc code: phần mô tả tiêu chí đã chiếm hết giới hạn của prompt.",
+  ],
+]);
+
+// Why the model did not grade the code; null when it did.
+export function reviewProblemText({ status, reason }: AssessmentView["review"]): string | null {
+  if (status === "done") return null;
+  const sentence = reason !== null && REVIEW_SENTENCES.get(reason);
+  if (sentence) return sentence;
+  const verb = status === "failed" ? "không đọc được" : "không đọc";
+  return `Mô hình ${verb} bài này: ${reviewReasonText(reason)}.`;
+}
+
+export function partialReadText(linesSent: number, linesTotal: number): string {
+  return `AI chỉ đọc ${linesSent}/${linesTotal} dòng code vì bài dài hơn giới hạn; mức AI đề xuất có thể thiếu căn cứ.`;
 }

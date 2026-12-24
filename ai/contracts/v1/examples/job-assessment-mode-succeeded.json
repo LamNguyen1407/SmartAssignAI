@@ -209,7 +209,7 @@
         ]
       }
     ],
-    "review": {"status": "done", "reason": null, "droppedComments": 0, "model": "fake-review", "traceId": null},
+    "review": {"status": "done", "reason": null, "droppedComments": 0, "model": "fake-review", "traceId": null, "linesSent": null, "linesTotal": null},
     "outcomes": [
       {"level": "assignment", "code": "CĐR1", "attainment": 0.8333333333333333, "met": true},
       {"level": "assignment", "code": "CĐR2", "attainment": 0.875, "met": true},

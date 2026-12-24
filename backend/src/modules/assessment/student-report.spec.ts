@@ -119,6 +119,30 @@ describe('toStudentReport', () => {
     expect(report.suggestions).toEqual(['a', 'c của giảng viên']);
   });
 
+  it('says how much code the AI read when it read only a part', () => {
+    const report = toStudentReport(
+      released((doc) => {
+        Object.assign(doc.review, { linesSent: 341, linesTotal: 582 });
+      }),
+    );
+    expect(report.aiCoverage).toEqual({ linesSent: 341, linesTotal: 582 });
+  });
+
+  it.each([
+    ['all of it was read', { linesSent: 582, linesTotal: 582 }],
+    ['the counts are unknown', { linesSent: null, linesTotal: null }],
+    ['the record is older', { linesSent: undefined, linesTotal: undefined }],
+    [
+      'the answer was unusable',
+      { status: 'failed', linesSent: 341, linesTotal: 582 },
+    ],
+  ])('says nothing about the code the AI read when %s', (_, review) => {
+    const report = toStudentReport(
+      released((doc) => Object.assign(doc.review, review)),
+    );
+    expect(report).not.toHaveProperty('aiCoverage');
+  });
+
   it('has no overall grade', () => {
     expect(Object.keys(toStudentReport(released())).sort()).toEqual([
       'compileOk',

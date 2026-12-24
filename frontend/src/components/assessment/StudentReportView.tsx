@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { violationText } from "@/const/self-check-labels";
 import type { OutcomeRow, StudentReport } from "@/interface/assessment.interface";
-import { NOT_ENOUGH_EVIDENCE, formatAttainment } from "@/lib/assessment";
+import { NOT_ENOUGH_EVIDENCE, formatAttainment, partialReadText } from "@/lib/assessment";
 import { formatDateTime } from "@/lib/date";
 import { citationsByFile, criterionScoreText } from "@/lib/studentReport";
 import { CodeExcerpt } from "./CodeExcerpt";
@@ -159,6 +160,13 @@ export function StudentReportView({ submissionId, files, report }: StudentReport
         <OutcomeTable outcomes={report.outcomes} />
       </Section>
       <h2 className="font-semibold">Tiêu chí</h2>
+      {report.aiCoverage && (
+        <Alert>
+          <AlertDescription>
+            {partialReadText(report.aiCoverage.linesSent, report.aiCoverage.linesTotal)}
+          </AlertDescription>
+        </Alert>
+      )}
       {report.criteria.map((c) => (
         <CriterionCard key={c.code} criterion={c} submissionId={submissionId} files={files} />
       ))}

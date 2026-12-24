@@ -157,6 +157,8 @@ def build_final_result(
                 dropped_comments=review.dropped_comments,
                 model=review.model,
                 trace_id=review.trace_id,
+                lines_sent=review.lines_sent,
+                lines_total=review.lines_total,
             ),
             "outcomes": aggregate_outcomes(scored, req.outcomes, req.outcome_threshold),
             "outcome_defs": req.outcomes,

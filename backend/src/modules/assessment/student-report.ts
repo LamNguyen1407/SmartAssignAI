@@ -27,6 +27,8 @@ export interface StudentReport {
     evidence: StudentEvidence[];
   }[];
   suggestions: string[];
+  // Chỉ có khi nhận xét của AI dựa trên một phần bài.
+  aiCoverage?: { linesSent: number; linesTotal: number };
 }
 
 // Báo cáo sinh viên của bản đang công bố. Liệt kê từng field, không spread object nguồn: field thêm vào
@@ -61,7 +63,16 @@ export function toStudentReport(doc: Assessment): StudentReport {
     suggestions: doc.suggestions
       .filter(({ hidden }) => !hidden)
       .map(({ aiText, lecturerText }) => lecturerText ?? aiText),
+    ...aiCoverageOf(doc),
   };
+}
+
+function aiCoverageOf({
+  review: { status, linesSent, linesTotal },
+}: Assessment): Pick<StudentReport, 'aiCoverage'> {
+  return status === 'done' && linesSent < linesTotal
+    ? { aiCoverage: { linesSent, linesTotal } }
+    : {};
 }
 
 function commentOf(criterion: AssessmentCriterion): string | null {

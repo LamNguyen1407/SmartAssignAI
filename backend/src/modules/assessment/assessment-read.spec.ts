@@ -28,6 +28,9 @@ const HIDDEN = [
   'plate-spaces',
   'verdict',
 ];
+const SUCCEEDED = readContractJson(
+  'ai-contract/job-assessment-mode-succeeded.json',
+);
 const FAILED = {
   status: 'failed',
   stage: 'tests',
@@ -226,6 +229,27 @@ describe('Reading assessments', () => {
           createdAt: VIEW.createdAt,
         }).toEqual(VIEW);
       }
+    });
+
+    it.each([
+      { status: 'done', reason: null, linesSent: 341, linesTotal: 582 },
+      {
+        status: 'skipped',
+        reason: 'no_room_for_code',
+        linesSent: 0,
+        linesTotal: 194,
+      },
+    ])('passes the review on unchanged: %j', async (fields) => {
+      await boot();
+      const review = { ...SUCCEEDED.result.review, ...fields };
+      const { id } = (await ctx.submit(CODE_A).expect(201)).body;
+      await ctx.reportJob(id, { result: { ...SUCCEEDED.result, review } });
+      const { body } = await getSubmission(id, ctx.lecturer).expect(200);
+      const view = await ctx.get(
+        `/assessments/${body.assessmentId}`,
+        ctx.lecturer,
+      );
+      expect(view.body.review).toEqual(review);
     });
 
     it('matches browser-contract/submission-list-assessment.json', async () => {
