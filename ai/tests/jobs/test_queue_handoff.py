@@ -212,3 +212,37 @@ async def test_retry_keeps_review_stage(queue: JobQueue, clock: Clock) -> None:
     assert await queue.claim(types=ASSESSMENT, stages=RUNNER) is None
     again = await queue.claim(types=ASSESSMENT, stages=AI_WORKER)
     assert again is not None and again.job.attempts == 2
+
+
+@pytest.mark.parametrize(
+    "claim_args",
+    [
+        {"types": ("ingestion", "assessment"), "stages": AI_WORKER},
+        {"types": ASSESSMENT, "stages": RUNNER},
+    ],
+    ids=["ai-worker", "runner"],
+)
+async def test_idle_claim_does_not_read_finished_jobs(
+    db, queue: JobQueue, clock: Clock, claim_args: dict
+) -> None:
+    await db.jobs.insert_many(
+        [
+            {
+                "idempotencyKey": f"assessment:{i}",
+                "type": "assessment",
+                "status": "succeeded",
+                "stage": "done",
+                "attempts": 1,
+                "availableAt": clock.now,
+            }
+            for i in range(200)
+        ]
+    )
+    await db.command("profile", 2)
+    try:
+        assert await queue.claim(**claim_args) is None
+    finally:
+        await db.command("profile", 0)
+    polls = await db["system.profile"].find({"ns": f"{db.name}.jobs"}).to_list()
+    assert len(polls) == 2  # đánh dấu job hết lượt, rồi nhận job
+    assert sum(poll["docsExamined"] for poll in polls) == 0

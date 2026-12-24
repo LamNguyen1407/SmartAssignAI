@@ -64,15 +64,21 @@ def idempotency_key(job_type: str, subject_id: str, rev: str | None = None) -> s
 
 
 def _claimable(
-    types: Sequence[str], stages: Mapping[str, Sequence[str]] | None
-) -> list[dict[str, Any]]:
-    """Điều kiện theo loại job; loại có trong `stages` thì chỉ lấy các stage đó."""
+    types: Sequence[str],
+    stages: Mapping[str, Sequence[str]] | None,
+    states: Sequence[dict[str, Any]],
+) -> dict[str, Any]:
+    """Job thuộc loại và stage của bên gọi, đang ở một trong `states`.
+
+    Loại có trong `stages` thì chỉ lấy các stage đó. Một `$or` phẳng để mỗi nhánh dùng được index
+    (type, status, availableAt); hai `$or` lồng nhau thì mỗi lần hỏi đọc mọi job đã xong.
+    """
     stages = stages or {}
     conditions: list[dict[str, Any]] = [{"type": {"$in": [t for t in types if t not in stages]}}]
     conditions += [
         {"type": t, "stage": {"$in": list(stages[t])}} for t in dict.fromkeys(types) if t in stages
     ]
-    return conditions
+    return {"$or": [{**condition, **state} for condition in conditions for state in states]}
 
 
 def _utc_now() -> datetime:
@@ -175,15 +181,19 @@ class JobQueue:
         if not types:
             raise ValueError("types must not be empty")
         now = self._clock()
-        mine = {"$or": _claimable(types, stages)}
         # job hết lease mà đã chạm trần số lần thử: đánh failed, không trao cho ai
         await self._jobs.update_many(
-            {
-                **mine,
-                "status": "running",
-                "lockedUntil": {"$lt": now},
-                "attempts": {"$gte": self._max_attempts},
-            },
+            _claimable(
+                types,
+                stages,
+                [
+                    {
+                        "status": "running",
+                        "lockedUntil": {"$lt": now},
+                        "attempts": {"$gte": self._max_attempts},
+                    }
+                ],
+            ),
             {
                 "$set": {
                     "status": "failed",
@@ -204,17 +214,14 @@ class JobQueue:
             "updatedAt": now,
         }
         raw = await self._jobs.find_one_and_update(
-            {
-                "$and": [
-                    mine,
-                    {
-                        "$or": [
-                            {"status": "queued", "availableAt": {"$lte": now}},
-                            {"status": "running", "lockedUntil": {"$lt": now}},
-                        ]
-                    },
-                ]
-            },
+            _claimable(
+                types,
+                stages,
+                [
+                    {"status": "queued", "availableAt": {"$lte": now}},
+                    {"status": "running", "lockedUntil": {"$lt": now}},
+                ],
+            ),
             {"$set": lease, "$inc": {"attempts": 1}},
             sort=[("availableAt", ASCENDING)],
             # bản trước khi sửa cho biết job đến từ hàng đợi hay từ một lease đã hết
