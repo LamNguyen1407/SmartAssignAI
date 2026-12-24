@@ -417,7 +417,8 @@ export interface ReviewOutcome {
     | 'invalid_output'
     | 'provider_unavailable'
     | 'interrupted'
-    | 'no_room_for_code';
+    | 'no_room_for_code'
+    | 'internal_error';
   droppedComments: number;
   model: string | null;
   traceId: string | null;

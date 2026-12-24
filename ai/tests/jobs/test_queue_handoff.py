@@ -140,7 +140,8 @@ async def test_runner_reclaims_after_crash_in_static(queue: JobQueue, clock: Clo
 
 async def test_exhausted_only_for_own_stages(queue: JobQueue, clock: Clock) -> None:
     job_id = await handed_off(queue)
-    for attempt in (1, 2, 3):
+    # 3 lần thử, thêm một lần chỉ để giữ kết quả của `runner`
+    for attempt in (1, 2, 3, 4):
         claimed = await queue.claim(types=ASSESSMENT, stages=AI_WORKER)
         assert claimed is not None and claimed.job.attempts == attempt
         clock.advance(LEASE_S + 1)

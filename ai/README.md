@@ -79,7 +79,7 @@ Stream SSE các sự kiện `step`, `delta`, `final`, `memory`, `error` (hợp �
 
 ## Đánh giá bài nộp trong `ai-worker`
 
-Sau S1–S4 của `runner`, job `assessment` trở lại hàng đợi ở stage `review`. `ai-worker` gọi LLM một lần cho mỗi bài (S5, `pipelines/review/`) để chấm tiêu chí `review` theo 4 mức và giải thích tiêu chí tất định chưa đạt, rồi tổng hợp chuẩn đầu ra (S6). JSON sai định dạng thì gọi lại đúng một lần; vẫn sai thì `review.status = "failed"`, `reason = "invalid_output"`. Lỗi nhà cung cấp thì job thử lại, ở lần cuối S6 vẫn chạy và tiêu chí `review` không có điểm.
+Sau S1–S4 của `runner`, job `assessment` trở lại hàng đợi ở stage `review`. `ai-worker` gọi LLM một lần cho mỗi bài (S5, `pipelines/review/`) để chấm tiêu chí `review` theo 4 mức và giải thích tiêu chí tất định chưa đạt, rồi tổng hợp chuẩn đầu ra (S6). JSON sai định dạng thì gọi lại đúng một lần; vẫn sai thì `review.status = "failed"`, `reason = "invalid_output"`. Lỗi nhà cung cấp hay lỗi bất ngờ ở S5 thì job thử lại; ở lần cuối S6 vẫn chạy, tiêu chí `review` không có điểm và `reason` là `provider_unavailable` hoặc `internal_error` (log `assessment_review_failed`). Tiến trình chết ở lần cuối thì job được nhận thêm một lần, không chạy S5, để giữ kết quả S1–S4 (`internal_error`).
 
 - Biến môi trường: `REVIEW_MODEL_PRIMARY`, `REVIEW_MODEL_FALLBACK` (dạng `provider:model`), `REVIEW_MAX_CODE_LINES`, `REVIEW_MAX_PROMPT_TOKENS`, `REVIEW_MAX_OUTPUT_TOKENS`, `REVIEW_DEADLINE_S` (cộng 60 giây phải không quá `INGEST_LEASE_S`), `SUBMIT_FILE_MAX_BYTES`. Giá trị mặc định ở `app/settings.py`.
 - `ASSESSMENT_LLM_ENABLED=false` tắt S5: không lời gọi nào ra ngoài, `review.reason = "disabled"`, giảng viên chấm tay tiêu chí `review`. S5 cũng chỉ chạy khi request có `llmReviewAllowed: true`.

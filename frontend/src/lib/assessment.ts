@@ -43,6 +43,7 @@ const REVIEW_SENTENCES = new Map([
     "no_room_for_code",
     "AI không đọc code: phần mô tả tiêu chí đã chiếm hết giới hạn của prompt.",
   ],
+  ["internal_error", "AI gặp lỗi khi đọc code; các phần chấm tự động khác vẫn đầy đủ."],
 ]);
 
 // Why the model did not grade the code; null when it did.

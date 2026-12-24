@@ -129,7 +129,7 @@ async def _beat(claimed: ClaimedJob, deps: AssessmentAiDeps, stage: str) -> None
 async def _review(
     claimed: ClaimedJob, req: AssessmentRequest, result: OutcomeResultView, deps: AssessmentAiDeps
 ) -> ReviewOutcome:
-    """S5. `LlmUnavailable` thoát ra ngoài khi job còn lần thử; ở lần cuối thì S6 vẫn chạy."""
+    """S5. Lỗi thoát ra ngoài khi job còn lần thử; ở lần cuối thì S6 vẫn chạy."""
     scores = {item.code: score_deterministic(item, result) for item in req.criteria}
     targets = review_targets(req, scores)
     reason = skip_reason(
@@ -142,14 +142,18 @@ async def _review(
         return skipped_review(reason or "disabled")
 
     await _beat(claimed, deps, "review")
-    last_attempt = claimed.job.attempts >= deps.settings.ingest_max_attempts
+    max_attempts = deps.settings.ingest_max_attempts
+    if claimed.job.attempts > max_attempts:
+        # tiến trình chết ở lần thử cuối: `claim` trao thêm lần này chỉ để giữ kết quả S1–S4
+        return _review_failed(claimed.job, "lease_expired")
+    last_attempt = claimed.job.attempts == max_attempts
     if last_attempt and claimed.after_lost_lease:
         # chết thêm một lần nữa trong S5 thì job hết lượt và mất luôn kết quả S1–S4
         return ReviewOutcome(status="failed", reason="interrupted")
-    files = await _read_files(req, deps)
-    if not files:
-        return skipped_review("no_targets")
     try:
+        files = await _read_files(req, deps)
+        if not files:
+            return skipped_review("no_targets")
         return await deps.review.review(_review_input(claimed.job, req, result, targets, files))
     except LlmUnavailable:
         if not last_attempt:
@@ -158,6 +162,20 @@ async def _review(
             "assessment_review_unavailable", extra={"fields": {"jobId": claimed.job.job_id}}
         )
         return ReviewOutcome(status="failed", reason="provider_unavailable")
+    except StorageNotFound:
+        raise
+    except Exception as err:
+        if not last_attempt:
+            raise
+        # chỉ kiểu ngoại lệ: thông báo và traceback có thể chứa nội dung bài nộp
+        return _review_failed(claimed.job, type(err).__name__)
+
+
+def _review_failed(job: Job, error: str) -> ReviewOutcome:
+    logger.error(
+        "assessment_review_failed", extra={"fields": {"jobId": job.job_id, "error": error}}
+    )
+    return ReviewOutcome(status="failed", reason="internal_error")
 
 
 async def _read_files(req: AssessmentRequest, deps: AssessmentAiDeps) -> dict[str, str]:

@@ -483,10 +483,11 @@ class ReviewSummary(_Camel):
             "not_allowed",
             "disabled",
             "no_targets",
-            "no_room_for_code",
             "invalid_output",
             "provider_unavailable",
             "interrupted",
+            "no_room_for_code",
+            "internal_error",
         ]
         | None
     )

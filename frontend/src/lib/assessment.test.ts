@@ -6,6 +6,7 @@ import {
   assessmentStatusLabel,
   formatAttainment,
   isPending,
+  reviewProblemText,
   reviewReasonText,
 } from "./assessment";
 
@@ -54,6 +55,20 @@ describe("labels", () => {
     [null, "Không rõ lý do"],
   ])("reason %s → %s", (reason, expected) => {
     expect(reviewReasonText(reason)).toBe(expected);
+  });
+});
+
+describe("reviewProblemText", () => {
+  const { review } = readJsonFixture<AssessmentView>("assessment-view-draft.json");
+
+  it.each([
+    ["done", null, null],
+    ["failed", "internal_error", "AI gặp lỗi khi đọc code; các phần chấm tự động khác vẫn đầy đủ."],
+    ["skipped", "disabled", "Mô hình không đọc bài này: Bước đọc code đang tắt."],
+    ["failed", "something_new", "Mô hình không đọc được bài này: Không rõ lý do."],
+    ["skipped", null, "Mô hình không đọc bài này: Không rõ lý do."],
+  ] as const)("%s, %s → %s", (status, reason, expected) => {
+    expect(reviewProblemText({ ...review, status, reason })).toBe(expected);
   });
 });
 

@@ -181,7 +181,8 @@ class JobQueue:
         if not types:
             raise ValueError("types must not be empty")
         now = self._clock()
-        # job hết lease mà đã chạm trần số lần thử: đánh failed, không trao cho ai
+        # job hết lease mà đã chạm trần số lần thử: đánh failed, không trao cho ai. Nửa `ai-worker` của
+        # job đánh giá được nhận thêm đúng một lần để ghi kết quả S1–S4 đã có (bên nhận bỏ qua S5).
         await self._jobs.update_many(
             _claimable(
                 types,
@@ -191,6 +192,12 @@ class JobQueue:
                         "status": "running",
                         "lockedUntil": {"$lt": now},
                         "attempts": {"$gte": self._max_attempts},
+                        "$nor": [
+                            {
+                                "stage": {"$in": list(AI_WORKER_STAGES)},
+                                "attempts": self._max_attempts,
+                            }
+                        ],
                     }
                 ],
             ),

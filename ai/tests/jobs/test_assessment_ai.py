@@ -242,6 +242,74 @@ async def test_last_attempt_degrades(world: World) -> None:
     assert {key: job.result[key] for key in RUNNER_RESULT} == RUNNER_RESULT
 
 
+def assert_ends_without_review(job: Job, reason: str) -> None:
+    """Job xong với đủ kết quả S1–S4 và S6, chỉ thiếu phần đọc code."""
+    assert job.status == "succeeded" and job.result is not None and job.error is None
+    review = job.result["review"]
+    assert (review["status"], review["reason"]) == ("failed", reason)
+    assert {key: job.result[key] for key in RUNNER_RESULT} == RUNNER_RESULT
+    scores = {c["code"]: c["score"] for c in job.result["criteria"]}
+    expected = {c["code"]: c["score"] for c in FINAL["criteria"]}
+    assert scores == {**expected, "R1": None}
+    assert [row["code"] for row in job.result["outcomes"]] == [
+        row["code"] for row in FINAL["outcomes"]
+    ]
+
+
+@pytest.mark.parametrize("broken", ["review", "files"])
+async def test_unexpected_error_on_the_last_attempt_keeps_the_results(
+    world: World, caplog: pytest.LogCaptureFixture, broken: str
+) -> None:
+    secret = "NOI-DUNG-BAI-NOP"
+    job_id = await world.handed_off()
+    getattr(world, broken).error = RuntimeError(secret)
+    for attempt in range(1, MAX_ATTEMPTS):
+        assert await world.run_once() is True
+        job = await world.job(job_id)
+        assert (job.status, job.stage, job.attempts) == ("queued", "review", attempt)
+        world.clock.advance(1000)
+    caplog.clear()
+    assert await world.run_once() is True
+    assert_ends_without_review(await world.job(job_id), "internal_error")
+    [record] = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert (record.getMessage(), record.levelno) == ("assessment_review_failed", logging.ERROR)
+    assert record.fields == {"jobId": job_id, "error": "RuntimeError"}
+    assert secret not in caplog.text
+
+
+async def test_crash_on_the_last_attempt_keeps_the_results(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    job_id = await world.handed_off()
+    world.review.error = LlmUnavailable("x")
+    for _ in range(MAX_ATTEMPTS - 1):
+        assert await world.run_once() is True
+        world.clock.advance(1000)
+    claimed = await world.claim()
+    assert claimed.after_lost_lease is False
+    assert await world.queue.heartbeat(claimed, "review")
+    world.clock.advance(LEASE_S + 1)
+    caplog.clear()
+    asked = len(world.review.inputs)
+    assert await world.run_once() is True
+    assert_ends_without_review(await world.job(job_id), "internal_error")
+    assert len(world.review.inputs) == asked  # không đọc code thêm lần nào
+    [record] = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert record.levelno == logging.ERROR
+    assert record.fields == {"jobId": job_id, "error": "lease_expired"}
+
+
+async def test_job_that_keeps_crashing_ends_failed(world: World) -> None:
+    job_id = await world.handed_off()
+    for _ in range(MAX_ATTEMPTS + 1):
+        assert await world.queue.heartbeat(await world.claim(), "aggregate")
+        world.clock.advance(LEASE_S + 1)
+    assert await world.run_once() is False
+    job = await world.job(job_id)
+    assert job.status == "failed" and job.error is not None
+    assert job.error.code == "attempts_exhausted"
+
+
 async def test_lease_lost_during_review_writes_nothing(
     world: World, caplog: pytest.LogCaptureFixture
 ) -> None:
