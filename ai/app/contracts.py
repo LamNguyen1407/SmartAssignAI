@@ -7,7 +7,13 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from app.schemas import IngestionRequest, JobStatsView, JobView
+from app.schemas import (
+    FaqIngestionRequest,
+    FeedbackRequest,
+    IngestionRequest,
+    JobStatsView,
+    JobView,
+)
 from pipelines.answer.schemas import AnswerEventFrame, AnswerRequest
 from runner.models import AssessmentRequest
 
@@ -15,9 +21,11 @@ CONTRACTS_DIR = Path(__file__).resolve().parent.parent / "contracts" / "v1"
 
 CONTRACT_MODELS: dict[str, type[BaseModel]] = {
     "ingestion-request": IngestionRequest,
+    "faq-ingestion-request": FaqIngestionRequest,
     "job": JobView,
     "answer-request": AnswerRequest,
     "answer-events": AnswerEventFrame,
+    "feedback-request": FeedbackRequest,
     "assessment-request": AssessmentRequest,
     "job-stats": JobStatsView,
 }

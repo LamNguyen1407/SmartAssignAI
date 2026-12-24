@@ -4,6 +4,7 @@ import {
   fetchAssignment,
   fetchAssignments,
   fetchSpecVersion,
+  fetchSpecVersionDiff,
   fetchSpecVersions,
 } from "./assignment.service";
 
@@ -16,6 +17,8 @@ export const assignmentKeys = {
   specVersions: (id: string) => ["assignments", id, "specVersions"] as const,
   specVersion: (id: string, documentId: string) =>
     ["assignments", id, "specVersions", documentId] as const,
+  specDiff: (id: string, documentId: string) =>
+    ["assignments", id, "specVersions", documentId, "diff"] as const,
 };
 
 export const assignmentsQueryOptions = (params?: ListParams) =>
@@ -40,4 +43,11 @@ export const specVersionQueryOptions = (id: string, documentId: string) =>
   queryOptions({
     queryKey: assignmentKeys.specVersion(id, documentId),
     queryFn: () => fetchSpecVersion(id, documentId),
+  });
+
+export const specDiffQueryOptions = (id: string, documentId: string) =>
+  queryOptions({
+    queryKey: assignmentKeys.specDiff(id, documentId),
+    queryFn: () => fetchSpecVersionDiff(id, documentId),
+    refetchInterval: (query) => (query.state.data?.state === "pending" ? 3000 : false),
   });

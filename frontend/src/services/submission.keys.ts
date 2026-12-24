@@ -87,6 +87,23 @@ export const selfCheckQuotaQueryOptions = () =>
     queryFn: fetchSelfCheckQuota,
   });
 
-export function submissionRefetchInterval(data?: SubmissionView): number | false {
-  return data?.status === "queued" || data?.status === "running" ? 2000 : false;
+// A wait this long is unusual: the polling slows down and the page says so.
+export const LONG_WAIT_MS = 60_000;
+
+const POLL_STEPS = [
+  { untilMs: LONG_WAIT_MS, everyMs: 2_000 },
+  { untilMs: 5 * 60_000, everyMs: 5_000 },
+];
+const POLL_SLOWEST_MS = 15_000;
+
+export function isWaiting(data?: SubmissionView): boolean {
+  return data?.status === "queued" || data?.status === "running";
+}
+
+export function submissionRefetchInterval(
+  data: SubmissionView | undefined,
+  waitedMs: number,
+): number | false {
+  if (!isWaiting(data)) return false;
+  return POLL_STEPS.find((step) => waitedMs < step.untilMs)?.everyMs ?? POLL_SLOWEST_MS;
 }

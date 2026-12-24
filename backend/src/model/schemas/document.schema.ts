@@ -1,5 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import mongoose, { Document } from 'mongoose';
+import type { VersionDiffResult } from 'src/modules/ai/ai-contract';
 
 export const SPEC_FORMATS = ['pdf', 'docx', 'md', 'txt'] as const;
 export const INGEST_STATUSES = [
@@ -51,6 +52,20 @@ export class IngestSummary {
   // Chỉ ra trình duyệt qua GET /assignments/:id/outcomes (D46).
   @Prop({ type: [SchemaFactory.createForClass(SuggestedOutcome)], default: [] })
   suggestedOutcomes: SuggestedOutcome[];
+}
+
+// Tóm tắt thay đổi so với bản trước: LLM viết nháp, sinh viên chỉ thấy sau khi giảng viên xác nhận.
+@Schema({ _id: false })
+export class ChangeSummary {
+  @Prop({ required: true }) text: string;
+  @Prop({ enum: ['llm', 'lecturer'], required: true })
+  source: 'llm' | 'lecturer';
+  @Prop({ enum: ['draft', 'confirmed'], required: true })
+  status: 'draft' | 'confirmed';
+  @Prop() model?: string;
+  @Prop({ type: mongoose.Schema.Types.ObjectId, ref: 'User' })
+  confirmedBy?: string;
+  @Prop() confirmedAt?: Date;
 }
 
 @Schema({ timestamps: true })
@@ -109,6 +124,21 @@ export class DocumentFile extends Document {
 
   @Prop({ type: SchemaFactory.createForClass(IngestSummary), default: null })
   ingestSummary?: IngestSummary | null;
+
+  // Bản đang áp dụng lúc tải bản này lên (D6), không phải bản có `version` lớn nhất.
+  @Prop({ type: mongoose.Schema.Types.ObjectId, ref: 'DocumentFile' })
+  previousDocumentId?: string;
+
+  @Prop({ type: mongoose.Schema.Types.Mixed })
+  versionDiff?: VersionDiffResult | null;
+
+  @Prop({ type: SchemaFactory.createForClass(ChangeSummary), default: null })
+  changeSummary?: ChangeSummary | null;
+
+  // Lúc bản này thay bản trước mà sinh viên chưa được báo; null khi đã báo xong hoặc không
+  // có gì để báo.
+  @Prop({ type: Date, default: null })
+  noticeDueSince?: Date | null;
 }
 
 export const DocumentFileSchema = SchemaFactory.createForClass(DocumentFile);

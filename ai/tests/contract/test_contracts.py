@@ -22,6 +22,11 @@ EXAMPLE_MODELS = {
     "job-succeeded.json": "job",
     "job-failed.json": "job",
     "answer-request.json": "answer-request",
+    "faq-ingestion-request.json": "faq-ingestion-request",
+    "job-succeeded-faq.json": "job",
+    "feedback-request.json": "feedback-request",
+    "ingestion-request-with-previous.json": "ingestion-request",
+    "job-succeeded-with-diff.json": "job",
     "assessment-request.json": "assessment-request",
     "job-assessment-succeeded.json": "job",
     "job-assessment-failed.json": "job",
@@ -58,10 +63,13 @@ def test_examples_validate(filename: str) -> None:
     raw = (CONTRACTS / "examples" / filename).read_text("utf-8")
     assert raw.endswith("}\n") and not raw.endswith("\n\n")
     model = CONTRACT_MODELS[EXAMPLE_MODELS[filename]]
-    dumped = json.loads(model.model_validate_json(raw).model_dump_json(by_alias=True))
+    parsed = model.model_validate_json(raw)
+    dumped = json.loads(parsed.model_dump_json(by_alias=True, exclude_unset=True))
+    assert dumped.keys() == json.loads(raw).keys()
+    full = json.loads(parsed.model_dump_json(by_alias=True))
     added = ADDED_LATER.get(filename, {})
-    assert dumped.keys() == json.loads(raw).keys() | added.keys()
-    assert {key: dumped[key] for key in added} == added
+    assert added.keys() <= full.keys() - json.loads(raw).keys()
+    assert {key: full[key] for key in added} == added
 
 
 @pytest.mark.mongo
@@ -104,7 +112,10 @@ async def test_real_job_response_has_the_keys_of_fixture_f_m5_4(db, mongo_uri: s
         example = json.loads(
             (CONTRACTS / "examples" / "job-ingestion-outcomes.json").read_text("utf-8")
         )
-        assert key_paths(real) == key_paths({**example, "submissionId": None})
+        assert key_paths(real) == key_paths({**example, "submissionId": None}) | {
+            "result.versionDiff",
+            "result.changeSummaryDraft",
+        }
     finally:
         await close_deps(deps)
 
@@ -148,8 +159,22 @@ def test_f9_retrieval_stream_frames_validate() -> None:
     final = FinalEvent.model_validate(dict(frames)["final"])
     assert final.mode == "retrieval" and final.retrieval is not None
     assert final.retrieval.unit_refs == ["s8", "s5", "s15", "s26"]
-    dumped = final.model_dump(mode="json", by_alias=True)
+    dumped = final.model_dump(mode="json", by_alias=True, exclude_unset=True)
     assert key_paths(dumped) == key_paths(dict(frames)["final"])
+
+
+def test_f18_faq_stream_frames_validate() -> None:
+    raw = (CONTRACTS / "examples" / "answer-stream-faq.sse").read_text("utf-8")
+    assert raw.endswith("\n\n")
+    frames = parse_sse(raw)
+    assert [name for name, _ in frames] == ["step", "step", "delta", "step", "final"]
+    for name, data in frames:
+        AnswerEventFrame.model_validate({"event": name, "data": data})
+    raw_final = dict(frames)["final"]
+    final = FinalEvent.model_validate(raw_final)
+    assert [(c.kind, c.ref, c.section) for c in final.citations] == [("faq", "f1", "FAQ 1")]
+    assert final.checks.faq_units == 1 and final.checks.faq_units_omitted == 0
+    assert final.model_dump(mode="json", by_alias=True) == raw_final
 
 
 def test_final_without_retrieval_keeps_the_m1_shape() -> None:
@@ -157,6 +182,7 @@ def test_final_without_retrieval_keeps_the_m1_shape() -> None:
     dumped = FinalEvent.model_validate(f5).model_dump(mode="json", by_alias=True)
     assert "retrieval" in dumped and dumped["retrieval"] is None
     assert dumped["checks"]["codeBlocksReviewed"] == 0
+    assert dumped["checks"]["faqUnits"] == 0
     checks = AnswerChecks(citations_dropped=1, code_blocks_replaced=2)
     assert checks.code_blocks_reviewed == 0
 

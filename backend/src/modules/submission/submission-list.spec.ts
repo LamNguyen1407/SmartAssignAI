@@ -190,6 +190,19 @@ describe('GET /assignments/:id/submissions', () => {
     expect(ctx.requestsTo('/v1/assessments')).toHaveLength(1);
   });
 
+  it('sends at most 5 waiting submissions per read', async () => {
+    await boot(
+      Array.from({ length: 7 }, (_, i) =>
+        submission({ status: 'queued', stage: null, jobId: null }, i),
+      ),
+    );
+    const unsent = () =>
+      ctx.submissionModel.docs.filter((d: any) => !d.jobId).length;
+    await list().expect(200);
+    expect(ctx.requestsTo('/v1/assessments')).toHaveLength(5);
+    expect(unsent()).toBe(2);
+  });
+
   const classOf = (size: number, fields: (i: number) => object = () => ({})) =>
     Array.from({ length: size }, (_, i) =>
       submissionSeed({

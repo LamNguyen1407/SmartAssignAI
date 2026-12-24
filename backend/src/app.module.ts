@@ -11,6 +11,11 @@ import { FileModule } from './modules/file/file.module';
 import { UserModule } from './modules/user/user.module';
 import { AssignmentModule } from './modules/assignment/assignment.module';
 import { MeModule } from './modules/me/me.module';
+import { MessageModule } from './modules/message/message.module';
+import { EscalationModule } from './modules/escalation/escalation.module';
+import { FaqModule } from './modules/faq/faq.module';
+import { NotificationModule } from './modules/notification/notification.module';
+import { ReportModule } from './modules/report/report.module';
 import { CheckConfigModule } from './modules/check-config/check-config.module';
 import { SubmissionModule } from './modules/submission/submission.module';
 import { AdminModule } from './modules/admin/admin.module';
@@ -35,6 +40,13 @@ import { BulkModule } from './modules/bulk/bulk.module';
     UserModule,
     AssignmentModule,
     MeModule,
+    // (M3)
+    MessageModule,
+    NotificationModule,
+    FaqModule,
+    EscalationModule,
+    ReportModule,
+    // (M4)
     CheckConfigModule,
     SubmissionModule,
     AdminModule,

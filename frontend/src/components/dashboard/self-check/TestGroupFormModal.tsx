@@ -4,6 +4,7 @@ import { UploadOutlined } from "@ant-design/icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Form, Input, Modal, Radio, Upload } from "antd";
 import type { UploadFile } from "antd";
+import { useRef } from "react";
 import {
   COMPILE_COMMAND_HELP,
   COMPILE_COMMAND_MAX_LENGTH,
@@ -70,6 +71,7 @@ export function TestGroupFormModal({
   const pickedKind = Form.useWatch("kind", form);
   const kind = group?.kind ?? pickedKind ?? "io";
   const queryClient = useQueryClient();
+  const busy = useRef(false); // blocks a second submit before the loading state renders
 
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: testGroupKeys.list(assignmentId) });
@@ -96,6 +98,9 @@ export function TestGroupFormModal({
     onError: () => {
       // The group may be gone already.
       void refresh();
+    },
+    onSettled: () => {
+      busy.current = false;
     },
   });
 
@@ -125,9 +130,13 @@ export function TestGroupFormModal({
           compileCommand: group?.compileCommand ?? "",
         }}
         onFinish={(values) => {
-          if (save.isPending) return;
-          if (group && Object.keys(changedFields(group, values)).length === 0) onClose();
-          else save.mutate(values);
+          if (busy.current) return;
+          if (group && Object.keys(changedFields(group, values)).length === 0) {
+            onClose();
+            return;
+          }
+          busy.current = true;
+          save.mutate(values);
         }}
       >
         <Form.Item

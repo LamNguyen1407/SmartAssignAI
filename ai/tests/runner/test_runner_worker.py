@@ -64,12 +64,14 @@ class Clock:
 class MemoryFiles:
     def __init__(self, files: dict[str, bytes]) -> None:
         self.files = files
+        self.served: list[str] = []
 
     async def read(self, storage_id: str, *, max_bytes: int) -> bytes:
         if storage_id not in self.files:
             raise StorageNotFound(storage_id)
         if len(self.files[storage_id]) > max_bytes:
             raise FileTooLarge(storage_id)
+        self.served.append(storage_id)
         return self.files[storage_id]
 
 
@@ -213,6 +215,7 @@ async def test_oversized_submission_is_a_violation(world: World) -> None:
     assert [v["code"] for v in job.result["rules"]["violations"]] == ["file_too_large"]
     assert job.result["tests"]["groups"][0]["skippedReason"] == "rules_blocked"
     assert world.sandbox.staged == []
+    assert SOURCE_ID not in world.deps.files.served  # bị từ chối trước khi vào RAM
 
 
 @pytest.mark.parametrize(
@@ -221,6 +224,7 @@ async def test_oversized_submission_is_a_violation(world: World) -> None:
 async def test_oversized_zip(world: World, storage_id: str, code: str) -> None:
     world.files[storage_id] = b"x" * (SETTINGS.sandbox.zip_max_bytes + 1)
     await assert_rejected(world, await world.enqueue(), code)
+    assert storage_id not in world.deps.files.served
 
 
 async def test_job_wide_case_cap(world: World) -> None:

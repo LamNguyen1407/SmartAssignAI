@@ -199,6 +199,63 @@ describeMongo('Submissions on MongoDB', (uri) => {
     expect(res.body).toMatchObject({ status: 'done', stage: 'done' });
   });
 
+  it.each([
+    ['is absent from the answer', () => []],
+    [
+      'belongs to another submission',
+      (job: object) => [{ ...job, submissionId: newId() }],
+    ],
+    ['succeeded without a result', (job: object) => [{ ...job, result: null }]],
+  ])(
+    'fails a submission once and gives its run back when its job %s',
+    async (_, answer) => {
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      await boot(10);
+      const userId = newId();
+      await submit(userId, 'int other;');
+      const { id } = (await submit(userId, 'int lost;')).body;
+      const { jobId } = await submissions.findById(id).exec();
+      expect(await countOf(userId)).toBe(2);
+
+      const respond = ctx.ai.handler;
+      // Giữ mọi câu trả lời tới khi đủ 6 lượt đọc cùng thấy bài còn chờ.
+      const waiting: (() => void)[] = [];
+      ctx.ai.handler = (req, res) => {
+        waiting.push(() =>
+          sendJson(res, 200, {
+            jobs: answer({ ...SUCCEEDED, jobId, submissionId: id }),
+          }),
+        );
+        if (waiting.length === 6) waiting.forEach((send) => send());
+      };
+      const reads = await Promise.all(
+        Array.from({ length: 6 }, () =>
+          request(ctx.app.getHttpServer())
+            .get(`/submissions/${id}`)
+            .set('Cookie', authCookie({ userId, role: Role.USER })),
+        ),
+      );
+      for (const res of reads) {
+        expect(res.status).toBe(200);
+        expect(res.body).toMatchObject({
+          status: 'failed',
+          checkResult: null,
+          error: { code: 'internal_error', message: expect.any(String) },
+        });
+        expect(res.body.error.message).not.toBe('');
+      }
+      expect((await submissions.findById(id).exec()).dedupeKey).toBeNull();
+      expect(await countOf(userId)).toBe(1);
+
+      ctx.ai.handler = respond;
+      const again = await submit(userId, 'int lost;');
+      expect(again.status).toBe(201);
+      expect(again.body).toMatchObject({ reused: false, status: 'queued' });
+      expect(again.body.id).not.toBe(id);
+      expect(await countOf(userId)).toBe(2);
+    },
+  );
+
   it('lists the summary without loading the details of the result', async () => {
     await boot(10);
     const userId = newId();

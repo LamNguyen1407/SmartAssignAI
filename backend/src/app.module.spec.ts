@@ -100,7 +100,8 @@ describeMongo('AppModule without the legacy LLM variables', (uri) => {
     } finally {
       await moduleRef.close();
     }
-  });
+    // Lần import AppModule đầu tiên tính vào thời gian của test này; máy bận thì quá 5 giây mặc định.
+  }, 30_000);
 
   it('applies CHAT_IP_LIMIT_PER_MINUTE to the chat stream route, per minute', async () => {
     process.env.CHAT_IP_LIMIT_PER_MINUTE = '2';

@@ -121,10 +121,39 @@ describe('GET /submissions/:id', () => {
     expect(stored().dedupeKey).toBeNull();
   });
 
-  it('ignores a job of another submission', async () => {
+  it.each([
+    ['is an error page', '<html></html>'],
+    ['has no jobs array', { message: 'x' }],
+  ])('keeps waiting when the job answer %s', async (_, body) => {
     await boot();
-    ctx.jobs.set(SUCCEEDED.jobId, { ...SUCCEEDED, submissionId: newId() });
+    ctx.ai.handler = (req, res) => sendJson(res, 200, body);
     expect((await read().expect(200)).body.status).toBe('running');
+    expect(stored().dedupeKey).toBe('d'.repeat(64));
+  });
+
+  it.each([400, 422, 503])(
+    'keeps waiting when the job query answers %s',
+    async (status) => {
+      await boot();
+      ctx.ai.handler = (req, res) => sendJson(res, status, {});
+      expect((await read().expect(200)).body.status).toBe('running');
+      expect(stored().dedupeKey).toBe('d'.repeat(64));
+    },
+  );
+
+  it('keeps waiting on an unknown job status and logs it once', async () => {
+    await boot();
+    ctx.jobs.set(SUCCEEDED.jobId, {
+      ...SUCCEEDED,
+      status: 'paused',
+      error: { code: 'x', message: 'server text' },
+    });
+    expect((await read().expect(200)).body.status).toBe('running');
+    expect(stored().dedupeKey).toBe('d'.repeat(64));
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toContain(`submissionId=${VIEW.id}`);
+    expect(warn.mock.calls[0][0]).toContain('paused');
+    expect(warn.mock.calls[0][0]).not.toContain('server text');
   });
 
   it('does not call ai-api for a finished submission', async () => {

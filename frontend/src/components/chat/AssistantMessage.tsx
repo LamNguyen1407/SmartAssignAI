@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Loader2Icon } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -20,12 +20,14 @@ export function AssistantMessage({
   citations,
   steps,
   streaming,
+  actions,
 }: {
   text: string;
   status: AnswerStatus | undefined;
   citations: Citation[];
   steps: string[];
   streaming: boolean;
+  actions?: ReactNode;
 }) {
   const [openIndex, setOpenIndex] = useState<number | null>(null);
   const statusLabel = status ? ANSWER_STATUS_LABELS[status] : null;
@@ -85,6 +87,7 @@ export function AssistantMessage({
             <p className="text-xs text-muted-foreground">{CITATION_GRANULARITY_NOTE}</p>
           </div>
         )}
+        {!streaming && actions}
       </MessageContent>
       <CitationSheet
         citation={openIndex ? (shownCitations[openIndex - 1] ?? null) : null}

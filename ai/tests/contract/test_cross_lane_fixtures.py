@@ -20,7 +20,7 @@ BACKEND_BROWSER_CONTRACT = REPO / "backend" / "test" / "fixtures" / "browser-con
 FRONTEND_BROWSER_CONTRACT = REPO / "frontend" / "src" / "test" / "fixtures" / "browser-contract"
 
 # Bản `ai` → bản trình duyệt nhận, kèm `messageId`, `userMessageId` NestJS thêm vào `final`
-# (chỉ mục M1 K9): F6 từ F5, F10 từ F9.
+# (chỉ mục M1 K9): F6 từ F5, F10 từ F9, F19 từ F18 (M3).
 DERIVED = [
     (
         "answer-stream.sse",
@@ -33,6 +33,12 @@ DERIVED = [
         "chat-stream-retrieval.sse",
         "665f00000000000000000706",
         "665f00000000000000000705",
+    ),
+    (
+        "answer-stream-faq.sse",
+        "chat-stream-faq.sse",
+        "665f00000000000000000704",
+        "665f00000000000000000703",
     ),
 ]
 derived_streams = pytest.mark.parametrize(
@@ -76,6 +82,7 @@ def test_browser_contract_copies_match() -> None:
     assert {
         "chat-stream.sse",
         "chat-stream-retrieval.sse",
+        "chat-stream-faq.sse",
         "spec-version-detail.json",
         "assignment-view.json",
         "quota-exceeded.json",
@@ -163,3 +170,39 @@ def test_browser_final_validates_without_ids(
             assert dumped.keys() == data.keys()
         else:
             raise AssertionError(f"sự kiện lạ trong {derived}: {name}")
+
+
+def test_m3_fixture_ids_agree() -> None:
+    request = read_json(AI_EXAMPLES / "faq-ingestion-request.json")
+    job = read_json(AI_EXAMPLES / "job-succeeded-faq.json")
+    final = dict(sse_frames((AI_EXAMPLES / "answer-stream-faq.sse").read_text("utf-8")))["final"]
+    (citation,) = final["citations"]
+    assert request["documentId"] == job["documentId"] == citation["documentId"]
+    assert job["result"]["outline"][0]["ref"] == "f" + str(request["faq"]["seq"])
+    assert citation["ref"] == job["result"]["outline"][0]["ref"]
+    assert citation["version"] == request["version"]
+    assert citation["kind"] == "faq"
+    assert final["checks"]["faqUnits"] == 1
+
+    with_previous = read_json(AI_EXAMPLES / "ingestion-request-with-previous.json")
+    with_diff = read_json(AI_EXAMPLES / "job-succeeded-with-diff.json")
+    diff = with_diff["result"]["versionDiff"]
+    assert with_previous["documentId"] == with_diff["documentId"]
+    assert with_previous["previousDocumentId"] == diff["previousDocumentId"]
+
+
+def test_submission_view_carries_the_job_result() -> None:
+    job = read_json(AI_EXAMPLES / "job-assessment-succeeded.json")
+    view = read_json(BACKEND_BROWSER_CONTRACT / "submission-view-done.json")
+    assert view["checkResult"] == job["result"]
+    assert view["id"] == job["submissionId"]
+
+    items = read_json(BACKEND_BROWSER_CONTRACT / "submission-list.json")
+    [item] = [item for item in items if item["id"] == view["id"]]
+    assert item["summary"] == job["result"]["summary"]
+
+    config = read_json(BACKEND_BROWSER_CONTRACT / "check-config-view.json")
+    groups = read_json(BACKEND_BROWSER_CONTRACT / "test-groups.json")
+    assert groups
+    for group in groups:
+        assert group["effectiveCompileCommand"] == config["compileCommand"]

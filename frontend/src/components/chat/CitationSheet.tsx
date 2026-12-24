@@ -22,7 +22,8 @@ export function CitationSheet({
 }) {
   return (
     <Sheet open={citation !== null} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side="right">
+      {/* above the app header, sticky at z-[1000] */}
+      <SheetContent side="right" className="z-[1001]">
         <SheetHeader>
           <SheetTitle>
             [{index}] {citation ? citationLabel(citation) : ""}

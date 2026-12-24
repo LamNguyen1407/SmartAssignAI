@@ -115,3 +115,26 @@ def test_gray_review_settings() -> None:
     for name, bad in (("GRAY_MIN_LINES", "0"), ("GRAY_REVIEW_ENABLED", "maybe")):
         with pytest.raises(SettingsError, match=name):
             load_settings({**ENV, name: bad})
+
+
+def test_faq_settings() -> None:
+    s = load_settings(ENV)
+    assert (s.faq_prompt_max_tokens, s.fake_llm_min_coverage) == (6000, 0.0)
+    assert load_settings({**ENV, "FAQ_PROMPT_MAX_TOKENS": "900"}).faq_prompt_max_tokens == 900
+    assert load_settings({**ENV, "FAKE_LLM_MIN_COVERAGE": ""}).fake_llm_min_coverage == 0.0
+    assert load_settings({**ENV, "FAKE_LLM_MIN_COVERAGE": "0.6"}).fake_llm_min_coverage == 0.6
+    assert load_settings({**ENV, "FAKE_LLM_MIN_COVERAGE": "1"}).fake_llm_min_coverage == 1.0
+    for bad in ("1.5", "0", "x"):
+        with pytest.raises(SettingsError, match="FAKE_LLM_MIN_COVERAGE") as exc:
+            load_settings({**ENV, "FAKE_LLM_MIN_COVERAGE": bad})
+        assert bad not in str(exc.value).replace("(phải > 0)", "")
+
+
+def test_version_diff_settings() -> None:
+    s = load_settings(ENV)
+    assert (s.diff_title_cutoff, s.diff_max_sections) == (0.8, 40)
+    assert (s.diff_max_section_chars, s.change_summary_max_chars) == (6000, 2000)
+    assert load_settings({**ENV, "DIFF_TITLE_CUTOFF": "0.9"}).diff_title_cutoff == 0.9
+    for name, bad in (("DIFF_MAX_SECTIONS", "0"), ("DIFF_TITLE_CUTOFF", "1.5")):
+        with pytest.raises(SettingsError, match=name):
+            load_settings({**ENV, name: bad})

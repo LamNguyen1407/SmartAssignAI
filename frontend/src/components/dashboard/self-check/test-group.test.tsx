@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ConfigProvider, Modal } from "antd";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -287,6 +287,35 @@ describe("TestGroupFormModal", () => {
     });
     expect(body.file.name).toBe("io.zip");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("creates one group when Thêm is activated twice at once, and can retry", async () => {
+    renderTable();
+    const dialog = await openCreate();
+    await userEvent.type(within(dialog).getByLabelText("Tên nhóm"), "Ví dụ mới");
+    await chooseZip(dialog, file("io.zip"));
+    const add = within(dialog).getByRole("button", { name: "Thêm" });
+    let refuse: (e: Error) => void = () => {};
+    const create = vi
+      .spyOn(testGroups, "createTestGroup")
+      .mockImplementationOnce(() => {
+        // The second click lands before React re-renders the loading button.
+        add.click();
+        return new Promise((_, reject) => {
+          refuse = reject;
+        });
+      })
+      .mockResolvedValue(io);
+    await userEvent.click(add);
+    // Let the second click finish its validation.
+    await act(async () => new Promise((r) => setTimeout(r, 100)));
+    expect(create).toHaveBeenCalledTimes(1);
+    await act(async () => refuse(new ApiError(400, "invalid_test_group")));
+    await within(dialog).findByText(API_ERROR_MESSAGES.invalid_test_group);
+
+    await userEvent.click(add);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(create).toHaveBeenCalledTimes(2);
   });
 
   it("creates a hidden group", async () => {

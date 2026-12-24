@@ -28,7 +28,7 @@ _ZIP64_EXTRA_ID = 0x0001
 _SEGMENT = re.compile(r"[A-Za-z0-9._ -]{1,100}")
 _FINAL_NEWLINE = re.compile(r"\r?\n\Z")
 _EXIT_CODE = re.compile(rb"[0-9]{1,3}(\r?\n)?")
-_CASE_NAME = re.compile(r"[A-Za-z0-9._-]{1,64}")
+_CASE_NAME = re.compile(r"(?!\.{1,2}\Z)[A-Za-z0-9._-]{1,64}")
 
 
 class ZipRejected(Exception):

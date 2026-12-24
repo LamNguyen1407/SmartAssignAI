@@ -9,6 +9,7 @@ import * as request from 'supertest';
 import { requestIdMiddleware } from 'src/common/request-id.middleware';
 import { AI_SERVICE_CONFIG, AiServiceConfig } from 'src/config/ai-service';
 import { Assignment } from 'src/model/schemas/assignment.schema';
+import { ChatSession } from 'src/model/schemas/chatSession.schema';
 import { Course } from 'src/model/schemas/course.schema';
 import { Criterion } from 'src/model/schemas/criterion.schema';
 import { DocumentFile } from 'src/model/schemas/document.schema';
@@ -28,6 +29,7 @@ import { fakeModel, newId } from '../../../test/helpers/fake-model';
 import { AiClientService } from '../ai/ai-client.service';
 import { JobView } from '../ai/ai-contract';
 import { ConsentService } from '../me/consent.service';
+import { NotificationService } from '../notification/notification.service';
 import { FileStorage } from '../storage/file-storage';
 import { JwtStrategy } from '../strategies/jwt.strategy';
 import { AssignmentAccess, AssignmentManageGuard } from './assignment-access';
@@ -126,6 +128,8 @@ describe('Assignment outcomes (HTTP)', () => {
           provide: ConsentService,
           useValue: { hasConsented: async () => true },
         },
+        { provide: NotificationService, useValue: { notifyMany: jest.fn() } },
+        { provide: getModelToken(ChatSession.name), useValue: fakeModel() },
         { provide: AI_SERVICE_CONFIG, useValue: config },
         { provide: FileStorage, useValue: new FakeFileStorage() },
         { provide: getModelToken(Assignment.name), useValue: assignmentModel },

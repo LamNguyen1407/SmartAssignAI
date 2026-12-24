@@ -46,7 +46,7 @@ export function query<T>(result: T) {
     if (Array.isArray(current) && n > 0) current = current.slice(0, n);
     return q;
   });
-  for (const method of ['populate', 'select']) {
+  for (const method of ['populate', 'select', 'lean']) {
     q[method] = jest.fn(() => q);
   }
   return q;
@@ -94,14 +94,18 @@ const matchValue = (actual: any, expected: any) => {
   });
 };
 
-// Ghi `a.0.b` vào phần tử bên trong như MongoDB.
-const setPath = (doc: Doc, path: string, value: any) => {
+// Đường dẫn có chấm (`payload.faq.id`) như MongoDB; phần tử mảng theo chỉ số (`items.0.at`).
+const parentOf = (doc: Doc, path: string): [Doc | undefined, string] => {
   const keys = path.split('.');
   const last = keys.pop();
-  keys.reduce((node, key) => node[key], doc)[last] = value;
+  return [keys.reduce((at, key) => at?.[key], doc), last];
+};
+const valueAt = (doc: Doc, path: string) => {
+  const [parent, key] = parentOf(doc, path);
+  return parent?.[key];
 };
 
-// Chỉ hỗ trợ $set, $inc và $push ($setOnInsert chỉ có tác dụng khi upsert chèn); không có toán tử thì coi như $set.
+// Chỉ hỗ trợ $set, $unset, $push và $inc ($setOnInsert chỉ có tác dụng khi upsert chèn); không có toán tử thì coi như $set.
 const applyUpdate = (doc: Doc, update: Doc) => {
   const hasOperator = Object.keys(update).some((k) => k.startsWith('$'));
   if (!hasOperator) {
@@ -110,10 +114,18 @@ const applyUpdate = (doc: Doc, update: Doc) => {
   }
   for (const [op, fields] of Object.entries<any>(update)) {
     if (op === '$set') {
-      for (const [k, v] of Object.entries(fields)) setPath(doc, k, v);
+      for (const [path, v] of Object.entries(fields)) {
+        const [parent, key] = parentOf(doc, path);
+        parent[key] = v;
+      }
     } else if (op === '$push') {
       for (const [k, v] of Object.entries(fields)) {
         doc[k] = [...(doc[k] ?? []), v];
+      }
+    } else if (op === '$unset') {
+      for (const path of Object.keys(fields)) {
+        const [parent, key] = parentOf(doc, path);
+        if (parent) delete parent[key];
       }
     } else if (op === '$inc') {
       for (const [k, v] of Object.entries<number>(fields)) {
@@ -128,19 +140,21 @@ const matches = (doc: Doc, filter: Doc = {}): boolean =>
   Object.entries(filter).every(([key, value]) =>
     key === '$or'
       ? (value as Doc[]).some((sub) => matches(doc, sub))
-      : matchValue(doc[key], value),
+      : matchValue(valueAt(doc, key), value),
   );
 
-// Mongoose Model giả lưu trong bộ nhớ, chỉ đủ cho các truy vấn backend đang dùng.
-// `timestamps`: `create` và upsert điền createdAt, updatedAt (upsert cả _id) như schema có timestamps.
-export function fakeModel(
-  docs: Doc[] = [],
-  opts: { timestamps?: boolean } = {},
-) {
-  const stamps = () => {
-    const now = new Date();
-    return opts.timestamps ? { createdAt: now, updatedAt: now } : {};
+// `_id` và dấu thời gian mà Mongoose tự thêm khi chèn.
+const stamps = () => {
+  const now = new Date();
+  return {
+    _id: new Types.ObjectId().toHexString(),
+    createdAt: now,
+    updatedAt: now,
   };
+};
+
+// Mongoose Model giả lưu trong bộ nhớ, chỉ đủ cho các truy vấn backend đang dùng.
+export function fakeModel(docs: Doc[] = []) {
   const Model: any = jest.fn().mockImplementation((data: Doc) => {
     const doc = { _id: new Types.ObjectId().toHexString(), ...data };
     return {
@@ -193,7 +207,6 @@ export function fakeModel(
     if (options?.upsert) {
       const { $setOnInsert, ...rest } = update;
       docs.push({
-        ...(opts.timestamps && { _id: new Types.ObjectId().toHexString() }),
         ...stamps(),
         ...filter,
         ...$setOnInsert,
@@ -207,6 +220,38 @@ export function fakeModel(
       });
     }
     return query({ acknowledged: true, matchedCount: 0, modifiedCount: 0 });
+  });
+  Model.updateMany = jest.fn((filter, update) => {
+    const matched = docs.filter((doc) => matches(doc, filter));
+    matched.forEach((doc) => applyUpdate(doc, update));
+    return query({
+      acknowledged: true,
+      matchedCount: matched.length,
+      modifiedCount: matched.length,
+    });
+  });
+  // Chỉ hỗ trợ updateOne và `ordered: false`: op lỗi không chặn op sau, lỗi gom vào
+  // `writeErrors`, `code` là của lỗi đầu tiên (như MongoBulkWriteError).
+  Model.bulkWrite = jest.fn(async (ops: Doc[], options?: Doc) => {
+    if (options?.ordered !== false) {
+      throw new Error('fakeModel: bulkWrite supports only ordered: false');
+    }
+    const writeErrors: any[] = [];
+    for (const { updateOne: op } of ops) {
+      try {
+        await Model.updateOne(op.filter, op.update, {
+          upsert: op.upsert,
+        }).exec();
+      } catch (error) {
+        writeErrors.push(error);
+      }
+    }
+    if (writeErrors.length > 0) {
+      throw Object.assign(new Error(writeErrors[0].message), {
+        code: writeErrors[0].code,
+        writeErrors,
+      });
+    }
   });
   Model.findOneAndUpdate = jest.fn((filter, update, options) => {
     if (invalidId(filter?._id)) return rejected(filter._id);
@@ -228,11 +273,7 @@ export function fakeModel(
     query({ deletedCount: remove((doc) => matches(doc, filter)).length }),
   );
   Model.create = jest.fn(async (data: Doc) => {
-    const doc = {
-      _id: new Types.ObjectId().toHexString(),
-      ...stamps(),
-      ...data,
-    };
+    const doc = { ...stamps(), ...data };
     docs.push(doc);
     return { ...doc, toObject: () => ({ ...doc }) };
   });

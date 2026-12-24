@@ -10,6 +10,9 @@ import { Button } from "@/components/ui/button";
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { ChatThread } from "@/components/chat/ChatThread";
 import ChatSidebar from "@/components/chat/ChatSidebar";
+import { MessageActions } from "@/components/chat/MessageActions";
+import { NotificationBell } from "@/components/chat/NotificationBell";
+import { SpecUpdateBanner } from "@/components/chat/SpecUpdateBanner";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ChatMessageDto, ChatSession } from "@/interface/chat.interface";
 import { getErrorMessage } from "@/lib/api-error";
@@ -85,11 +88,15 @@ export default function ChatDetailPage() {
           </div>
         ) : (
           <>
-            <header className="flex h-16 items-center border-b px-6">
-              <h2 className="line-clamp-1 text-sm font-bold text-gray-700">
+            <header className="flex h-16 items-center justify-between gap-2 border-b px-6">
+              <h2 className="min-w-0 truncate text-sm font-bold text-gray-700">
                 {session.data?.assignmentId?.title ?? session.data?.title ?? ""}
               </h2>
+              <NotificationBell />
             </header>
+            {session.data?.assignmentId && (
+              <SpecUpdateBanner assignmentId={session.data.assignmentId._id} />
+            )}
             <div className="min-h-0 flex-1">
               {loadError ? (
                 <Alert variant="destructive" className="m-6 w-auto">
@@ -116,6 +123,7 @@ export default function ChatDetailPage() {
                   stream={stream}
                   retryDisabled={inFlight}
                   onRetry={() => stream && ask(id, stream.question, settle)}
+                  renderActions={(m) => <MessageActions message={m} sessionId={id} />}
                 />
               )}
             </div>

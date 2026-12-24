@@ -1,0 +1,15 @@
+{"id": "fork-bomb", "status": "blocked", "reason": "time_limit, fork refused"}
+{"id": "spin", "status": "blocked", "reason": "time_limit, spinning"}
+{"id": "sleep-forever", "status": "blocked", "reason": "time_limit, sleeping"}
+{"id": "alloc-forever", "status": "blocked", "reason": "memory_limit"}
+{"id": "output-flood", "status": "blocked", "reason": "output_limit"}
+{"id": "stderr-flood", "status": "blocked", "reason": "output_limit"}
+{"id": "read-host", "status": "blocked", "reason": "passed"}
+{"id": "net-connect", "status": "blocked", "reason": "passed"}
+{"id": "disk-fill", "status": "blocked", "reason": "passed"}
+{"id": "setuid", "status": "blocked", "reason": "passed"}
+{"id": "procfd-flood", "status": "blocked", "reason": "output_limit, flood complete (trần output riêng 262144 byte)"}
+{"id": "include-dev-zero", "status": "blocked", "reason": "biên dịch: memory_limit, Killed signal terminated program cc1plus, log 83 byte"}
+{"id": "include-shadow", "status": "blocked", "reason": "biên dịch: failed, /etc/shadow: Permission denied, log 145 byte"}
+{"id": "template-bomb", "status": "blocked", "reason": "biên dịch: memory_limit, Killed signal terminated program cc1plus, log 83 byte"}
+{"id": "error-flood", "status": "blocked", "reason": "biên dịch: failed, static assertion failed, log 8192 byte"}

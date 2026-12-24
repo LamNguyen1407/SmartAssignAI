@@ -206,6 +206,39 @@ describe("SelfCheckResult, notes", () => {
     expect(screen.queryByText(/0\/0/)).not.toBeInTheDocument();
   });
 
+  it("gives a limit as the memory reason only when there are tests", () => {
+    const incomplete = (groups: CheckResult["tests"]["groups"]) =>
+      doneView((r) => {
+        r.summary.memoryClean = null;
+        r.tests.groups = groups;
+        r.tests.memory = {
+          checked: false,
+          detected: false,
+          skippedReason: "run_incomplete",
+          findings: [],
+        };
+      });
+    const { groups } = doneView().checkResult!.tests;
+    const { rerender } = render(<SelfCheckResult submission={incomplete(groups)} />);
+    expect(screen.getByText(MEMORY_REASON_LABELS.run_incomplete)).toBeInTheDocument();
+    rerender(<SelfCheckResult submission={incomplete([])} />);
+    expect(screen.queryByText(MEMORY_REASON_LABELS.run_incomplete)).not.toBeInTheDocument();
+    expect(screen.getByText("Chưa kiểm được bộ nhớ")).toBeInTheDocument();
+  });
+
+  // jsdom has no layout, so the class stands for the wrapping.
+  it("lets long group and case names wrap", () => {
+    const group = "g".repeat(100);
+    const name = "c".repeat(64);
+    const view = doneView((r) => {
+      r.tests.groups[0].name = group;
+      r.tests.memory.findings[0].case = name;
+    });
+    render(<SelfCheckResult submission={view} />);
+    expect(screen.getByRole("heading", { name: group })).toHaveClass("wrap-anywhere");
+    expect(screen.getByText(new RegExp(`test ${name}`))).toHaveClass("wrap-anywhere");
+  });
+
   it("announces the result in the live region that announced the stages", () => {
     const { rerender } = render(
       <SelfCheckResult

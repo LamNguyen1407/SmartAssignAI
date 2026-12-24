@@ -102,11 +102,9 @@ export async function bootSubmissionApp(
   const courseModel = fakeModel((seed.courses ?? []) as any[]);
   const userModel = fakeModel((seed.users ?? []) as any[]);
   const submissionModel =
-    opts.models?.submission ??
-    fakeModel((seed.submissions ?? []) as any[], { timestamps: true });
+    opts.models?.submission ?? fakeModel((seed.submissions ?? []) as any[]);
   const assessmentModel =
-    opts.models?.assessment ??
-    fakeModel((seed.assessments ?? []) as any[], { timestamps: true });
+    opts.models?.assessment ?? fakeModel((seed.assessments ?? []) as any[]);
   const quotaModel =
     opts.models?.quota ?? fakeModel((seed.quotas ?? []) as any[]);
   const aiConfig: AiServiceConfig = {

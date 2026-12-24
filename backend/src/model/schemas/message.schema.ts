@@ -34,6 +34,20 @@ export class AnswerChecks {
   @Prop({ default: 0 }) codeBlocksReplaced: number;
   // Không default: tin trước M2 giữ nguyên (K12).
   @Prop() codeBlocksReviewed?: number;
+  // Không default: tin trước M3 giữ nguyên (K20).
+  @Prop() faqUnits?: number;
+  @Prop() faqUnitsOmitted?: number;
+}
+
+export const FEEDBACK_RATINGS = ['correct', 'wrong'] as const;
+export type FeedbackRating = (typeof FEEDBACK_RATINGS)[number];
+
+// Đánh dấu của chủ phiên. `reason` không bao giờ rời MongoDB (K19).
+@Schema({ _id: false })
+export class MessageFeedback {
+  @Prop({ required: true, enum: FEEDBACK_RATINGS }) rating: FeedbackRating;
+  @Prop({ type: String, default: null }) reason: string | null;
+  @Prop({ required: true }) updatedAt: Date;
 }
 
 @Schema({ timestamps: true })
@@ -75,6 +89,9 @@ export class Message {
 
   @Prop({ type: SchemaFactory.createForClass(AnswerChecks) })
   checks?: AnswerChecks;
+
+  @Prop({ type: SchemaFactory.createForClass(MessageFeedback) })
+  feedback?: MessageFeedback;
 }
 
 export const MessageSchema = SchemaFactory.createForClass(Message);

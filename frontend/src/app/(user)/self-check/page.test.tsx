@@ -267,6 +267,96 @@ describe("SelfCheckPage", () => {
     expect(screen.getByText("Đạt 2/3 test")).toBeInTheDocument();
   });
 
+  const result = () => screen.findByRole("region", { name: "Kết quả" });
+
+  it("moves to the result opened from the history, also when it is opened again", async () => {
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    renderPage();
+    await choose(f8.title);
+    const item = within(await history()).getAllByRole("button")[1];
+    scroll.mockClear();
+    await userEvent.click(item);
+    expect(await result()).toHaveFocus();
+    expect(scroll.mock.contexts).toEqual([await result()]);
+
+    await userEvent.click(item);
+    expect(await result()).toHaveFocus();
+    expect(scroll).toHaveBeenCalledTimes(2);
+  });
+
+  it("moves to the result after a submit", async () => {
+    vi.spyOn(submissions, "submitSelfCheck").mockResolvedValue(done);
+    renderPage();
+    await choose(f8.title);
+    await upload();
+    await userEvent.click(screen.getByRole("button", { name: "Kiểm tra bài" }));
+    expect(await result()).toHaveFocus();
+  });
+
+  it("leaves the focus with a student who is typing when the submit is answered", async () => {
+    let finish: (v: SubmissionView) => void = () => {};
+    vi.spyOn(submissions, "submitSelfCheck").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    renderPage();
+    await choose(f8.title);
+    await upload();
+    await userEvent.click(screen.getByRole("button", { name: "Kiểm tra bài" }));
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    const field = document.body.appendChild(document.createElement("textarea"));
+    try {
+      field.focus();
+      await act(async () => finish(done));
+      expect(await result()).toBeInTheDocument();
+      expect(field).toHaveFocus();
+      expect(scroll).not.toHaveBeenCalled();
+    } finally {
+      field.remove();
+    }
+  });
+
+  it("polls a waiting check less and less often and says after a minute that one may leave", async () => {
+    vi.mocked(submissions.fetchSubmission).mockResolvedValue(running);
+    await submitWithFakeTimers();
+    const requestsIn = async (ms: number) => {
+      const before = vi.mocked(submissions.fetchSubmission).mock.calls.length;
+      await act(async () => vi.advanceTimersByTimeAsync(ms));
+      return vi.mocked(submissions.fetchSubmission).mock.calls.length - before;
+    };
+    await requestsIn(50_000);
+    expect(await requestsIn(8_000)).toBe(4);
+    expect(screen.queryByText(/có thể rời trang/)).not.toBeInTheDocument();
+    await requestsIn(12_000);
+    expect(screen.getByRole("status")).toHaveTextContent(/có thể rời trang/);
+    expect(await requestsIn(60_000)).toBe(12);
+    await requestsIn(180_000);
+    expect(await requestsIn(60_000)).toBe(4);
+
+    vi.mocked(submissions.fetchSubmission).mockResolvedValue(done);
+    await requestsIn(15_000);
+    expect(screen.getByText("Đạt 2/3 test")).toBeInTheDocument();
+    expect(screen.queryByText(/có thể rời trang/)).not.toBeInTheDocument();
+    expect(await requestsIn(60_000)).toBe(0);
+  });
+
+  it("shows a waiting check that the server gives up on as failed, in its own words", async () => {
+    vi.mocked(submissions.fetchSubmission).mockResolvedValue(running);
+    await submitWithFakeTimers();
+    vi.mocked(submissions.fetchSubmission).mockResolvedValue({
+      ...running,
+      status: "failed",
+      error: { code: "internal_error", message: "SECRET" },
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(2100));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Hệ thống chấm gặp lỗi; hãy nộp lại sau.",
+    );
+    expect(document.body).not.toHaveTextContent("SECRET");
+  });
+
   it("carries one failure into the chat", async () => {
     renderPage();
     await choose(f8.title);

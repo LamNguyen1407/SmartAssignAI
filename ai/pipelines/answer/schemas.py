@@ -91,6 +91,8 @@ class AnswerChecks(_Model):
     citations_dropped: int
     code_blocks_replaced: int
     code_blocks_reviewed: int = 0
+    faq_units: int = 0
+    faq_units_omitted: int = 0
 
 
 class RetrievalView(_Model):

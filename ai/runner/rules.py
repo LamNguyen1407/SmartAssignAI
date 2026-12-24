@@ -27,7 +27,7 @@ OUTPUT_IDENTIFIERS = frozenset(
 MAX_VIOLATIONS = 100
 MAX_DETAIL_CHARS = 200
 # Trần không gian địa chỉ của tiến trình phân tích. File C++ thật 256 KiB cần khoảng 55 MB; file cố
-# ý phá (`x<` lặp lại) cần tới 870 MB. Cả tiến trình `runner` chỉ được 512 MB.
+# ý phá (`x<` lặp lại) cần tới 870 MB. Cả container `runner` chỉ được 768 MiB.
 ANALYSIS_MEMORY_MB = 256
 
 # Bài thiếu một phần hoặc chưa kiểm được: không biên dịch.

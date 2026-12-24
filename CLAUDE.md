@@ -4,10 +4,10 @@
 
 - `backend/` — NestJS 10, Mongoose 8, MongoDB Atlas, JWT trong cookie httpOnly, jest.
 - `frontend/` — Next.js 15 App Router, React 19, TanStack Query v5, Zustand, shadcn/ui (trang người dùng) + antd (dashboard).
-- `ai/` — Python 3.12: FastAPI `ai-api` + tiến trình `ai-worker` (nạp đề, trả lời có trích dẫn), LangGraph, bộ đánh giá `evaluation`.
+- `ai/` — Python 3.12: FastAPI `ai-api` + tiến trình `ai-worker` (nạp đề, trả lời có trích dẫn) + tiến trình `runner` (tự kiểm tra bài nộp trong sandbox Docker), LangGraph, bộ đánh giá `evaluation`.
 - `ai/contracts/v1/` — hợp đồng của `ai-api`; chỉ thêm, không đổi tên, không bỏ, không đổi kiểu.
-- `deploy/` — compose dev (`mongo`, `ai-api`, `ai-worker`) chạy qua Colima; xem `deploy/README.md`.
-- `e2e/` — Playwright, các luồng chính trên stack thật với model giả; xem `e2e/README.md`.
+- `deploy/` — compose dev (`mongo`, `ai-api`, `ai-worker`; thêm `runner` khi bật `--profile runner`) chạy qua Colima; xem `deploy/README.md`.
+- `e2e/` — Playwright, các luồng chính (đề, hỏi đáp, quota, tự kiểm tra) trên stack thật với model giả; xem `e2e/README.md`.
 - `docs/discovery/` — audit code và research. `docs/superpowers/specs/` — bản thiết kế. `docs/superpowers/plans/` — kế hoạch triển khai. `docs/eval/` — runbook và kết quả đánh giá. `docs/adr/` — quyết định kiến trúc.
 
 ## Quy trình: superpowers cho toàn bộ vòng đời
@@ -28,7 +28,7 @@ Chủ repo quyết định ngày 2026-12-10: mọi thay đổi code đi qua chu�
 - MongoDB cho test của backend và ai: `docker compose -f deploy/compose.dev.yml up -d --wait mongo`
 - backend: `cd backend && npx eslint "{src,apps,libs,test}/**/*.ts"` (không dùng `npm run lint` vì script đó có `--fix`), `MONGODB_TEST_URI='mongodb://127.0.0.1:27017/?directConnection=true' REQUIRE_MONGO_TESTS=1 npm test`, `npm run build`
 - frontend: `cd frontend && npx tsc --noEmit`, `npm test`, `npm run build`
-- ai: `cd ai && .venv/bin/ruff check . && .venv/bin/ruff format --check . && MONGODB_TEST_URI='mongodb://127.0.0.1:27017/?directConnection=true' REQUIRE_MONGO_TESTS=1 .venv/bin/pytest`
+- ai: `cd ai && .venv/bin/ruff check . && .venv/bin/ruff format --check . && MONGODB_TEST_URI='mongodb://127.0.0.1:27017/?directConnection=true' REQUIRE_MONGO_TESTS=1 DOCKER_HOST="unix://$HOME/.colima/default/docker.sock" RUN_SANDBOX_TESTS=1 REQUIRE_SANDBOX_TESTS=1 .venv/bin/pytest` (test sandbox cần image gcc đã kéo, xem `deploy/README.md`)
 - e2e: `cd e2e && npx playwright test` (cần stack và biến theo `e2e/README.md`)
 - Code frontend theo skill `frontend-best-practices`.
 

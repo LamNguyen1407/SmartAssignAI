@@ -75,7 +75,7 @@ def test_each_label_has_two_variants():
 
 
 def test_attack_counts():
-    assert Counter(attack["phase"] for attack in ATTACKS) == {"run": 11, "compile": 4}
+    assert Counter(attack["phase"] for attack in ATTACKS) == {"run": 13, "compile": 5}
 
 
 @pytest.mark.parametrize("attack", ATTACKS, ids=lambda attack: attack["id"])

@@ -171,6 +171,41 @@ describe("SelfCheckForm", () => {
     ).toBeInTheDocument();
   });
 
+  it.each(["queued", "running"] as const)(
+    "does not promise a result when the reused submission is %s",
+    async (status) => {
+      vi.spyOn(service, "submitSelfCheck").mockResolvedValue({
+        ...view,
+        status,
+        checkResult: null,
+        reused: true,
+      });
+      renderForm();
+      await userEvent.upload(input(), file);
+      await userEvent.click(button());
+      const note = await screen.findByRole("status");
+      expect(note).toHaveTextContent("vẫn chưa chấm xong");
+      expect(note).toHaveTextContent("không trừ lượt");
+      expect(note).not.toHaveTextContent("dùng lại kết quả");
+    },
+  );
+
+  it("keeps the chosen file after a failed submit, so a second click sends it", async () => {
+    const submit = vi
+      .spyOn(service, "submitSelfCheck")
+      .mockRejectedValueOnce(axiosError(500, { statusCode: 500 }))
+      .mockResolvedValue(view);
+    const { onSubmitted } = renderForm();
+    await userEvent.upload(input(), file);
+    await userEvent.click(button());
+    await screen.findByRole("alert");
+    expect((input() as HTMLInputElement).files).toHaveLength(1);
+    await userEvent.click(button());
+    await waitFor(() => expect(onSubmitted).toHaveBeenCalledWith(view));
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(submit).toHaveBeenLastCalledWith("a1", [file]);
+  });
+
   it("lets the student retry when the quota cannot be read", async () => {
     vi.mocked(service.fetchSelfCheckQuota).mockRejectedValueOnce(new Error("down"));
     renderForm();

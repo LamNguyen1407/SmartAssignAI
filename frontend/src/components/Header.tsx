@@ -1,27 +1,28 @@
 "use client";
 
-import React, { useState } from "react";
-import { Button, Drawer, Dropdown, Avatar, Menu, Space } from "antd";
+import React, { useRef, useState } from "react";
+import { Button, Drawer, Dropdown, Avatar, Menu } from "antd";
 import { MenuOutlined, UserOutlined, LogoutOutlined, SettingOutlined, MessageOutlined, FileDoneOutlined } from "@ant-design/icons";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { LogoutUser } from "@/services/auth.service";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { toast } from "react-toastify";
-import type { MenuProps } from 'antd';
+import type { DropdownProps, MenuProps } from 'antd';
 import { cn } from "@/lib/utils";
 
 const Header = () => {
     const { name, role } = useAuthStore();
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+    const [userMenu, setUserMenu] = useState<"closed" | "hover" | "keyboard">("closed");
+    const userMenuTrigger = useRef<HTMLButtonElement>(null);
     const router = useRouter();
     const queryClient = useQueryClient();
 
     const { mutate: LogoutMutation, isPending: isLogoutPending } = useMutation({
         mutationFn: async () => {
             await LogoutUser();
-            // The cache outlives the page change; the next user must not see it (D57).
-            queryClient.clear();
+            queryClient.clear(); // the next account in this tab must not see this data
             router.push("/login")
         },
         onSuccess: () => {
@@ -71,6 +72,13 @@ const Header = () => {
         else router.push(e.key)
     };
 
+    const handleOpenChange: DropdownProps['onOpenChange'] = (open, { source }) => {
+        // antd leaves the focus in the closed menu after Esc. Not after a choice: the same
+        // Enter would then press the trigger and open the menu again.
+        if (!open && source === "trigger" && userMenu === "keyboard") userMenuTrigger.current?.focus();
+        setUserMenu(open ? "hover" : "closed");
+    };
+
     return (
         <header className="sticky top-4 z-[1000] transition-all w-auto border-b border-gray-200/50 !bg-slate-800/95 backdrop-blur-sm !rounded-[1.5rem] !mx-4 !mt-4 !h-16">
             <div className="mx-auto flex h-16 max-w-[1920px] items-center justify-between px-4 sm:px-6 lg:px-8">
@@ -87,30 +95,46 @@ const Header = () => {
                 <div className="flex items-center gap-2 sm:gap-4 justify-end">
                     <Dropdown
                         menu={{ items: userMenuItems, onClick: handleMenuClick }}
+                        open={userMenu !== "closed"}
+                        onOpenChange={handleOpenChange}
+                        // Only for the keyboard: a hover must not take the focus from a text field.
+                        autoFocus={userMenu === "keyboard"}
+                        // Otherwise the chosen item keeps the focus while hidden.
+                        destroyOnHidden
                         placement="bottomRight"
                         arrow={false}
                         align={{ offset: [0, 12] }} // Tăng offset một chút để menu không dính sát avatar
                         overlayClassName="custom-dropdown-width"
                     >
-                        <Space
+                        <button
+                            ref={userMenuTrigger}
+                            type="button"
+                            aria-label={`Menu tài khoản của ${name}`}
+                            aria-haspopup="menu"
+                            aria-expanded={userMenu !== "closed"}
+                            // detail 0: Enter, Space or a screen reader. The mouse and touch use the hover trigger.
+                            onClick={(e) => {
+                                if (e.detail === 0) setUserMenu("keyboard");
+                            }}
                             className={cn(
-                                "group cursor-pointer p-1 pr-2 rounded-2xl transition-all duration-300",
-                                "hover:bg-slate-200/50 active:scale-95 border border-transparent hover:border-slate-200/50"
+                                "group flex items-center gap-2 cursor-pointer p-1 pr-2 rounded-2xl transition-all duration-300",
+                                "hover:bg-slate-200/50 active:scale-95 border border-transparent hover:border-slate-200/50",
+                                "outline-none focus-visible:ring-2 focus-visible:ring-white"
                             )}
                         >
-                            <div className="hidden text-right sm:flex flex-col justify-center gap-1.5">
+                            <span className="hidden text-right sm:flex flex-col justify-center gap-1.5">
                                 {/* Tên người dùng */}
-                                <p className="text-[13.5px] font-bold leading-none text-white group-hover:text-blue-600 transition-colors duration-300">
+                                <span className="text-[13.5px] font-bold leading-none text-white group-hover:text-blue-600 transition-colors duration-300">
                                     {name}
-                                </p>
+                                </span>
 
                                 {/* Badge vai trò */}
-                                <p className="text-[9px] font-extrabold uppercase tracking-wider text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded-md self-end transition-all duration-300 group-hover:bg-blue-50 group-hover:text-blue-500">
+                                <span className="text-[9px] font-extrabold uppercase tracking-wider text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded-md self-end transition-all duration-300 group-hover:bg-blue-50 group-hover:text-blue-500">
                                     {role === 'admin' ? "Quản trị viên" : role === 'lecture' ? "Giảng viên" : "Sinh viên"}
-                                </p>
-                            </div>
+                                </span>
+                            </span>
 
-                            <div className="relative">
+                            <span className="relative block">
                                 <Avatar
                                     size={38}
                                     icon={<UserOutlined />}
@@ -118,8 +142,8 @@ const Header = () => {
                                 />
                                 {/* Trạng thái online */}
                                 <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-green-500 border-2 border-white rounded-full shadow-sm animate-pulse"></span>
-                            </div>
-                        </Space>
+                            </span>
+                        </button>
                     </Dropdown>
                 </div>
             </div>

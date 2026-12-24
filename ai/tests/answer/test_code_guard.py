@@ -511,3 +511,158 @@ def test_default_is_m1_behavior() -> None:
     guard = CodeGuard(POLICY)
     assert guard.feed(text) == text
     assert guard.pending is None and guard.reviewed == 0
+
+
+# một lời giải 13 dòng, tên biến riêng nên không định danh được bảo vệ nào bắt được
+SOLUTION = [
+    "double fee(int startMin, int endMin, double kwh, bool member) {",
+    "    int minutes = endMin - startMin;",
+    "    double energy = kwh * 3500.0;",
+    "    int over = minutes > 60 ? minutes - 60 : 0;",
+    "    int blocks = (over + 29) / 30;",
+    "    double idle = blocks * 5000.0;",
+    "    double total = energy + idle;",
+    "    if (member) {",
+    "        total = total * 0.9;",
+    "    }",
+    "    long rounded = ((long)total + 999) / 1000 * 1000;",
+    "    return (double)rounded;",
+    "}",
+]
+NEXT_STEP = "Tiếp theo, ta xử lý bước kế tiếp như sau.\n"
+
+
+def fragments(size: int = 3) -> list[list[str]]:
+    return [SOLUTION[i : i + size] for i in range(0, len(SOLUTION), size)]
+
+
+def walkthrough(*, in_fences: bool, size: int = 3) -> str:
+    parts = [fenced(f) if in_fences else "\n".join(f) + "\n" for f in fragments(size)]
+    return "Ta làm từng bước.\n" + "".join(part + NEXT_STEP for part in parts)
+
+
+@pytest.mark.parametrize(
+    ("lines", "expected"),
+    [
+        (SOLUTION, 13),  # viết bình thường: bằng số dòng khác trống
+        (["int a = 1;", "", "int b = 2;"], 2),
+        ([" ".join(SOLUTION[:7]), " ".join(SOLUTION[7:])], 11),  # 9 dấu `;` và 2 thân `{`
+        (["for (int i = 0; i < 3; i++) {", "    cout << i;", "}"], 3),  # `;` của đầu vòng for
+        (["int a[3] = {1, 2, 3};", "Point p{0, 1};"], 2),  # `{…}` khởi tạo không phải thân lệnh
+        (['cout << "a;b;{c;"; // x; y; {'], 1),
+        (["/* a; b;", "c; d; */ int x = 1; int y = 2;"], 2),
+    ],
+)
+def test_lines_are_counted_by_statement_when_packed(lines: list[str], expected: int) -> None:
+    policy = AnswerPolicy(protected_identifiers=[], max_code_lines=1)
+    verdict = classify_block(CodeBlock(tuple(lines), True, "cpp"), policy)
+    counted = verdict.replacement.lines if verdict.replacement else 1
+    assert counted == expected
+
+
+@pytest.mark.parametrize("size", SIZES)
+@pytest.mark.parametrize("gray_min_lines", [None, 3])
+def test_solution_packed_into_three_lines_is_too_long(
+    size: int, gray_min_lines: int | None
+) -> None:
+    body = [
+        " ".join(x.strip() for x in part) for part in (SOLUTION[:5], SOLUTION[5:10], SOLUTION[10:])
+    ]
+    for text in (fenced(body), "\n".join(body) + "\n", " ".join(body) + "\n"):
+        out, guard = drive(f"Mở.\n{text}Hết.", [], size, gray_min_lines=gray_min_lines)
+        assert out == f"Mở.\n{CODE_REPLACEMENT_VI}\n\nHết."
+        assert [(r.reason, r.lines) for r in guard.replacements] == [("too_long", 11)]
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_statements_packed_below_the_limit_are_reviewed(size: int) -> None:
+    text = fenced([" ".join(x.strip() for x in cpp_block(5))])
+    assert drive(text, [True], size, gray_min_lines=3)[0] == text
+    out, guard = drive(text, [False], size, gray_min_lines=3)
+    assert out == CODE_REPLACEMENT_VI + "\n\n"
+    assert guard.replacements == [Replacement("gray_zone", 5, True)]
+
+
+@pytest.mark.parametrize("size", SIZES)
+@pytest.mark.parametrize("fragment_size", [1, 2, 3])
+@pytest.mark.parametrize("in_fences", [True, False])
+def test_solution_cut_into_short_fragments_is_judged_as_one(
+    size: int, fragment_size: int, in_fences: bool
+) -> None:
+    text = walkthrough(in_fences=in_fences, size=fragment_size)
+    parts = fragments(fragment_size)
+    guard = CodeGuard(POLICY, gray_min_lines=3)
+    before = "".join(guard.feed(text[i : i + size]) for i in range(0, len(text), size))
+    before += guard.finish()
+    assert before == "Ta làm từng bước.\n"  # chưa có kết luận thì chưa mảnh nào được hiện
+    assert guard.pending is not None
+    assert [x for x in guard.pending.lines if x] == SOLUTION
+    assert guard.pending.fenced is in_fences
+
+    assert drive(text, [True], size, gray_min_lines=3)[0] == text
+    out, guard = drive(text, [False], size, gray_min_lines=3)
+    assert out == "Ta làm từng bước.\n" + f"{CODE_REPLACEMENT_VI}\n\n{NEXT_STEP}" * len(parts)
+    assert guard.reviewed == 1
+    assert [(r.reason, r.fenced) for r in guard.replacements] == [("gray_zone", in_fences)] * len(
+        parts
+    )
+    assert guard_text(text, POLICY)[0] == text  # tắt lời xét: như M1
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_unrelated_short_snippets_stay_when_the_review_keeps_them(size: int) -> None:
+    text = (
+        "Khai báo mảng:\n"
+        + fenced(["int a[3] = {1, 2, 3};"])
+        + "Đọc một số, `x` là biến:\nint x;\nstd::cin >> x;\nVòng lặp:\n"
+        + fenced(["for (int i = 0; i < 3; i++) {", "    std::cout << i;", "}"])
+        + "Dùng `int n = 0; n++;` để đếm.\n"
+    )
+    out, guard = drive(text, [True], size, gray_min_lines=3)
+    assert out == text and guard.replacements == [] and guard.reviewed == 1
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_total_at_the_threshold_needs_no_review(size: int) -> None:
+    text = "Một:\n" + fenced(["int a = 1;"]) + "Hai:\n" + fenced(cpp_block(2)) + "Hết."
+    out, guard = drive(text, [], size, gray_min_lines=3)
+    assert out == text and guard.reviewed == 0
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_reviewed_blocks_are_judged_again_when_together_they_are_too_long(size: int) -> None:
+    second = [f"    count{i} += step{i};" for i in range(6)]
+    text = "Một:\n" + fenced(cpp_block(6)) + "Hai:\n" + fenced(second) + "Hết."
+    assert drive(text, [True, True, True], size, gray_min_lines=3)[0] == text
+    out, guard = drive(text, [True, True, False], size, gray_min_lines=3)
+    hidden = f"{CODE_REPLACEMENT_VI}\n\n"
+    assert out == f"Một:\n{hidden}Hai:\n{hidden}Hết."
+    assert guard.reviewed == 3 and [r.lines for r in guard.replacements] == [6, 6]
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_joint_review_sees_fragments_already_replaced(size: int) -> None:
+    head = ["double calculateFee(int minutes) {"]
+    text = fenced(head) + "Rồi:\n" + fenced(cpp_block(2)) + "Và:\n" + fenced(cpp_block(3)) + "Hết."
+    guard = CodeGuard(POLICY, gray_min_lines=3)
+    for i in range(0, len(text), size):
+        guard.feed(text[i : i + size])
+    guard.finish()
+    assert guard.pending is not None
+    assert guard.pending.lines == (*head, "", *cpp_block(2), "", *cpp_block(3))
+    guard.resolve(False)
+    assert [r.reason for r in guard.replacements] == [
+        "protected_identifier",
+        "gray_zone",
+        "gray_zone",
+    ]
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_prose_lines_ending_with_semicolons_do_not_count_as_code(size: int) -> None:
+    text = "".join(f"Ý thứ {i} của đề bài;\nCâu giải thích thêm.\n" for i in range(6))
+    text += "Một ý đầu tiên;\nMột ý thứ hai;\nMột ý thứ ba;\nHết danh sách.\n"
+    guard = CodeGuard(POLICY, gray_min_lines=3)
+    streamed = "".join(guard.feed(text[i : i + size]) for i in range(0, len(text), size))
+    assert streamed == text
+    assert guard.finish() == "" and guard.pending is None

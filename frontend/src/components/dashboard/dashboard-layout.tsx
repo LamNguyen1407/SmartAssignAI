@@ -35,8 +35,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
   const {mutate: LogoutMutation, isPending: isLogoutPending} = useMutation({
     mutationFn: async () => {
       await LogoutUser();
-      // The cache outlives the page change; the next user must not see it (D57).
-      queryClient.clear();
+      queryClient.clear(); // the next account in this tab must not see this data
       router.push("/login")
     },
     onSuccess: () => {

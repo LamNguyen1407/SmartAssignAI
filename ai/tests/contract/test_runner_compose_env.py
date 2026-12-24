@@ -43,9 +43,18 @@ def test_runner_is_opt_in_and_locked_down() -> None:
         "read_only: true",
         'cap_drop: ["ALL"]',
         'security_opt: ["no-new-privileges:true"]',
+        "mem_limit: 768m",
     ):
         assert f"    {line}\n" in block, line
     assert "ports:" not in block
+    assert "privileged:" not in block
+
+
+def test_runner_has_a_fixed_id_and_a_healthcheck() -> None:
+    block = runner_block()
+    # RUNNER_ID rỗng thì lấy hostname, đổi mỗi lần tạo lại container: đồ cũ không ai dọn.
+    assert "      RUNNER_ID: ${RUNNER_ID:-compose}\n" in block
+    assert '    healthcheck:\n      test: ["CMD", "python", "-m", "runner", "health"]\n' in block
 
 
 def test_runner_gets_no_token_or_llm_key() -> None:

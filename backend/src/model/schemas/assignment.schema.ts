@@ -61,6 +61,10 @@ export class Assignment {
   @Prop({ type: Number, default: 0, min: 0 })
   specVersionSeq: number;
 
+  // Bộ đếm cấp số mục FAQ (M3), tăng nguyên tử bằng $inc.
+  @Prop({ type: Number, default: 0, min: 0 })
+  faqSeq: number;
+
   // Cấu hình tự kiểm tra (M4): ghi qua PUT /assignments/:id/check-config.
   @Prop({ type: String, default: null })
   compileCommand: string | null;

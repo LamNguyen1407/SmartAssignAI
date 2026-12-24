@@ -1,0 +1,15 @@
+event: step
+data: {"name":"load_scope"}
+
+event: step
+data: {"name":"generate"}
+
+event: delta
+data: {"text":"Có. Theo FAQ của giảng viên, bạn gửi yêu cầu phúc khảo trên hệ thống trong vòng 3 ngày kể từ khi công bố điểm [f1]."}
+
+event: step
+data: {"name":"verify_citations"}
+
+event: final
+data: {"status":"answered","answer":"Có. Theo FAQ của giảng viên, bạn gửi yêu cầu phúc khảo trên hệ thống trong vòng 3 ngày kể từ khi công bố điểm [f1].","citations":[{"documentId":"6650a1b2c3d4e5f601234510","version":1,"ref":"f1","page":null,"section":"FAQ 1","sectionNo":null,"quote":"Gửi yêu cầu phúc khảo trên hệ thống trong vòng 3 ngày kể từ khi công bố điểm","kind":"faq"}],"mode":"full_context","usage":{"inputTokens":7310,"outputTokens":52,"cachedTokens":0,"thinkingTokens":0,"llmCalls":1,"model":"fake-answer","provider":"fake"},"traceId":null,"suggestedTitle":null,"checks":{"citationsDropped":0,"codeBlocksReplaced":0,"codeBlocksReviewed":0,"faqUnits":1,"faqUnitsOmitted":0},"retrieval":null}
+

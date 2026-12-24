@@ -24,9 +24,16 @@ export function inspectStarter(
   limits: ZipLimits,
 ): { fileCount: number } {
   // Bỏ thư mục gốc duy nhất (runner làm lúc giải nén) không đổi số file.
-  const fileCount = listZip(data, limits).length;
+  const names = listZip(data, limits).map((entry) => entry.name);
+  const fileCount = names.length;
   if (fileCount > MAX_STARTER_FILES) {
     throw new LayoutError(`File khung có quá ${MAX_STARTER_FILES} file`);
+  }
+  const clash = names.find((name) =>
+    names.some((other) => other.startsWith(`${name}/`)),
+  );
+  if (clash !== undefined) {
+    throw new LayoutError(`"${clash}" vừa là file vừa là thư mục`);
   }
   return { fileCount };
 }

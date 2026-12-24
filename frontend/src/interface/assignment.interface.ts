@@ -22,6 +22,7 @@ export interface AssignmentView {
     version: number;
     format: string;
     filename: string;
+    changeSummary?: string; // only once a lecturer confirmed one (K21)
   } | null;
 }
 

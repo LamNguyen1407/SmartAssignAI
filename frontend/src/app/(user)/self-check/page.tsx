@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { OwnAssessmentList } from "@/components/assessment/MyAssessmentList";
 import { LoadError } from "@/components/LoadError";
 import { SelfCheckForm } from "@/components/self-check/SelfCheckForm";
@@ -26,6 +26,8 @@ import { assignmentKeys } from "@/services/assignment.keys";
 import { fetchOpenAssignments } from "@/services/assignment.service";
 import { checkConfigQueryOptions } from "@/services/checkConfig.keys";
 import {
+  LONG_WAIT_MS,
+  isWaiting,
   submissionKeys,
   submissionListQueryOptions,
   submissionQueryOptions,
@@ -33,16 +35,46 @@ import {
 } from "@/services/submission.keys";
 import { useChatDraftStore } from "@/stores/useChatDraftStore";
 
+// Fields and open menus where a focus move would interrupt the student.
+const TYPING =
+  "input:not([type='file']), textarea, [role='combobox'], [role='listbox'], [role='menu']";
+
+// Mount a new instance (key) for each opening.
 function SubmissionSection({ id, assignmentId }: { id: string; assignmentId: string }) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const sectionRef = useRef<HTMLElement>(null);
+  const [waitingSince, setWaitingSince] = useState(() => Date.now());
+  const [longWait, setLongWait] = useState(false);
   const submission = useQuery({
     ...submissionQueryOptions(id),
     // An error stops the polling; a successful "Thử lại" starts it again.
     refetchInterval: (q) =>
-      q.state.status === "error" ? false : submissionRefetchInterval(q.state.data),
+      q.state.status === "error"
+        ? false
+        : submissionRefetchInterval(q.state.data, Date.now() - waitingSince),
   });
   const list = useQuery(submissionListQueryOptions(assignmentId));
+
+  // The result may open above the visible part of the page. No smooth scrolling:
+  // nothing to switch off for prefers-reduced-motion.
+  useEffect(() => {
+    if (document.activeElement?.closest(TYPING)) return;
+    sectionRef.current?.scrollIntoView({ block: "start" });
+    sectionRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  const waiting = isWaiting(submission.data);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => setLongWait(true), LONG_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+
+  const retry = () => {
+    setWaitingSince(Date.now()); // the student is looking again: ask often again
+    void submission.refetch();
+  };
 
   // The history still shows the old status when the opened check finishes.
   const status = submission.data?.status;
@@ -64,13 +96,17 @@ function SubmissionSection({ id, assignmentId }: { id: string; assignmentId: str
   const showError = submission.isError && !finished;
 
   return (
-    <section aria-label="Kết quả" className="flex flex-col gap-4">
+    <section
+      ref={sectionRef}
+      aria-label="Kết quả"
+      tabIndex={-1}
+      // The scroll margin keeps the form's "reused" sentence in view above the result.
+      className="flex scroll-mt-40 flex-col gap-4 rounded-xl outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+    >
       {submission.isPending && <Skeleton className="h-40 w-full" />}
-      {showError && (
-        <LoadError error={submission.error} onRetry={() => void submission.refetch()} />
-      )}
+      {showError && <LoadError error={submission.error} onRetry={retry} />}
       {submission.data && !showError && (
-        <SelfCheckResult submission={submission.data} onAsk={askChatbot} />
+        <SelfCheckResult submission={submission.data} longWait={longWait} onAsk={askChatbot} />
       )}
     </section>
   );
@@ -78,13 +114,16 @@ function SubmissionSection({ id, assignmentId }: { id: string; assignmentId: str
 
 function AssignmentSection({ assignmentId }: { assignmentId: string }) {
   const queryClient = useQueryClient();
-  const [submissionId, setSubmissionId] = useState<string | null>(null);
+  // `turn` counts the openings, so opening the same submission again moves to it again.
+  const [opened, setOpened] = useState<{ id: string; turn: number } | null>(null);
   const config = useQuery(checkConfigQueryOptions(assignmentId));
   const list = useQuery(submissionListQueryOptions(assignmentId));
 
+  const open = (id: string) => setOpened((prev) => ({ id, turn: (prev?.turn ?? 0) + 1 }));
+
   const openSubmitted = (view: SubmissionView) => {
     queryClient.setQueryData(submissionKeys.detail(view.id), view);
-    setSubmissionId(view.id);
+    open(view.id);
   };
 
   return (
@@ -118,8 +157,8 @@ function AssignmentSection({ assignmentId }: { assignmentId: string }) {
           )}
         </CardContent>
       </Card>
-      {submissionId !== null && (
-        <SubmissionSection key={submissionId} id={submissionId} assignmentId={assignmentId} />
+      {opened && (
+        <SubmissionSection key={opened.turn} id={opened.id} assignmentId={assignmentId} />
       )}
       <Card>
         <CardHeader>
@@ -133,8 +172,8 @@ function AssignmentSection({ assignmentId }: { assignmentId: string }) {
           {list.data && (
             <SelfCheckHistory
               items={list.data}
-              selectedId={submissionId}
-              onSelect={setSubmissionId}
+              selectedId={opened?.id ?? null}
+              onSelect={open}
             />
           )}
         </CardContent>

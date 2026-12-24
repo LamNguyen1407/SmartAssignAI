@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/select";
 import ChatSidebar from "@/components/chat/ChatSidebar";
 import { ChatPanel } from "@/components/chat/ChatPanel";
+import { NotificationBell } from "@/components/chat/NotificationBell";
 import { API_ERROR_MESSAGES, getErrorMessage } from "@/lib/api-error";
 import { assignmentKeys } from "@/services/assignment.keys";
 import { fetchOpenAssignments } from "@/services/assignment.service";
@@ -89,22 +90,25 @@ export default function ChatPage() {
       </aside>
 
       <main className="relative flex flex-1 flex-col overflow-hidden rounded-[2rem] border border-gray-100 bg-white shadow-sm">
-        <header className="flex h-16 items-center justify-between border-b px-6">
+        <header className="flex h-16 items-center justify-between gap-2 border-b px-6">
           <h2 className="text-sm font-bold tracking-wide uppercase text-gray-700">
             Trợ lý hỗ trợ bài tập
           </h2>
-          <Select value={assignmentId ?? undefined} onValueChange={setAssignmentId}>
-            <SelectTrigger className="w-72" aria-label="Bài tập lớn">
-              <SelectValue placeholder="Chọn bài tập lớn" />
-            </SelectTrigger>
-            <SelectContent>
-              {assignments.data?.map((a) => (
-                <SelectItem key={a.id} value={a.id}>
-                  {a.courseName} · {a.title}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="flex min-w-0 items-center gap-2">
+            <Select value={assignmentId ?? undefined} onValueChange={setAssignmentId}>
+              <SelectTrigger className="w-full max-w-72 min-w-0" aria-label="Bài tập lớn">
+                <SelectValue placeholder="Chọn bài tập lớn" />
+              </SelectTrigger>
+              <SelectContent>
+                {assignments.data?.map((a) => (
+                  <SelectItem key={a.id} value={a.id}>
+                    {a.courseName} · {a.title}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <NotificationBell />
+          </div>
         </header>
 
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-gray-600">

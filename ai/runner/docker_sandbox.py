@@ -77,6 +77,9 @@ REPORT_WRAPPER = _WRAPPER.format(
 # https://www.gnu.org/software/coreutils/manual/html_node/timeout-invocation.html
 _EXIT_TIMEOUT = 124
 _EXIT_KILLED = 137
+# Hạn tính bằng đồng hồ của VM, còn `runner` có thể đo bằng đồng hồ của máy ngoài: đo được 59,8 s cho
+# hạn 60 s. Phần lệch cho phép phải nhỏ hơn 1 để chương trình tự thoát 124 sớm không bị coi là hết giờ.
+_TIMEOUT_CLOCK_MARGIN = 0.95
 # 128 + SIGXFSZ: ghi file vượt `ulimit fsize`.
 _EXIT_FILE_SIZE = 153
 
@@ -174,7 +177,8 @@ class DockerSandbox:
     def workspace(self, files: Mapping[str, bytes]) -> Iterator[Workspace]:
         for path in files:
             check_workspace_path(path)
-        name = f"sbx-{self._runner_id}-{uuid.uuid4().hex[:12]}"
+        # Tên volume hiện trong /proc/self/mountinfo của sandbox: không mang gì của `runner`.
+        name = f"sbx-{uuid.uuid4().hex[:12]}"
         with _docker_call("tạo volume"):
             volume = self._client.volumes.create(name, labels=self._labels)
         with _removing(volume, "xoá volume"):
@@ -278,6 +282,7 @@ def _lockdown(limits: SandboxLimits) -> dict[str, Any]:
     log_mib = math.ceil(limits.output_bytes * _LOG_BYTES_PER_OUTPUT_BYTE / _MIB)
     return {
         "network_mode": "none",
+        "ipc_mode": "none",  # không có /dev/shm
         "read_only": True,
         "tmpfs": {"/tmp": f"rw,nosuid,nodev,noexec,size={limits.tmpfs_mb}m,mode=1777"},
         "cap_drop": ["ALL"],
@@ -291,6 +296,8 @@ def _lockdown(limits: SandboxLimits) -> dict[str, Any]:
         "ulimits": [
             Ulimit(name="fsize", soft=limits.file_size_bytes, hard=limits.file_size_bytes),
             Ulimit(name="core", soft=0, hard=0),
+            # /dev/mqueue vẫn được mount khi `ipc_mode` là none; hạn 0 thì không tạo được hàng đợi
+            Ulimit(name="msgqueue", soft=0, hard=0),
         ],
         "log_config": LogConfig(
             type="json-file", config={"max-size": f"{log_mib}m", "max-file": "1"}
@@ -359,12 +366,14 @@ def _result(
     started, finished = (datetime.fromisoformat(state[key]) for key in ("StartedAt", "FinishedAt"))
     duration_ms = max(0, round((finished - started).total_seconds() * 1000))
     stdout, stderr = logs
-    # Giờ của daemon có lúc ngắn hơn thật (đo được 0,92 s cho `timeout 1`); `waited_s` thì không
-    # bao giờ ngắn hơn, nên lượt hết giờ không bị đọc nhầm thành mã thoát của chương trình.
+    # Mã 124 và 137 cũng có thể do chương trình tự trả, nên phải kèm thời gian đã gần hết hạn. Giờ của
+    # daemon có lúc ngắn hơn thật (đo được 0,92 s cho `timeout 1`) nên lấy số lớn hơn trong hai số đo.
+    # Chương trình tự trả hai mã đó sát hạn thì bị ghi là hết giờ; nó không đạt trong cả hai cách đọc
+    # vì `exit_code` của test không quá 119 (C6).
     timed_out = killed or (
         exit_code in (_EXIT_TIMEOUT, _EXIT_KILLED)
         and not state["OOMKilled"]
-        and max(duration_ms / 1000, waited_s) >= limits.wall_s
+        and max(duration_ms / 1000, waited_s) >= limits.wall_s * _TIMEOUT_CLOCK_MARGIN
     )
     return SandboxResult(
         exit_code=exit_code,

@@ -337,6 +337,29 @@ def test_leak_exit_code_without_report_is_not_clean() -> None:
     assert (memory.detected, result.summary.memory_clean) == (False, None)
 
 
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        fake_result(
+            1,
+            stderr=b"==1==Shadow memory range interleaves with an existing memory mapping. "
+            b"ASan cannot proceed correctly. ABORTING.\n",
+        ),
+        fake_result(1),  # chương trình đã đóng stderr trước khi có báo cáo
+        fake_result(126),
+        fake_result(127),
+    ],
+    ids=["asan-start-up", "report-lost", "not-executable", "not-found"],
+)
+def test_sanitizer_run_that_differs_from_the_normal_run_is_not_clean(
+    outcome: SandboxResult,
+) -> None:
+    result, _ = check([io_group(case("a"))], {"a": on_sanitizer(outcome)})
+    memory = result.tests.memory
+    assert (memory.checked, memory.skipped_reason) == (False, "run_incomplete")
+    assert (memory.detected, result.summary.memory_clean) == (False, None)
+
+
 def test_program_that_exits_23_itself_can_be_clean() -> None:
     own_exit = fake_result(23, stdout=OK_OUTPUT)
     result, _ = check([io_group(case("a", exit_code=23))], {"a": lambda run: own_exit})
@@ -509,7 +532,8 @@ def test_self_check_still_reads_stderr() -> None:
         # Thoát 0 mà không có dấu hiệu kết thúc bình thường: `_exit`, `exec*`, `syscall`.
         (fake_result(stdout=OK_OUTPUT), "evidence_untrusted", None),
         (fake_result(1), "evidence_untrusted", None),
-        (fake_result(3, stderr=EXIT_STATS), None, True),
+        # Kết thúc bình thường nhưng mã thoát khác lượt thường: không phải cùng một lượt chạy.
+        (fake_result(3, stderr=EXIT_STATS), "run_incomplete", None),
         (fake_result(124, timed_out=True), "run_incomplete", None),
         (fake_result(124, stderr=EXIT_STATS, timed_out=True), "run_incomplete", None),
         (fake_result(23), "run_incomplete", None),

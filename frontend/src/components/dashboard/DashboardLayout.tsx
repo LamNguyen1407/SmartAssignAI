@@ -11,6 +11,7 @@ import {
     ReadOutlined,
     TeamOutlined,
     FileTextOutlined,
+    QuestionCircleOutlined,
 } from '@ant-design/icons';
 import { Layout, Menu, Button, Dropdown, Avatar, Space, theme } from 'antd';
 import type { MenuProps } from 'antd';
@@ -36,8 +37,7 @@ export default function SilderLayout({ children }: { children: React.ReactNode }
     const { mutate: LogoutMutation, isPending: isLogoutPending } = useMutation({
         mutationFn: async () => {
             await LogoutUser();
-            // The cache outlives the page change; the next user must not see it (D57).
-            queryClient.clear();
+            queryClient.clear(); // the next account in this tab must not see this data
             router.push("/login")
         },
         onSuccess: () => toast.success("Logout successfully"),
@@ -58,6 +58,7 @@ export default function SilderLayout({ children }: { children: React.ReactNode }
 
     return (
         <Layout className="min-h-screen bg-[#F0F2F5]">
+            {/* sidebar and header stay below antd modals and drawers (z-index 1000) */}
             <Sider
                 trigger={null}
                 collapsible
@@ -89,6 +90,7 @@ export default function SilderLayout({ children }: { children: React.ReactNode }
                         ...(role === 'admin' ? [{ key: '/dashboard/user', icon: <TeamOutlined />, label: 'Quản lý người dùng' }] : []),
                         { key: '/dashboard/course', icon: <ReadOutlined />, label: 'Quản lý môn học' },
                         { key: '/dashboard/assignment', icon: <FileTextOutlined />, label: 'Bài tập lớn' },
+                        ...(role === 'lecture' || role === 'admin' ? [{ key: '/dashboard/escalations', icon: <QuestionCircleOutlined />, label: 'Câu hỏi chuyển tới' }] : []),
                     ]}
                 />
             </Sider>

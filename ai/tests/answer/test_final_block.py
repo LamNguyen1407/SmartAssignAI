@@ -110,3 +110,8 @@ def test_parse_empty_block() -> None:
 @pytest.mark.parametrize("title", ["x" * 120])
 def test_title_is_capped_at_80_characters(title: str) -> None:
     assert len(parse_final_block(f"title: {title}").title or "") == 80
+
+
+def test_parse_reads_a_faq_source_line() -> None:
+    parsed = parse_final_block('status: answered\n- f2: "Gửi yêu cầu phúc khảo"\n')
+    assert parsed.sources == (SourceLine("f2", "Gửi yêu cầu phúc khảo"),)

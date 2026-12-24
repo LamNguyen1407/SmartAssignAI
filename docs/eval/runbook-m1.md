@@ -101,7 +101,7 @@ Lấy `inputTokens` nhỏ nhất trong các câu không có lịch sử. `n_char
 Hệ số mới khác hệ số cũ từ 0,2 trở lên thì:
 
 1. sửa `TOKEN_CHARS_PER_TOKEN` trong `deploy/.env` bằng trình soạn thảo;
-2. tạo lại hai container để đọc biến mới: `docker compose -f deploy/compose.dev.yml up -d --wait ai-api ai-worker`;
+2. chạy lại cả khối lệnh ở mục (a) trong terminal đo, rồi tạo lại hai container: `docker compose -f deploy/compose.dev.yml up -d --build --wait ai-api ai-worker`. Bỏ việc nạp lại thì giá trị cũ còn trong shell thắng giá trị mới trong file và container chạy với giá trị cũ;
 3. nạp lại bốn bản như bước 3 (id mới, `specTokens` mới) và ghi id mới cùng hệ số vào README. Các bước sau dùng id mới.
 
 ## 5. Chỉnh trên `dev`

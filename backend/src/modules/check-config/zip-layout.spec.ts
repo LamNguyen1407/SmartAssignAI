@@ -38,6 +38,22 @@ describe('inspectStarter', () => {
       LayoutError,
     );
   });
+
+  it.each([
+    [{ a: '', 'a/b': '' }, 'a'],
+    [{ 'initial/lib/x.h': '', 'initial/lib': '' }, 'initial/lib'],
+  ])('rejects a path that is both a file and a folder: %j', (entries, path) => {
+    const error = errorOf(() =>
+      inspectStarter(makeZip(entries as Record<string, string>), LIMITS),
+    );
+    expect(error).toBeInstanceOf(LayoutError);
+    expect(error.message).toContain(`"${path}"`);
+  });
+
+  it('accepts a file whose name starts like a folder', () => {
+    const zip = makeZip({ lib: '', 'lib.h': '', 'lib2/x.h': '' });
+    expect(inspectStarter(zip, LIMITS)).toEqual({ fileCount: 3 });
+  });
 });
 
 describe('inspectTestGroup', () => {

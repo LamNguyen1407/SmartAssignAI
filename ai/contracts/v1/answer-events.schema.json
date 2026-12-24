@@ -14,6 +14,16 @@
           "default": 0,
           "title": "Codeblocksreviewed",
           "type": "integer"
+        },
+        "faqUnits": {
+          "default": 0,
+          "title": "Faqunits",
+          "type": "integer"
+        },
+        "faqUnitsOmitted": {
+          "default": 0,
+          "title": "Faqunitsomitted",
+          "type": "integer"
         }
       },
       "required": [

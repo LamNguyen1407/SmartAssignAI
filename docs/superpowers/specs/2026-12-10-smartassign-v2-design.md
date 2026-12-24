@@ -238,6 +238,74 @@ Collection, field, index và giá trị dưới đây có trong code M2 nhưng k
 | `step.name` | Thêm `rewrite_query`, `retrieve`, `review_code` | `ai/pipelines/answer/schemas.py:61` |
 | `error.code` của stream | Thêm `retrieval_unavailable` | `ai/pipelines/answer/schemas.py:130` |
 | Mã lỗi 429 của route hỏi đáp | `daily_quota_exceeded` (thân thêm `limit`, `resetAt`), `ip_rate_limited` (kèm header `Retry-After`) | `backend/src/common/api-error.ts:18`, `:19` |
+| Cách đếm dòng của một khối code (sửa sau review toàn nhánh M2, M2-FR-1) | Số dòng của một khối là số dòng khác trống hoặc số câu lệnh, lấy số lớn hơn, để code dồn nhiều câu lệnh vào một dòng không lọt | `classify_block` trong `ai/pipelines/answer/code_guard.py` |
+| Cộng dồn mảnh code trên cả câu trả lời (M2-FR-1) | Khi bật xét vùng xám, các mảnh code C/C++ còn được cộng dồn trên cả câu trả lời: tổng quá ngưỡng thì mọi mảnh được model phụ xét chung một lần, và bị từ chối, lỗi hoặc quá giờ thì mọi mảnh bị thay; vì vậy phần chữ từ mảnh code đầu tiên chỉ hiện ra khi câu trả lời đã xong. Giới hạn đã biết (để M6): code viết từng câu lệnh trong dấu nháy ngược giữa câu văn hay ô bảng không được cộng vào tổng; câu lệnh có chữ giải thích theo sau trên cùng dòng, thẻ `<code>…</code><br>` từng dòng, và phần đuôi không quá 3 dòng sau một khối đã bị từ chối vẫn lọt; danh sách tiếng Việt có mục kết thúc bằng `;` bị coi nhầm là C++ | `CodeGuard` trong `ai/pipelines/answer/code_guard.py` |
+
+### 6.6 Bổ sung đã duyệt ở M3 (người điều phối duyệt 2026-12-23 theo uỷ quyền "auto approve" của chủ repo)
+
+Collection, field, index và giá trị dưới đây có trong code M3 nhưng không nằm trong bảng 6.1, 6.2 (hợp đồng K16–K23 của [phụ lục M3](../plans/2026-12-11-m3-contracts.md), quyết định I14, I15 của [chỉ mục M3](../plans/2026-12-11-m3-index.md)). Mọi bổ sung chỉ thêm, không đổi field cũ. Số dòng đo tại commit `23cbe70`.
+
+| Bổ sung | Nội dung | Định nghĩa |
+|---|---|---|
+| Collection `notifications` (NestJS ghi) | Thông báo trong ứng dụng: `userId`, `kind` (`escalation_resolved`/`spec_updated`), `assignmentId`, `subjectId` (id câu chuyển hoặc phiên bản đề), `payload`, `readAt`. Unique `{userId, kind, subjectId}`: một việc chỉ báo một lần cho mỗi người | `backend/src/model/schemas/notification.schema.ts:15`, `:17`, `:20`, `:27`, `:30`, `:33`, `:36`, `:41` |
+| `Escalation` (collection `escalations`), thêm field | `sessionId` (đường tìm người hỏi, không lưu `userId`), `botAnswer`, `botStatus`, `answeredBy`, `resolution` (nội dung FAQ giảng viên đã gửi), `resolutionNote`, `resolvedAt`, `settledAt` (mọi bước sau khi giải quyết đã xong). `reason`: `not_in_spec`/`low_confidence`/`student_flagged`; `status`: `open`/`answered`/`closed`. Unique `messageId` | `backend/src/model/schemas/escalation.schema.ts:41`, `:47`, `:50`, `:59`, `:62`, `:68`, `:71`, `:75`; `:7`, `:13`, `:79` |
+| `FaqEntry` (collection `faqentries`), thêm field | `seq` (số mục trong bài, thành `f<seq>`), `revisionOf`, `sourceEscalationId`, `ingestJobId`, `ingestStatus`, `ingestError`, `retiredAt`, `retiredBy`, `removedAt` (AI service đã gỡ khỏi kho), `replacement` (nội dung bản thay, giữ để làm nốt khi lần sửa bị đứt), `replacedBy` | `backend/src/model/schemas/faqEntry.schema.ts:31`, `:49`, `:52`, `:55`, `:58`, `:61`, `:64`, `:67`, `:71`, `:74`, `:77` |
+| `Assignment.faqSeq` | Bộ đếm cấp `seq` của FAQ, tăng nguyên tử bằng `$inc` | `backend/src/model/schemas/assignment.schema.ts:49` |
+| `Message.feedback.updatedAt` | Lần đánh dấu gần nhất, cạnh `rating` và `reason` đã có ở bảng 6.1 | `backend/src/model/schemas/message.schema.ts:50` |
+| `Message.checks.faqUnits`, `faqUnitsOmitted` | Số mục FAQ nằm trong prompt và số mục bị bỏ vì ngân sách; tuỳ chọn, tin nhắn trước M3 không có | `backend/src/model/schemas/message.schema.ts:38`, `:39` |
+| `final.checks.faqUnits`, `faqUnitsOmitted` | Cùng hai số đó trong sự kiện `final` của stream; `0` khi bài không có FAQ | `ai/pipelines/answer/schemas.py:94`, `:95` |
+| `KbDocument.kind` | `spec` hoặc `faq`; bản ghi cũ không có thì đọc là `spec` | `ai/pipelines/kb/store.py:64`, `:97` |
+| `KbChunk.kind` nhận `faq` | Mỗi mục FAQ là một `KbPage` có `ref` là `f<seq>` và một hoặc nhiều `KbChunk` mang `kind` của tài liệu | `ai/jobs/ingestion.py:250`, `:275`; `ai/pipelines/kb/store.py:153` |
+| `DocumentFile.previousDocumentId` | Bản đang áp dụng lúc tải bản này lên | `backend/src/model/schemas/document.schema.ts:121` |
+| `DocumentFile.versionDiff` | Khác biệt so với bản trước, đúng dạng K18; chỉ giảng viên thấy | `backend/src/model/schemas/document.schema.ts:124` |
+| `DocumentFile.changeSummary` | Ở bảng 6.1 là một field; M3 định dạng thành `text`, `source` (`llm`/`lecturer`), `status` (`draft`/`confirmed`), `model`, `confirmedBy`, `confirmedAt` | `backend/src/model/schemas/document.schema.ts:50`, `:127` |
+| `DocumentFile.noticeDueSince` | Lúc bản này thay bản trước mà sinh viên chưa được báo; `null` khi đã báo xong | `backend/src/model/schemas/document.schema.ts:132` |
+| `Job.stage` thêm `comparing` | Bước so hai phiên bản đề, giữa `storing` và `done` | `ai/jobs/queue.py:15` |
+| Job giữ chỗ của tài liệu đã gỡ | `DELETE /v1/documents/{id}` để lại một job `failed` có `error.code` là `canceled`, kể cả khi job đã `succeeded`, để lần nạp tới muộn không chạy | `ai/jobs/queue.py:252`, `:255`, `:281` |
+| Request nạp | Loại `faq`; field tuỳ chọn `previousDocumentId` của loại `spec` | `ai/app/schemas.py:47`, `:38` |
+| `result` của job nạp | `versionDiff`, `changeSummaryDraft`; cảnh báo `previous_version_not_found`, `version_diff_failed`, `change_summary_failed` | `ai/app/schemas.py:123`, `:124`; `ai/jobs/ingestion.py:122`, `:138`, `:164` |
+| Route `POST /v1/feedback` | Nhận `traceId`, `rating` (đúng/sai), trả `scored`; không nhận chữ của sinh viên | `ai/app/routes/feedback.py:16`; `ai/app/schemas.py:148` |
+| Mã lỗi của NestJS | Mười mã K23, từ `message_not_found` tới `personal_data_found` | `backend/src/common/api-error.ts:21`, `:30` |
+| Index | `notifications {userId, createdAt: -1}`; sparse `notifications {payload.faq.id}`; `escalations {assignmentId, status, createdAt: -1}`, `{sessionId}`; unique `faqentries {assignmentId, seq}`; `faqentries {assignmentId, status}`; unique partial `faqentries {sourceEscalationId}` và `{revisionOf}` (chỉ bản ghi có field đó); `chatsessions {assignmentId}`; `kbdocuments {assignmentId, kind, version}` | `backend/src/model/schemas/notification.schema.ts:44`, `:46`; `backend/src/model/schemas/escalation.schema.ts:80`, `:81`; `backend/src/model/schemas/faqEntry.schema.ts:81`, `:82`, `:85`, `:92`; `backend/src/model/schemas/chatSession.schema.ts:37`; `ai/pipelines/kb/store.py:123` |
+
+Giảng viên sửa hoặc rút một mục FAQ thì mọi thông báo `escalation_resolved` đang mang mục đó được sửa theo và trở lại chưa đọc: `payload.faq` thành nội dung bản thay, hoặc `null` kèm ghi chú đã rút khi không có bản thay (`backend/src/modules/notification/notification.service.ts:108-120`, gọi từ `backend/src/modules/faq/faq.service.ts:173-186`).
+
+Hai giới hạn đã biết, để lại cho M6 (cách xử lý ở "Giới hạn đã biết" của [runbook M3](../../eval/runbook-m3.md)):
+
+- Bộ chặn code cũng ẩn code do giảng viên viết trong FAQ khi bot chép lại (`ai/pipelines/answer/code_guard.py:533-535`), trong khi trích dẫn của câu đó vẫn hiện nguyên đoạn code (`ai/pipelines/answer/citations.py:110`).
+- Nạp một mục FAQ cần nhà cung cấp embedding (`ai/jobs/ingestion.py:217-226`) dù không chỗ nào đọc embedding của FAQ (`ai/pipelines/answer/graph.py:138-139`); mục có job lỗi thì ở lại `failed`, không có nút thử lại, và cách ra là lưu lại mục đó với đúng nội dung cũ (`backend/src/modules/faq/faq.controller.ts:51`, `backend/src/modules/faq/faq.service.ts:155-167`).
+
+### 6.7 Bổ sung đã duyệt ở M4 (người điều phối duyệt 2026-12-23 theo uỷ quyền "auto approve" của chủ repo)
+
+Collection, field, index, route và biến dưới đây có trong code M4 nhưng không nằm trong bảng 6.1, 6.2 (đầu vào O2, O3, hợp đồng C1–C11 của [chỉ mục M4](../plans/2026-12-11-m4-index.md)). Mọi bổ sung chỉ thêm, không đổi field cũ. Số dòng đo tại commit `ec2cfcf`.
+
+| Bổ sung | Nội dung | Định nghĩa |
+|---|---|---|
+| Collection `submissions` (NestJS ghi) | Bài nộp. Ngoài bảng 6.1: `files[].size`; `snapshot`, `snapshotHash` (cấu hình tại lúc nộp); `contentKey` (nhận ra bài nộp lại giống hệt), `dedupeKey` (chặn hai lượt trùng chạy cùng lúc); `stage`; `checkResult` (chép từ `Job.result`); `error` | `backend/src/model/schemas/submission.schema.ts:22`, `:61`, `:64`, `:67`, `:71`, `:77`, `:80`, `:83` |
+| Index `submissions` | unique partial `{dedupeKey}` (chỉ khi là chuỗi); `{assignmentId, mode, uploadedBy, createdAt: -1}` | `backend/src/model/schemas/submission.schema.ts:91-96`, `:98-103` |
+| Collection `testgroups` (NestJS ghi) | Nhóm test. Ngoài bảng 6.1: `filename`, `size`, `sha256`, `caseNames`, `uncompressedSize`, `createdBy`. M4 chỉ nhận `visibility = public`. Index `{assignmentId, createdAt}` | `backend/src/model/schemas/testGroup.schema.ts:42`, `:45`, `:48`, `:51`, `:55`, `:58`, `:62` |
+| Collection `selfcheckquotas` (NestJS ghi) | Số lượt tự kiểm tra của một người trong một ngày giờ Việt Nam: `userId`, `day`, `count`, `createdAt`. Unique `{userId, day}`; TTL 259.200 giây | `backend/src/model/schemas/selfCheckQuota.schema.ts:10`, `:13`, `:16`, `:19`, `:24`, `:25` |
+| `Assignment.currentStarterId`, `Assignment.starterVersionSeq` | Bộ khởi đầu đang dùng; bộ đếm cấp số phiên bản, tăng nguyên tử bằng `$inc` | `backend/src/model/schemas/assignment.schema.ts:71`, `:75` |
+| `DocumentFile.kind = starter` | File khung; bản ghi không có `format` | `backend/src/model/schemas/document.schema.ts:11` |
+| `Job.submissionId` | Bài nộp của job `assessment` | `ai/jobs/queue.py:39` |
+| `Job.stage` của `assessment` | `queued`, `rules`, `compile`, `tests`, `done` | `ai/jobs/queue.py:16` |
+| `Job.result` của `assessment` | `AssessmentResultView`: tóm tắt, vi phạm quy định, biên dịch, test, bộ nhớ, môi trường chạy | `ai/runner/models.py:236` |
+| Route `ai-api` | `POST /v1/assessments`; `GET /v1/job-stats`; `JobView` thêm `submissionId` | `ai/app/routes/assessments.py:14`; `ai/app/routes/job_stats.py:9`; `ai/app/schemas.py:89` |
+| Route cấu hình (NestJS, dưới `/assignments/:id`) | `GET`, `PUT check-config`; `PUT`, `DELETE starter`; `GET`, `POST test-groups`; `PATCH`, `DELETE test-groups/:groupId`; `PUT test-groups/:groupId/file` | `backend/src/modules/check-config/check-config.controller.ts:45`, `:52`, `:60`, `:71`, `:77`, `:86`, `:97`, `:121`, `:109` |
+| Route bài nộp (NestJS) | `POST`, `GET /assignments/:id/submissions`; `GET /submissions/:id`; `GET /self-check/quota` | `backend/src/modules/submission/submission.controller.ts:32`, `:52`, `:68`; `backend/src/modules/submission/self-check.controller.ts:10` |
+| Route `GET /admin/jobs/stats` | Số job theo loại và trạng thái, chỉ `admin` | `backend/src/modules/admin/admin-jobs.controller.ts:21` |
+| Mã lỗi NestJS | 11 mã 400 (từ `invalid_compile_command` tới `empty_file`); 409 `self_check_not_configured`, `starter_upload_conflict`; 429 `self_check_quota_exceeded` (thân thêm `limit`, `resetAt`) | `backend/src/common/api-error.ts:21-31`, `:32`, `:33`, `:34` |
+| Biến của backend | `STUDENT_REF_SECRET` (bắt buộc, ≥ 32 ký tự), `SELF_CHECK_DAILY_QUOTA` (10), `SUBMIT_FILE_MAX_BYTES`; `TEST_ZIP_MAX_BYTES`, `TEST_ZIP_MAX_ENTRIES`, `TEST_ZIP_MAX_UNCOMPRESSED_BYTES` | `backend/src/config/self-check.ts:34`, `:35`, `:37`; `backend/src/config/check-config.ts:30-33` |
+| Biến của `runner` | `RUNNER_ID`, `RUNNER_LEASE_S`, `RUNNER_MAX_ATTEMPTS`, `RUNNER_POLL_S`, `SANDBOX_*`; đủ tên và mặc định ở `ai/runner/.env.example` | `ai/runner/settings.py:139`, `:142`, `:158`, `:159`, `:91-125` |
+
+**Giới hạn đã biết.** S1 là kiểm tra quy định, không phải ranh giới an toàn; ranh giới đó là sandbox của S2, S3.
+
+- **S1 không chạy bộ tiền xử lý** (hợp đồng C8). Lọt qua: tên bị cấm ghép bằng nối token (`co##ut`), nên bài vẫn in ra được mà `rule:no_output` báo đạt; `main` giấu sau macro (chỉ bị bắt lúc liên kết); trigraph và vài dạng literal của chuẩn C++ cũ. `__has_include` và chỉ thị nằm trong raw string không bị báo, dù chúng không nạp file nào. `#include` qua macro bị báo theo tên macro, kể cả khi macro trỏ tới thư viện được phép.
+- **Trần 256 MiB của tiến trình phân tích S1 chỉ có trên Linux** (`ai/pipelines/isolation.py:32-38`). Chạy `python -m runner` thẳng trên macOS thì không có trần này: một file cố ý phá chiếm được khoảng 900 MB, tới khi hết hạn phân tích 1 giây của file đó. `runner` trong compose chạy trên Linux nên có trần.
+- **Dòng giả báo cáo UBSan.** Bài tự in ra stderr một dòng đúng dạng `<file>:<dòng>:<cột>: runtime error: …` thì bị ghi nhầm là có hành vi không xác định (`ai/runner/sanitizer.py:20`); chỉ làm sai kết quả tự kiểm tra của chính bài đó.
+- **"Sạch" về bộ nhớ có thể là giả** (số dòng của mục này và hai mục dưới đo tại `eb83c19`). Bài có rò rỉ mà kết thúc bằng `_exit(0)`, hoặc tự định nghĩa `__lsan_default_suppressions`, vẫn nhận `memoryClean: true` (người soát M4 đã chạy cả hai). LeakSanitizer không in gì, mã thoát lại giống lượt thường, nên lượt đó được tính là đã kiểm xong (`ai/runner/pipeline.py:159`) và kết quả là "sạch" (`ai/runner/pipeline.py:481-485`). Chỉ làm sai kết quả tự kiểm tra của chính bài đó.
+- **Không có bộ nhớ chia sẻ và hàng đợi thông điệp POSIX trong sandbox.** Container chạy với `ipc_mode="none"` (`ai/runner/docker_sandbox.py:256`) nên không có `/dev/shm`: bài dùng `shm_open` hỏng khi tự kiểm tra dù chạy được trên máy sinh viên. Hạn `msgqueue` bằng 0 (`ai/runner/docker_sandbox.py:271`) nên `mq_open` cũng không tạo được hàng đợi.
+- **M4 không dọn dữ liệu cũ.** Ở lại mãi: bài nộp và file GridFS của nó (`backend/src/modules/submission/submission.service.ts:165`); zip của nhóm test đã thay hoặc đã gỡ (`backend/src/modules/check-config/test-group.service.ts:145`, `backend/src/modules/check-config/test-group.service.ts:165`); file khung cũ (`backend/src/modules/check-config/starter.service.ts:89`); job của `ai-api` (`ai/jobs/queue.py:97-99`, không có index TTL). Trong các collection của M4 chỉ `selfcheckquotas` tự hết hạn (`backend/src/model/schemas/selfCheckQuota.schema.ts:25`); ngoài ra chỉ hai thứ được xoá ngay: file của lần nộp bị từ chối (`backend/src/modules/submission/submission.service.ts:190`, `:271`), và bản ghi cùng file của lần tải bộ khởi đầu bị từ chối vì có lần tải mới hơn (`backend/src/modules/check-config/starter.service.ts:79`, `:96-105`). Kho là Atlas free 0,5 GB dùng chung với phần chat (mục 3; [nguồn](https://www.mongodb.com/docs/atlas/reference/free-shared-limitations/)). Phép tính, không phải số đo: 100 sinh viên × 3 bài nộp khác nhau mỗi ngày × 30–50 kB ≈ 10–15 MB mỗi ngày cho một bài tập đông người nộp. Quy tắc lưu giữ dự kiến làm ở M6.
 
 ## 7. Hợp đồng
 
