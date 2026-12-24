@@ -13,6 +13,7 @@
 // - họ tên từ 6 từ trở lên viết liền trong code, khi tên thư mục có từ khác đứng cạnh;
 // - mã số dưới 5 chữ số hoặc bị ngắt giữa chừng (`000 0001`);
 // - tên mà trình soạn thảo đã lưu thành dấu hỏi vì bảng mã không có chữ đó (`Nguy?n V?n M?u`);
+// - tên gõ bằng bảng mã TCVN3 hay VNI rồi lưu thành file UTF-8;
 // - tên người khác, khi dòng không bắt đầu bằng một nhãn danh tính.
 
 const MIN_TERM_LENGTH = 5;
@@ -46,7 +47,14 @@ const IDENTITY_LABELS = [
   'copyright',
   'sv',
   'msv',
+  'ma sv',
+  'ten sv',
+  'written by',
 ];
+
+// Danh sách dòng nằm trong yêu cầu gửi ai-api (tối đa 6 MiB) nên phải có giới hạn. Dòng sau số này
+// không được xét, nên `REVIEW_MAX_CODE_LINES` của ai-worker không được vượt nó (`ai/app/settings.py`).
+const MAX_CHECKED_LINES = 10_000;
 
 const NUL = '\0';
 // Ký tự thay cho byte không phải UTF-8.
@@ -197,7 +205,8 @@ export function findPiiLines(
     let inBlock = false;
     const unreadable = content.includes(NUL);
     const lines: number[] = [];
-    content.split('\n').forEach((line, i) => {
+    const checked = content.split('\n').slice(0, MAX_CHECKED_LINES);
+    checked.forEach((line, i) => {
       const scanned = commentsOf(line, inBlock);
       inBlock = scanned.inBlock;
       const text = ` ${normalizeForPii(line)} `;

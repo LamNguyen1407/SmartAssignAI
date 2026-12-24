@@ -261,6 +261,47 @@ describe('POST /assignments/:id/submissions, mode=assessment', () => {
     expect(requests[1].redactedLines).toEqual({ 'charging.cpp': [1, 2] });
   });
 
+  // Lần gửi lại dừng ở bài đầu tiên ai-api không nhận, nên một bài quá lớn sẽ chặn cả lớp.
+  it('sends the rest of the class after a submission of nothing but hidden lines', async () => {
+    const bodyLimit = 6 * 1024 * 1024; // như `ai/app/auth.py`
+    const names = ['a.cpp', 'b.cpp', 'c.cpp', 'd.cpp'];
+    const [assignment] = seed.assignments;
+    await boot(
+      { assignments: [{ ...assignment, submitFiles: names }] },
+      { submitFileMaxBytes: 262144 },
+    );
+    const respond = ctx.ai.handler;
+    ctx.ai.handler = (req, res) => sendJson(res, 503, {});
+    const send = (who: typeof student, files: string[], content: string) =>
+      files.reduce(
+        (req, name) => req.attach('files', Buffer.from(content), name),
+        request(ctx.app.getHttpServer())
+          .post(`/assignments/${assignA}/submissions`)
+          .set('Cookie', authCookie(who))
+          .field('mode', 'assessment'),
+      );
+    await send(student, names, '\n'.repeat(262143) + '\0').expect(201);
+    await send(other, names, CODE_B).expect(201);
+    expect(docs().map(({ jobId }) => jobId)).toEqual([null, null]);
+
+    ctx.ai.handler = (req, res) =>
+      Buffer.byteLength(req.body) > bodyLimit
+        ? sendJson(res, 413, {})
+        : respond(req, res);
+    await request(ctx.app.getHttpServer())
+      .get(`/assignments/${assignA}/submissions?mode=assessment`)
+      .set('Cookie', authCookie(lecturer))
+      .expect(200);
+    expect(docs().map(({ jobId }) => jobId)).toEqual([
+      expect.any(String),
+      expect.any(String),
+    ]);
+    const sizes = ctx
+      .requestsTo('/v1/assessments')
+      .map(({ body }) => Buffer.byteLength(body));
+    expect(Math.max(...sizes)).toBeLessThan(bodyLimit / 6);
+  });
+
   it('hides from the student that ai-api refused the submission', async () => {
     await boot();
     const accepted = await submit(CODE_A, { who: other }).expect(201);

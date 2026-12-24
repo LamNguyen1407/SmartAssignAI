@@ -75,6 +75,7 @@ export async function bootSubmissionApp(
     dailyQuota?: number;
     maxSubmissions?: number;
     submissionViewMaxBytes?: number;
+    submitFileMaxBytes?: number;
     bulkLimits?: Partial<AssessmentConfig>;
     // Một MulterModule cho mọi controller ở đây; mặc định là giới hạn của route nộp bài.
     uploadLimits?: object;
@@ -127,7 +128,7 @@ export async function bootSubmissionApp(
   const config: SelfCheckConfig = {
     studentRefSecret: STUDENT_REF_SECRET,
     dailyQuota: opts.dailyQuota ?? 10,
-    submitFileMaxBytes: SUBMIT_FILE_MAX_BYTES,
+    submitFileMaxBytes: opts.submitFileMaxBytes ?? SUBMIT_FILE_MAX_BYTES,
   };
   const moduleRef = await Test.createTestingModule({
     imports: [

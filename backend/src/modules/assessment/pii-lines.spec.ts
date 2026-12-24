@@ -245,6 +245,9 @@ describe('findPiiLines', () => {
     '// Copyright (c) 2026 Mau',
     '// SV: 1',
     'int x; // MSV 1',
+    '// Mã SV: 1',
+    '// Tên SV: X',
+    '// Written by X',
   ])('hides the identity comment %j without any term', (line) => {
     expect(linesOf(line)).toEqual([1]);
   });
@@ -286,6 +289,16 @@ describe('findPiiLines', () => {
     const utf16 = Buffer.from('int a;\n// Mẫu\n', 'utf16le').toString('utf8');
     expect(linesOf(utf16)).toEqual([1, 2, 3]);
     expect(linesOf('int a;\nint b;\0')).toEqual([1, 2]);
+  });
+
+  // Danh sách nằm trong yêu cầu gửi ai-api nên không được lớn theo số dòng của bài.
+  it('looks at the first 10,000 lines of each file only', () => {
+    const lines = linesOf('\n'.repeat(262143) + '\0');
+    expect(lines).toHaveLength(10000);
+    expect(lines[9999]).toBe(10000);
+    expect(linesOf('\n'.repeat(9999) + '// MSSV: 1\n// MSSV: 1')).toEqual([
+      10000,
+    ]);
   });
 
   it('hides the lines whose bytes are not UTF-8', () => {
