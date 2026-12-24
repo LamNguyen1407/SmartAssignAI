@@ -90,6 +90,8 @@ jobs:
       - run: pip install -e ".[dev]"
       # `runner` không tự kéo image; digest trùng DEFAULT_SANDBOX_IMAGE của ai/runner/docker_sandbox.py.
       - run: docker pull gcc:14.4.0@sha256:ae5dd864170e7b0829922d8f25a9bf69443d304ef2b86aef6f86b858a4899779
+      # Bước S4 (cppcheck). Thiếu image thì test S4 fail vì REQUIRE_SANDBOX_TESTS=1.
+      - run: docker build -t smartassign-runner-static:m5 -f runner/static.Dockerfile runner
       # ASan có thể không khởi động được khi kernel để 32 bit ngẫu nhiên cho mmap (chưa kiểm chứng trên runner này).
       # In giá trị gốc trước khi đổi, để biết máy chưa chỉnh để bao nhiêu bit.
       - run: sudo sysctl vm.mmap_rnd_bits && sudo sysctl vm.mmap_rnd_bits=28
@@ -127,6 +129,9 @@ jobs:
           done
       - name: Pull the sandbox image
         run: docker pull gcc:14.4.0@sha256:ae5dd864170e7b0829922d8f25a9bf69443d304ef2b86aef6f86b858a4899779
+      # Thiếu image này runner vẫn healthy; assessment-flow.spec.ts đòi cppcheck chạy được.
+      - name: Build the static analysis image
+        run: docker build -t smartassign-runner-static:m5 -f ai/runner/static.Dockerfile ai/runner
       - name: Start mongo, ai-api, ai-worker and runner
         working-directory: .
         run: docker compose -f deploy/compose.dev.yml --profile runner up -d --build --wait

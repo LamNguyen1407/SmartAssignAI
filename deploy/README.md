@@ -6,8 +6,8 @@
 | --- | --- | --- | --- | --- |
 | `mongo` | `127.0.0.1:27017` | MongoDB Atlas local (`mongodb/mongodb-atlas-local:8.0.4`) | không đặt | ≈ 585 MiB (volume đã có dữ liệu test) |
 | `ai-api` | `127.0.0.1:8100` | FastAPI của `ai/`: nhận job nạp đề, stream câu trả lời | `768m` | ≈ 101 MiB |
-| `ai-worker` | không mở cổng | Cùng image với `ai-api`, chạy `python -m jobs.worker`: đọc file từ GridFS, chia đơn vị, embedding | `1536m` | ≈ 101 MiB (lúc nghỉ và khi nạp đề mẫu DOCX, PDF) |
-| `runner` | không mở cổng | Cùng image, chạy `python -m runner`: tự kiểm tra bài nộp trong container sandbox. Chỉ bật bằng `--profile runner` (mục "Chạy `runner`") | `768m` | ≈ 55 MiB lúc nghỉ (2026-12-23) |
+| `ai-worker` | không mở cổng | Cùng image với `ai-api`, chạy `python -m jobs.worker`: đọc file từ GridFS, chia đơn vị, embedding; S5, S6 của bài đánh giá (mục "Đánh giá theo chuẩn đầu ra (M5)") | `1536m` | ≈ 101 MiB (lúc nghỉ và khi nạp đề mẫu DOCX, PDF) |
+| `runner` | không mở cổng | Cùng image, chạy `python -m runner`: tự kiểm tra và S1–S4 của bài đánh giá, trong container sandbox. Chỉ bật bằng `--profile runner` (mục "Chạy `runner`") | `768m` | ≈ 55 MiB lúc nghỉ (2026-12-23) |
 
 Số đo bằng `docker stats --no-stream` với `LLM_PROVIDER=fake`. Bộ đọc chạy trong tiến trình con tự giới hạn 1.024 MiB (`READER_MAX_MEMORY_MB`), nên `ai-worker` được 1.536 MiB; đề mẫu đọc xong dưới một giây nên lần đo không bắt được đỉnh của tiến trình con. Một file đề lớn hay một PDF nén bất thường không ăn được quá giới hạn này.
 
@@ -112,19 +112,55 @@ Thiếu image thì container `unhealthy`, không nhận job, log `sandbox_unavai
 
 - **Socket Docker gần như quyền root với daemon.** Container sandbox là anh em của `runner`, nên `runner` phải được nối `/var/run/docker.sock`. Đổi lại nó không mở cổng, không giữ `AI_SERVICE_TOKEN` hay key LLM, bỏ mọi capability, hệ file chỉ đọc. Không thêm biến bí mật nào vào service này.
 - **Phần còn hở.** Chương trình của sinh viên chỉ chạy trong container sandbox, nhưng bước kiểm quy định (S1) đọc mã nguồn của sinh viên bằng tree-sitter (mã C) trong một tiến trình con ngay tại container `runner`. Lỗi trong bộ phân tích đó có thể chạm tới socket Docker.
-- **Máy amd64:** ASan có thể không khởi động được khi `vm.mmap_rnd_bits` là 32 (chưa kiểm chứng với GCC 14.4). Một lượt sanitizer không tìm ra lỗi chỉ được coi là sạch khi mã thoát của nó bằng mã thoát của lượt chạy thường (`ai/runner/pipeline.py:157`). ASan hỏng lúc khởi động và thoát bằng mã khác thì phần bộ nhớ báo "Có test không kiểm được bộ nhớ vì quá giới hạn hoặc dừng giữa chừng" (`run_incomplete`), không báo là sạch; nếu mã thoát trùng với lượt thường thì quy tắc này không phân biệt được. ASan của GCC 14.4 thật sự khởi động ra sao trên amd64 thì chưa đo, cho tới lần chạy CI đầu tiên của job `sandbox`. Job CI `sandbox` đặt trước `sudo sysctl vm.mmap_rnd_bits=28`; gặp triệu chứng này thì đặt như vậy trên máy chạy Docker.
+- **Máy amd64:** ASan có thể không khởi động được khi `vm.mmap_rnd_bits` là 32 (chưa kiểm chứng với GCC 14.4). Một lượt sanitizer không tìm ra lỗi chỉ được coi là sạch khi mã thoát của nó bằng mã thoát của lượt chạy thường (`ai/runner/pipeline.py:190`). ASan hỏng lúc khởi động và thoát bằng mã khác thì phần bộ nhớ báo "Có test không kiểm được bộ nhớ vì quá giới hạn hoặc dừng giữa chừng" (`run_incomplete`), không báo là sạch; nếu mã thoát trùng với lượt thường thì quy tắc này không phân biệt được. Bài đánh giá (M5) không dính chỗ hở đó: nó đòi thêm dòng thống kê ASan ghi lúc thoát bình thường, thiếu thì báo `evidence_untrusted`. ASan của GCC 14.4 thật sự khởi động ra sao trên amd64 thì chưa đo, cho tới lần chạy CI đầu tiên của job `sandbox`. Job CI `sandbox` đặt trước `sudo sysctl vm.mmap_rnd_bits=28`; gặp triệu chứng này thì đặt như vậy trên máy chạy Docker.
 - `DOCKER_SOCKET` là đường dẫn phía daemon, tức là trong VM Colima (mặc định `/var/run/docker.sock`), không phải `~/.colima/default/docker.sock` của Mac.
 - `RUNNER_ID` cố định `compose`. Lúc khởi động, `runner` xoá container và volume mang nhãn của chính nó; hai `runner` chạy cùng lúc mà trùng `RUNNER_ID` sẽ xoá đồ của nhau.
 - `stop_grace_period: 120s` phải dài hơn 100 giây `runner` tự cho mình để làm xong job (`SHUTDOWN_S` trong `ai/runner/worker.py`).
-- `mem_limit: 768m`: file khung 20 MiB với 50 nhóm `driver` có đỉnh 88 MiB, thêm 98 MB dữ liệu test thì 181 MiB (`memory.peak` của container, Colima arm64, 2026-12-23). Tiến trình con phân tích S1 được dùng thêm tới 256 MiB. Với bài đó volume tạm trên đĩa VM tới khoảng 2 GiB, xoá khi xong lượt.
+- `mem_limit: 768m`: file khung 20 MiB với 50 nhóm `driver` có đỉnh 88 MiB, thêm 98 MB dữ liệu test thì 181 MiB (`memory.peak` của container, Colima arm64, 2026-12-23). Tiến trình con phân tích S1 được dùng thêm tới 256 MiB, tiến trình con lizard của S4 (chạy sau S1–S3) tới 512 MiB. Với bài đó volume tạm trên đĩa VM tới khoảng 2 GiB, xoá khi xong lượt.
 - `healthy` chỉ nói MongoDB, Docker và image dùng được. Vòng lặp chính bị kẹt thì healthcheck không thấy, chỉ có dòng log `runner_stuck`: khởi động lại `runner`.
 
-Mọi container, volume của sandbox mang nhãn `io.smartassign.sandbox=1`. Volume tên `sbx-<ngẫu nhiên>` (`ai/runner/docker_sandbox.py:158`), không chứa `RUNNER_ID`: tìm theo nhãn, không theo tên. Kiểm không còn gì sót khi không có lượt nào đang chạy (cả hai lệnh không in gì):
+Mọi container, volume của sandbox mang nhãn `io.smartassign.sandbox=1`. Volume tên `sbx-<ngẫu nhiên>` (`ai/runner/docker_sandbox.py:181`), không chứa `RUNNER_ID`: tìm theo nhãn, không theo tên. Kiểm không còn gì sót khi không có lượt nào đang chạy (cả hai lệnh không in gì):
 
 ```bash
 docker ps -aq --filter label=io.smartassign.sandbox=1
 docker volume ls -q --filter label=io.smartassign.sandbox=1
 ```
+
+## Đánh giá theo chuẩn đầu ra (M5)
+
+Một bài nộp để đánh giá đi qua hai tiến trình: `runner` làm S1–S4 (quy định, biên dịch, test, phân tích tĩnh) rồi trả job về hàng đợi; `ai-worker` làm S5 (LLM đọc code) và S6 (tổng hợp). Thiếu một trong hai thì bài nằm ở "đang chờ". Bước S4 dùng cppcheck trong một image build tại máy, từ gốc repo:
+
+```bash
+docker build -t smartassign-runner-static:m5 -f ai/runner/static.Dockerfile ai/runner
+docker run --rm --network none smartassign-runner-static:m5 cppcheck --version   # Cppcheck 2.17.1
+```
+
+- Build lại khi `ai/runner/static.Dockerfile` đổi. `docker compose … up --build` không build image này.
+- Thiếu image thì `runner` vẫn `healthy` và tự kiểm tra vẫn chạy; bài đánh giá mất phần cppcheck (`static.cppcheck.reason = "image_missing"`), nên luật `cppcheck_no_errors` không đạt cho tới khi giảng viên sửa điểm. Xem ở field `staticImage`: `ok`, hoặc `missing: ` kèm lệnh build:
+
+  ```bash
+  docker compose -f deploy/compose.dev.yml --profile runner exec runner python -m runner health
+  ```
+
+- Tắt S5: `ASSESSMENT_LLM_ENABLED=false`. Tiêu chí loại `review` khi đó không có điểm và bị loại khỏi phép tổng hợp cho tới khi giảng viên chọn mức.
+- `stop_grace_period: 180s` của `ai-worker` phải dài hơn `REVIEW_DEADLINE_S`: worker nhận `SIGTERM` thì làm xong job đang chạy rồi mới thoát.
+
+Biến trong `deploy/.env`, bỏ trống thì dùng mặc định:
+
+| Service | Biến | Mặc định |
+| --- | --- | --- |
+| `runner` | `STATIC_IMAGE` | `smartassign-runner-static:m5` |
+| `runner` | `CPPCHECK_TIMEOUT_S`, `CPPCHECK_MEMORY_MB` | 60 giây, 512 MiB |
+| `runner` | `STATIC_MAX_FINDINGS`, `STATIC_MAX_FUNCTIONS` | 50 phát hiện, 200 hàm |
+| `runner` | `LIZARD_TIMEOUT_S` | 20 giây |
+| `ai-worker` | `ASSESSMENT_LLM_ENABLED` | `true` |
+| `runner`, `ai-worker` | `SUBMIT_FILE_MAX_BYTES` | 262144 byte |
+| `ai-worker` | `REVIEW_MODEL_PRIMARY`, `REVIEW_MODEL_FALLBACK` | `gemini:gemini-3.5-flash-lite`, `groq:openai/gpt-oss-120b` |
+| `ai-worker` | `REVIEW_MAX_CODE_LINES` | 800 dòng |
+| `ai-worker` | `REVIEW_MAX_PROMPT_TOKENS`, `REVIEW_MAX_OUTPUT_TOKENS` | 5000, 2048 |
+| `ai-worker` | `REVIEW_DEADLINE_S` | 120 giây; cộng 60 không quá `INGEST_LEASE_S` (300) |
+
+Tên model và hạn token của hai nhà cung cấp chưa kiểm bằng lời gọi thật (chưa kiểm chứng); cách kiểm: `docs/eval/runbook-m5.md`, mục 3.
 
 ## Ngoại lệ cổng 8100 (dev)
 
@@ -159,7 +195,10 @@ docker compose -f deploy/compose.dev.yml config --format json \
 - `USER_REF_SECRET=<chuỗi ngẫu nhiên>` (>= 32 ký tự, `openssl rand -hex 32`)
 - `STUDENT_REF_SECRET=<chuỗi ngẫu nhiên khác>` (>= 32 ký tự, sinh như trên): mã thay cho sinh viên trong bài nộp tự kiểm tra; đổi giá trị thì mã của cùng một sinh viên đổi theo
 - `SELF_CHECK_DAILY_QUOTA=<1–1000>` (mặc định 10): số lần tự kiểm tra mỗi sinh viên mỗi ngày
-- `SUBMIT_FILE_MAX_BYTES`, `TEST_ZIP_MAX_BYTES`, `TEST_ZIP_MAX_ENTRIES`, `TEST_ZIP_MAX_UNCOMPRESSED_BYTES`: giới hạn file nộp và zip của giảng viên; phải bằng giá trị của `runner` trong `deploy/.env` (trống = cùng mặc định ở hai phía)
+- `SUBMIT_FILE_MAX_BYTES`, `TEST_ZIP_MAX_BYTES`, `TEST_ZIP_MAX_ENTRIES`, `TEST_ZIP_MAX_UNCOMPRESSED_BYTES`: giới hạn file nộp và zip của giảng viên; phải bằng giá trị trong `deploy/.env` (trống = cùng mặc định ở hai phía)
+- `SUBMISSION_VIEW_MAX_BYTES=<số byte>` (mặc định 1048576): file nộp lớn hơn thì không xem được trên web
+- `ASSESSMENT_MAX_SUBMISSIONS=<1–100>` (mặc định 5): số bài đánh giá mỗi sinh viên mỗi bài tập lớn, bài hỏng không tính
+- `BULK_MAX_BYTES` (20971520), `BULK_MAX_ENTRIES` (2000), `BULK_MAX_UNCOMPRESSED_BYTES` (52428800), `BULK_MAX_STUDENTS` (200), `BULK_MAX_FILE_BYTES` (262144): giới hạn của zip bài nộp cả lớp; `BULK_MAX_FILE_BYTES` không lớn hơn `SUBMIT_FILE_MAX_BYTES` của `runner`
 - `AI_REQUEST_TIMEOUT_MS=<số ms>`, `AI_STREAM_IDLE_TIMEOUT_MS=<số ms>` (mặc định 100000; phải luôn lớn hơn `ANSWER_DEADLINE_S` x 1000 của ai, mặc định 90 s)
 - `SPEC_MAX_BYTES=<số byte>` (phải bằng `SPEC_MAX_BYTES` trong `deploy/.env`)
 - `CHAT_MAX_CODE_LINES=<1–200>`, `CHAT_HISTORY_MAX_MESSAGES=<1–40>`
