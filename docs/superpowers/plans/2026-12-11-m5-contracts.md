@@ -199,3 +199,5 @@ Bổ sung sau review cuối M5 (2026-12-24):
 - **H4, duyệt và công bố (M5-FR-B2):** gọi lặp khi bản ghi đã ở đúng trạng thái chỉ trả 200 nếu `revision` gửi lên đúng bằng `revision` hiện tại trừ 1 (chính lần gọi đó đã tạo ra trạng thái này); `revision` khác trả 409 `assessment_conflict`. Câu này thay cho câu "gọi lại … trả như cũ" ở bảng H4.
 - **H4, kết quả job sai hợp đồng (M5-FR-B3):** job đánh giá `succeeded` nhưng kết quả không đọc được thì bài nộp chuyển sang thất bại như một job bị mất: không giữ một trong 5 lượt, sinh viên vẫn chỉ thấy "đã nhận".
 - **H1, `redactedLines` (M5-FR-B1, A11):** file có U+0000 thì mọi dòng bị ẩn; dòng có U+FFFD bị ẩn.
+- **H1, `redactedLines` (M5-RR1):** NestJS chỉ xét 10.000 dòng đầu của mỗi file, để kích thước yêu cầu có giới hạn; `REVIEW_MAX_CODE_LINES` không được vượt số này, nên dòng sau đó không bao giờ vào prompt.
+- **H2, `review.linesSent` (M5-RR2):** dòng bị ẩn danh tính cũng không được đếm là đã gửi, vì model không đọc nội dung của nó.
