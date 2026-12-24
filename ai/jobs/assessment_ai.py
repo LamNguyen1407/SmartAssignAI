@@ -153,7 +153,7 @@ async def _review(
     try:
         files = await _read_files(req, deps)
         if not files:
-            return skipped_review("no_targets")
+            return skipped_review("no_room_for_code")  # mọi file đều quá cỡ
         return await deps.review.review(_review_input(claimed.job, req, result, targets, files))
     except LlmUnavailable:
         if not last_attempt:

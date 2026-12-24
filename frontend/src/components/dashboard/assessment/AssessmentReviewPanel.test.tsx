@@ -374,7 +374,7 @@ describe("AssessmentReviewPanel missing evidence", () => {
     expect(document.querySelector('img[src="x"]')).toBeNull();
   });
 
-  it("warns about code that tampers with the memory checker", () => {
+  it("asks for a look at the code when the memory check is not confirmed", () => {
     const { tests } = view.evidence;
     renderPanel({
       ...view,
@@ -388,9 +388,10 @@ describe("AssessmentReviewPanel missing evidence", () => {
     });
     expect(
       within(card("S1")).getByText(
-        "Bài có mã can thiệp vào công cụ kiểm bộ nhớ, cần xem code",
+        "Chưa xác nhận được kết quả kiểm bộ nhớ: bài tạo tiến trình con hoặc dùng lệnh có thể ảnh hưởng tới công cụ kiểm. Cần xem code.",
       ),
     ).toBeInTheDocument();
+    expect(card("S1")).not.toHaveTextContent("can thiệp");
   });
 });
 

@@ -392,7 +392,10 @@ async def test_oversized_file_is_left_out(world: World) -> None:
     await world.run_once()
     job = await world.job(job_id)
     assert job.status == "succeeded" and job.result is not None
-    assert job.result["review"]["reason"] == "no_targets"
+    review = job.result["review"]
+    # có tiêu chí cần đọc code (không phải `no_targets`), chỉ là không đọc được file nào
+    assert (review["status"], review["reason"]) == ("skipped", "no_room_for_code")
+    assert (review["linesSent"], review["linesTotal"]) == (None, None)
     assert world.review.inputs == []
 
 

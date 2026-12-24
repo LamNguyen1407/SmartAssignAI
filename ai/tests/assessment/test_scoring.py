@@ -20,7 +20,7 @@ from pipelines.assessment.scoring import (
     score_static,
     score_tests,
 )
-from runner.models import CriterionSnapshot, StaticConfig, StaticRule, TestsConfig
+from runner.models import CriterionSnapshot, RuleViolation, StaticConfig, StaticRule, TestsConfig
 
 SANITIZER = {"kind": "sanitizer_clean"}
 CPPCHECK = {"kind": "cppcheck_no_errors"}
@@ -89,6 +89,31 @@ def test_blocked_rules_score_zero() -> None:
     assert score_tests(TestsConfig(groups=[PUBLIC]), result).score == 0.0
 
 
+@pytest.mark.parametrize(
+    ("codes", "detail"),
+    [
+        (["missing_file"], "chưa biên dịch: thiếu tệp phải nộp"),
+        (["file_too_large"], "chưa biên dịch: có tệp quá lớn"),
+        (["analysis_timeout"], "chưa biên dịch: có tệp quá phức tạp, không phân tích xong"),
+        (
+            ["banned_include", "missing_file", "missing_file", "file_too_large"],
+            "chưa biên dịch: thiếu tệp phải nộp; có tệp quá lớn",
+        ),
+    ],
+)
+def test_stop_before_the_build_is_not_a_compile_error(codes: list[str], detail: str) -> None:
+    result = make_result(
+        compile_ok=False,
+        memory_clean=None,
+        skipped_reason="rules_blocked",
+        violations=[
+            RuleViolation(code=code, file="charging.cpp", line=None, detail="") for code in codes
+        ],
+    )
+    sanitizer = evaluate_static_rule(rule(SANITIZER), result)
+    assert (sanitizer.ok, sanitizer.detail) == (False, detail)
+
+
 def test_missing_group_is_null() -> None:
     result = make_result(groups=[make_group(PUBLIC, 4, 4)])
     scored = score_tests(TestsConfig(groups=[PUBLIC, HIDDEN]), result)
@@ -125,7 +150,8 @@ def test_group_without_cases_is_null() -> None:
             SANITIZER,
             {"memory_clean": None, "skipped_reason": "evidence_untrusted"},
             False,
-            "mã nguồn can thiệp vào công cụ kiểm bộ nhớ, cần giảng viên xem",
+            "chưa xác nhận được kết quả kiểm bộ nhớ vì chương trình tạo tiến trình con hoặc dùng lệnh "
+            "có thể ảnh hưởng tới công cụ kiểm, cần giảng viên xem",
         ),
         (
             SANITIZER,

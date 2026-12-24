@@ -47,8 +47,16 @@ const REVIEW_SENTENCES = new Map([
 ]);
 
 // Why the model did not grade the code; null when it did.
-export function reviewProblemText({ status, reason }: AssessmentView["review"]): string | null {
+export function reviewProblemText({
+  status,
+  reason,
+  linesTotal,
+}: AssessmentView["review"]): string | null {
   if (status === "done") return null;
+  // No prompt was built, so the criteria did not fill it.
+  if (reason === "no_room_for_code" && linesTotal === null) {
+    return "AI không đọc code: mọi tệp nộp đều quá lớn.";
+  }
   const sentence = reason !== null && REVIEW_SENTENCES.get(reason);
   if (sentence) return sentence;
   const verb = status === "failed" ? "không đọc được" : "không đọc";

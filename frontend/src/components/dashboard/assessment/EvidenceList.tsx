@@ -71,7 +71,7 @@ export function EvidenceList({
           <Alert
             type="warning"
             showIcon
-            title="Bài có mã can thiệp vào công cụ kiểm bộ nhớ, cần xem code"
+            title="Chưa xác nhận được kết quả kiểm bộ nhớ: bài tạo tiến trình con hoặc dùng lệnh có thể ảnh hưởng tới công cụ kiểm. Cần xem code."
           />
         )}
       {criterion.evidenceRefs.length === 0 && (

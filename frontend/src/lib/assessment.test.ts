@@ -72,6 +72,23 @@ describe("reviewProblemText", () => {
   });
 });
 
+describe("reviewProblemText without code in the prompt", () => {
+  const { review } = readJsonFixture<AssessmentView>("assessment-view-draft.json");
+  const skipped = { ...review, status: "skipped", reason: "no_room_for_code" } as const;
+
+  it("blames the criteria when the code was counted", () => {
+    expect(reviewProblemText({ ...skipped, linesSent: 0, linesTotal: 194 })).toBe(
+      "AI không đọc code: phần mô tả tiêu chí đã chiếm hết giới hạn của prompt.",
+    );
+  });
+
+  it("blames the size of the files when none was read", () => {
+    expect(reviewProblemText({ ...skipped, linesSent: null, linesTotal: null })).toBe(
+      "AI không đọc code: mọi tệp nộp đều quá lớn.",
+    );
+  });
+});
+
 // One URL answers differently for the two roles (D57).
 describe("submissionKeys of assessments", () => {
   it("keeps lecturer and student data apart, under the list of the assignment", () => {

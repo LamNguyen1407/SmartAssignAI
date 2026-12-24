@@ -27,6 +27,13 @@ _CPPCHECK_REASONS = {
     "image_missing": "máy chấm chưa có cppcheck",
 }
 
+# Các mã của S1 làm bài dừng trước khi biên dịch (`runner.rules.blocks_build`).
+_STOP_REASONS = {
+    "missing_file": "thiếu tệp phải nộp",
+    "file_too_large": "có tệp quá lớn",
+    "analysis_timeout": "có tệp quá phức tạp, không phân tích xong",
+}
+
 
 @dataclass(frozen=True)
 class CriterionScore:
@@ -92,11 +99,18 @@ def evaluate_static_rule(rule: StaticRule, result: AssessmentResultView) -> Stat
 
 
 def _sanitizer_clean(result: AssessmentResultView) -> tuple[bool | None, str]:
+    memory = result.tests.memory
+    if memory.skipped_reason == "rules_blocked":
+        codes = dict.fromkeys(item.code for item in result.rules.violations)
+        reasons = [_STOP_REASONS[code] for code in codes if code in _STOP_REASONS]
+        return False, f"chưa biên dịch: {'; '.join(reasons)}"
     if not result.summary.compile_ok:
         return False, "không biên dịch được"
-    memory = result.tests.memory
     if memory.skipped_reason == "evidence_untrusted" and not memory.findings:
-        return False, "mã nguồn can thiệp vào công cụ kiểm bộ nhớ, cần giảng viên xem"
+        return False, (
+            "chưa xác nhận được kết quả kiểm bộ nhớ vì chương trình tạo tiến trình con hoặc dùng lệnh "
+            "có thể ảnh hưởng tới công cụ kiểm, cần giảng viên xem"
+        )
     if result.summary.memory_clean is None:
         if memory.skipped_reason == "run_incomplete":
             return None, "có case không chạy hết"

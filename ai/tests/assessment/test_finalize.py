@@ -191,6 +191,14 @@ def test_evidence_lines_say_why_static_rules_are_not_ok() -> None:
     )
 
 
+def test_unconfirmed_memory_check_does_not_accuse_in_the_prompt() -> None:
+    request = make_request([static_criterion("sanitizer_clean")])
+    result = make_result(memory_clean=None, skipped_reason="evidence_untrusted")
+    [line] = build_evidence_lines(request, result)
+    assert line.startswith("S1 sanitizer_clean: không đạt (chưa xác nhận được kết quả kiểm bộ nhớ")
+    assert "can thiệp" not in line
+
+
 @pytest.mark.parametrize(
     ("memory_clean", "targets"),
     [(True, []), (False, ["S1"])],
