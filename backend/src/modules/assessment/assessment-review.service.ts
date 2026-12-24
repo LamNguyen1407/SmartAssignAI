@@ -86,7 +86,9 @@ export class AssessmentReviewService {
   ): Promise<AssessmentView> {
     const doc = await this.assessments.findForManager(user, id);
     if (doc.status === 'released') throw released();
-    if (doc.status === 'reviewed') return this.assessments.view(doc);
+    if (doc.status === 'reviewed') {
+      return this.assessments.view(requireNext(doc, revision));
+    }
     const updated = await this.assessmentModel
       .findOneAndUpdate(
         { _id: doc._id, status: 'draft', revision },
@@ -120,7 +122,9 @@ export class AssessmentReviewService {
         'Bài tải lên cho cả lớp không công bố được',
       );
     }
-    if (doc.status === 'released') return this.assessments.view(doc);
+    if (doc.status === 'released') {
+      return this.assessments.view(requireNext(doc, revision));
+    }
     if (doc.status === 'draft') {
       throw apiError(
         'assessment_not_reviewed',
@@ -156,18 +160,15 @@ export class AssessmentReviewService {
     );
   }
 
-  // Thua một lệnh giống hệt chạy song song (bấm hai lần) thì trả bản ghi như khi gọi lặp (H4). Lệnh
-  // kia tăng `revision` đúng 1; khác thế là bản ghi đã đổi theo cách người gọi chưa thấy.
+  // Thua một lệnh giống hệt chạy song song (bấm hai lần) thì trả bản ghi như khi gọi lặp (H4).
   private async movedOn(
     { _id }: Assessment,
     status: AssessmentStatus,
     revision: number,
   ): Promise<Assessment> {
     const fresh = await this.assessmentModel.findById(_id).exec();
-    if (fresh?.status !== status || fresh.revision !== revision + 1) {
-      throw conflict();
-    }
-    return fresh;
+    if (fresh?.status !== status) throw conflict();
+    return requireNext(fresh, revision);
   }
 
   // Báo cáo ẩn khỏi sinh viên ngay; muốn sửa thì sửa, duyệt và công bố lại như thường (D11).
@@ -211,6 +212,13 @@ const released = () =>
     'assessment_released',
     'Bản đánh giá đã công bố, cần rút lại trước khi sửa',
   );
+
+// Lệnh lặp lại chỉ được nhận khi chính nó đã đưa bản ghi tới đây, tức tăng `revision` đúng 1; khác
+// thế là bản ghi đã đổi theo cách người gọi chưa thấy (H4).
+const requireNext = (doc: Assessment, revision: number): Assessment => {
+  if (doc.revision !== revision + 1) throw conflict();
+  return doc;
+};
 
 const conflict = () =>
   apiError(

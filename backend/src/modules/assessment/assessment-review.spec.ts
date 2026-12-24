@@ -455,6 +455,26 @@ describe('Reviewing assessments', () => {
       await expectRefused(act('release', 1), 409, 'assessment_conflict');
     });
 
+    // Người khác đã sửa rồi duyệt: người gọi không được nghe là chính bản mình thấy đã được duyệt.
+    it.each([
+      ['review', 'reviewed'],
+      ['release', 'released'],
+    ] as const)(
+      '%s refuses any revision but the last one when the record is already %s',
+      async (action, status) => {
+        await boot({ status, revision: 3 });
+        for (const revision of [0, 1, 3, 999]) {
+          await expectRefused(
+            act(action, revision),
+            409,
+            'assessment_conflict',
+          );
+        }
+        const { body } = await act(action, 2).expect(200);
+        expect(body).toMatchObject({ status, revision: 3 });
+      },
+    );
+
     it.each([{}, { revision: -1 }, { revision: '0' }, { revision: 0.5 }])(
       'answers 400 to %j',
       async (body) => {
