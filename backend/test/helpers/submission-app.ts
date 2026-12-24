@@ -84,12 +84,19 @@ export async function bootSubmissionApp(
 ) {
   process.env.JWT_SECRET = TEST_JWT_SECRET;
   const jobs = new Map<string, object>();
-  const respond: FakeAiHandler = (req, res) =>
-    req.url === '/v1/jobs/query'
-      ? sendJson(res, 200, {
-          jobs: req.json.ids.map((id: string) => jobs.get(id)).filter(Boolean),
-        })
-      : sendJson(res, 202, { jobId: newId() });
+  const respond: FakeAiHandler = (req, res) => {
+    if (req.url === '/v1/jobs/query') {
+      return sendJson(res, 200, {
+        jobs: req.json.ids.map((id: string) => jobs.get(id)).filter(Boolean),
+      });
+    }
+    // Như ai-api: job đã nhận thì hỏi lại phải thấy. Test xoá khỏi `jobs` để giả job bị mất.
+    const jobId = newId();
+    const { submissionId } = req.json;
+    const waiting = { status: 'queued', stage: 'queued', result: null };
+    jobs.set(jobId, { jobId, submissionId, ...waiting });
+    return sendJson(res, 202, { jobId });
+  };
   // Test đổi `ai.handler` để giả ai-api hỏng hay từ chối.
   const ai = { handler: respond };
   const server = await startFakeAiServer((req, res) => ai.handler(req, res));

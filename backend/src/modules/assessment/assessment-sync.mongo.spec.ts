@@ -13,13 +13,15 @@ import {
   submissionSeed,
 } from '../../../test/helpers/assessment-app';
 import { readContractJson } from '../../../test/helpers/contract-fixtures';
-import { fakeModel } from '../../../test/helpers/fake-model';
+import { sendJson } from '../../../test/helpers/fake-ai-server';
+import { fakeModel, newId } from '../../../test/helpers/fake-model';
 import { describeMongo, randomDbName } from '../../../test/helpers/mongo-test';
 import { AssessmentService } from './assessment.service';
 
-const { result: RESULT } = readContractJson(
+const SUCCEEDED = readContractJson(
   'ai-contract/job-assessment-mode-succeeded.json',
 );
+const { result: RESULT } = SUCCEEDED;
 const VIEW = readContractJson('browser-contract/assessment-view-draft.json');
 
 // Index unique của `submissionId` và khoá lạc quan `revision` chỉ thử được trên Mongo thật (D41).
@@ -101,6 +103,80 @@ describeMongo('Assessments on MongoDB', (uri) => {
     }
     expect(answers[0].body.assessmentId).toBe(answers[1].body.assessmentId);
   });
+
+  it.each([
+    ['is absent from the answer', 'job_missing', () => []],
+    [
+      'belongs to another submission',
+      'job_of_other_submission',
+      (job: object) => [{ ...job, submissionId: newId() }],
+    ],
+    [
+      'succeeded without a result',
+      'result_missing',
+      (job: object) => [{ ...job, result: null }],
+    ],
+  ])(
+    'fails a submission once when its job %s, and the student sees no change',
+    async (_, reason, answer) => {
+      await submissions.deleteMany({});
+      const { id } = (await ctx.submit('int a;').expect(201)).body;
+      const received = (await ctx.get(`/submissions/${id}`, ctx.student)).body;
+      const { jobId } = await submissions.findById(id);
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockClear();
+
+      // Giữ mọi câu trả lời tới khi đủ 6 lượt đọc cùng thấy bài còn chờ.
+      const waiting: (() => void)[] = [];
+      ctx.ai.handler = (req, res) => {
+        waiting.push(() =>
+          sendJson(res, 200, {
+            jobs: answer({ ...SUCCEEDED, jobId, submissionId: id }),
+          }),
+        );
+        if (waiting.length === 6) waiting.forEach((send) => send());
+      };
+      const reads = await Promise.all(
+        [ctx.student, ctx.lecturer]
+          .flatMap((who) => [who, who, who])
+          .map((who) => ctx.get(`/submissions/${id}`, who)),
+      );
+      expect(reads.slice(0, 3).map(({ body }) => body)).toEqual(
+        Array(3).fill(received),
+      );
+      for (const { body } of reads.slice(3)) {
+        expect(body).toMatchObject({
+          status: 'failed',
+          error: { code: 'internal_error', message: expect.any(String) },
+          assessmentId: null,
+        });
+      }
+      expect(await submissions.findById(id)).toMatchObject({
+        status: 'failed',
+        error: { code: 'internal_error' },
+        dedupeKey: null,
+        checkResult: null,
+      });
+      expect(warn.mock.calls.map(([line]) => line)).toEqual([
+        expect.stringMatching(
+          new RegExp(
+            `^assessment_lost reason=${reason} requestId=\\S+ submissionId=${id} jobId=${jobId}$`,
+          ),
+        ),
+      ]);
+
+      const [listed] = (await ctx.list(ctx.lecturer).expect(200)).body.filter(
+        (item: any) => item.id === id,
+      );
+      expect(listed).toMatchObject({
+        status: 'failed',
+        errorCode: 'internal_error',
+        isLatest: true,
+      });
+      expect((await ctx.list(ctx.student).expect(200)).body).toMatchObject([
+        { id, status: 'queued', errorCode: null, isLatest: true },
+      ]);
+    },
+  );
 
   // Mongoose ép `"0.6"` thành số và ném lỗi với `"abc"`, nên chỉ thấy được trên model thật.
   it.each([

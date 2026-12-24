@@ -237,6 +237,15 @@ describe('GET /assignments/:id/submissions', () => {
   it('asks for at most 50 jobs per read, oldest first', async () => {
     const all = classOf(60, () => ({ jobId: newId() }));
     await boot(all);
+    for (const { _id, jobId } of all) {
+      const waiting = { status: 'queued', stage: null, result: null };
+      ctx.jobs.set(jobId, {
+        ...ASSESSED,
+        ...waiting,
+        jobId,
+        submissionId: _id,
+      });
+    }
     const askedIds = () =>
       ctx.requestsTo('/v1/jobs/query').map((r) => [...r.json.ids].sort());
     const jobIds = all.map((s) => s.jobId);

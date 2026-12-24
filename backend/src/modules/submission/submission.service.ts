@@ -514,11 +514,7 @@ export class SubmissionService {
     const byId = new Map(jobs.map((job) => [job.jobId, job]));
     for (const doc of docs) {
       const job = byId.get(doc.jobId);
-      if (doc.mode === 'assessment') {
-        if (job?.submissionId === String(doc._id)) {
-          await this.applyJob(doc, job, requestId);
-        }
-      } else if (!job) {
+      if (!job) {
         await this.failLost(doc, 'job_missing', requestId);
       } else if (job.submissionId !== String(doc._id)) {
         await this.failLost(doc, 'job_of_other_submission', requestId);
@@ -544,7 +540,7 @@ export class SubmissionService {
     );
     if (failed) {
       this.logger.warn(
-        `self_check_lost reason=${reason} requestId=${requestId} submissionId=${doc._id} jobId=${doc.jobId}`,
+        `${doc.mode}_lost reason=${reason} requestId=${requestId} submissionId=${doc._id} jobId=${doc.jobId}`,
       );
     }
   }
@@ -582,7 +578,6 @@ export class SubmissionService {
       set = { status: job.status, stage: job.stage };
     } else if (job.status === 'succeeded') {
       if (doc.mode === 'assessment') {
-        if (!job.result) return;
         if (!isOutcomeResult(job.result)) {
           // Bỏ qua bài này: một kết quả sai hợp đồng không được làm hỏng cả danh sách.
           this.logger.error(
@@ -610,7 +605,7 @@ export class SubmissionService {
     } else {
       // Hợp đồng có thể thêm trạng thái: bài tiếp tục chờ.
       this.logger.warn(
-        `self_check_unknown_job_status status=${JSON.stringify(job.status)} requestId=${requestId} submissionId=${doc._id} jobId=${doc.jobId}`,
+        `${doc.mode}_unknown_job_status status=${JSON.stringify(job.status)} requestId=${requestId} submissionId=${doc._id} jobId=${doc.jobId}`,
       );
       return;
     }

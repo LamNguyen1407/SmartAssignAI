@@ -441,6 +441,17 @@ describe('POST /assignments/:id/submissions, mode=assessment', () => {
       await submit(CODE_B).expect(201);
     });
 
+    it('gives the last submission back when ai-api lost its job', async () => {
+      await boot({}, { maxSubmissions: 1 });
+      const { id } = (await submit(CODE_A).expect(201)).body;
+      ctx.jobs.clear();
+      const next = await submit(CODE_B).expect(201);
+      expect(docs().map((d) => [String(d._id), d.status])).toEqual([
+        [id, 'failed'],
+        [next.body.id, 'queued'],
+      ]);
+    });
+
     it('counts an id written in upper case as the same assignment', async () => {
       await boot({}, { maxSubmissions: 1 });
       await submit(CODE_A).expect(201);
