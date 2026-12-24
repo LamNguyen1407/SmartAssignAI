@@ -7,24 +7,38 @@ import signal
 from app.deps import build_deps, close_deps
 from app.logging import configure_logging, log_event
 from app.settings import load_settings
+from jobs.assessment_ai import AssessmentAiDeps, run_assessment_ai
 from jobs.ingestion import IngestionDeps, run_ingestion
+from jobs.queue import AI_WORKER_STAGES
 
 WORKER_JOB_TYPES = ("ingestion",)
+ASSESSMENT_JOB_TYPE = "assessment"
 logger = logging.getLogger("ai.worker")
 
 
-async def run_once(deps: IngestionDeps) -> bool:
-    claimed = await deps.queue.claim(types=WORKER_JOB_TYPES)
+async def run_once(deps: IngestionDeps, assessment: AssessmentAiDeps | None = None) -> bool:
+    if assessment is None:
+        claimed = await deps.queue.claim(types=WORKER_JOB_TYPES)
+    else:
+        claimed = await deps.queue.claim(
+            types=(*WORKER_JOB_TYPES, ASSESSMENT_JOB_TYPE),
+            stages={ASSESSMENT_JOB_TYPE: AI_WORKER_STAGES},
+        )
     if claimed is None:
         return False
-    await run_ingestion(claimed, deps)
+    if assessment is not None and claimed.job.type == ASSESSMENT_JOB_TYPE:
+        await run_assessment_ai(claimed, assessment)
+    else:
+        await run_ingestion(claimed, deps)
     return True
 
 
-async def run_forever(deps: IngestionDeps, stop: asyncio.Event) -> None:
+async def run_forever(
+    deps: IngestionDeps, stop: asyncio.Event, assessment: AssessmentAiDeps | None = None
+) -> None:
     while not stop.is_set():
         try:
-            if await run_once(deps):
+            if await run_once(deps, assessment):
                 continue
         except Exception:
             # lỗi thoáng qua (Mongo step-down, mạng): lease của job hết hạn rồi claim nhận lại (B5)
@@ -48,13 +62,16 @@ async def _main() -> None:
         settings=settings,
         summarizer=built.llm.aux,
     )
+    assessment = AssessmentAiDeps(
+        queue=built.queue, files=built.files, settings=settings, review=None
+    )
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
-    log_event(logger, "worker_started", types=list(WORKER_JOB_TYPES))
+    log_event(logger, "worker_started", types=[*WORKER_JOB_TYPES, ASSESSMENT_JOB_TYPE])
     try:
-        await run_forever(deps, stop)
+        await run_forever(deps, stop, assessment)
     finally:
         await close_deps(built)
         log_event(logger, "worker_stopped")

@@ -138,3 +138,15 @@ def test_version_diff_settings() -> None:
     for name, bad in (("DIFF_MAX_SECTIONS", "0"), ("DIFF_TITLE_CUTOFF", "1.5")):
         with pytest.raises(SettingsError, match=name):
             load_settings({**ENV, name: bad})
+
+
+def test_assessment_settings() -> None:
+    s = load_settings(ENV)
+    assert (s.assessment_llm_enabled, s.submit_file_max_bytes) == (True, 262_144)
+    changed = load_settings(
+        {**ENV, "ASSESSMENT_LLM_ENABLED": "false", "SUBMIT_FILE_MAX_BYTES": "1000"}
+    )
+    assert (changed.assessment_llm_enabled, changed.submit_file_max_bytes) == (False, 1000)
+    for name, bad in (("ASSESSMENT_LLM_ENABLED", "maybe"), ("SUBMIT_FILE_MAX_BYTES", "0")):
+        with pytest.raises(SettingsError, match=name):
+            load_settings({**ENV, name: bad})

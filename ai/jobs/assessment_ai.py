@@ -1,0 +1,192 @@
+"""Nửa `ai-worker` của job đánh giá: LLM đọc code (S5), tổng hợp chuẩn đầu ra (S6)."""
+
+import logging
+import time
+from dataclasses import dataclass
+
+from pydantic import ValidationError
+
+from app.logging import log_event, request_id_var
+from app.settings import Settings
+from jobs.ingestion import FileSource, FileTooLarge, StorageNotFound
+from jobs.queue import ClaimedJob, Job, JobError, JobQueue
+from pipelines.assessment.finalize import (
+    build_evidence_lines,
+    build_final_result,
+    review_targets,
+    skip_reason,
+)
+from pipelines.assessment.review_types import (
+    ReviewInput,
+    ReviewOutcome,
+    ReviewStep,
+    ReviewTarget,
+    skipped_review,
+)
+from pipelines.assessment.scoring import score_deterministic
+from pipelines.llm.types import LlmUnavailable
+from runner.models import AssessmentRequest, OutcomeResultView
+
+logger = logging.getLogger("ai.assessment")
+
+MESSAGES = {
+    "provider_unavailable": "Dịch vụ LLM không khả dụng",
+    "storage_not_found": "Không tìm thấy tệp đã tải lên",
+    "internal_error": "Lỗi nội bộ",
+}
+
+
+@dataclass(frozen=True)
+class AssessmentAiDeps:
+    queue: JobQueue
+    files: FileSource
+    settings: Settings
+    review: ReviewStep | None = None
+
+
+class _LeaseLost(Exception):
+    """Worker khác đã nhận job; dừng, không ghi gì thêm."""
+
+
+class _InvalidJob(Exception):
+    """Bản ghi job không đúng hợp đồng; `problems` chỉ có vị trí và loại lỗi."""
+
+    def __init__(self, problems: list[str]) -> None:
+        super().__init__("invalid job")
+        self.problems = problems
+
+
+async def run_assessment_ai(claimed: ClaimedJob, deps: AssessmentAiDeps) -> None:
+    token = request_id_var.set(claimed.job.payload.get("requestId"))
+    try:
+        await _run(claimed, deps)
+    finally:
+        request_id_var.reset(token)
+
+
+async def _run(claimed: ClaimedJob, deps: AssessmentAiDeps) -> None:
+    job = claimed.job
+    ids = {"jobId": job.job_id, "submissionId": job.submission_id}
+    started = time.monotonic()
+    try:
+        req, result = _parse(job)
+        log_event(logger, "assessment_ai_started", **ids, studentRef=req.student_ref)
+        review = await _review(claimed, req, result, deps)
+        await _beat(claimed, deps, "aggregate")
+        final = build_final_result(req, result, review)
+        if not await deps.queue.complete(claimed, final.model_dump(by_alias=True, mode="json")):
+            raise _LeaseLost
+    except _LeaseLost:
+        log_event(logger, "lease_lost", **ids)
+        return
+    except Exception as err:
+        code, retryable = _classify(err)
+        problems = {"problems": err.problems} if isinstance(err, _InvalidJob) else {}
+        logger.warning(
+            "assessment_ai_failed",
+            exc_info=code == "internal_error" and retryable,
+            extra={"fields": {**ids, "code": code, **problems}},
+        )
+        # luôn trả về stage của `ai-worker`: `runner` không chạy lại S1–S4 (D37)
+        await deps.queue.fail(
+            claimed, JobError(code, MESSAGES[code]), retryable=retryable, requeue_stage="review"
+        )
+        return
+    log_event(
+        logger,
+        "assessment_ai_finished",
+        jobId=job.job_id,
+        reviewStatus=review.status,
+        criteria=len(final.criteria),
+        durationMs=round((time.monotonic() - started) * 1000),
+    )
+
+
+def _classify(err: Exception) -> tuple[str, bool]:
+    if isinstance(err, LlmUnavailable):
+        return "provider_unavailable", True
+    if isinstance(err, StorageNotFound):
+        return "storage_not_found", False
+    return "internal_error", not isinstance(err, _InvalidJob)
+
+
+def _parse(job: Job) -> tuple[AssessmentRequest, OutcomeResultView]:
+    body = {key: value for key, value in job.payload.items() if key != "requestId"}
+    try:
+        return AssessmentRequest.model_validate(body), OutcomeResultView.model_validate(job.result)
+    except ValidationError as exc:
+        # chỉ loc và type: input, msg có thể chứa nội dung của bài nộp hay của test
+        raise _InvalidJob(
+            [".".join(str(p) for p in e["loc"]) + f": {e['type']}" for e in exc.errors()]
+        ) from None
+
+
+async def _beat(claimed: ClaimedJob, deps: AssessmentAiDeps, stage: str) -> None:
+    if not await deps.queue.heartbeat(claimed, stage):
+        raise _LeaseLost
+
+
+async def _review(
+    claimed: ClaimedJob, req: AssessmentRequest, result: OutcomeResultView, deps: AssessmentAiDeps
+) -> ReviewOutcome:
+    """S5. `LlmUnavailable` thoát ra ngoài khi job còn lần thử; ở lần cuối thì S6 vẫn chạy."""
+    scores = {item.code: score_deterministic(item, result) for item in req.criteria}
+    targets = review_targets(req, scores)
+    reason = skip_reason(
+        req,
+        llm_enabled=deps.settings.assessment_llm_enabled,
+        has_step=deps.review is not None,
+        targets=targets,
+    )
+    if reason is not None or deps.review is None:
+        return skipped_review(reason or "disabled")
+
+    await _beat(claimed, deps, "review")
+    last_attempt = claimed.job.attempts >= deps.settings.ingest_max_attempts
+    if last_attempt and claimed.after_lost_lease:
+        # chết thêm một lần nữa trong S5 thì job hết lượt và mất luôn kết quả S1–S4
+        return ReviewOutcome(status="failed", reason="interrupted")
+    files = await _read_files(req, deps)
+    if not files:
+        return skipped_review("no_targets")
+    try:
+        return await deps.review.review(_review_input(claimed.job, req, result, targets, files))
+    except LlmUnavailable:
+        if not last_attempt:
+            raise
+        logger.warning(
+            "assessment_review_unavailable", extra={"fields": {"jobId": claimed.job.job_id}}
+        )
+        return ReviewOutcome(status="failed", reason="provider_unavailable")
+
+
+async def _read_files(req: AssessmentRequest, deps: AssessmentAiDeps) -> dict[str, str]:
+    """Chỉ file nộp (model đã buộc `files` thuộc `submitFiles`), không file khung hay zip test."""
+    files: dict[str, str] = {}
+    for file in req.files:
+        try:
+            data = await deps.files.read(
+                file.storage_id, max_bytes=deps.settings.submit_file_max_bytes
+            )
+        except FileTooLarge:
+            continue  # `runner` đã ghi vi phạm `file_too_large`
+        files[file.name] = data.decode("utf-8", "replace")
+    return files
+
+
+def _review_input(
+    job: Job,
+    req: AssessmentRequest,
+    result: OutcomeResultView,
+    targets: tuple[ReviewTarget, ...],
+    files: dict[str, str],
+) -> ReviewInput:
+    return ReviewInput(
+        request_id=job.payload["requestId"],
+        student_ref=req.student_ref,
+        files=files,
+        redacted_lines=req.redacted_lines,
+        policy=req.policy,
+        targets=targets,
+        evidence_lines=build_evidence_lines(req, result),
+    )

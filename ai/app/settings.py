@@ -73,6 +73,8 @@ class Settings:
     ingest_lease_s: int = 300
     ingest_max_attempts: int = 3
     worker_poll_s: float = 1.0
+    assessment_llm_enabled: bool = True
+    submit_file_max_bytes: int = 262_144
     log_level: str = "INFO"
 
 
@@ -108,6 +110,12 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
             return default
         return parsed
 
+    def flag(name: str) -> bool:
+        value = (raw(name) or "true").lower()
+        if value not in ("true", "1", "false", "0"):
+            problems.append(f"{name} (phải là true hoặc false)")
+        return value in ("true", "1")
+
     token = required("AI_SERVICE_TOKEN")
     if token and len(token) < 32:
         problems.append("AI_SERVICE_TOKEN (ngắn hơn 32 ký tự)")
@@ -139,10 +147,8 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     for name, value in thinking.items():
         if value not in ("minimal", "low", "medium", "high"):
             problems.append(f"{name} (phải là minimal, low, medium hoặc high)")
-    gray_review = (raw("GRAY_REVIEW_ENABLED") or "true").lower()
-    if gray_review not in ("true", "1", "false", "0"):
-        problems.append("GRAY_REVIEW_ENABLED (phải là true hoặc false)")
-    gray_review_enabled = gray_review in ("true", "1")
+    gray_review_enabled = flag("GRAY_REVIEW_ENABLED")
+    assessment_llm_enabled = flag("ASSESSMENT_LLM_ENABLED")
     temperature = raw("LLM_TEMPERATURE")
     temperature_value = 0.0
     if temperature is not None:
@@ -241,6 +247,8 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         ingest_lease_s=lease,
         ingest_max_attempts=number("INGEST_MAX_ATTEMPTS", 3, int),
         worker_poll_s=number("WORKER_POLL_S", 1.0, float),
+        assessment_llm_enabled=assessment_llm_enabled,
+        submit_file_max_bytes=number("SUBMIT_FILE_MAX_BYTES", 262_144, int),
         log_level=(raw("LOG_LEVEL") or "INFO").upper(),
     )
     if problems:
