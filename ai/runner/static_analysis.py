@@ -41,7 +41,14 @@ def cppcheck_std(compile_command: str) -> str | None:
     return None
 
 
-def cppcheck_argv(submit_files: Sequence[str], std: str | None) -> tuple[str, ...]:
+def _include_dirs(compile_command: str) -> list[str]:
+    """Thư mục `-I<dir>` của giảng viên; C7 đã buộc chúng là đường dẫn tương đối, không có `..`."""
+    return [token[2:] for token in shlex.split(compile_command) if token.startswith("-I")]
+
+
+def cppcheck_argv(
+    submit_files: Sequence[str], std: str | None, include_dirs: Sequence[str] = ()
+) -> tuple[str, ...]:
     """Không có `--inline-suppr`: chú thích `cppcheck-suppress` trong bài không có tác dụng."""
     return (
         "cppcheck",
@@ -54,6 +61,8 @@ def cppcheck_argv(submit_files: Sequence[str], std: str | None) -> tuple[str, ..
         "-q",
         "-I",
         _STARTER,
+        # cppcheck không báo gì khi thiếu header, chỉ im lặng bỏ qua lỗi cần đến nó
+        *(item for path in include_dirs for item in ("-I", f"{_STARTER}/{path}")),
         *(f"{_SRC}/{name}" for name in submit_files),
     )
 
@@ -90,7 +99,9 @@ def run_cppcheck(
         tmpfs_mb=base.run_tmpfs_mb,
     )
     command = inp.request.compile_command
-    argv = with_gcc_macros(command, cppcheck_argv(list(sources), cppcheck_std(command)))
+    argv = with_gcc_macros(
+        command, cppcheck_argv(list(sources), cppcheck_std(command), _include_dirs(command))
+    )
     with sandbox.workspace(files) as workspace:
         result = workspace.run(SandboxRun(argv=argv, cwd="src", limits=limits))
     if (

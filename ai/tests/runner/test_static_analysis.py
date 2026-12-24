@@ -78,6 +78,20 @@ def test_argv_never_enables_inline_suppression() -> None:
     assert not any(item.startswith("--std") for item in cppcheck_argv(["charging.cpp"], None))
 
 
+def test_include_dirs_of_the_compile_command_reach_cppcheck() -> None:
+    command = "g++ -std=c++17 -Iinc -DMODE=2 -Ilib/include -o a a.cpp"
+    request = make_input().request.model_copy(update={"compile_command": command})
+    sandbox = FakeSandbox(lambda run, files: fake_result(stderr=CLEAN.encode()))
+    run(sandbox, request=request)
+    argv = sandbox.runs[0].argv
+    assert argv[argv.index("-I") :] == (
+        *("-I", "/work/starter"),
+        *("-I", "/work/starter/inc"),
+        *("-I", "/work/starter/lib/include"),
+        "/work/src/charging.cpp",
+    )
+
+
 def test_gcc_macros_come_from_the_compile_options() -> None:
     """Macro theo đúng lệnh của giảng viên; tên file và thư viện không liên quan."""
     command = "g++ -std=c++17 -Wall -O2 -DMODE=2 -pthread -fno-rtti -Iinc -o a a.cpp -lm"

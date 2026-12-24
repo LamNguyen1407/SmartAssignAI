@@ -95,6 +95,23 @@ def test_guard_against_an_old_gcc_is_not_an_error(live_static_sandbox: DockerSan
     assert (result.status, result.findings) == ("ok", []), result
 
 
+def test_header_in_an_include_dir_does_not_hide_an_error(
+    live_static_sandbox: DockerSandbox,
+) -> None:
+    inp = make_input(
+        submitted={
+            "charging.cpp": b'#include "limits_bai.h"\nvoid f() { int a[SIZE]; a[5] = 1; }\n'
+        },
+        starter={"inc/limits_bai.h": b"#define SIZE 2\n"},
+    )
+    command = "g++ -std=c++17 -Iinc -o charging charging.cpp"
+    inp = replace(inp, request=inp.request.model_copy(update={"compile_command": command}))
+    result = run_cppcheck(live_static_sandbox, inp, SETTINGS.static, SETTINGS.sandbox)
+    assert [finding.id for finding in result.findings if finding.severity == "error"] == [
+        "arrayIndexOutOfBounds"
+    ], result
+
+
 @pytest.mark.anyio
 async def test_exfiltration_leaves_no_trace(
     live_sandbox: DockerSandbox, live_static_sandbox: DockerSandbox
