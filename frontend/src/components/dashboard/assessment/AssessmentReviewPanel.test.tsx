@@ -370,7 +370,7 @@ describe("AssessmentReviewPanel missing evidence", () => {
     renderPanel({ ...view, review: { ...view.review, linesSent: 341, linesTotal: 582 } });
     expect(
       screen.getByText(
-        "AI chỉ đọc trọn 341/582 dòng code vì vượt giới hạn đầu vào của AI; mức AI đề xuất có thể thiếu căn cứ.",
+        "AI chỉ đọc trọn 341/582 dòng code; phần còn lại bị che vì có thể chứa danh tính hoặc vượt giới hạn đầu vào. Mức AI đề xuất có thể thiếu căn cứ.",
       ),
     ).toBeInTheDocument();
   });

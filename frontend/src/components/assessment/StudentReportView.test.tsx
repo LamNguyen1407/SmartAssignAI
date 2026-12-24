@@ -150,7 +150,7 @@ describe("StudentReportView", () => {
     renderReport({ aiCoverage: { linesSent: 341, linesTotal: 582 } });
     expect(
       screen.getByText(
-        "AI chỉ đọc trọn 341/582 dòng code vì vượt giới hạn đầu vào của AI nên nhận xét có thể thiếu.",
+        "AI chỉ đọc trọn 341/582 dòng code; phần còn lại bị che vì có thể chứa danh tính hoặc vượt giới hạn đầu vào. Nhận xét có thể thiếu.",
       ),
     ).toBeInTheDocument();
   });

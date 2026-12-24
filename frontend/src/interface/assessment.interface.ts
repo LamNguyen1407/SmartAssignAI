@@ -123,7 +123,7 @@ export interface AssessmentView {
     droppedComments: number;
     model: string | null;
     traceId: string | null;
-    // Lines of code in the prompt, out of all lines; null when no prompt was built.
+    // Lines of code the AI read in full (not hidden, not cut), out of all lines; null when no prompt was built.
     linesSent: number | null;
     linesTotal: number | null;
   };
