@@ -67,6 +67,14 @@ x-ai-environment: &ai-environment
   INGEST_LEASE_S: ${INGEST_LEASE_S:-}
   INGEST_MAX_ATTEMPTS: ${INGEST_MAX_ATTEMPTS:-}
   WORKER_POLL_S: ${WORKER_POLL_S:-}
+  ASSESSMENT_LLM_ENABLED: ${ASSESSMENT_LLM_ENABLED:-}
+  SUBMIT_FILE_MAX_BYTES: ${SUBMIT_FILE_MAX_BYTES:-}
+  REVIEW_MODEL_PRIMARY: ${REVIEW_MODEL_PRIMARY:-}
+  REVIEW_MODEL_FALLBACK: ${REVIEW_MODEL_FALLBACK:-}
+  REVIEW_MAX_CODE_LINES: ${REVIEW_MAX_CODE_LINES:-}
+  REVIEW_MAX_PROMPT_TOKENS: ${REVIEW_MAX_PROMPT_TOKENS:-}
+  REVIEW_MAX_OUTPUT_TOKENS: ${REVIEW_MAX_OUTPUT_TOKENS:-}
+  REVIEW_DEADLINE_S: ${REVIEW_DEADLINE_S:-}
   LOG_LEVEL: ${LOG_LEVEL:-}
 
 services:
@@ -118,8 +126,9 @@ services:
     command: ["python", "-m", "jobs.worker"]
     # Tiến trình con của bộ đọc tự giới hạn 1024 MiB (RLIMIT_AS), cộng phần của chính worker.
     restart: unless-stopped
-    # SIGTERM cho job đang nhúng thời gian để xong hoặc nhả lease, thay vì bị SIGKILL sau 10 s mặc định.
-    stop_grace_period: 60s
+    # SIGTERM cho job đang chạy thời gian để xong, thay vì bị SIGKILL sau 10 s mặc định. Dài hơn REVIEW_DEADLINE_S
+    # (mặc định 120 s) của một lượt LLM đọc code; tăng biến đó thì tăng cả số này.
+    stop_grace_period: 180s
     mem_limit: 1536m
     environment: *ai-environment
     depends_on:
@@ -171,6 +180,12 @@ services:
       TEST_ZIP_MAX_BYTES: ${TEST_ZIP_MAX_BYTES:-}
       TEST_ZIP_MAX_ENTRIES: ${TEST_ZIP_MAX_ENTRIES:-}
       TEST_ZIP_MAX_UNCOMPRESSED_BYTES: ${TEST_ZIP_MAX_UNCOMPRESSED_BYTES:-}
+      STATIC_IMAGE: ${STATIC_IMAGE:-}
+      CPPCHECK_TIMEOUT_S: ${CPPCHECK_TIMEOUT_S:-}
+      CPPCHECK_MEMORY_MB: ${CPPCHECK_MEMORY_MB:-}
+      STATIC_MAX_FINDINGS: ${STATIC_MAX_FINDINGS:-}
+      LIZARD_TIMEOUT_S: ${LIZARD_TIMEOUT_S:-}
+      STATIC_MAX_FUNCTIONS: ${STATIC_MAX_FUNCTIONS:-}
     restart: unless-stopped
     # Dài hơn SHUTDOWN_S (100 s) của runner: job đang chạy kịp xong hoặc tự thoát trước SIGKILL.
     stop_grace_period: 120s
