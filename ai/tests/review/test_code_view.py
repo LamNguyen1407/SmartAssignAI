@@ -77,6 +77,13 @@ def test_truncation() -> None:
     assert (whole.truncated, whole.line_count) == (False, 1000) and "đã cắt" not in whole.text
 
 
+def test_truncation_counts_lines_across_files() -> None:
+    files = {"a.cpp": "x\ny", "b.cpp": "z", "c.cpp": "t"}
+    code = number_code(files, {}, max_lines=2, nonce="n")
+    assert code.valid_refs == {("a.cpp", 1), ("a.cpp", 2)} and code.truncated
+    assert code.text.endswith('</tep>\n<tep ten="b.cpp">\n… (đã cắt)\n</tep>\n</bai_lam_n>')
+
+
 def test_very_long_line_is_cut_quickly() -> None:
     started = time.monotonic()
     code = number_code({"a.cpp": "a" * 262_144 + "\nint b;"}, {}, max_lines=800, nonce="n")

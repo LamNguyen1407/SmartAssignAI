@@ -57,7 +57,7 @@ def test_unknown_and_duplicate_codes_dropped() -> None:
 
 
 def test_level_rules() -> None:
-    review = verify(item("R1", 5), item("T1", 3), item("R2", 2), item("R3", None))
+    review = verify(item("R1", 4), item("T1", 3), item("R2", 2), item("R3", None))
     assert [(i.code, i.level) for i in review.items] == [("T1", None), ("R2", 2)]
     assert review.dropped == 2
     assert [i.level for i in verify(item("R1", 0), item("R2", 3), item("R3", -1)).items] == [0, 3]
