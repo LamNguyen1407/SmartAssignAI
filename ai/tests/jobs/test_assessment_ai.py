@@ -244,6 +244,36 @@ async def test_lease_lost_during_review_writes_nothing(
     assert events(caplog, "assessment_ai_finished") == []
 
 
+async def test_lease_lost_before_review_asks_nothing(world: World) -> None:
+    await world.handed_off()
+    old = await world.claim()
+    world.clock.advance(LEASE_S + 1)
+    await world.claim()
+    await run_assessment_ai(old, world.deps)
+    assert world.review.inputs == []
+
+
+async def test_lease_lost_after_the_last_heartbeat_is_not_a_success(
+    world: World, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await world.handed_off()
+    old = await world.claim()
+    heartbeat = world.queue.heartbeat
+
+    async def lose_after_aggregate(claimed: ClaimedJob, stage: str) -> bool:
+        held = await heartbeat(claimed, stage)
+        if stage == "aggregate":
+            world.clock.advance(LEASE_S + 1)
+            await world.claim()
+        return held
+
+    monkeypatch.setattr(world.queue, "heartbeat", lose_after_aggregate)
+    with caplog.at_level(logging.INFO):
+        await run_assessment_ai(old, world.deps)
+    assert len(events(caplog, "lease_lost")) == 1
+    assert events(caplog, "assessment_ai_finished") == []
+
+
 async def test_repeated_crash_in_review_keeps_the_results(world: World) -> None:
     job_id = await world.handed_off()
     for _ in range(MAX_ATTEMPTS - 1):

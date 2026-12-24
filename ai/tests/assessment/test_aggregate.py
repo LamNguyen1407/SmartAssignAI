@@ -61,6 +61,11 @@ def test_shared_vectors(case: dict) -> None:
         assert row.attainment == close(expected["attainment"])
 
 
+def test_lecturer_zero_is_a_score() -> None:
+    assert effective_score(0.5, None, 0) == 0
+    assert effective_score(0.5, 0, None) == 0
+
+
 def test_output_order() -> None:
     outcomes = [outcome("O2", "L.O.3", "L.O.1"), outcome("O1", "L.O.2", "L.O.3")]
     rows = aggregate_outcomes([], outcomes, 0.6)
