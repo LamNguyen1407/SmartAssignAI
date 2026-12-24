@@ -175,12 +175,13 @@ Trong MongoDB, `assessments.releases` có hai phần tử; phần tử đầu c�
 
 - **Bài dài chỉ được đọc một phần.** Prompt tối đa 5.000 token ước lượng và 800 dòng code. Khi có cắt, màn duyệt và báo cáo ghi số dòng AI đã đọc (`linesSent`/`linesTotal`).
 - **Dòng dài hơn 300 ký tự bị cắt và không được đếm là đã gửi** (`ai/pipelines/review/code_view.py:17`), nên `linesSent < linesTotal` cả khi bài ngắn. AI vẫn thấy phần đầu của dòng và có thể trích dòng đó. Bài chỉ gồm các dòng như vậy có `linesSent` là 0 dù AI vẫn chấm.
+- **Dòng bị che danh tính cũng không được đếm là đã gửi**, vì AI chỉ thấy `[đã ẩn]`. Bài có họ tên hay mã số ở đầu file vì vậy thường có thông báo AI chỉ đọc một phần, dù bài ngắn. Thông báo nêu cả hai lý do, bị che hoặc vượt giới hạn, vì hệ thống không tách hai số này.
 - Nhận xét không trích đúng dòng code thì bị bỏ, đếm ở `droppedComments`.
 - Khi file của bài không còn trong kho ở bước S5, job hỏng với `storage_not_found` và **mất cả kết quả S1–S4** (`ai/jobs/assessment_ai.py:118`). Các lỗi khác của S5 giữ S1–S4.
 
 ### Che danh tính trước khi gửi code cho AI
 
-Hệ thống che cả dòng có thể chứa danh tính. Nó thà che thừa còn hơn sót, nhưng **không bảo đảm sạch**. Các dạng vẫn sót, theo phần đầu của `backend/src/modules/assessment/pii-lines.ts:4-16`:
+Hệ thống che cả dòng có thể chứa danh tính. Nó thà che thừa còn hơn sót, nhưng **không bảo đảm sạch**. Các dạng vẫn sót, theo phần đầu của `backend/src/modules/assessment/pii-lines.ts:4-17`:
 
 - chỉ một phần của tên: tên gọi đứng riêng (`Mẫu`), tên viết tắt (`NVMau`);
 - tên dính với chữ hay số khác (`NguyenVanMauStation`, `NguyenVanMau1`);
@@ -190,9 +191,12 @@ Hệ thống che cả dòng có thể chứa danh tính. Nó thà che thừa cò
 - họ tên từ 6 từ trở lên viết liền trong code, khi tên thư mục có từ khác đứng cạnh;
 - mã số dưới 5 chữ số hoặc bị ngắt giữa chừng (`000 0001`);
 - tên mà trình soạn thảo đã lưu thành dấu hỏi vì bảng mã không có chữ đó (`Nguy?n V?n M?u`);
+- tên gõ bằng bảng mã TCVN3 hay VNI rồi lưu thành file UTF-8;
 - tên người khác, khi dòng không bắt đầu bằng một nhãn danh tính (`Họ tên:`, `MSSV:`, `Author:`, `Created by`…).
 
-Ngược lại, tên thư mục có kèm tên đề thì mọi dòng có chữ đó bị che. File không phải UTF-8 thì mọi dòng có byte đọc không được bị che; file UTF-16 bị che cả file, nên AI không đọc được gì.
+Ngược lại, tên thư mục có kèm tên đề thì mọi dòng có chữ đó bị che. File không phải UTF-8 thì mọi dòng có byte đọc không được bị che; file UTF-16 bị che cả file, nên AI không đọc được gì. Dòng code có chú thích bắt đầu bằng một nhãn danh tính (`while (sv) { … } // sv chạy tới cuối`) bị che cả dòng, gồm phần code đứng trước.
+
+Hệ thống chỉ tìm danh tính trong 10.000 dòng đầu của mỗi file, nên `REVIEW_MAX_CODE_LINES` không được vượt 10.000; đặt cao hơn thì `ai-api` và `ai-worker` không khởi động.
 
 ### Bằng chứng bộ nhớ (`sanitizer_clean`)
 

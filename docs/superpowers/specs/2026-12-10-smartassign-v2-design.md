@@ -332,7 +332,7 @@ Field, index, route và biến dưới đây có trong code M5 nhưng không n�
 | Mã lỗi NestJS | 26 mã, từ `duplicate_code` tới `file_too_large` | `backend/src/common/api-error.ts:47-72` |
 | `LLM_CONSENT_VERSION = 3` | Mọi người dùng phải đồng ý lại; câu chữ còn chờ chủ repo duyệt | `backend/src/modules/me/consent.service.ts:8` |
 | Biến của `runner` | `STATIC_IMAGE`, `CPPCHECK_TIMEOUT_S`, `CPPCHECK_MEMORY_MB`, `STATIC_MAX_FINDINGS`, `STATIC_MAX_FUNCTIONS`, `LIZARD_TIMEOUT_S` | `ai/runner/settings.py:150`, `:155-159` |
-| Biến của `ai-worker` | `ASSESSMENT_LLM_ENABLED`, `SUBMIT_FILE_MAX_BYTES`, `REVIEW_MODEL_PRIMARY`, `REVIEW_MODEL_FALLBACK`, `REVIEW_MAX_CODE_LINES`, `REVIEW_MAX_PROMPT_TOKENS`, `REVIEW_MAX_OUTPUT_TOKENS`, `REVIEW_DEADLINE_S` | `ai/app/settings.py:159`, `:262`, `:142`, `:143`, `:265-267`, `:197` |
+| Biến của `ai-worker` | `ASSESSMENT_LLM_ENABLED`, `SUBMIT_FILE_MAX_BYTES`, `REVIEW_MODEL_PRIMARY`, `REVIEW_MODEL_FALLBACK`, `REVIEW_MAX_CODE_LINES`, `REVIEW_MAX_PROMPT_TOKENS`, `REVIEW_MAX_OUTPUT_TOKENS`, `REVIEW_DEADLINE_S` | `ai/app/settings.py:159`, `:266`, `:142`, `:143`, `:200`, `:270-271`, `:197` |
 | Biến của backend | `SUBMISSION_VIEW_MAX_BYTES`, `ASSESSMENT_MAX_SUBMISSIONS`, `BULK_MAX_BYTES`, `BULK_MAX_ENTRIES`, `BULK_MAX_UNCOMPRESSED_BYTES`, `BULK_MAX_STUDENTS`, `BULK_MAX_FILE_BYTES` | `backend/src/config/assessment.ts:47-56` |
 
 **Hai chỗ lệch đã duyệt so với mục 11.**
