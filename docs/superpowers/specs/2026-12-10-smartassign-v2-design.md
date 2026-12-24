@@ -343,8 +343,8 @@ Field, index, route và biến dưới đây có trong code M5 nhưng không n�
 **Ba điều mục 11 chưa nói.**
 
 - **Luật tĩnh chưa đánh giá được** (`ok = null`) ở lại mẫu số, tính là không đạt cho tới khi giảng viên sửa điểm, và được đánh dấu ở màn duyệt (D6; `ai/pipelines/assessment/scoring.py:84-87`). Khác với tiêu chí `review` không có điểm: tiêu chí đó bị loại khỏi phép tổng hợp (`ai/pipelines/assessment/aggregate.py:51`).
-- **Rút lại công bố** (D11). Bản đã công bố không sửa thẳng được: rút về `reviewed`, sửa, duyệt rồi công bố lại; mỗi lần công bố để lại một bản chụp (`backend/src/modules/assessment/assessment-review.service.ts:174`, `:148`). Lúc đã rút lại, sinh viên không thấy báo cáo.
-- **Giới hạn và phần sinh viên thấy trước công bố** (D22, D54). Mỗi sinh viên nộp tối đa 5 bài đánh giá cho một bài tập lớn, mỗi lúc một bài; bài hỏng không tính, và S5 không trừ vào quota chat (`backend/src/modules/assessment/assessment-submission.service.ts:166`, `:183`). Trước công bố, sinh viên chỉ thấy "Đã nhận": API luôn trả `queued`, kể cả khi bài đã chấm xong hay đã hỏng (`backend/src/modules/submission/submission.service.ts:699-706`).
+- **Rút lại công bố** (D11). Bản đã công bố không sửa thẳng được: rút về `reviewed`, sửa, duyệt rồi công bố lại; mỗi lần công bố để lại một bản chụp (`backend/src/modules/assessment/assessment-review.service.ts:175`, `:152`). Lúc đã rút lại, sinh viên không thấy báo cáo.
+- **Giới hạn và phần sinh viên thấy trước công bố** (D22, D54). Mỗi sinh viên nộp tối đa 5 bài đánh giá cho một bài tập lớn, mỗi lúc một bài; bài hỏng không tính, và S5 không trừ vào quota chat (`backend/src/modules/assessment/assessment-submission.service.ts:166`, `:183`). Trước công bố, sinh viên chỉ thấy "Đã nhận": API luôn trả `queued`, kể cả khi bài đã chấm xong hay đã hỏng (`backend/src/modules/submission/submission.service.ts:696-703`).
 
 Giới hạn đã biết và các bước vận hành: [runbook M5](../../eval/runbook-m5.md).
 
