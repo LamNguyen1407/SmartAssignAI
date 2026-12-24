@@ -79,6 +79,16 @@ test('student submission reaches a released report', async ({ page, browser }) =
   };
 
   try {
+    // Gợi ý chuẩn đầu ra đi từ `ai-worker` qua kết quả job tới backend; lưu chuẩn đầu ra không làm mất nó.
+    const { suggestedOutcomes } = JSON.parse(
+      await bodyOf(lecturerApi, `/assignments/${assignmentId}/outcomes`),
+    );
+    expect(suggestedOutcomes.map((outcome: { code: string }) => outcome.code)).toEqual([
+      'CĐR1',
+      'CĐR2',
+      'CĐR3',
+    ]);
+
     // 1. Đồng ý rồi nộp.
     await page.goto(`/assignment/${assignmentId}/assessment`);
     await page.getByRole('button', { name: LLM_CONSENT_VI.accept }).click();
@@ -130,7 +140,7 @@ test('student submission reaches a released report', async ({ page, browser }) =
       reviewCard(lecturerPage).getByRole('button', { name: /^charging\.cpp, dòng \d+$/ }),
     ).not.toHaveCount(0);
     // CĐR1 gộp R1 và S1 cùng trọng số; S1 là 50% (lời giải mẫu vượt ngưỡng độ phức tạp), nên với R1 ở
-    // mức 2, 3, 1 thì CĐR1 là 58%, 75%, 42%.
+    // mức 2, 3, 1 thì CĐR1 là 58%, 75%, 41% (hiển thị làm tròn xuống).
     await expect(outcomeRow(lecturerPage, 'CĐR1')).toContainText('58%');
     const hiddenGroup = lecturerPage
       .locator('details')
@@ -182,11 +192,11 @@ test('student submission reaches a released report', async ({ page, browser }) =
     await expect(outcomes).toHaveCount(0);
     await stillReceived();
 
-    await gradeAndRelease(lecturerPage, { level: 1, cdr1: '42%', stillReceived });
+    await gradeAndRelease(lecturerPage, { level: 1, cdr1: '41%', stillReceived });
     await page.reload();
     await expect(reportCard(page, REVIEW_CRITERION)).toContainText('33%');
     await expect(reportCard(page, REVIEW_CRITERION)).not.toContainText('100%');
-    await expect(outcomeRow(outcomes, 'CĐR1')).toContainText('42%');
+    await expect(outcomeRow(outcomes, 'CĐR1')).toContainText('41%');
     const { releases } = JSON.parse(await bodyOf(lecturerApi, assessmentUrl));
     expect(releases).toHaveLength(2);
   } finally {
