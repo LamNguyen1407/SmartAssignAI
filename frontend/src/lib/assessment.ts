@@ -3,9 +3,10 @@ import type { SubmissionAssessmentStatus } from "@/interface/submission.interfac
 
 export const NOT_ENOUGH_EVIDENCE = "Chưa đủ bằng chứng";
 
-// null is "not enough evidence", never 0%.
+// null is "not enough evidence", never 0%. Rounded down, so a value under its threshold is
+// not printed as equal to it; 1e-9 is the tolerance of the grading and keeps 0.57 at 57%.
 export function formatAttainment(value: number | null): string {
-  return value === null ? NOT_ENOUGH_EVIDENCE : `${Math.round(value * 100)}%`;
+  return value === null ? NOT_ENOUGH_EVIDENCE : `${Math.floor((value + 1e-9) * 100)}%`;
 }
 
 export function isPending(status: string): boolean {

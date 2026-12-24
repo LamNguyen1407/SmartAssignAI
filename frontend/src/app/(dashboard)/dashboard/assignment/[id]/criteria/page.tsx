@@ -47,6 +47,7 @@ export default function CriteriaPage() {
       icon: "warning",
       showCancelButton: true,
       cancelButtonText: "Huỷ",
+      focusCancel: true, // a second Enter must not answer the question
       confirmButtonColor: "red",
       confirmButtonText: "Xoá",
     });

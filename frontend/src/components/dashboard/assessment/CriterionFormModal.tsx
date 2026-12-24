@@ -228,7 +228,7 @@ export function CriterionFormModal({
             </Form.Item>
             {rules.includes("max_cyclomatic") && (
               <Form.Item name="maxCyclomatic" label="Giới hạn độ phức tạp" required>
-                <InputNumber min={1} max={100} precision={0} />
+                <InputNumber min={1} max={100} precision={0} decimalSeparator="," />
               </Form.Item>
             )}
           </>
@@ -262,6 +262,7 @@ export function CriterionFormModal({
               min={0}
               max={1}
               step={0.05}
+              precision={2}
               decimalSeparator=","
               className="!w-full"
             />

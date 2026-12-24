@@ -54,6 +54,9 @@ beforeEach(() => {
 });
 afterEach(() => {
   Swal.close();
+  // jsdom ends no animation, so a closing dialog would stay for the next test.
+  const closing = Swal.getPopup();
+  if (closing) fireEvent.animationEnd(closing);
   vi.resetAllMocks();
 });
 
@@ -124,6 +127,45 @@ describe("criteria page", () => {
     });
   });
 
+  it.each([
+    ["12,0", 12],
+    ["12.0", 12],
+    ["1,5", 2],
+  ])("reads the complexity limit typed as %s as %d", async (typed, max) => {
+    vi.mocked(criteria.fetchCriteria).mockResolvedValue([
+      {
+        ...r1,
+        evidence: "static",
+        levels: [],
+        config: { rules: [{ kind: "max_cyclomatic", max: 10 }] },
+      },
+    ]);
+    vi.mocked(criteria.updateCriterion).mockResolvedValue({ ...r1, revision: 3 });
+    renderPage();
+    const dialog = await openEdit();
+    const field = within(dialog).getByLabelText("Giới hạn độ phức tạp");
+    await userEvent.clear(field);
+    await userEvent.type(field, typed);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Lưu" }));
+    await waitFor(() => expect(criteria.updateCriterion).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(criteria.updateCriterion).mock.calls[0][1].config).toEqual({
+      rules: [{ kind: "max_cyclomatic", max }],
+    });
+  });
+
+  // Percentages are shown without decimals, so a third one could not be told from the value.
+  it.each(["0,624", "0.624"])("keeps two decimals of the threshold typed as %s", async (typed) => {
+    vi.mocked(criteria.updateCriterion).mockResolvedValue({ ...r1, revision: 3 });
+    renderPage();
+    const dialog = await openEdit();
+    const field = within(dialog).getByLabelText("Ngưỡng đạt (0–1)");
+    await userEvent.clear(field);
+    await userEvent.type(field, typed);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Lưu" }));
+    await waitFor(() => expect(criteria.updateCriterion).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(criteria.updateCriterion).mock.calls[0][1].threshold).toBe(0.62);
+  });
+
   it("keeps the typed text on a conflict until the new version is asked for", async () => {
     vi.mocked(criteria.updateCriterion).mockRejectedValue(
       axiosError(409, { statusCode: 409, code: "edit_conflict", message: "RAW" }),
@@ -183,6 +225,19 @@ describe("criteria page", () => {
     await userEvent.click(Swal.getConfirmButton() as HTMLElement);
     await waitFor(() => expect(criteria.deleteCriterion).toHaveBeenCalledWith("k1"));
     await waitFor(() => expect(criteria.fetchCriteria).toHaveBeenCalledTimes(2));
+  });
+
+  it("does not delete when Enter is pressed again on the question", async () => {
+    // SweetAlert focuses only what has a size, and jsdom has no layout.
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(1);
+    renderPage();
+    (await screen.findByRole("button", { name: "Xoá" })).focus();
+    await userEvent.keyboard("{Enter}");
+    await screen.findByText("Xoá tiêu chí R1?");
+    await waitFor(() => expect(Swal.getCancelButton()).toHaveFocus());
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(Swal.getPopup()).toHaveClass("swal2-hide"));
+    expect(criteria.deleteCriterion).not.toHaveBeenCalled();
   });
 
   it("explains a failed load and retries", async () => {

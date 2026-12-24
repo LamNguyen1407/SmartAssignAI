@@ -15,10 +15,34 @@ describe("formatAttainment", () => {
     [null, "Chưa đủ bằng chứng"],
     [0, "0%"],
     [0.8, "80%"],
-    [2 / 3, "67%"],
+    [2 / 3, "66%"],
     [1, "100%"],
+    [25 / 42, "59%"],
+    [0.29, "29%"],
+    [0.57, "57%"],
+    [0.58, "58%"],
+    [0.5999999999999999, "60%"], // V11 of the aggregation cases: meets 0.6
   ])("%s → %s", (value, expected) => {
     expect(formatAttainment(value)).toBe(expected);
+  });
+
+  // The printed numbers must agree with "Đạt" and "Chưa đạt" beside them.
+  it("prints at least the threshold exactly when the value passes", () => {
+    const printed = (value: number) => parseInt(formatAttainment(value), 10);
+    const wrong: string[] = [];
+    for (let percent = 0; percent <= 100; percent++) {
+      const threshold = percent / 100;
+      for (let total = 1; total <= 60; total++) {
+        for (let passed = 0; passed <= total; passed++) {
+          const value = passed / total;
+          const passes = value >= threshold - 1e-9; // EPSILON of the grading
+          if (printed(value) >= printed(threshold) !== passes) {
+            wrong.push(`${passed}/${total} at ${threshold}`);
+          }
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
   });
 });
 

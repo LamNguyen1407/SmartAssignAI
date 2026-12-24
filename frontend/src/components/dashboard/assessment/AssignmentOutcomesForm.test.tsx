@@ -68,15 +68,19 @@ describe("AssignmentOutcomesForm", () => {
     expect(vi.mocked(service.putAssignmentOutcomes).mock.calls[1][1].revision).toBe(4);
   });
 
-  it("saves a threshold typed with a decimal comma", async () => {
+  it.each([
+    ["0,7", 0.7],
+    ["0.7", 0.7],
+    ["0,624", 0.62],
+  ])("saves the threshold typed as %s as %d", async (typed, saved) => {
     vi.mocked(service.putAssignmentOutcomes).mockResolvedValue({ ...view, revision: 4 });
     renderForm(assignmentForm());
     const field = screen.getByLabelText("Ngưỡng đạt");
     await userEvent.clear(field);
-    await userEvent.type(field, "0,7");
+    await userEvent.type(field, typed);
     await save();
     await waitFor(() => expect(service.putAssignmentOutcomes).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(service.putAssignmentOutcomes).mock.calls[0][1].outcomeThreshold).toBe(0.7);
+    expect(vi.mocked(service.putAssignmentOutcomes).mock.calls[0][1].outcomeThreshold).toBe(saved);
   });
 
   it("keeps the typed text on a conflict and loads the new version only when asked", async () => {
