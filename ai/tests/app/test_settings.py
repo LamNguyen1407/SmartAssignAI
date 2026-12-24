@@ -180,8 +180,9 @@ def test_review_settings() -> None:
 def test_review_must_end_inside_the_lease() -> None:
     lease = {**ENV, "INGEST_LEASE_S": "300"}
     assert load_settings({**lease, "REVIEW_DEADLINE_S": "240"}).review_deadline_s == 240
-    with pytest.raises(SettingsError, match="REVIEW_DEADLINE_S"):
-        load_settings({**lease, "REVIEW_DEADLINE_S": "280"})
+    for deadline in ("241", "280"):
+        with pytest.raises(SettingsError, match="REVIEW_DEADLINE_S"):
+            load_settings({**lease, "REVIEW_DEADLINE_S": deadline})
 
 
 def test_groq_review_route_needs_the_key() -> None:

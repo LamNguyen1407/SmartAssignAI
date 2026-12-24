@@ -153,6 +153,7 @@ async def test_main_builds_the_review_step(monkeypatch: pytest.MonkeyPatch) -> N
     await jobs.worker._main()
     [assessment] = seen
     assert isinstance(assessment.review, LlmReviewStep)
+    assert [route.model for route in assessment.review._llm._routes] == ["review"]
 
 
 async def test_run_once_dispatches_by_type(db) -> None:
