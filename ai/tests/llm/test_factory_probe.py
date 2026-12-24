@@ -56,6 +56,10 @@ def test_real_clients_attach_input_limit_to_groq_routes_only() -> None:
         ("gemini", None),
         ("groq", 6000),
     ]
+    assert [(r.provider, r.model, r.max_input_tokens) for r in clients.review._routes] == [
+        ("gemini", "gemini-3.5-flash-lite", None),
+        ("groq", "openai/gpt-oss-120b", 6000),
+    ]
 
 
 def test_fake_clients_share_one_provider_with_routes_by_name() -> None:

@@ -75,6 +75,12 @@ class Settings:
     worker_poll_s: float = 1.0
     assessment_llm_enabled: bool = True
     submit_file_max_bytes: int = 262_144
+    review_model_primary: str = "gemini:gemini-3.5-flash-lite"
+    review_model_fallback: str = "groq:openai/gpt-oss-120b"
+    review_max_code_lines: int = 800
+    review_max_prompt_tokens: int = 5000
+    review_max_output_tokens: int = 2048
+    review_deadline_s: float = 120.0
     log_level: str = "INFO"
 
 
@@ -133,6 +139,8 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         "ANSWER_MODEL_FALLBACK": raw("ANSWER_MODEL_FALLBACK") or "gemini:gemini-3.6-flash",
         "AUX_MODEL_PRIMARY": raw("AUX_MODEL_PRIMARY") or "gemini:gemini-3.5-flash-lite",
         "AUX_MODEL_FALLBACK": raw("AUX_MODEL_FALLBACK") or "groq:openai/gpt-oss-20b",
+        "REVIEW_MODEL_PRIMARY": raw("REVIEW_MODEL_PRIMARY") or "gemini:gemini-3.5-flash-lite",
+        "REVIEW_MODEL_FALLBACK": raw("REVIEW_MODEL_FALLBACK") or "groq:openai/gpt-oss-120b",
     }
     providers_used: set[str] = set()
     for name, value in routes.items():
@@ -186,6 +194,9 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
             "INGEST_LEASE_S (phải lớn hơn READER_TIMEOUT_S + 2 × EMBED_TIMEOUT_S "
             "+ EMBED_RETRY_BACKOFF_S)"
         )
+    review_deadline = number("REVIEW_DEADLINE_S", 120.0, float)
+    if review_deadline + 60 > lease:
+        problems.append("REVIEW_DEADLINE_S (cộng 60 giây phải không quá INGEST_LEASE_S)")
 
     settings = Settings(
         service_token=token,
@@ -249,6 +260,12 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         worker_poll_s=number("WORKER_POLL_S", 1.0, float),
         assessment_llm_enabled=assessment_llm_enabled,
         submit_file_max_bytes=number("SUBMIT_FILE_MAX_BYTES", 262_144, int),
+        review_model_primary=routes["REVIEW_MODEL_PRIMARY"],
+        review_model_fallback=routes["REVIEW_MODEL_FALLBACK"],
+        review_max_code_lines=number("REVIEW_MAX_CODE_LINES", 800, int),
+        review_max_prompt_tokens=number("REVIEW_MAX_PROMPT_TOKENS", 5000, int),
+        review_max_output_tokens=number("REVIEW_MAX_OUTPUT_TOKENS", 2048, int),
+        review_deadline_s=review_deadline,
         log_level=(raw("LOG_LEVEL") or "INFO").upper(),
     )
     if problems:

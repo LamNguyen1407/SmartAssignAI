@@ -1,4 +1,4 @@
-"""Trace của lượt trả lời: Langfuse (SDK 5.3.0) hoặc không làm gì (spike ai-llm L1-L8).
+"""Trace của lượt trả lời và tác vụ LLM: Langfuse (SDK 5.3.0) hoặc không làm gì (spike ai-llm L1-L8).
 
 Không đưa văn bản câu hỏi, câu trả lời hay đề vào trace: chỉ `userRef`, `requestId`, tên bước,
 model, số token và điểm đúng/sai của người dùng.
@@ -29,6 +29,10 @@ class Tracer(Protocol):
         self, request_id: str, user_ref: str
     ) -> AbstractContextManager[TraceHandle]: ...
 
+    def task_trace(
+        self, name: str, request_id: str, user_ref: str
+    ) -> AbstractContextManager[TraceHandle]: ...
+
     def score_feedback(self, trace_id: str, correct: bool) -> bool: ...
 
     def flush(self) -> None: ...
@@ -51,6 +55,10 @@ class _NoopHandle:
 class NoopTracer:
     @contextmanager
     def answer_trace(self, request_id: str, user_ref: str) -> Iterator[TraceHandle]:
+        yield _NoopHandle()
+
+    @contextmanager
+    def task_trace(self, name: str, request_id: str, user_ref: str) -> Iterator[TraceHandle]:
         yield _NoopHandle()
 
     def score_feedback(self, trace_id: str, correct: bool) -> bool:
@@ -101,10 +109,15 @@ class LangfuseTracer:
 
     @contextmanager
     def answer_trace(self, request_id: str, user_ref: str) -> Iterator[TraceHandle]:
+        with self.task_trace("answer", request_id, user_ref) as handle:
+            yield handle
+
+    @contextmanager
+    def task_trace(self, name: str, request_id: str, user_ref: str) -> Iterator[TraceHandle]:
         with (
-            self._client.start_as_current_observation(as_type="span", name="answer"),
+            self._client.start_as_current_observation(as_type="span", name=name),
             propagate_attributes(
-                user_id=user_ref, trace_name="answer", metadata={"requestId": request_id}
+                user_id=user_ref, trace_name=name, metadata={"requestId": request_id}
             ),
         ):
             yield _LangfuseHandle(self._client)

@@ -105,6 +105,7 @@ class Rig:
                 idle_timeout_s=s.llm_idle_timeout_s,
                 clock=clock,
             ),
+            review=None,  # type: ignore[arg-type]  # đồ thị trả lời không gọi S5
         )
         self.embedder = embedder or RecordingEmbedder()
         self.deps = AnswerDeps(

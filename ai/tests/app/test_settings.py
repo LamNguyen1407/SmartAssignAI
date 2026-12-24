@@ -150,3 +150,43 @@ def test_assessment_settings() -> None:
     for name, bad in (("ASSESSMENT_LLM_ENABLED", "maybe"), ("SUBMIT_FILE_MAX_BYTES", "0")):
         with pytest.raises(SettingsError, match=name):
             load_settings({**ENV, name: bad})
+
+
+def test_review_settings() -> None:
+    s = load_settings(ENV)
+    assert s.review_model_primary == "gemini:gemini-3.5-flash-lite"
+    assert s.review_model_fallback == "groq:openai/gpt-oss-120b"
+    assert (s.review_max_code_lines, s.review_max_prompt_tokens) == (800, 5000)
+    assert (s.review_max_output_tokens, s.review_deadline_s) == (2048, 120.0)
+    changed = load_settings(
+        {
+            **ENV,
+            "REVIEW_MODEL_PRIMARY": "groq:a",
+            "REVIEW_MODEL_FALLBACK": "gemini:b",
+            "REVIEW_MAX_CODE_LINES": "10",
+            "REVIEW_MAX_PROMPT_TOKENS": "20",
+            "REVIEW_MAX_OUTPUT_TOKENS": "30",
+            "REVIEW_DEADLINE_S": "40",
+        }
+    )
+    assert (changed.review_model_primary, changed.review_model_fallback) == ("groq:a", "gemini:b")
+    assert (changed.review_max_code_lines, changed.review_max_prompt_tokens) == (10, 20)
+    assert (changed.review_max_output_tokens, changed.review_deadline_s) == (30, 40.0)
+    for name, bad in (("REVIEW_MODEL_PRIMARY", "khongdau"), ("REVIEW_MAX_CODE_LINES", "0")):
+        with pytest.raises(SettingsError, match=name):
+            load_settings({**ENV, name: bad})
+
+
+def test_review_must_end_inside_the_lease() -> None:
+    lease = {**ENV, "INGEST_LEASE_S": "300"}
+    assert load_settings({**lease, "REVIEW_DEADLINE_S": "240"}).review_deadline_s == 240
+    with pytest.raises(SettingsError, match="REVIEW_DEADLINE_S"):
+        load_settings({**lease, "REVIEW_DEADLINE_S": "280"})
+
+
+def test_groq_review_route_needs_the_key() -> None:
+    env = {k: v for k, v in ENV.items() if k != "LLM_PROVIDER"}
+    routes = {"GEMINI_API_KEY": "k", "AUX_MODEL_FALLBACK": "gemini:m"}
+    with pytest.raises(SettingsError, match="GROQ_API_KEY"):
+        load_settings({**env, **routes})
+    load_settings({**env, **routes, "REVIEW_MODEL_FALLBACK": "gemini:m"})

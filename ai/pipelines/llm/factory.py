@@ -14,12 +14,14 @@ from pipelines.llm.fake_script import make_fake_script
 from pipelines.llm.gemini import GeminiProvider
 from pipelines.llm.groq import GroqProvider
 from pipelines.llm.types import LlmProvider, ModelRoute, Prompt, parse_model_route
+from pipelines.review.fake_reply import fake_review_reply
 
 
 @dataclass(frozen=True)
 class LlmClients:
     answer: LlmClient
     aux: LlmClient
+    review: LlmClient
 
 
 def _real_providers(
@@ -102,6 +104,13 @@ def build_llm_clients(settings: Settings) -> LlmClients:
                 {"fake": provider}, [ModelRoute("fake", "answer")], None, *timeouts, cpt
             ),
             aux=_assemble({"fake": provider}, [ModelRoute("fake", "aux")], None, *timeouts, cpt),
+            review=_assemble(
+                {"fake": FakeProvider(fake_review_reply)},
+                [ModelRoute("fake", "review")],
+                None,
+                *timeouts,
+                cpt,
+            ),
         )
     answer_routes = [
         parse_model_route(settings.answer_model_primary),
@@ -110,6 +119,10 @@ def build_llm_clients(settings: Settings) -> LlmClients:
     aux_routes = [
         parse_model_route(settings.aux_model_primary),
         parse_model_route(settings.aux_model_fallback),
+    ]
+    review_routes = [
+        parse_model_route(settings.review_model_primary),
+        parse_model_route(settings.review_model_fallback),
     ]
 
     def make(routes: list[ModelRoute]) -> LlmClient:
@@ -123,4 +136,4 @@ def build_llm_clients(settings: Settings) -> LlmClients:
             chars_per_token=cpt,
         )
 
-    return LlmClients(answer=make(answer_routes), aux=make(aux_routes))
+    return LlmClients(answer=make(answer_routes), aux=make(aux_routes), review=make(review_routes))

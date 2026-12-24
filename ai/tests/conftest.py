@@ -75,7 +75,13 @@ class RecordingTracer:
 
     @contextlib.contextmanager
     def answer_trace(self, request_id: str, user_ref: str) -> Iterator[_RecordingHandle]:
+        with self.task_trace("answer", request_id, user_ref) as handle:
+            yield handle
+
+    @contextlib.contextmanager
+    def task_trace(self, name: str, request_id: str, user_ref: str) -> Iterator[_RecordingHandle]:
         trace: dict = {
+            "name": name,
             "request_id": request_id,
             "user_ref": user_ref,
             "spans": [],
