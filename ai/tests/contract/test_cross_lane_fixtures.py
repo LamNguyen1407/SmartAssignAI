@@ -206,3 +206,37 @@ def test_submission_view_carries_the_job_result() -> None:
     assert groups
     for group in groups:
         assert group["effectiveCompileCommand"] == config["compileCommand"]
+
+
+def test_assessment_views_carry_the_job_result() -> None:
+    request = read_json(AI_EXAMPLES / "assessment-request-assessment-mode.json")
+    result = read_json(AI_EXAMPLES / "job-assessment-mode-succeeded.json")["result"]
+    draft = read_json(BACKEND_BROWSER_CONTRACT / "assessment-view-draft.json")
+    released_text = (BACKEND_BROWSER_CONTRACT / "submission-view-released.json").read_text("utf-8")
+    released = json.loads(released_text)
+    [item] = read_json(BACKEND_BROWSER_CONTRACT / "submission-list-assessment.json")
+
+    def scores(criteria: list[dict[str, Any]]) -> list[tuple[str, float | None]]:
+        return [(criterion["code"], criterion["score"]) for criterion in criteria]
+
+    def attainments(rows: list[dict[str, Any]]) -> list[tuple[str, str, float | None]]:
+        return [(row["level"], row["code"], row["attainment"]) for row in rows]
+
+    assert scores(draft["criteria"]) == scores(result["criteria"])
+    assert attainments(draft["outcomes"]) == attainments(result["outcomes"])
+
+    group_ids = {group["groupId"] for group in request["testGroups"]}
+    refs = [ref for criterion in draft["criteria"] for ref in criterion["evidenceRefs"]]
+    used = {ref["groupId"] for ref in refs if ref["kind"] == "test_group"}
+    used |= {group["groupId"] for group in draft["evidence"]["tests"]["groups"]}
+    assert used and used <= group_ids
+
+    assert released["stage"] is None
+    assert released["updatedAt"] == released["createdAt"]
+    assert draft["submissionId"] == released["id"] == item["id"] == request["submissionId"]
+
+    hidden = [group for group in result["tests"]["groups"] if group["visibility"] == "hidden"]
+    names = [group["name"] for group in hidden]
+    names += [case["name"] for group in hidden for case in group["cases"]]
+    assert len(names) > len(hidden) > 0
+    assert [name for name in names if name in released_text] == []
