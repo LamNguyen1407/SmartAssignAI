@@ -7,6 +7,7 @@ from pipelines.assessment.aggregate import ScoredCriterion, aggregate_outcomes
 from pipelines.assessment.review_types import ReviewedItem, ReviewOutcome, ReviewTarget
 from pipelines.assessment.scoring import (
     CriterionScore,
+    evaluate_static_rule,
     level_to_score,
     passed_of,
     score_deterministic,
@@ -21,10 +22,14 @@ from runner.models import (
     OutcomeResultView,
     ReviewSummary,
     StaticConfig,
+    StaticRule,
+    StaticRuleRef,
 )
 
+_MAX_VIOLATIONS = 20
 _MAX_COMPILE_ERRORS = 20
 _MAX_CPPCHECK_FINDINGS = 20
+_MAX_COMPLEX_FUNCTIONS = 20
 
 
 def review_targets(
@@ -41,7 +46,16 @@ def review_targets(
             score=scores[item.code].score,
         )
         for item in req.criteria
-        if item.evidence == "review" or passed_of(scores[item.code].score, item.threshold) is False
+        if item.evidence == "review" or _needs_explaining(item, scores[item.code])
+    )
+
+
+def _needs_explaining(criterion: CriterionSnapshot, scored: CriterionScore) -> bool:
+    if passed_of(scored.score, criterion.threshold) is not False:
+        return False
+    # điểm thấp chỉ vì công cụ không đo được thì không phải lỗi của bài nộp
+    return criterion.evidence != "static" or any(
+        isinstance(ref, StaticRuleRef) and ref.ok is False for ref in scored.evidence_refs
     )
 
 
@@ -68,11 +82,22 @@ def build_evidence_lines(req: AssessmentRequest, result: AssessmentResultView) -
     ]
     lines += [
         f"{item.code} tại {item.file}" + ("" if item.line is None else f":{item.line}")
-        for item in result.rules.violations
+        for item in result.rules.violations[:_MAX_VIOLATIONS]
     ]
     lines += [
         f"Lỗi biên dịch tại {position}"
         for position in _compile_error_positions(result.compile.log, req.submit_files)
+    ]
+    static_rules = [
+        (criterion.code, rule)
+        for criterion in req.criteria
+        if isinstance(criterion.config, StaticConfig)
+        for rule in criterion.config.rules
+    ]
+    lines += [
+        f"{code} {line}"
+        for code, rule in static_rules
+        if (line := _static_rule_line(rule, result)) is not None
     ]
     static = result.static if isinstance(result, OutcomeResultView) else None
     if static is None:
@@ -81,19 +106,28 @@ def build_evidence_lines(req: AssessmentRequest, result: AssessmentResultView) -
         f"{item.file}:{item.line} {item.id}"
         for item in static.cppcheck.findings[:_MAX_CPPCHECK_FINDINGS]
     ]
-    limits = [
-        rule.max
-        for criterion in req.criteria
-        if isinstance(criterion.config, StaticConfig)
-        for rule in criterion.config.rules
-        if isinstance(rule, MaxCyclomaticRule)
-    ]
-    lines += [
+    limits = [rule.max for _, rule in static_rules if isinstance(rule, MaxCyclomaticRule)]
+    complex_functions = [
         f"{item.file}:{item.start_line} CCN {item.ccn}"
         for item in static.functions
         if limits and item.ccn > min(limits)
     ]
-    return tuple(lines)
+    return (*lines, *complex_functions[:_MAX_COMPLEX_FUNCTIONS])
+
+
+def _static_rule_line(rule: StaticRule, result: AssessmentResultView) -> str | None:
+    ref = evaluate_static_rule(rule, result)
+    if ref.ok is True:
+        return None
+    if ref.ok is None:
+        return f"{rule.kind}: chưa đánh giá được ({ref.detail})"
+    detail = ref.detail
+    if isinstance(rule, MaxCyclomaticRule) and isinstance(result, OutcomeResultView):
+        # `detail` của luật này có tên hàm do sinh viên đặt
+        functions = result.static.functions if result.static else []
+        over = sum(item.ccn > rule.max for item in functions)
+        detail = f"{over} hàm có CCN trên {rule.max}"
+    return f"{rule.kind}: không đạt ({detail})"
 
 
 def _compile_error_positions(log: str, submit_files: Sequence[str]) -> list[str]:

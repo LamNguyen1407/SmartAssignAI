@@ -8,6 +8,7 @@ from assessment_results import (
     PUBLIC,
     make_case,
     make_criterion,
+    make_finding,
     make_function,
     make_group,
     make_request,
@@ -22,7 +23,7 @@ from pipelines.assessment.finalize import (
     skip_reason,
 )
 from pipelines.assessment.review_types import ReviewedItem, ReviewOutcome, skipped_review
-from pipelines.assessment.scoring import CriterionScore
+from pipelines.assessment.scoring import CriterionScore, score_deterministic
 from runner.models import (
     AssessmentRequest,
     CaseDiff,
@@ -114,6 +115,7 @@ def test_evidence_lines_carry_no_student_text() -> None:
         "missing_file tại charging.h",
         "Lỗi biên dịch tại charging.cpp:7",
         "Lỗi biên dịch tại charging.cpp:12",
+        "S1 max_cyclomatic: không đạt (1 hàm có CCN trên 10)",
         "charging.cpp:5 nullPointer",
         "charging.cpp:18 CCN 15",
     )
@@ -125,10 +127,22 @@ def test_evidence_lines_are_capped() -> None:
         for i in range(1, 31)
     ]
     log = "\n".join(f"charging.cpp:{i}:1: error: x" for i in range(1, 31))
+    violations = [
+        RuleViolation(code="banned_include", file="charging.cpp", line=i, detail="")
+        for i in range(1, 31)
+    ]
+    functions = [make_function("f", i, 15) for i in range(1, 31)]
     result = make_result(
-        compile_ok=False, compile_log=log, static=make_static(findings=findings, functions=[])
+        compile_ok=False,
+        compile_log=log,
+        violations=violations,
+        static=make_static(findings=findings, functions=functions),
     )
-    lines = build_evidence_lines(make_request([STATIC]), result)
+    request = make_request([make_criterion("S1", "static", cyclomatic(10))])
+    lines = build_evidence_lines(request, result)
+    assert "S1 max_cyclomatic: không đạt (30 hàm có CCN trên 10)" in lines
+    assert len([line for line in lines if line.startswith("banned_include")]) == 20
+    assert len([line for line in lines if line.endswith(" CCN 15")]) == 20
     assert len([line for line in lines if line.startswith("Lỗi biên dịch")]) == 20
     assert len([line for line in lines if line.endswith("uninitvar")]) == 20
 
@@ -143,10 +157,53 @@ def test_evidence_lines_use_every_cyclomatic_rule() -> None:
     )
     result = make_result(static=static)
     assert build_evidence_lines(request, result) == (
+        "S1 max_cyclomatic: không đạt (1 hàm có CCN trên 10)",
+        "S2 max_cyclomatic: không đạt (2 hàm có CCN trên 5)",
         "charging.cpp:1 CCN 8",
         "charging.cpp:20 CCN 15",
     )
     assert build_evidence_lines(make_request([STATIC]), result) == ()
+
+
+def static_criterion(*kinds: str, **changes: Any) -> dict[str, Any]:
+    rules = [{"kind": k, **({"max": 10} if k == "max_cyclomatic" else {})} for k in kinds]
+    return make_criterion("S1", "static", {"rules": rules}, **changes)
+
+
+def test_evidence_lines_say_why_static_rules_are_not_ok() -> None:
+    request = make_request(
+        [static_criterion("sanitizer_clean", "cppcheck_no_errors", "max_cyclomatic")]
+    )
+    failed = make_result(
+        memory_clean=False,
+        findings=[make_finding(HIDDEN)] * 2,
+        static=make_static(error_count=3),
+    )
+    assert build_evidence_lines(request, failed) == (
+        "S1 sanitizer_clean: không đạt (2 phát hiện)",
+        "S1 cppcheck_no_errors: không đạt (3 lỗi mức error)",
+    )
+    unmeasured = make_result(memory_clean=None, skipped_reason="run_incomplete", static=None)
+    assert build_evidence_lines(request, unmeasured) == (
+        "S1 sanitizer_clean: chưa đánh giá được (có case không chạy hết)",
+        "S1 cppcheck_no_errors: chưa đánh giá được (máy chấm chưa có cppcheck)",
+        "S1 max_cyclomatic: chưa đánh giá được (không đo được độ phức tạp)",
+    )
+
+
+@pytest.mark.parametrize(
+    ("memory_clean", "targets"),
+    [(True, []), (False, ["S1"])],
+    ids=["only unmeasured", "one failed, one unmeasured"],
+)
+def test_static_target_needs_a_failed_rule(memory_clean: bool, targets: list[str]) -> None:
+    raw = static_criterion("sanitizer_clean", "cppcheck_no_errors", threshold=0.8)
+    request = make_request([raw])
+    result = make_result(memory_clean=memory_clean, static=None)
+    [criterion] = request.criteria
+    scores = {"S1": score_deterministic(criterion, result)}
+    assert scores["S1"].score is not None and scores["S1"].score < 0.8
+    assert [target.code for target in review_targets(request, scores)] == targets
 
 
 def test_targets_include_failed_deterministic() -> None:
@@ -201,6 +258,15 @@ def test_review_levels_become_scores() -> None:
     assert (tests.score, tests.passed, tests.ai_level) == (0.25, False, None)
     assert tests.ai_comment == "Thiếu kiểm tra file."
     assert [ref.kind for ref in tests.evidence_refs] == ["test_group", "code"]
+
+
+def test_level_never_replaces_a_measured_score() -> None:
+    result = make_result(groups=[make_group(PUBLIC, 1, 4)])
+    final = build_final_result(
+        make_request([TESTS]), result, reviewed(ReviewedItem("T1", 3, "Nhận xét.", ()))
+    )
+    [criterion] = final.criteria
+    assert (criterion.score, criterion.ai_level) == (0.25, None)
 
 
 def test_dropped_item_leaves_the_score_null() -> None:
