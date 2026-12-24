@@ -150,8 +150,10 @@ def test_group_without_cases_is_null() -> None:
             SANITIZER,
             {"memory_clean": None, "skipped_reason": "evidence_untrusted"},
             False,
-            "chưa xác nhận được kết quả kiểm bộ nhớ vì chương trình tạo tiến trình con hoặc dùng lệnh "
-            "có thể ảnh hưởng tới công cụ kiểm, cần giảng viên xem",
+            (
+                "chưa xác nhận được kết quả kiểm bộ nhớ vì chương trình tạo tiến trình con hoặc dùng "
+                "lệnh có thể ảnh hưởng tới công cụ kiểm, cần giảng viên xem"
+            ),
         ),
         (
             SANITIZER,

@@ -25,6 +25,7 @@ from pipelines.llm.fake import FakeProvider
 from pipelines.llm.types import LlmUnavailable, ModelRoute
 from pipelines.review.fake_reply import fake_review_reply
 from pipelines.review.run import LlmReviewStep
+from runner.models import DEFAULT_OUTCOME_THRESHOLD
 
 pytestmark = [pytest.mark.mongo, pytest.mark.anyio]
 
@@ -187,15 +188,46 @@ async def test_disabled_review_still_aggregates(db, has_step: bool, enabled: boo
     assert world.review.inputs == []
 
 
-async def test_threshold_defaults_to_a_number(world: World) -> None:
-    job_id = await world.handed_off()
+@pytest.mark.parametrize("sent", [0.45, None])
+@pytest.mark.parametrize(
+    ("ending", "reason"),
+    [
+        ("done", None),
+        ("not_allowed", "not_allowed"),
+        ("oversized", "no_room_for_code"),
+        ("provider_error", "provider_unavailable"),
+        ("unexpected_error", "internal_error"),
+        ("crashes", "interrupted"),
+        ("crash_on_last_attempt", "internal_error"),
+    ],
+)
+async def test_threshold_is_a_number_however_the_job_ends(
+    world: World, ending: str, reason: str | None, sent: float | None
+) -> None:
+    job_id = await world.handed_off(llmReviewAllowed=ending != "not_allowed")
     # `ai-api` chỉ ghi field bên gọi đã gửi
-    await world.db.jobs.update_one(
-        {"_id": ObjectId(job_id)}, {"$unset": {"payload.outcomeThreshold": ""}}
+    change = (
+        {"$unset": {"payload.outcomeThreshold": ""}}
+        if sent is None
+        else {"$set": {"payload.outcomeThreshold": sent}}
     )
-    await world.run_once()
-    result = (await world.job(job_id)).result
-    assert result is not None and result["outcomeThreshold"] == 0.6
+    await world.db.jobs.update_one({"_id": ObjectId(job_id)}, change)
+    if ending == "oversized":
+        world.files.error = FileTooLarge("x")
+    world.review.error = {
+        "provider_error": LlmUnavailable("x"),
+        "unexpected_error": RuntimeError("x"),
+    }.get(ending)
+    crashes = {"crashes": MAX_ATTEMPTS - 1, "crash_on_last_attempt": MAX_ATTEMPTS}.get(ending, 0)
+    for _ in range(crashes):
+        await world.claim()
+        world.clock.advance(LEASE_S + 1)
+    while await world.run_once():
+        world.clock.advance(1000)
+    job = await world.job(job_id)
+    assert job.status == "succeeded" and job.result is not None
+    assert job.result["review"]["reason"] == reason
+    assert job.result["outcomeThreshold"] == (DEFAULT_OUTCOME_THRESHOLD if sent is None else sent)
 
 
 async def test_only_submission_files_are_read(world: World) -> None:
