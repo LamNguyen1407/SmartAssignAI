@@ -24,7 +24,8 @@ class NumberedCode:
     """`citable`: chữ của các dòng model được trích, đúng như trong prompt.
 
     Đó là dòng có thật, đã đưa vào, không bị ẩn và có nội dung. `line_count` là số dòng đã đưa vào,
-    `whole_lines` là số dòng trong đó không bị cắt vì quá dài, `total_lines` là số dòng của cả bài.
+    `whole_lines` là số dòng trong đó đọc được trọn: không bị ẩn, không bị cắt vì quá dài.
+    `total_lines` là số dòng của cả bài.
     """
 
     text: str
@@ -50,6 +51,7 @@ def number_code(
     citable: dict[tuple[str, int], str] = {}
     count = 0
     cut_lines = 0
+    hidden_lines = 0
     truncated = False
     sources = {name: _split_lines(files[name]) for name in sorted(files)}
     for name, lines in sources.items():
@@ -59,6 +61,7 @@ def number_code(
         for number, line in enumerate(shown, start=1):
             if number in hidden:
                 content = REDACTED_LINE_VI
+                hidden_lines += 1
             else:
                 content = _safe_line(line)
                 cut_lines += len(line) > _MAX_LINE_CHARS
@@ -79,7 +82,7 @@ def number_code(
         citable=citable,
         truncated=truncated or cut_lines > 0,
         line_count=count,
-        whole_lines=count - cut_lines,
+        whole_lines=count - cut_lines - hidden_lines,
         total_lines=sum(map(len, sources.values())),
     )
 

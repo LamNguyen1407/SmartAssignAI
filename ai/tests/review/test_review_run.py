@@ -334,6 +334,12 @@ async def test_code_with_every_line_cut_is_still_reviewed() -> None:
 async def test_code_hidden_in_full_is_not_reported_as_missing_room() -> None:
     outcome = await Rig().review(make_input(redacted_lines={FILE: list(range(1, 21))}))
     assert (outcome.status, outcome.reason) == ("skipped", None)
+    assert (outcome.lines_sent, outcome.lines_total) == (0, 20)
+
+
+async def test_hidden_lines_are_not_reported_as_read() -> None:
+    outcome = await Rig().review(make_input(redacted_lines={FILE: [1, 2]}))
+    assert (outcome.status, outcome.lines_sent, outcome.lines_total) == ("done", 18, 20)
 
 
 async def test_unreadable_answer_still_says_how_much_code_was_read() -> None:

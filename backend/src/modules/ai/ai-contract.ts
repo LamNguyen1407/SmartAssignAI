@@ -422,7 +422,7 @@ export interface ReviewOutcome {
   droppedComments: number;
   model: string | null;
   traceId: string | null;
-  // Số dòng code đã vào prompt và tổng số dòng của bài; null khi S5 không dựng prompt.
+  // Số dòng code AI đọc được trọn (không bị ẩn hay cắt) và tổng số dòng của bài; null khi S5 không dựng prompt.
   linesSent: number | null;
   linesTotal: number | null;
 }

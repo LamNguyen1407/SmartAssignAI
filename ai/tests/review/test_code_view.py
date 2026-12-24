@@ -121,5 +121,13 @@ def test_very_long_line_is_cut_quickly() -> None:
 def test_only_lines_shown_in_full_count_as_whole() -> None:
     files = {"a.cpp": "x" * 300 + "\n" + "y" * 301 + "\n" + "z" * 301 + "\nint b;\nint c;"}
     code = number_code(files, {"a.cpp": [3]}, max_lines=4, nonce="n")
-    # dòng 3 bị ẩn chứ không bị cắt
-    assert (code.line_count, code.whole_lines, code.total_lines) == (4, 3, 5)
+    # dòng 2 bị cắt; dòng 3 bị ẩn nên không đọc được gì, và chỉ trừ một lần dù nó cũng quá dài
+    assert (code.line_count, code.whole_lines, code.total_lines) == (4, 2, 5)
+
+
+def test_hidden_lines_do_not_count_as_read() -> None:
+    files = {"a.h": "int a;\nint b;\n", "b.cpp": "int x;\n" * 400}
+    hidden = {"b.cpp": range(1, 401)}
+    code = number_code(files, hidden, max_lines=800, nonce="n")
+    assert (code.line_count, code.whole_lines, code.total_lines) == (402, 2, 402)
+    assert not code.truncated
