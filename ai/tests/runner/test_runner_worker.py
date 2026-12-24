@@ -11,7 +11,6 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -438,37 +437,49 @@ async def test_run_forever_survives_a_queue_error(
 async def test_alive_stops_while_the_runner_is_stuck(
     world: World, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("runner.worker.ALIVE_INTERVAL_S", 0.05)
-    release = threading.Event()
+    monkeypatch.setattr("runner.worker.ALIVE_INTERVAL_S", 0.02)
+    hanging, release = threading.Event(), threading.Event()
 
     def hangs(run: SandboxRun, files: Mapping[str, bytes]) -> SandboxResult:
-        release.wait(10)
+        hanging.set()
+        release.wait(60)
         return all_pass(run, files)
+
+    async def until(condition: Callable[[], bool]) -> None:
+        async with asyncio.timeout(30):
+            while not condition():
+                await asyncio.sleep(0.01)
+
+    def alive() -> list[dict]:
+        return events(caplog, "runner_alive")
+
+    def stuck() -> list[dict]:
+        return events(caplog, "runner_stuck")
 
     world.use(hangs)
     job_id = await world.enqueue()
-    deps = replace(world.deps, settings=replace(SETTINGS, lease_s=0.3, poll_s=0.05))
+    lease_s = world.deps.settings.lease_s
     stop = asyncio.Event()
     with caplog.at_level(logging.INFO):
-        task = asyncio.create_task(run_forever(deps, stop))
+        task = asyncio.create_task(run_forever(world.deps, stop))
         try:
-            await asyncio.sleep(0.8)
-            stuck = events(caplog, "runner_stuck")
-            assert stuck and stuck[0]["jobId"] == job_id and stuck[0]["idleS"] >= 0.3
-            alive = events(caplog, "runner_alive")
-            assert alive and alive[-1]["jobId"] == job_id
-            await asyncio.sleep(0.2)
-            assert len(events(caplog, "runner_alive")) == len(alive)
+            # Bước đang treo nhưng chưa quá lease: vẫn báo "còn sống" kèm job.
+            await until(hanging.is_set)
+            await until(lambda: alive()[-1:] == [{"jobId": job_id}])
+            assert stuck() == []
+            # Lùi mốc thay cho chờ hết lease: máy chậm không làm đổi kết quả.
+            world.deps.activity.at -= lease_s + 1
+            before = len(alive())
+            await until(lambda: len(stuck()) >= 5)
+            assert all(e["jobId"] == job_id and e["idleS"] > lease_s for e in stuck())
+            assert len(alive()) == before
         finally:
             release.set()
-        for _ in range(100):
-            if (await world.job(job_id)).status == "succeeded":
-                break
-            await asyncio.sleep(0.02)
-        await asyncio.sleep(0.15)
+        # Chạy tiếp được: xong job rồi lại báo "còn sống", không kèm job.
+        await until(lambda: alive()[-1:] == [{"jobId": None}])
+        assert (await world.job(job_id)).status == "succeeded"
         stop.set()
-        await asyncio.wait_for(task, 2)
-    assert events(caplog, "runner_alive")[-1]["jobId"] is None
+        await asyncio.wait_for(task, 30)
 
 
 def test_sigterm_ends_a_stuck_runner_within_the_budget() -> None:
