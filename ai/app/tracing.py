@@ -114,13 +114,21 @@ class LangfuseTracer:
 
     @contextmanager
     def task_trace(self, name: str, request_id: str, user_ref: str) -> Iterator[TraceHandle]:
+        error: Exception | None = None
         with (
-            self._client.start_as_current_observation(as_type="span", name=name),
+            self._client.start_as_current_observation(as_type="span", name=name) as span,
             propagate_attributes(
                 user_id=user_ref, trace_name=name, metadata={"requestId": request_id}
             ),
         ):
-            yield _LangfuseHandle(self._client)
+            try:
+                yield _LangfuseHandle(self._client)
+            except Exception as exc:  # noqa: BLE001 - ném lại sau khi span đã đóng
+                # ra khỏi span thì SDK ghi cả thông báo và traceback, có thể chứa nội dung bài nộp
+                span.update(level="ERROR", status_message=type(exc).__name__)
+                error = exc
+        if error is not None:
+            raise error
 
     def score_feedback(self, trace_id: str, correct: bool) -> bool:
         """`True`: đã xếp hàng; SDK gửi nền và tự ghi log lỗi. Chấm lại thì ghi đè (`score_id`)."""

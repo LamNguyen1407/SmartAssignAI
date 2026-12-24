@@ -11,7 +11,7 @@ import pytest
 from bson import ObjectId
 from conftest import RecordingTracer, make_settings
 
-from app.logging import request_id_var
+from app.logging import JsonFormatter, request_id_var
 from evaluation.sample_assignment import FIXTURES_DIR, REFERENCE_SOLUTION
 from jobs.assessment_ai import AssessmentAiDeps, run_assessment_ai
 from jobs.ingestion import FileTooLarge, IngestionDeps, StorageNotFound
@@ -444,12 +444,16 @@ async def test_unexpected_error_is_logged_once_and_retried(
     world: World, caplog: pytest.LogCaptureFixture
 ) -> None:
     job_id = await world.handed_off()
-    world.review.error = RuntimeError("bug")
+    secret = "NOI-DUNG-BAI-NOP"
+    world.review.error = RuntimeError(secret)
     await world.run_once()
     job = await world.job(job_id)
     assert (job.status, job.stage) == ("queued", "review")
     [record] = [r for r in caplog.records if r.levelno >= logging.WARNING]
-    assert record.exc_info and record.fields["code"] == "internal_error"
+    # thông báo của ngoại lệ có thể chứa nội dung bài nộp
+    assert record.exc_info is None and secret not in JsonFormatter().format(record)
+    assert (record.fields["code"], record.fields["error"]) == ("internal_error", "RuntimeError")
+    assert any(frame.endswith(" review") for frame in record.fields["frames"])
 
 
 async def test_invalid_result_never_reaches_the_log(

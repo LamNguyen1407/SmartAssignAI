@@ -2,6 +2,7 @@
 
 import logging
 import time
+import traceback
 from dataclasses import dataclass
 
 from pydantic import ValidationError
@@ -79,13 +80,17 @@ async def _run(claimed: ClaimedJob, deps: AssessmentAiDeps) -> None:
     except _LeaseLost:
         log_event(logger, "lease_lost", **ids)
         return
-    except Exception as err:
+    except Exception as err:  # noqa: BLE001 - chỉ ghi kiểu lỗi và vị trí
         code, retryable = _classify(err)
-        problems = {"problems": err.problems} if isinstance(err, _InvalidJob) else {}
+        details: dict[str, object] = {}
+        if isinstance(err, _InvalidJob):
+            details = {"problems": err.problems}
+        elif code == "internal_error":
+            # không có thông báo của ngoại lệ: nó có thể chứa nội dung bài nộp
+            details = {"error": type(err).__name__, "frames": _frames(err)}
         logger.warning(
             "assessment_ai_failed",
-            exc_info=code == "internal_error" and retryable,
-            extra={"fields": {**ids, "code": code, **problems}},
+            extra={"fields": {**ids, "code": code, **details}},
         )
         # luôn trả về stage của `ai-worker`: `runner` không chạy lại S1–S4 (D37)
         await deps.queue.fail(
@@ -100,6 +105,10 @@ async def _run(claimed: ClaimedJob, deps: AssessmentAiDeps) -> None:
         criteria=len(final.criteria),
         durationMs=round((time.monotonic() - started) * 1000),
     )
+
+
+def _frames(err: Exception) -> list[str]:
+    return [f"{f.filename}:{f.lineno} {f.name}" for f in traceback.extract_tb(err.__traceback__)]
 
 
 def _classify(err: Exception) -> tuple[str, bool]:

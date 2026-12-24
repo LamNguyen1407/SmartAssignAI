@@ -1,3 +1,4 @@
+import pytest
 from conftest import make_settings
 from langfuse import Langfuse
 from opentelemetry.sdk.trace import TracerProvider
@@ -48,7 +49,7 @@ def test_disabled_langfuse_runs_every_call_without_error_and_has_no_trace_id() -
     tracer.flush()
 
 
-def test_task_trace_is_named_after_the_task() -> None:
+def recording_tracer(key: str) -> tuple[LangfuseTracer, list]:
     exported: list = []
 
     class Memory(SpanExporter):
@@ -57,13 +58,17 @@ def test_task_trace_is_named_after_the_task() -> None:
             return SpanExportResult.SUCCESS
 
     client = Langfuse(
-        public_key="pk-lf-test-task-trace",
-        secret_key="sk-lf-test-task-trace",
+        public_key=f"pk-lf-test-{key}",
+        secret_key=f"sk-lf-test-{key}",
         base_url="http://127.0.0.1:1",
         tracer_provider=TracerProvider(),
         span_exporter=Memory(),
     )
-    tracer = LangfuseTracer(make_settings(), client=client)
+    return LangfuseTracer(make_settings(), client=client), exported
+
+
+def test_task_trace_is_named_after_the_task() -> None:
+    tracer, exported = recording_tracer("task-trace")
     with tracer.task_trace("assessment_review", "req-12345678", "a" * 16) as handle:
         assert handle.trace_id is not None
     tracer.flush()
@@ -73,3 +78,19 @@ def test_task_trace_is_named_after_the_task() -> None:
     assert attributes["user.id"] == "a" * 16
     assert attributes["langfuse.trace.name"] == "assessment_review"
     assert "req-12345678" in str(attributes["langfuse.trace.metadata.requestId"])
+
+
+def test_failed_task_trace_keeps_only_the_error_type() -> None:
+    tracer, exported = recording_tracer("task-error")
+    secret = "NOI-DUNG-BAI-NOP"
+    error = RuntimeError(secret)
+    with (
+        pytest.raises(RuntimeError) as caught,
+        tracer.task_trace("assessment_review", "req-12345678", "a" * 16),
+    ):
+        raise error
+    assert caught.value is error
+    tracer.flush()
+    [span] = exported
+    assert secret not in span.to_json() and span.events == ()
+    assert dict(span.attributes or {})["langfuse.observation.status_message"] == "RuntimeError"
