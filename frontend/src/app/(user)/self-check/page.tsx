@@ -87,6 +87,13 @@ function SubmissionSection({ id, assignmentId }: { id: string; assignmentId: str
     }
   }, [listIsStale, queryClient, assignmentId]);
 
+  // The server may have given the run back.
+  useEffect(() => {
+    if (status === "failed") {
+      void queryClient.invalidateQueries({ queryKey: submissionKeys.quota() });
+    }
+  }, [status, queryClient]);
+
   const askChatbot = (question: string) => {
     useChatDraftStore.getState().setDraft({ assignmentId, question });
     router.push("/chat");

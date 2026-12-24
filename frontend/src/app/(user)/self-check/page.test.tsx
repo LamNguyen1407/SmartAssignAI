@@ -357,6 +357,36 @@ describe("SelfCheckPage", () => {
     expect(document.body).not.toHaveTextContent("SECRET");
   });
 
+  it("shows the run given back when the opened check fails", async () => {
+    const quota = { used: 10, limit: 10, remaining: 0, resetAt: "2026-12-11T17:00:00.000Z" };
+    vi.mocked(submissions.fetchSelfCheckQuota).mockResolvedValue(quota);
+    vi.mocked(submissions.fetchSubmission).mockResolvedValue(running);
+    renderPage();
+    await choose(f8.title);
+    expect(await screen.findByText(/Còn 0\/10/)).toBeInTheDocument();
+    const item = within(await history()).getAllByRole("button")[1];
+
+    vi.useFakeTimers();
+    fireEvent.click(item);
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+    expect(screen.getByRole("status")).toHaveTextContent("Chạy test");
+    expect(submissions.fetchSelfCheckQuota).toHaveBeenCalledTimes(1);
+
+    vi.mocked(submissions.fetchSelfCheckQuota).mockResolvedValue({
+      ...quota,
+      used: 9,
+      remaining: 1,
+    });
+    vi.mocked(submissions.fetchSubmission).mockResolvedValue({
+      ...running,
+      status: "failed",
+      error: { code: "internal_error", message: "" },
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(2100));
+    expect(screen.getByText(/Còn 1\/10/)).toBeInTheDocument();
+    expect(submissions.fetchSelfCheckQuota).toHaveBeenCalledTimes(2);
+  });
+
   it("carries one failure into the chat", async () => {
     renderPage();
     await choose(f8.title);
