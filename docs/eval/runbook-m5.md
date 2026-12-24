@@ -6,7 +6,7 @@
 >
 > Đã chạy ngày 2026-12-24 với model giả, trên Colima arm64: `e2e/tests/assessment-flow.spec.ts` và phần tải cả lớp của bước 4 trên stack thật, gọi qua API.
 >
-> - Spec đó kiểm trên trình duyệt: bước 2 từ mục 3 (nộp) tới mục 7 (xem báo cáo), gồm trích dẫn dòng của `R1` và mức đạt CĐR1 tính lại khi lưu (58% → 75% → 42%); bước 7 trọn bảng, nhưng chỉ sửa mức, không sửa nhận xét. Sau khi chấm, lưu, duyệt và rút lại, thân API của sinh viên vẫn y như lúc vừa nộp.
+> - Spec đó kiểm trên trình duyệt: bước 2 từ mục 3 (nộp) tới mục 7 (xem báo cáo), gồm trích dẫn dòng của `R1` và mức đạt CĐR1 tính lại khi lưu (58% → 75% → 42%); bước 7 trọn bảng, nhưng chỉ sửa mức, không sửa nhận xét; hai dòng "sửa và lưu" và "đánh dấu đã duyệt" của bảng đó chỉ được kiểm qua thân API của sinh viên, không tải lại trang sinh viên. Sau khi chấm, lưu, duyệt và rút lại, thân API của sinh viên vẫn y như lúc vừa nộp.
 > - Spec đó **không** kiểm: màn khai báo chuẩn đầu ra, tiêu chí và phần gợi ý ở mục 2 của bước 2 (dữ liệu được tạo sẵn qua API); nhóm ẩn không có input, output ở màn duyệt; `withdrawnAt` trong MongoDB. Chưa có lần kiểm nào trên stack thật cho ba phần này. Tạo bài, nạp đề và khai báo tự kiểm tra (mục 1) cũng tạo qua API ở đây, nhưng có spec riêng: `lecturer-spec.spec.ts`, `self-check.spec.ts`.
 
 Runbook chỉ ghi tên biến. Giá trị nằm trong `deploy/.env` và `backend/.env`, không in ra, không chép vào kết quả. Không dùng bài, tên hay mã số của sinh viên thật ở bước 1–4 và 7.
