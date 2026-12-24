@@ -35,8 +35,11 @@ EXAMPLE_MODELS = {
     "job-assessment-mode-succeeded.json": "job",
     "job-ingestion-outcomes.json": "job",
 }
-# Khoá thêm sau khi fixture đã chốt byte, kèm mặc định phải có: C4 của M4, H1 của M5.
-ADDED_LATER = {
+# Khoá thêm sau khi fixture đã chốt byte, kèm mặc định phải có: K17 của M3, C4 của M4, H1 của M5.
+ADDED_SINCE_M1 = {
+    "ingestion-request.json": {"previousDocumentId": None},
+    "job-succeeded-faq.json": {"submissionId": None},
+    "job-succeeded-with-diff.json": {"submissionId": None},
     "job-succeeded.json": {"submissionId": None},
     "job-failed.json": {"submissionId": None},
     "job-ingestion-outcomes.json": {"submissionId": None},
@@ -63,13 +66,10 @@ def test_examples_validate(filename: str) -> None:
     raw = (CONTRACTS / "examples" / filename).read_text("utf-8")
     assert raw.endswith("}\n") and not raw.endswith("\n\n")
     model = CONTRACT_MODELS[EXAMPLE_MODELS[filename]]
-    parsed = model.model_validate_json(raw)
-    dumped = json.loads(parsed.model_dump_json(by_alias=True, exclude_unset=True))
-    assert dumped.keys() == json.loads(raw).keys()
-    full = json.loads(parsed.model_dump_json(by_alias=True))
-    added = ADDED_LATER.get(filename, {})
-    assert added.keys() <= full.keys() - json.loads(raw).keys()
-    assert {key: full[key] for key in added} == added
+    dumped = json.loads(model.model_validate_json(raw).model_dump_json(by_alias=True))
+    added = ADDED_SINCE_M1.get(filename, {})
+    assert dumped.keys() == json.loads(raw).keys() | added.keys()
+    assert {key: dumped[key] for key in added} == added
 
 
 @pytest.mark.mongo
