@@ -147,7 +147,7 @@ describe('BulkUploadService.upload', () => {
 
   it('hides the name of a folder written without separators', async () => {
     await boot();
-    const code = 'int a;\n// Author: Nguyễn Văn Mẫu\n// Nguyen Van Mau';
+    const code = 'int a;\n// Bài của Nguyễn Văn Mẫu\n// Nguyen Van Mau';
     await upload({ '0000001_NguyenVanMau': code }, true);
     expect(sent()[0].redactedLines).toEqual({ [FILE]: [2, 3] });
   });

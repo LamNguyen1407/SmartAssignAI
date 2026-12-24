@@ -135,7 +135,7 @@ describe('findPiiLines', () => {
     'NguyenVanMau_TranThiMau',
   ])('finds the name of the folder %j however it is spaced', (label) => {
     const content = [
-      '// Author: Nguyễn Văn Mẫu',
+      '// Bài của Nguyễn Văn Mẫu',
       'int a;',
       '// Nguyen Van Mau',
       '/* NGUYEN_VAN_MAU */',
@@ -163,7 +163,7 @@ describe('findPiiLines', () => {
     'Nguyen_Van_Mau_Tran_Thi_Mau',
   ])('finds the name between other words of the folder %j', (label) => {
     const content = [
-      '// Author: Nguyễn Văn Mẫu',
+      '// Bài của Nguyễn Văn Mẫu',
       'int a;',
       '// Nguyen Van Mau',
       '/* NGUYEN_VAN_MAU */',
@@ -176,13 +176,13 @@ describe('findPiiLines', () => {
 
   it('finds a name of two short words next to another word', () => {
     const terms = piiTermsFromLabel('0000001_Vu_An_BTL');
-    expect(linesOf('// Author: Vũ An\nint an = vu;', terms)).toEqual([1]);
+    expect(linesOf('// Bài của Vũ An\nint an = vu;', terms)).toEqual([1]);
   });
 
   it.each(['0000001_LeVanMy_BTL', 'BTL_LêVănMỹ_0000001'])(
     'finds a short name joined by capitals in the folder %j',
     (label) => {
-      const content = '// Author: Lê Văn Mỹ\nint my = le + 1;\n// LeVanMy';
+      const content = '// Bài của Lê Văn Mỹ\nint my = le + 1;\n// LeVanMy';
       expect(linesOf(content, piiTermsFromLabel(label))).toEqual([1, 3]);
     },
   );
@@ -238,6 +238,13 @@ describe('findPiiLines', () => {
     `int n = 1'000; // Mã sinh viên: 1`,
     'f("unclosed // MSSV: 1',
     '// SINH VIÊN X\r',
+    '// Created by mau on 12/1/26.',
+    '// @author Mau',
+    '// Author: N. V. Mau',
+    '// Tác giả: Mau',
+    '// Copyright (c) 2026 Mau',
+    '// SV: 1',
+    'int x; // MSV 1',
   ])('hides the identity comment %j without any term', (line) => {
     expect(linesOf(line)).toEqual([1]);
   });
@@ -263,8 +270,27 @@ describe('findPiiLines', () => {
     'cout << "// Name: ";',
     'cout << "/*";\nname = x;',
     'cout << "\\"// Name: ";',
+    'string sv = "a";',
+    'sv.diem = 1;',
+    'author = tacGia;',
+    'cout << "Author: " << author;',
+    '// svg of the station',
+    '// authors are listed below',
+    '// the file was created by the driver',
   ])('keeps %j', (code) => {
     expect(linesOf(code)).toEqual([]);
+  });
+
+  // Đọc UTF-16 như UTF-8 thì mọi chữ cách nhau bằng U+0000, không dấu hiệu nào ở trên còn khớp.
+  it('hides every line of a file with a NUL character', () => {
+    const utf16 = Buffer.from('int a;\n// Mẫu\n', 'utf16le').toString('utf8');
+    expect(linesOf(utf16)).toEqual([1, 2, 3]);
+    expect(linesOf('int a;\nint b;\0')).toEqual([1, 2]);
+  });
+
+  it('hides the lines whose bytes are not UTF-8', () => {
+    const bytes = Buffer.from('int a;\n// Nguy\xean V\xe3n\nint b;', 'latin1');
+    expect(linesOf(bytes.toString('utf8'))).toEqual([2]);
   });
 
   it('gives one key per file that has such lines, none for empty terms', () => {

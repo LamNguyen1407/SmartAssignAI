@@ -1,7 +1,8 @@
 // Dòng code có thể chứa danh tính sinh viên; ai-worker che các dòng này trước khi đưa code vào
 // prompt (spec mục 12.2). Chỉ NestJS biết tên nên phải tìm ở đây.
 //
-// Thà ẩn thừa còn hơn sót: tên thư mục kèm tên đề (`…_ChargingStation`) thì mọi dòng có chữ đó bị ẩn.
+// Thà ẩn thừa còn hơn sót: tên thư mục kèm tên đề (`…_ChargingStation`) thì mọi dòng có chữ đó bị ẩn;
+// file không phải UTF-8 thì ẩn dòng có byte đọc không được, file có U+0000 (UTF-16) thì ẩn cả file.
 // Các dạng vẫn sót:
 // - chỉ một phần của tên: tên gọi đứng riêng (`Mẫu`), tên viết tắt (`NVMau`);
 // - tên dính với chữ hay số khác (`NguyenVanMauStation`, `NguyenVanMau1`);
@@ -11,6 +12,7 @@
 // - họ tên đứng riêng, khi tên tài khoản có thêm phần ngoài họ tên (`Nguyễn Văn Mẫu - 0000001`);
 // - họ tên từ 6 từ trở lên viết liền trong code, khi tên thư mục có từ khác đứng cạnh;
 // - mã số dưới 5 chữ số hoặc bị ngắt giữa chừng (`000 0001`);
+// - tên mà trình soạn thảo đã lưu thành dấu hỏi vì bảng mã không có chữ đó (`Nguy?n V?n M?u`);
 // - tên người khác, khi dòng không bắt đầu bằng một nhãn danh tính.
 
 const MIN_TERM_LENGTH = 5;
@@ -38,7 +40,17 @@ const IDENTITY_LABELS = [
   'name',
   'full name',
   'student',
+  'created by',
+  'author',
+  'tac gia',
+  'copyright',
+  'sv',
+  'msv',
 ];
+
+const NUL = '\0';
+// Ký tự thay cho byte không phải UTF-8.
+const REPLACEMENT = '\ufffd';
 
 // Chuỗi, ký tự và chỗ mở chú thích. Mọi nhánh luôn khớp tới cùng nên quét một dòng là tuyến tính;
 // ký tự giới hạn 4 để `1'000; // …` không nuốt mất chú thích.
@@ -183,12 +195,15 @@ export function findPiiLines(
   const found: Record<string, number[]> = {};
   for (const { name, content } of files) {
     let inBlock = false;
+    const unreadable = content.includes(NUL);
     const lines: number[] = [];
     content.split('\n').forEach((line, i) => {
       const scanned = commentsOf(line, inBlock);
       inBlock = scanned.inBlock;
       const text = ` ${normalizeForPii(line)} `;
       if (
+        unreadable ||
+        line.includes(REPLACEMENT) ||
         patterns.some((pattern) => pattern.test(text)) ||
         scanned.comments.some(startsWithLabel)
       ) {

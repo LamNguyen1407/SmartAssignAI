@@ -60,14 +60,18 @@ describe('POST /assignments/:id/submissions, mode=assessment', () => {
     );
   };
   const submit = (
-    content = CODE_A,
+    content: string | Buffer = CODE_A,
     { who = student, id = assignA, mode = 'assessment' } = {},
   ) =>
     request(ctx.app.getHttpServer())
       .post(`/assignments/${id}/submissions`)
       .set('Cookie', authCookie(who))
       .field('mode', mode)
-      .attach('files', Buffer.from(content), 'charging.cpp');
+      .attach(
+        'files',
+        typeof content === 'string' ? Buffer.from(content) : content,
+        'charging.cpp',
+      );
   const read = (id: string, who = student) =>
     request(ctx.app.getHttpServer())
       .get(`/submissions/${id}`)
@@ -187,6 +191,25 @@ describe('POST /assignments/:id/submissions, mode=assessment', () => {
     for (const key of ['studentLabel', 'redactedLines', 'hidden-io']) {
       expect(JSON.stringify(res.body)).not.toContain(key);
     }
+  });
+
+  // Dòng cuối của file UTF-16 chỉ có byte 0 còn lại của ký tự xuống dòng.
+  it.each([
+    ['UTF-16', Buffer.from(`\ufeff${CODE_A}`, 'utf16le'), [1, 2, 3, 4]],
+    [
+      'a single-byte code page',
+      Buffer.from(
+        'int a;\n// H\xf2 t\xean: Sinh Vi\xean M\xe2u\nint b;\n',
+        'latin1',
+      ),
+      [2],
+    ],
+  ])('hides the identity in a file saved as %s', async (_, bytes, lines) => {
+    await boot();
+    await submit(bytes).expect(201);
+    expect(sent()).toMatchObject([
+      { redactedLines: { 'charging.cpp': lines } },
+    ]);
   });
 
   it('answers the latest submission again for the same content', async () => {
