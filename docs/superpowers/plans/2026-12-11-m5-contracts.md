@@ -191,3 +191,11 @@ Các câu dưới đây ghi lại điều code đã làm sau review của m5e, m
 - **m5c, dòng bằng chứng cho S5:** mỗi luật tĩnh không đạt hoặc chưa đánh giá được có một dòng (mã tiêu chí, loại, "không đạt" hoặc "chưa đánh giá được", lý do hoặc số đếm, không có tên hàm); một tiêu chí tĩnh chỉ là mục tiêu của S5 khi có luật `ok = false`; dòng vi phạm và dòng hàm phức tạp bị cắt ở 20 mỗi loại.
 - **H4, `StudentReport` (m5d2):** thêm `aiCoverage?: {linesSent: int, linesTotal: int}`, chỉ có mặt khi `review.status = "done"` và code đã bị cắt (`linesSent < linesTotal`); không có key này thì báo cáo giữ đúng byte của fixture F-M5-6.
 - **H2, `review.linesSent` và `review.linesTotal` (đính chính sau review m5d2):** hai số chỉ có khi model đã trả lời (`done`, `invalid_output`); là `null` khi S5 không chạy và cả khi `reason` là `provider_unavailable` hoặc `internal_error`, dù prompt đã được dựng. `linesTotal` đếm mọi dòng của các file trong giới hạn cỡ, kể cả dòng bị ẩn và dòng trống; file quá cỡ không được tính. `no_room_for_code` với cả hai số `null` nghĩa là mọi file nộp đều quá cỡ.
+
+Bổ sung sau review cuối M5 (2026-12-24):
+
+- **H2, `review.linesSent` (M5-FR-A1):** dòng bị cắt vì quá dài không được đếm là đã gửi, nên `linesSent < linesTotal` cũng đúng khi bài có dòng bị cắt.
+- **H2, luật tĩnh khi bài không biên dịch được (M5-FR-A2):** luật tĩnh mà công cụ không tìm thấy vi phạm trả `ok = null` (chưa đánh giá được, vẫn ở mẫu số theo D6) thay cho `true`; công cụ tìm thấy vi phạm thì vẫn là `false`.
+- **H4, duyệt và công bố (M5-FR-B2):** gọi lặp khi bản ghi đã ở đúng trạng thái chỉ trả 200 nếu `revision` gửi lên đúng bằng `revision` hiện tại trừ 1 (chính lần gọi đó đã tạo ra trạng thái này); `revision` khác trả 409 `assessment_conflict`. Câu này thay cho câu "gọi lại … trả như cũ" ở bảng H4.
+- **H4, kết quả job sai hợp đồng (M5-FR-B3):** job đánh giá `succeeded` nhưng kết quả không đọc được thì bài nộp chuyển sang thất bại như một job bị mất: không giữ một trong 5 lượt, sinh viên vẫn chỉ thấy "đã nhận".
+- **H1, `redactedLines` (M5-FR-B1, A11):** file có U+0000 thì mọi dòng bị ẩn; dòng có U+FFFD bị ẩn.
