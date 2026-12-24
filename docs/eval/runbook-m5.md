@@ -4,7 +4,10 @@
 >
 > **Bước 3, 5, 6 chưa ai chạy.** Trước khi bước 3 đạt, tiêu chí xong của M5 chỉ được ghi là "đạt với model giả".
 >
-> Đã chạy ngày 2026-12-24 với model giả, trên Colima arm64: `e2e/tests/assessment-flow.spec.ts` (đi hết bước 2 và 7) và phần tải cả lớp của bước 4 trên stack thật, gọi qua API.
+> Đã chạy ngày 2026-12-24 với model giả, trên Colima arm64: `e2e/tests/assessment-flow.spec.ts` và phần tải cả lớp của bước 4 trên stack thật, gọi qua API.
+>
+> - Spec đó kiểm trên trình duyệt: bước 2 từ mục 3 (nộp) tới mục 7 (xem báo cáo), gồm trích dẫn dòng của `R1` và mức đạt CĐR1 tính lại khi lưu (58% → 75% → 42%); bước 7 trọn bảng, nhưng chỉ sửa mức, không sửa nhận xét. Sau khi chấm, lưu, duyệt và rút lại, thân API của sinh viên vẫn y như lúc vừa nộp.
+> - Spec đó **không** kiểm: màn khai báo chuẩn đầu ra, tiêu chí và phần gợi ý ở mục 2 của bước 2 (dữ liệu được tạo sẵn qua API); nhóm ẩn không có input, output ở màn duyệt; `withdrawnAt` trong MongoDB. Chưa có lần kiểm nào trên stack thật cho ba phần này. Tạo bài, nạp đề và khai báo tự kiểm tra (mục 1) cũng tạo qua API ở đây, nhưng có spec riêng: `lecturer-spec.spec.ts`, `self-check.spec.ts`.
 
 Runbook chỉ ghi tên biến. Giá trị nằm trong `deploy/.env` và `backend/.env`, không in ra, không chép vào kết quả. Không dùng bài, tên hay mã số của sinh viên thật ở bước 1–4 và 7.
 
@@ -38,7 +41,7 @@ Runbook chỉ ghi tên biến. Giá trị nằm trong `deploy/.env` và `backend
 
 `LLM_PROVIDER=fake`, không cần key. Chạy tự động cùng luồng này: `cd e2e && npx playwright test tests/assessment-flow.spec.ts`, chuẩn bị stack theo [`e2e/README.md`](../../e2e/README.md). Làm tay thì:
 
-1. Giảng viên tạo bài, nạp `ai/evaluation/fixtures/sample-spec/spec.md`, xác nhận, khai báo tự kiểm tra (`deploy/README.md`), tải hai nhóm test từ `ai/evaluation/fixtures/sample-tests/`: `public-io` là công khai, `hidden-io` là ẩn. Mở bài.
+1. Giảng viên tạo bài, nạp `ai/evaluation/fixtures/sample-spec/spec.md`, xác nhận, khai báo tự kiểm tra ở trang của bài (lệnh biên dịch, tệp nộp, thư viện được dùng: mục 5 của chính đề đó; bộ khởi đầu: zip của `ai/evaluation/fixtures/sample-starter/`; giá trị mẫu: `seedSelfCheck` trong `e2e/support/seed.ts`), tải hai nhóm test từ `ai/evaluation/fixtures/sample-tests/`: `public-io` là công khai, `hidden-io` là ẩn. Mở bài.
 2. Khai báo chuẩn đầu ra môn, chuẩn đầu ra của đề và ba tiêu chí, mỗi loại bằng chứng một tiêu chí. **Mong đợi:** gợi ý đọc từ đề chỉ hiện để tham khảo, không tự lưu.
 3. Sinh viên đồng ý bản 3, nộp `ai/evaluation/fixtures/sample-solutions/reference/charging.cpp` ở trang đánh giá của bài. **Mong đợi:** chỉ thấy "Đã nhận", kể cả sau khi chấm xong.
 4. Lúc bài đang chạy, ở terminal khác: `docker stats --no-stream`, lặp lại vài lần.
@@ -56,7 +59,7 @@ RAM lớn nhất trong 25 lần đọc `docker stats` khi chạy E2E (2026-12-24
 | `mongo` | 2,13 GiB | |
 | Container sandbox | không bắt được lần nào | |
 
-Cả luồng E2E, từ lúc nộp tới lúc công bố lần hai, mất khoảng 12 giây.
+Trong E2E, từ lúc nộp tới khi sinh viên thấy báo cáo lần hai mất khoảng 9 giây (9 trong 12 lần chạy) hoặc 14 giây (3 lần). Trong đó 5 hoặc 10 giây là chờ trang giảng viên, trang này 5 giây mới hỏi lại một lần. Cả test, kể cả tạo dữ liệu, mất 12–18 giây.
 
 **Chọn ngưỡng độ phức tạp.** Lời giải đúng của bộ mẫu có `readSessions` CCN 14 và `normalizePlate` CCN 13 (đo bằng lizard), nên với luật `max_cyclomatic` 10 chính nó trượt luật này. Đo lời giải tham chiếu trước, rồi mới đặt ngưỡng.
 
@@ -165,7 +168,7 @@ Trong MongoDB, `assessments.releases` có hai phần tử; phần tử đầu c�
 - Luật tĩnh chưa đánh giá được tính là **không đạt** cho tới khi giảng viên sửa điểm (`ai/pipelines/assessment/scoring.py:84-87`). Màn duyệt có đánh dấu.
 - clang-tidy không chạy (D14), khác bản thiết kế mục 11.2.
 - **Test ẩn lộ dần.** Mỗi lần công bố cho sinh viên biết số test ẩn đạt. Việc hệ thống nhận bài kế tiếp cũng cho biết bài trước đã chấm xong. Bù lại, mỗi sinh viên chỉ được 5 bài cho mỗi bài tập lớn.
-- Mọi số ở đây và ở runbook M4 đo trên arm64. Trên amd64, dạng báo cáo lỗi của sanitizer và cppcheck chưa thử (chưa kiểm chứng); job CI `sandbox` trên GitHub là lần đầu.
+- Mọi số ở đây và ở runbook M4 đo trên arm64. Trên amd64, dạng báo cáo lỗi của sanitizer và cppcheck chưa thử (chưa kiểm chứng); job CI `sandbox` trên GitHub là lần đầu. Trên Colima arm64, `pytest -m sandbox` có 104 test chạy hết 4 phút 4 giây (2026-12-24); cả job trên GitHub ước tính 12–15 phút, hạn là 30 phút (ước tính, chưa kiểm chứng).
 
 ### Phần AI đọc
 
