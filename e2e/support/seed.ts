@@ -19,6 +19,17 @@ export const SAMPLE_FIXTURES_DIR = path.join(
   'fixtures',
 );
 export const SAMPLE_SPEC_DIR = path.join(SAMPLE_FIXTURES_DIR, 'sample-spec');
+// F-M5-1 của kế hoạch M5: yêu cầu đánh giá mẫu trên đề mẫu.
+const ASSESSMENT_REQUEST = path.join(
+  __dirname,
+  '..',
+  '..',
+  'ai',
+  'contracts',
+  'v1',
+  'examples',
+  'assessment-request-assessment-mode.json',
+);
 // Mục 5.2 của đề mẫu, cùng lệnh với SAMPLE_COMPILE của ai/evaluation/sample_assignment.py.
 export const SAMPLE_COMPILE_COMMAND =
   'g++ -std=c++17 -Wall -Wextra -O2 -o charging main.cpp charging.cpp';
@@ -253,6 +264,69 @@ export async function seedSelfCheck(
       }),
       'POST /assignments/:id/test-groups',
     );
+  } finally {
+    await api.dispose();
+  }
+}
+
+// Bật chấm theo chuẩn đầu ra: chuẩn đầu ra, tiêu chí đúng nội dung F-M5-1, thêm một nhóm test ẩn.
+// Trả tên nhóm ẩn và tên một case của nó, để test khẳng định sinh viên không thấy.
+export async function seedAssessmentAssignment(
+  apiUrl: string,
+  lecturerCookies: Cookie[],
+  courseId: string,
+  assignmentId: string,
+): Promise<{ hiddenGroupName: string; hiddenCaseName: string }> {
+  await seedSelfCheck(apiUrl, lecturerCookies, assignmentId);
+  const { outcomes, criteria } = JSON.parse(readFileSync(ASSESSMENT_REQUEST, 'utf8'));
+  const hiddenGroupName = 'hidden-io';
+  const api = await apiAs(apiUrl, lecturerCookies);
+  try {
+    await expectOk(
+      await api.put(`/course/${courseId}/outcomes`, {
+        data: {
+          outcomes: [
+            { code: 'L.O.1', description: 'Viết chương trình có cấu trúc bằng hàm.' },
+            { code: 'L.O.2', description: 'Dùng kiểu dữ liệu có cấu trúc để giải bài toán.' },
+            { code: 'L.O.3', description: 'Đọc, kiểm tra và xử lý dữ liệu từ tệp.' },
+          ],
+          revision: 0,
+        },
+      }),
+      'PUT /course/:id/outcomes',
+    );
+    await expectOk(
+      await api.put(`/assignments/${assignmentId}/outcomes`, { data: { outcomes, revision: 0 } }),
+      'PUT /assignments/:id/outcomes',
+    );
+    await expectOk(
+      await api.post(`/assignments/${assignmentId}/test-groups`, {
+        multipart: {
+          file: {
+            name: 'hidden-io.zip',
+            mimeType: 'application/zip',
+            buffer: zipDirectory(path.join(SAMPLE_FIXTURES_DIR, 'sample-tests/hidden-io')),
+          },
+          name: hiddenGroupName,
+          visibility: 'hidden',
+          kind: 'io',
+          compare: 'trim',
+        },
+      }),
+      'POST /assignments/:id/test-groups (hidden)',
+    );
+    const list = await api.get(`/assignments/${assignmentId}/test-groups`);
+    await expectOk(list, 'GET /assignments/:id/test-groups');
+    const groups = (await list.json()).map((group: { id: string }) => group.id);
+    if (groups.length !== 2) throw new Error(`cần 2 nhóm test, có ${groups.length}`);
+    for (const criterion of criteria) {
+      const config = criterion.evidence === 'tests' ? { groups } : criterion.config;
+      await expectOk(
+        await api.post(`/assignments/${assignmentId}/criteria`, { data: { ...criterion, config } }),
+        `POST /assignments/:id/criteria (${criterion.code})`,
+      );
+    }
+    return { hiddenGroupName, hiddenCaseName: 'plate-spaces' };
   } finally {
     await api.dispose();
   }

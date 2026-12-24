@@ -6,6 +6,7 @@ Kiểm các luồng chính trên stack thật với model giả (`LLM_PROVIDER=f
 - `tests/student-chat.spec.ts` — sinh viên đồng ý gửi dữ liệu cho LLM (backend ghi nhận đúng `LLM_CONSENT_VI.version` của frontend), hỏi một câu, thấy chữ chạy trước rồi mới thấy trích dẫn, tải lại trang vẫn thấy câu hỏi, câu trả lời và trích dẫn; hỏi tiếp câu thứ hai trong cùng phiên: câu trả lời chạy dần, `final` không gợi ý tiêu đề (lịch sử đã tới `ai-api`), tiêu đề phiên giữ nguyên, mọi trích dẫn đọc lại qua `GET /chat/get-messages/:id` có `sectionNo`; bài đã lưu trữ thì phiên chỉ xem và route stream trả 409 `assignment_unavailable`.
 - `tests/student-quota.spec.ts` — sinh viên đã hỏi hết lượt trong ngày (bộ đếm `chatquotas` được chèn sẵn bằng driver) thấy câu báo hết lượt kèm giờ hỏi lại theo giờ Việt Nam, không có nút "Thử lại", và câu hỏi không được lưu.
 - `tests/self-check.spec.ts` — sinh viên tự kiểm tra bài trong sandbox thật: test công khai không đạt hiện chỗ khác đầu tiên và mang câu hỏi sang chatbot (chưa gửi gì); lời giải đúng đạt mọi test, nộp lại thì dùng lại kết quả, không trừ lượt; lỗi liên kết nêu tên hàm còn thiếu; tệp ngoài danh sách bị chặn trước khi gửi. Giảng viên khai báo lệnh biên dịch, bộ khởi đầu và nhóm test trong dashboard, kể cả khi zip bị từ chối.
+- `tests/assessment-flow.spec.ts` — tiêu chí xong của M5: sinh viên đồng ý, nộp lời giải mẫu để đánh giá; sandbox thật chạy cả nhóm test ẩn và cppcheck, model giả đọc code; trước khi công bố sinh viên chỉ thấy "Đã nhận" (thân API không đổi dù đã chấm xong); giảng viên sửa mức, duyệt, công bố; báo cáo của sinh viên đủ chuẩn đầu ra, không lộ tên nhóm hay case ẩn, không có điểm tổng; giảng viên rút lại, sửa rồi công bố lần hai.
 - `tests/legacy-session.spec.ts` — phiên trước v2 (chỉ có `courseId`) chỉ xem, route stream trả 409 `session_read_only`.
 - `tests/m3-faq-loop.spec.ts` — tiêu chí xong của M3, chỉ gọi API: sinh viên hỏi câu đề không quy định (`not_in_spec`), chuyển cho giảng viên; giảng viên trả lời thành mục FAQ; sinh viên nhận thông báo, hỏi lại và được trả lời kèm trích dẫn FAQ, chấm "đúng"; thống kê của bài đếm đúng và không chứa câu hỏi; sinh viên khác hỏi ở phiên mới cũng được trả lời bằng mục đó, và sau khi giảng viên rút mục thì phiên mới nhận lại `not_in_spec`, không trích dẫn.
 - `tests/m3-retrieval.spec.ts` — đề dài hơn `FULL_CONTEXT_TOKEN_BUDGET` nên câu hỏi trên trình duyệt đi qua chế độ `retrieval`; câu đáp FAQ là một đoạn C++ ngắn, model giả chép lại, nên stream có bước `review_code`.
@@ -27,9 +28,10 @@ Máy dev chạy Docker qua Colima (`deploy/README.md`). Mọi lệnh chạy từ
 
    `FAKE_LLM_MIN_COVERAGE=0.6` cho model giả trả `not_in_spec` khi đoạn khớp nhất phủ dưới 60% số từ của câu hỏi; không đặt thì nó luôn trích một đoạn và `m3-faq-loop.spec.ts` fail ngay lượt hỏi đầu. `FULL_CONTEXT_TOKEN_BUDGET=10000` nằm giữa đề mẫu (khoảng 7.600 token ước lượng, vẫn chạy `full_context`) và đề dài của `m3-retrieval.spec.ts` (chạy `retrieval`).
 
-2. Kéo image của sandbox một lần (lệnh `docker pull` ở `deploy/README.md`, mục "Chạy `runner`"), rồi dựng `mongo`, `ai-api`, `ai-worker`, `runner` (biến shell thắng `deploy/.env`):
+2. Kéo image của sandbox một lần (lệnh `docker pull` ở `deploy/README.md`, mục "Chạy `runner`"), build image cppcheck của bước S4 (thiếu nó thì `assessment-flow.spec.ts` fail ở `cppcheck.status`), rồi dựng `mongo`, `ai-api`, `ai-worker`, `runner` (biến shell thắng `deploy/.env`):
 
    ```bash
+   docker build -t smartassign-runner-static:m5 -f ai/runner/static.Dockerfile ai/runner
    docker compose -f deploy/compose.dev.yml --profile runner up -d --build --wait
    ```
 
@@ -39,7 +41,7 @@ Máy dev chạy Docker qua Colima (`deploy/README.md`). Mọi lệnh chạy từ
    - `AI_SERVICE_URL=http://127.0.0.1:8100`
    - `AI_SERVICE_TOKEN`, `USER_REF_SECRET`, `STUDENT_REF_SECRET`, `JWT_SECRET` — đã đặt ở bước 1 (backend dừng lúc khởi động nếu ba biến đầu ngắn hơn 32 ký tự)
    - `FRONTEND_URL=http://localhost:3000`, `PORT=3001`
-   - còn lại (`AI_REQUEST_TIMEOUT_MS`, `AI_STREAM_IDLE_TIMEOUT_MS`, `SPEC_MAX_BYTES`, `CHAT_MAX_CODE_LINES`, `CHAT_HISTORY_MAX_MESSAGES`, `CHAT_DAILY_QUOTA`, `CHAT_IP_LIMIT_PER_MINUTE`, `TRUST_PROXY_HOPS`, `SELF_CHECK_DAILY_QUOTA`, `SUBMIT_FILE_MAX_BYTES`, `TEST_ZIP_*`) không đặt hoặc để trống thì dùng mặc định; `student-quota.spec.ts` cần `CHAT_DAILY_QUOTA` ở mặc định 30, `self-check.spec.ts` cần `SELF_CHECK_DAILY_QUOTA` ở mặc định 10
+   - còn lại (`AI_REQUEST_TIMEOUT_MS`, `AI_STREAM_IDLE_TIMEOUT_MS`, `SPEC_MAX_BYTES`, `CHAT_MAX_CODE_LINES`, `CHAT_HISTORY_MAX_MESSAGES`, `CHAT_DAILY_QUOTA`, `CHAT_IP_LIMIT_PER_MINUTE`, `TRUST_PROXY_HOPS`, `SELF_CHECK_DAILY_QUOTA`, `SUBMIT_FILE_MAX_BYTES`, `TEST_ZIP_*`) không đặt hoặc để trống thì dùng mặc định; `student-quota.spec.ts` cần `CHAT_DAILY_QUOTA` ở mặc định 30, `self-check.spec.ts` cần `SELF_CHECK_DAILY_QUOTA` ở mặc định 10; các biến M5 (`ASSESSMENT_MAX_SUBMISSIONS`, `SUBMISSION_VIEW_MAX_BYTES`, `BULK_*` của backend, `REVIEW_*`, `STATIC_IMAGE`, `CPPCHECK_*`… của `ai/`) cũng để mặc định
    - `CHAT_QUOTA_EXEMPT_ROLES` — **không đặt** thì dùng mặc định `lecture,admin`; đặt chuỗi rỗng nghĩa là không vai trò nào được miễn
 
    Nếu có `backend/.env`, biến đặt trong shell thắng giá trị trong file.
