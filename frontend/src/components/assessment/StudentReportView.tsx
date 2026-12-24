@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { violationText } from "@/const/self-check-labels";
 import type { OutcomeRow, StudentReport } from "@/interface/assessment.interface";
-import { NOT_ENOUGH_EVIDENCE, formatAttainment, partialReadText } from "@/lib/assessment";
+import { NOT_ENOUGH_EVIDENCE, formatAttainment, studentPartialReadText } from "@/lib/assessment";
 import { formatDateTime } from "@/lib/date";
 import { citationsByFile, criterionScoreText } from "@/lib/studentReport";
 import { CodeExcerpt } from "./CodeExcerpt";
@@ -163,7 +163,7 @@ export function StudentReportView({ submissionId, files, report }: StudentReport
       {report.aiCoverage && (
         <Alert>
           <AlertDescription>
-            {partialReadText(report.aiCoverage.linesSent, report.aiCoverage.linesTotal)}
+            {studentPartialReadText(report.aiCoverage.linesSent, report.aiCoverage.linesTotal)}
           </AlertDescription>
         </Alert>
       )}

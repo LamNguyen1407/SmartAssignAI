@@ -66,7 +66,9 @@ export function EvidenceList({
 }) {
   return (
     <div className="flex flex-col gap-2">
-      {criterion.evidence === "static" &&
+      {criterion.evidenceRefs.some(
+        (ref) => ref.kind === "static_rule" && ref.rule === "sanitizer_clean",
+      ) &&
         evidence.tests.memory.skippedReason === "evidence_untrusted" && (
           <Alert
             type="warning"
@@ -86,7 +88,7 @@ export function EvidenceList({
               (files.some((f) => f.name === ref.file) ? (
                 <Button
                   type="link"
-                  className="!h-auto !p-0 !whitespace-normal"
+                  className="!h-auto !p-0 break-all !whitespace-normal"
                   onClick={() => onOpenCode({ file: ref.file, line: ref.line })}
                 >
                   {`${ref.file}, dòng ${ref.line}`}

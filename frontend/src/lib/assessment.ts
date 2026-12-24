@@ -64,6 +64,13 @@ export function reviewProblemText({
   return `Mô hình ${verb} bài này: ${reviewReasonText(reason)}.`;
 }
 
-export function partialReadText(linesSent: number, linesTotal: number): string {
-  return `AI chỉ đọc ${linesSent}/${linesTotal} dòng code vì bài dài hơn giới hạn; mức AI đề xuất có thể thiếu căn cứ.`;
-}
+// The code, one long line or the criteria can use up the limit, so the text blames none of them.
+const partialRead = (linesSent: number, linesTotal: number) =>
+  `AI chỉ đọc trọn ${linesSent}/${linesTotal} dòng code vì vượt giới hạn đầu vào của AI`;
+
+export const partialReadText = (linesSent: number, linesTotal: number): string =>
+  `${partialRead(linesSent, linesTotal)}; mức AI đề xuất có thể thiếu căn cứ.`;
+
+// The report shows the student no level of the AI, only comments.
+export const studentPartialReadText = (linesSent: number, linesTotal: number): string =>
+  `${partialRead(linesSent, linesTotal)} nên nhận xét có thể thiếu.`;

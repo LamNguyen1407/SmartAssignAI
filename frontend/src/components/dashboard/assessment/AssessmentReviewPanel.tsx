@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Card, Tag, Tooltip, Typography } from "antd";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "react-toastify";
 import Swal from "sweetalert2";
 import { SOURCE_LABELS } from "@/const/assessment-labels";
@@ -16,6 +16,7 @@ import {
   mergeSuggestionDraftsAfterReload,
   missingEvidence,
   reviewActions,
+  unsavedAfterReload,
   type CriterionDrafts,
   type MissingEvidence,
   type SuggestionDrafts,
@@ -54,6 +55,7 @@ async function confirmed(title: string, text: string, confirmButtonText: string)
     icon: "warning",
     showCancelButton: true,
     cancelButtonText: "Huỷ",
+    focusCancel: true, // a second Enter must not answer the question
     confirmButtonText,
     customClass: { htmlContainer: "whitespace-pre-line" },
   });
@@ -80,6 +82,7 @@ export function AssessmentReviewPanel({ view: opened }: { view: AssessmentView }
   const [suggestionDrafts, setSuggestionDrafts] = useState<SuggestionDrafts>({});
   const [notice, setNotice] = useState<{ title: string; description?: string } | null>(null);
   const [code, setCode] = useState<CodeTarget | null>(null);
+  const saving = useRef(false); // blocks a second save before the disabled state renders
 
   const patch = buildAssessmentPatch(view, drafts, suggestionDrafts);
   const actions = reviewActions(view);
@@ -97,9 +100,10 @@ export function AssessmentReviewPanel({ view: opened }: { view: AssessmentView }
     });
     const kept = mergeDraftsAfterReload(view, latest, drafts);
     const keptSuggestions = mergeSuggestionDraftsAfterReload(view, latest, suggestionDrafts);
+    const unsaved = patch && unsavedAfterReload(patch, latest);
     const lost = [
-      ...(patch?.criteria ?? []).filter((c) => !(c.code in kept)).map((c) => c.code),
-      ...(patch?.suggestions ?? [])
+      ...(unsaved?.criteria ?? []).filter((c) => !(c.code in kept)).map((c) => c.code),
+      ...(unsaved?.suggestions ?? [])
         .filter((s) => !(s.index in keptSuggestions))
         .map((s) => `gợi ý ${s.index + 1}`),
     ];
@@ -117,7 +121,11 @@ export function AssessmentReviewPanel({ view: opened }: { view: AssessmentView }
     setDrafts(kept);
     setSuggestionDrafts(keptSuggestions);
     show(latest);
-    setNotice({ title: reason, description: description || undefined });
+    const alreadySaved = unsaved?.criteria.length === 0 && unsaved.suggestions.length === 0;
+    setNotice({
+      title: alreadySaved ? "Phần bạn sửa đã được lưu, trang đã tải lại bản mới nhất" : reason,
+      description: description || undefined,
+    });
   };
 
   const act = useMutation({
@@ -138,10 +146,14 @@ export function AssessmentReviewPanel({ view: opened }: { view: AssessmentView }
         toast.error(getErrorMessage(reloadError));
       }
     },
+    onSettled: () => {
+      saving.current = false;
+    },
   });
 
   const save = () => {
-    if (!patch) return;
+    if (!patch || saving.current) return;
+    saving.current = true;
     act.mutate(() => patchAssessment(view.id, patch), {
       onSuccess: (saved) => {
         setDrafts({});
@@ -186,7 +198,7 @@ export function AssessmentReviewPanel({ view: opened }: { view: AssessmentView }
                 <Button
                   key={name}
                   type="link"
-                  className="!h-auto !p-0 !whitespace-normal"
+                  className="!h-auto !p-0 break-all !whitespace-normal"
                   onClick={() => setCode({ file: name })}
                 >
                   {name}

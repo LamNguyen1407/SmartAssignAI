@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ConfigProvider } from "antd";
 import { toast } from "react-toastify";
@@ -123,6 +123,69 @@ describe("AssessmentReviewPanel saving", () => {
     });
   });
 
+  const saveAgainAfterALostAnswer = async (stored: AssessmentView) => {
+    vi.mocked(assessments.patchAssessment)
+      .mockRejectedValueOnce(axiosError(503, {}))
+      .mockRejectedValueOnce(conflict);
+    vi.mocked(assessments.fetchAssessment).mockResolvedValue(stored);
+    renderPanel();
+    await chooseLevel3();
+    await userEvent.type(screen.getByLabelText("Nhận xét của S1"), "Đã gõ");
+    await userEvent.click(button("Lưu"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(button("Lưu")).toBeEnabled());
+  };
+  const stored = withCriteria(
+    { R1: { lecturerLevel: 3 }, S1: { lecturerComment: "Đã gõ" } },
+    { revision: 1 },
+  );
+
+  it("says that the edit is saved when the first answer was lost", async () => {
+    await saveAgainAfterALostAnswer(stored);
+    await userEvent.click(button("Lưu"));
+    expect(
+      await screen.findByText("Phần bạn sửa đã được lưu, trang đã tải lại bản mới nhất"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(API_ERROR_MESSAGES.assessment_conflict)).not.toBeInTheDocument();
+    expect(screen.queryByText(/đã bị bỏ/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Nhận xét của S1")).toHaveValue("Đã gõ");
+    expect(button("Lưu")).toBeDisabled();
+    expect(button("Đánh dấu đã duyệt")).toBeEnabled();
+  });
+
+  it("does not call a stored edit dropped when another edit is still unsaved", async () => {
+    await saveAgainAfterALostAnswer(stored);
+    await userEvent.type(screen.getByLabelText("Nhận xét của T1"), "Gõ thêm");
+    await userEvent.click(button("Lưu"));
+    expect(await screen.findByText(API_ERROR_MESSAGES.assessment_conflict)).toBeInTheDocument();
+    expect(screen.queryByText(/đã bị bỏ/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Nhận xét của T1")).toHaveValue("Gõ thêm");
+  });
+
+  it("does not call an edit dropped that was stored before someone changed the same criterion", async () => {
+    await saveAgainAfterALostAnswer(
+      withCriteria(
+        { R1: { lecturerLevel: 3 }, S1: { lecturerComment: "Đã gõ", aiCommentFlag: "wrong" } },
+        { revision: 2 },
+      ),
+    );
+    await userEvent.click(button("Lưu"));
+    expect(await screen.findByText(/^Phần bạn sửa đã được lưu/)).toBeInTheDocument();
+    expect(screen.queryByText(/đã bị bỏ/)).not.toBeInTheDocument();
+  });
+
+  it("sends one request for two clicks at once", async () => {
+    vi.mocked(assessments.patchAssessment).mockResolvedValue({ ...view, revision: 1 });
+    renderPanel();
+    await chooseLevel3();
+    act(() => {
+      button("Lưu").click();
+      button("Lưu").click();
+    });
+    await waitFor(() => expect(assessments.patchAssessment).toHaveBeenCalled());
+    expect(assessments.patchAssessment).toHaveBeenCalledTimes(1);
+  });
+
   it("says that the kept edits are not in a report released meanwhile", async () => {
     vi.mocked(assessments.patchAssessment).mockRejectedValue(
       axiosError(409, { statusCode: 409, code: "assessment_released", message: "RAW" }),
@@ -182,6 +245,19 @@ describe("AssessmentReviewPanel releasing", () => {
     expect(assessments.releaseAssessment).not.toHaveBeenCalled();
     await userEvent.click(Swal.getConfirmButton() as HTMLElement);
     await waitFor(() => expect(assessments.releaseAssessment).toHaveBeenCalledWith(view.id, 2));
+  });
+
+  it("does not release when Enter is pressed again on the question", async () => {
+    // SweetAlert focuses only what has a size, and jsdom has no layout.
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(1);
+    renderPanel({ ...view, status: "reviewed" });
+    button("Công bố").focus();
+    await userEvent.keyboard("{Enter}");
+    await screen.findByText(/Sinh viên sẽ thấy báo cáo/);
+    await waitFor(() => expect(Swal.getCancelButton()).toHaveFocus());
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(Swal.getPopup()).toHaveClass("swal2-hide"));
+    expect(assessments.releaseAssessment).not.toHaveBeenCalled();
   });
 
   it("does not release while there are unsaved changes", async () => {
@@ -294,7 +370,7 @@ describe("AssessmentReviewPanel missing evidence", () => {
     renderPanel({ ...view, review: { ...view.review, linesSent: 341, linesTotal: 582 } });
     expect(
       screen.getByText(
-        "AI chỉ đọc 341/582 dòng code vì bài dài hơn giới hạn; mức AI đề xuất có thể thiếu căn cứ.",
+        "AI chỉ đọc trọn 341/582 dòng code vì vượt giới hạn đầu vào của AI; mức AI đề xuất có thể thiếu căn cứ.",
       ),
     ).toBeInTheDocument();
   });
@@ -374,18 +450,41 @@ describe("AssessmentReviewPanel missing evidence", () => {
     expect(document.querySelector('img[src="x"]')).toBeNull();
   });
 
-  it("asks for a look at the code when the memory check is not confirmed", () => {
-    const { tests } = view.evidence;
-    renderPanel({
-      ...view,
-      evidence: {
-        ...view.evidence,
-        tests: {
-          ...tests,
-          memory: { ...tests.memory, checked: false, skippedReason: "evidence_untrusted" },
+  const unconfirmedMemory: AssessmentView = {
+    ...view,
+    evidence: {
+      ...view.evidence,
+      tests: {
+        ...view.evidence.tests,
+        memory: {
+          ...view.evidence.tests.memory,
+          checked: false,
+          skippedReason: "evidence_untrusted",
         },
       },
-    });
+    },
+  };
+
+  it("does not mention the memory check on a criterion without that rule", () => {
+    renderPanel(unconfirmedMemory);
+    expect(card("S1")).toHaveTextContent("0 lỗi mức error");
+    expect(screen.queryByText(/Chưa xác nhận được kết quả kiểm bộ nhớ/)).not.toBeInTheDocument();
+  });
+
+  it("asks for a look at the code when the memory check is not confirmed", () => {
+    const { evidence } = unconfirmedMemory;
+    renderPanel(
+      withCriteria(
+        {
+          S1: {
+            evidenceRefs: [
+              { kind: "static_rule", rule: "sanitizer_clean", ok: false, detail: "chưa xác nhận" },
+            ],
+          },
+        },
+        { evidence },
+      ),
+    );
     expect(
       within(card("S1")).getByText(
         "Chưa xác nhận được kết quả kiểm bộ nhớ: bài tạo tiến trình con hoặc dùng lệnh có thể ảnh hưởng tới công cụ kiểm. Cần xem code.",
@@ -417,6 +516,14 @@ describe("AssessmentReviewPanel evidence", () => {
     expect(submissions.fetchSubmissionFile).toHaveBeenCalledWith(view.submissionId, 0);
     expect(line).toHaveAttribute("data-highlighted", "true");
     expect(within(line as HTMLElement).getByText("3")).toBeInTheDocument();
+  });
+
+  it("lets a long file name break inside the word", () => {
+    const name = `${"a".repeat(60)}.cpp`;
+    const refs = [{ kind: "code", file: name, line: 3 }] as const;
+    renderPanel(withCriteria({ R1: { evidenceRefs: [...refs] } }, { files: [{ ...view.files[0], name }] }));
+    expect(button(name)).toHaveClass("break-all");
+    expect(button(`${name}, dòng 3`)).toHaveClass("break-all");
   });
 
   it("shows model and student text as plain text", () => {

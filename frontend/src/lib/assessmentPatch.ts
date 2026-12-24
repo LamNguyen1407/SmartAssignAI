@@ -83,6 +83,29 @@ export function buildAssessmentPatch(
   };
 }
 
+// The parts of `patch` that `reloaded` does not have. A save whose answer was lost is stored,
+// though the next one gets a 409.
+export function unsavedAfterReload(
+  patch: AssessmentPatch,
+  reloaded: AssessmentView,
+): { criteria: CriterionPatch[]; suggestions: SuggestionPatch[] } {
+  const differs = (sent: object, saved: object | undefined) => {
+    const current = new Map(Object.entries(saved ?? {}));
+    return Object.entries(sent).some(([field, value]) => current.get(field) !== value);
+  };
+  return {
+    criteria: (patch.criteria ?? []).filter((c) =>
+      differs(
+        c,
+        reloaded.criteria.find(({ code }) => code === c.code),
+      ),
+    ),
+    suggestions: (patch.suggestions ?? []).filter(({ index, ...fields }) =>
+      differs(fields, reloaded.suggestions[index]),
+    ),
+  };
+}
+
 // After a 409 `assessment_conflict`: a draft stays when the saved values it started from
 // are still the same, so nobody's change is overwritten unseen.
 export function mergeDraftsAfterReload(
