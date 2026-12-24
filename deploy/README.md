@@ -156,7 +156,7 @@ Biến trong `deploy/.env`, bỏ trống thì dùng mặc định:
 | `ai-worker` | `ASSESSMENT_LLM_ENABLED` | `true` |
 | `runner`, `ai-worker` | `SUBMIT_FILE_MAX_BYTES` | 262144 byte |
 | `ai-worker` | `REVIEW_MODEL_PRIMARY`, `REVIEW_MODEL_FALLBACK` | `gemini:gemini-3.5-flash-lite`, `groq:openai/gpt-oss-120b` |
-| `ai-worker` | `REVIEW_MAX_CODE_LINES` | 800 dòng |
+| `ai-worker` | `REVIEW_MAX_CODE_LINES` | 800 dòng; tối đa 10.000 |
 | `ai-worker` | `REVIEW_MAX_PROMPT_TOKENS`, `REVIEW_MAX_OUTPUT_TOKENS` | 5000, 2048 |
 | `ai-worker` | `REVIEW_DEADLINE_S` | 120 giây; cộng 60 không quá `INGEST_LEASE_S` (300) |
 

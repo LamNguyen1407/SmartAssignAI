@@ -197,6 +197,10 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     review_deadline = number("REVIEW_DEADLINE_S", 120.0, float)
     if review_deadline + 60 > lease:
         problems.append("REVIEW_DEADLINE_S (cộng 60 giây phải không quá INGEST_LEASE_S)")
+    review_max_code_lines = number("REVIEW_MAX_CODE_LINES", 800, int)
+    # NestJS chỉ tìm danh tính trong ngần ấy dòng đầu của mỗi file (`pii-lines.ts`)
+    if review_max_code_lines > 10_000:
+        problems.append("REVIEW_MAX_CODE_LINES (phải ≤ 10000)")
 
     settings = Settings(
         service_token=token,
@@ -262,7 +266,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         submit_file_max_bytes=number("SUBMIT_FILE_MAX_BYTES", 262_144, int),
         review_model_primary=routes["REVIEW_MODEL_PRIMARY"],
         review_model_fallback=routes["REVIEW_MODEL_FALLBACK"],
-        review_max_code_lines=number("REVIEW_MAX_CODE_LINES", 800, int),
+        review_max_code_lines=review_max_code_lines,
         review_max_prompt_tokens=number("REVIEW_MAX_PROMPT_TOKENS", 5000, int),
         review_max_output_tokens=number("REVIEW_MAX_OUTPUT_TOKENS", 2048, int),
         review_deadline_s=review_deadline,

@@ -177,6 +177,13 @@ def test_review_settings() -> None:
             load_settings({**ENV, name: bad})
 
 
+def test_review_shows_no_line_that_nestjs_did_not_check() -> None:
+    limit = load_settings({**ENV, "REVIEW_MAX_CODE_LINES": "10000"}).review_max_code_lines
+    assert limit == 10_000
+    with pytest.raises(SettingsError, match="REVIEW_MAX_CODE_LINES"):
+        load_settings({**ENV, "REVIEW_MAX_CODE_LINES": "10001"})
+
+
 def test_review_must_end_inside_the_lease() -> None:
     lease = {**ENV, "INGEST_LEASE_S": "300"}
     assert load_settings({**lease, "REVIEW_DEADLINE_S": "240"}).review_deadline_s == 240
