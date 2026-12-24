@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { LLM_CONSENT_VI } from '../../frontend/src/const/llmConsent';
 import {
   API_URL,
@@ -29,15 +29,31 @@ const reviewCard = (page: Page) => page.getByRole('region', { name: /^R1 · / })
 const reportCard = (page: Page, title: string) =>
   page.locator('[data-slot="card"]').filter({ has: page.getByRole('heading', { name: title }) });
 
-// Chọn mức, lưu, duyệt, công bố như giảng viên làm trên màn duyệt.
-async function gradeAndRelease(page: Page, level: number): Promise<void> {
-  await reviewCard(page).getByLabel('Mức của R1').click();
-  await page.locator('.ant-select-item-option').filter({ hasText: `Mức ${level}:` }).click();
+const outcomeRow = (scope: Page | Locator, code: string) =>
+  scope.getByRole('row', { name: code });
+
+// Chọn mức, lưu, duyệt, công bố như giảng viên làm trên màn duyệt. `cdr1`: mức đạt CĐR1 phải hiện ngay
+// sau khi lưu. `stillReceived` chạy sau khi lưu và sau khi duyệt: sinh viên chưa được thấy gì mới.
+async function gradeAndRelease(
+  page: Page,
+  { level, cdr1, stillReceived }: { level: number; cdr1: string; stillReceived: () => Promise<void> },
+): Promise<void> {
+  // Hộp thoại vừa đóng trả focus về nút cũ sau hơn 100 ms: danh sách mở đúng lúc đó bị đóng lại, nên mở lại.
+  await expect(async () => {
+    await reviewCard(page).getByLabel('Mức của R1').click({ timeout: 2_000 });
+    await page
+      .locator('.ant-select-item-option')
+      .filter({ hasText: `Mức ${level}:` })
+      .click({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   // Theo đuôi: antd có lúc để sót biểu tượng "loading" (rộng 0) trong tên của nút sau khi gửi xong.
   await page.getByRole('button', { name: /Lưu$/ }).click();
   await expect(page.getByText('Không có thay đổi')).toBeVisible();
+  await expect(outcomeRow(page, 'CĐR1')).toContainText(cdr1);
+  await stillReceived();
   await page.getByRole('button', { name: 'Đánh dấu đã duyệt' }).click();
   await expect(page.getByText('Đã duyệt', { exact: true })).toBeVisible();
+  await stillReceived();
   await page.getByRole('button', { name: 'Công bố', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Công bố báo cáo' }).click();
   await expect(page.getByText('Đã công bố', { exact: true })).toBeVisible();
@@ -77,9 +93,17 @@ test('student submission reaches a released report', async ({ page, browser }) =
     // 2. Sinh viên chỉ thấy "đã nhận"; giảng viên chờ tới bản nháp mà không tải lại trang.
     await expect(mine).toContainText('Đã nhận');
     const listUrl = `/assignments/${assignmentId}/submissions?mode=assessment&mine=true`;
-    const [{ id: submissionId }] = JSON.parse(await bodyOf(studentApi, listUrl));
+    const receivedList = await bodyOf(studentApi, listUrl);
+    expectNothingHidden(receivedList);
+    const [{ id: submissionId }] = JSON.parse(receivedList);
     const submissionUrl = `/submissions/${submissionId}`;
     const received = await bodyOf(studentApi, submissionUrl);
+    expect(JSON.parse(received).report).toBeNull();
+    expectNothingHidden(received);
+    const stillReceived = async () => {
+      expect(await bodyOf(studentApi, submissionUrl)).toBe(received);
+      expect(await bodyOf(studentApi, listUrl)).toBe(receivedList);
+    };
     await lecturerPage.goto(`/dashboard/assignment/${assignmentId}/assessments`);
     const row = lecturerPage.locator('tr.ant-table-row');
     await expect(row).toHaveCount(1);
@@ -88,11 +112,9 @@ test('student submission reaches a released report', async ({ page, browser }) =
     // 3. Đã chấm xong mà chưa công bố: sinh viên vẫn nhận đúng thân cũ.
     const [item] = JSON.parse(await bodyOf(lecturerApi, listUrl.replace('&mine=true', '')));
     const assessmentUrl = `/assessments/${item.assessmentId}`;
-    const beforeRelease = await bodyOf(studentApi, submissionUrl);
-    expect(beforeRelease).toBe(received);
-    expect(JSON.parse(beforeRelease).report).toBeNull();
-    expectNothingHidden(beforeRelease);
-    expectNothingHidden(await bodyOf(studentApi, listUrl));
+    await stillReceived();
+    await page.reload();
+    await expect(mine).toContainText('Đã nhận');
     expect((await studentApi.get(assessmentUrl)).status()).toBe(404);
 
     // 4. Giảng viên xem bằng chứng, sửa mức, duyệt, công bố.
@@ -104,6 +126,12 @@ test('student submission reaches a released report', async ({ page, browser }) =
     expect(draft.evidence.static.cppcheck.status).toBe('ok');
     expect(draft.review.status).toBe('done');
     await expect(reviewCard(lecturerPage)).toContainText('AI chọn Mức 2');
+    await expect(
+      reviewCard(lecturerPage).getByRole('button', { name: /^charging\.cpp, dòng \d+$/ }),
+    ).not.toHaveCount(0);
+    // CĐR1 gộp R1 và S1 cùng trọng số; S1 là 50% (lời giải mẫu vượt ngưỡng độ phức tạp), nên với R1 ở
+    // mức 2, 3, 1 thì CĐR1 là 58%, 75%, 42%.
+    await expect(outcomeRow(lecturerPage, 'CĐR1')).toContainText('58%');
     const hiddenGroup = lecturerPage
       .locator('details')
       .filter({ hasText: hidden.hiddenGroupName });
@@ -113,7 +141,7 @@ test('student submission reaches a released report', async ({ page, browser }) =
     await expect(
       lecturerPage.getByRole('button', { name: 'Công bố', exact: true }),
     ).toBeDisabled();
-    await gradeAndRelease(lecturerPage, 3);
+    await gradeAndRelease(lecturerPage, { level: 3, cdr1: '75%', stillReceived });
 
     // 5. Báo cáo của sinh viên: đủ chuẩn đầu ra và tiêu chí, không lộ nhóm ẩn, không có điểm tổng.
     await page.getByRole('button', { name: 'Làm mới' }).click();
@@ -123,6 +151,7 @@ test('student submission reaches a released report', async ({ page, browser }) =
     for (const code of ['CĐR1', 'CĐR2', 'CĐR3', 'L.O.1', 'L.O.2', 'L.O.3']) {
       await expect(outcomes.getByRole('cell', { name: code, exact: true })).toBeVisible();
     }
+    await expect(outcomeRow(outcomes, 'CĐR1')).toContainText('75%');
     await expect(page.getByRole('heading', { level: 3 })).toHaveText(
       draft.criteria.map((criterion: { title: string }) => criterion.title),
     );
@@ -151,12 +180,13 @@ test('student submission reaches a released report', async ({ page, browser }) =
     await page.reload();
     await expect(page.getByRole('button', { name: 'Làm mới' })).toBeVisible();
     await expect(outcomes).toHaveCount(0);
-    expect(await bodyOf(studentApi, submissionUrl)).toBe(received);
+    await stillReceived();
 
-    await gradeAndRelease(lecturerPage, 1);
+    await gradeAndRelease(lecturerPage, { level: 1, cdr1: '42%', stillReceived });
     await page.reload();
     await expect(reportCard(page, REVIEW_CRITERION)).toContainText('33%');
     await expect(reportCard(page, REVIEW_CRITERION)).not.toContainText('100%');
+    await expect(outcomeRow(outcomes, 'CĐR1')).toContainText('42%');
     const { releases } = JSON.parse(await bodyOf(lecturerApi, assessmentUrl));
     expect(releases).toHaveLength(2);
   } finally {
