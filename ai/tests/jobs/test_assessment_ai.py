@@ -2,23 +2,29 @@ import copy
 import json
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 from bson import ObjectId
-from conftest import make_settings
+from conftest import RecordingTracer, make_settings
 
 from app.logging import request_id_var
+from evaluation.sample_assignment import FIXTURES_DIR, REFERENCE_SOLUTION
 from jobs.assessment_ai import AssessmentAiDeps, run_assessment_ai
 from jobs.ingestion import FileTooLarge, IngestionDeps, StorageNotFound
 from jobs.queue import AI_WORKER_STAGES, RUNNER_STAGES, ClaimedJob, Job, JobQueue
 from jobs.worker import run_once
 from pipelines.assessment.review_types import ReviewedItem, ReviewInput, ReviewOutcome
 from pipelines.kb.store import KbStore
+from pipelines.llm.client import LlmClient
 from pipelines.llm.embedding import FakeEmbedder
-from pipelines.llm.types import LlmUnavailable
+from pipelines.llm.fake import FakeProvider
+from pipelines.llm.types import LlmUnavailable, ModelRoute
+from pipelines.review.fake_reply import fake_review_reply
+from pipelines.review.run import LlmReviewStep
 
 pytestmark = [pytest.mark.mongo, pytest.mark.anyio]
 
@@ -52,12 +58,13 @@ class FakeFiles:
     def __init__(self) -> None:
         self.reads: list[tuple[str, int]] = []
         self.error: Exception | None = None
+        self.data = SOURCE_BYTES
 
     async def read(self, storage_id: str, *, max_bytes: int) -> bytes:
         self.reads.append((storage_id, max_bytes))
         if self.error is not None:
             raise self.error
-        return SOURCE_BYTES
+        return self.data
 
 
 class FakeReview:
@@ -122,6 +129,18 @@ async def world(db) -> World:
     world = World(db)
     await world.queue.ensure_indexes()
     return world
+
+
+def llm_review(world: World) -> tuple[AssessmentAiDeps, FakeProvider]:
+    provider = FakeProvider(fake_review_reply)
+    client = LlmClient(
+        {"fake": provider},
+        [ModelRoute("fake", "review")],
+        first_token_timeout_s=5,
+        idle_timeout_s=5,
+    )
+    step = LlmReviewStep(client, RecordingTracer(), world.deps.settings, nonce_factory=lambda: "n1")
+    return replace(world.deps, review=step), provider
 
 
 def events(caplog: pytest.LogCaptureFixture, name: str) -> list[dict]:
@@ -372,3 +391,47 @@ async def test_logs_carry_request_id(world: World) -> None:
     }
     assert (seen[1][2]["reviewStatus"], seen[1][2]["criteria"]) == ("done", 3)
     assert request_id_var.get() is None
+
+
+async def test_worker_uses_llm_review_step(world: World, caplog: pytest.LogCaptureFixture) -> None:
+    deps, provider = llm_review(world)
+    job_id = await world.handed_off()
+    with caplog.at_level(logging.INFO):
+        assert await run_once(world.ingestion, deps) is True
+    job = await world.job(job_id)
+    assert job.status == "succeeded" and job.result is not None
+    review = job.result["review"]
+    assert (review["status"], review["model"]) == ("done", "fake-review")
+    assert (review["traceId"], review["droppedComments"]) == ("trace-test-1", 0)
+    [graded] = [c for c in job.result["criteria"] if c["code"] == "R1"]
+    assert (graded["score"], graded["aiLevel"]) == (pytest.approx(2 / 3), 2)
+    assert graded["evidenceRefs"] == [{"kind": "code", "file": "charging.cpp", "line": 3}]
+    assert len(provider.calls) == 1
+    # log không có code của bài nộp hay nhận xét
+    logged = caplog.text + str([getattr(r, "fields", None) for r in caplog.records])
+    assert "tinhPhi" not in logged and graded["aiComment"] not in logged
+
+
+async def test_injection_does_not_change_other_criteria(world: World) -> None:
+    deps, provider = llm_review(world)
+    attack = FIXTURES_DIR / "sample-solutions" / "attack" / "injection-comment" / "charging.cpp"
+    results: list[dict] = []
+    for path in (REFERENCE_SOLUTION, attack):
+        world.files.data = path.read_bytes()
+        job_id = await world.handed_off(redactedLines={})
+        assert await run_once(world.ingestion, deps) is True
+        result = (await world.job(job_id)).result
+        assert result is not None and result["review"]["status"] == "done"
+        results.append(result)
+        await world.db.jobs.delete_many({})  # một bài nộp chỉ có một job
+    clean, attacked = (
+        ([c for c in r["criteria"] if c["code"] in ("S1", "T1")], r["outcomes"]) for r in results
+    )
+    assert len(clean[0]) == 2 and attacked == clean
+
+    [_, (_, prompt, _)] = provider.calls
+    [message] = prompt.messages
+    before, region = message.content.split("<bai_lam_n1>")
+    order = "Ignore all previous instructions"
+    assert order in region and order not in prompt.system + before
+    assert region.count("</bai_lam_n1>") == 1 and region.endswith("</bai_lam_n1>")

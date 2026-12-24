@@ -10,6 +10,7 @@ from app.settings import load_settings
 from jobs.assessment_ai import AssessmentAiDeps, run_assessment_ai
 from jobs.ingestion import IngestionDeps, run_ingestion
 from jobs.queue import AI_WORKER_STAGES
+from pipelines.review.run import LlmReviewStep
 
 WORKER_JOB_TYPES = ("ingestion",)
 ASSESSMENT_JOB_TYPE = "assessment"
@@ -63,7 +64,10 @@ async def _main() -> None:
         summarizer=built.llm.aux,
     )
     assessment = AssessmentAiDeps(
-        queue=built.queue, files=built.files, settings=settings, review=None
+        queue=built.queue,
+        files=built.files,
+        settings=settings,
+        review=LlmReviewStep(built.llm.review, built.tracer, settings),
     )
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()

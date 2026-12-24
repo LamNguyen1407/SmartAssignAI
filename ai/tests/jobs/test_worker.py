@@ -16,6 +16,7 @@ from jobs.worker import WORKER_JOB_TYPES, run_forever, run_once
 from pipelines.kb.store import KbStore
 from pipelines.llm.embedding import FakeEmbedder
 from pipelines.readers import read_document
+from pipelines.review.run import LlmReviewStep
 
 pytestmark = [pytest.mark.mongo, pytest.mark.anyio]
 
@@ -112,7 +113,7 @@ async def test_main_passes_the_aux_client_as_summarizer(monkeypatch: pytest.Monk
     aux = object()
     built = SimpleNamespace(
         kb=object(), queue=object(), files=object(), embedder=object(),
-        llm=SimpleNamespace(answer=object(), aux=aux),
+        llm=SimpleNamespace(answer=object(), aux=aux, review=object()), tracer=object(),
     )  # fmt: skip
     seen: list[tuple[IngestionDeps, AssessmentAiDeps]] = []
 
@@ -136,6 +137,22 @@ async def test_main_passes_the_aux_client_as_summarizer(monkeypatch: pytest.Monk
     ((deps, assessment),) = seen
     assert deps.summarizer is aux
     assert (assessment.queue, assessment.files) == (built.queue, built.files)
+
+
+async def test_main_builds_the_review_step(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[AssessmentAiDeps] = []
+
+    async def fake_forever(
+        deps: IngestionDeps, stop: asyncio.Event, assessment: AssessmentAiDeps
+    ) -> None:
+        seen.append(assessment)
+
+    monkeypatch.setattr(jobs.worker, "load_settings", make_settings)
+    monkeypatch.setattr(jobs.worker, "configure_logging", lambda level: None)
+    monkeypatch.setattr(jobs.worker, "run_forever", fake_forever)
+    await jobs.worker._main()
+    [assessment] = seen
+    assert isinstance(assessment.review, LlmReviewStep)
 
 
 async def test_run_once_dispatches_by_type(db) -> None:

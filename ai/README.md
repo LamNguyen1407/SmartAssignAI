@@ -77,6 +77,18 @@ Stream SSE các sự kiện `step`, `delta`, `final`, `memory`, `error` (hợp �
 - `POST /v1/feedback` (`contracts/v1/feedback-request.schema.json`) ghi điểm `user-feedback` đúng/sai lên trace `traceId`, trả `202 {scored}`; `scored: false` khi Langfuse tắt. Request không nhận chữ tự do; lỗi gửi điểm chỉ thấy trong log của SDK Langfuse.
 - Lỗi trước khi stream trả JSON 4xx (`invalid_request`, `unauthorized`); lỗi sau đó là sự kiện `error` cuối luồng. `retrieval_unavailable` với `retryable: true` thường do search index chưa nạp xong chunk mới; `false` là thử lại không giúp gì; xem `reason` và `causeType`, `causeCode`, `causeStatus` ở dòng log `retrieval_unavailable`: `embedding_model_mismatch` là chunk đã embed bằng model khác model hiện tại (tải lên phiên bản đề mới), `embedding_failed` là nhà cung cấp embedding từ chối request (ví dụ API key sai).
 
+## Đánh giá bài nộp trong `ai-worker`
+
+Sau S1–S4 của `runner`, job `assessment` trở lại hàng đợi ở stage `review`. `ai-worker` gọi LLM một lần cho mỗi bài (S5, `pipelines/review/`) để chấm tiêu chí `review` theo 4 mức và giải thích tiêu chí tất định chưa đạt, rồi tổng hợp chuẩn đầu ra (S6). JSON sai định dạng thì gọi lại đúng một lần; vẫn sai thì `review.status = "failed"`, `reason = "invalid_output"`. Lỗi nhà cung cấp thì job thử lại, ở lần cuối S6 vẫn chạy và tiêu chí `review` không có điểm.
+
+- Biến môi trường: `REVIEW_MODEL_PRIMARY`, `REVIEW_MODEL_FALLBACK` (dạng `provider:model`), `REVIEW_MAX_CODE_LINES`, `REVIEW_MAX_PROMPT_TOKENS`, `REVIEW_MAX_OUTPUT_TOKENS`, `REVIEW_DEADLINE_S` (cộng 60 giây phải không quá `INGEST_LEASE_S`), `SUBMIT_FILE_MAX_BYTES`. Giá trị mặc định ở `app/settings.py`.
+- `ASSESSMENT_LLM_ENABLED=false` tắt S5: không lời gọi nào ra ngoài, `review.reason = "disabled"`, giảng viên chấm tay tiêu chí `review`. S5 cũng chỉ chạy khi request có `llmReviewAllowed: true`.
+- `LLM_PROVIDER=fake`: mọi tiêu chí `review` mức 2, trích dòng đầu tiên không bị ẩn, model `fake-review`; không ra mạng.
+- **Vào prompt:** tiêu chí và mô tả mức, điểm của tiêu chí chưa đạt, số đếm và vị trí lỗi từ S1–S4, code của các file trong `submitFiles` (đã đánh số dòng). Bài dài bị cắt để cả prompt không quá `REVIEW_MAX_PROMPT_TOKENS`; dòng quá 300 ký tự bị cắt.
+- **Không vào prompt:** `studentRef`, các dòng trong `redactedLines`, email, số điện thoại, MSSV có nhãn, file khung, tên và nội dung của test ẩn. Log và trace chỉ có id, mã, số đếm và số token.
+- Log `assessment_review_no_code` (kết quả `skipped`, `reason = "no_targets"`): không còn dòng code nào trích dẫn được, thường vì phần tiêu chí đã chiếm hết `REVIEW_MAX_PROMPT_TOKENS`.
+- Nhận xét không trích được dòng có thật thì bị loại và đếm ở `review.droppedComments`; code giống lời giải trong nhận xét và gợi ý bị thay như ở phần trả lời câu hỏi.
+
 ## Đánh giá M1
 
 Chạy nhánh A2 (`full_context`) trên bộ câu hỏi chuẩn qua `POST /v1/answers/stream`, chấm A0 và A2 bằng cùng một người chấm LLM, rồi hỏi "M1 đã đạt chưa". Thứ tự (kết quả ghi vào `docs/eval/results/`, runbook ở `docs/eval/runbook-m1.md`):
