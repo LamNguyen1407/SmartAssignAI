@@ -275,7 +275,7 @@ describe('GET /assignments/:id/submissions', () => {
     ['outcomeDefs: [null]', { ...ASSESSED.result, outcomeDefs: [null] }],
     ['no suggestions', { ...ASSESSED.result, suggestions: undefined }],
   ])('updates the others when one job result has %s', async (_, result) => {
-    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
     const all = classOf(3, () => ({ jobId: newId() }));
     await boot(all);
     all.forEach(({ _id, jobId }, i) =>
@@ -290,10 +290,10 @@ describe('GET /assignments/:id/submissions', () => {
     expect(body.map((s: any) => [s.id, s.status])).toEqual([
       [all[2]._id, 'done'],
       [all[1]._id, 'done'],
-      [all[0]._id, 'queued'],
+      [all[0]._id, 'failed'],
     ]);
-    expect(error).toHaveBeenCalledTimes(1);
-    expect(error.mock.calls[0][0]).toContain(`submissionId=${all[0]._id}`);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toContain(`submissionId=${all[0]._id}`);
     expect(ctx.assessmentModel.docs).toHaveLength(2);
   });
 

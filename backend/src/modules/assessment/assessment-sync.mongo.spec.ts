@@ -185,9 +185,9 @@ describeMongo('Assessments on MongoDB', (uri) => {
     ['a text', 'abc'],
     ['a number in a text', '0.6'],
   ])(
-    'skips a job result whose outcomeThreshold is %s and updates the others',
+    'fails once a submission whose result has an outcomeThreshold that is %s and updates the others',
     async (_, outcomeThreshold) => {
-      const error = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockClear();
       const valid = await submissions.create(
         submissionSeed({ uploadedBy: ctx.student.userId }) as any,
       );
@@ -195,15 +195,30 @@ describeMongo('Assessments on MongoDB', (uri) => {
       await ctx.reportJob(submissionId(), {
         result: { ...RESULT, outcomeThreshold },
       });
-      const { body } = await ctx.list(ctx.lecturer).expect(200);
-      expect(
-        Object.fromEntries(body.map((item: any) => [item.id, item.status])),
-      ).toEqual({ [String(valid._id)]: 'done', [submissionId()]: 'queued' });
+      for (let read = 0; read < 2; read++) {
+        const { body } = await ctx.list(ctx.lecturer).expect(200);
+        expect(
+          Object.fromEntries(body.map((item: any) => [item.id, item.status])),
+        ).toEqual({ [String(valid._id)]: 'done', [submissionId()]: 'failed' });
+      }
       expect(await stored()).toBeNull();
-      const { jobId } = await submissions.findById(submissionId());
-      expect(error.mock.calls.map(([message]) => message)).toEqual([
-        `Kết quả job sai hợp đồng submissionId=${submissionId()} jobId=${jobId}`,
+      const failed = await submissions.findById(submissionId());
+      expect(failed).toMatchObject({
+        error: { code: 'internal_error' },
+        dedupeKey: null,
+        checkResult: null,
+      });
+      expect(warn.mock.calls.map(([line]) => line)).toEqual([
+        expect.stringMatching(
+          new RegExp(
+            `^assessment_lost reason=result_invalid requestId=\\S+ submissionId=${submissionId()} jobId=${failed.jobId}$`,
+          ),
+        ),
       ]);
+      const seen = (
+        await ctx.get(`/submissions/${submissionId()}`, ctx.student)
+      ).body;
+      expect(seen).toMatchObject({ status: 'queued', error: null });
     },
   );
 

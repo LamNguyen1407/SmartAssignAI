@@ -579,10 +579,7 @@ export class SubmissionService {
     } else if (job.status === 'succeeded') {
       if (doc.mode === 'assessment') {
         if (!isOutcomeResult(job.result)) {
-          // Bỏ qua bài này: một kết quả sai hợp đồng không được làm hỏng cả danh sách.
-          this.logger.error(
-            `Kết quả job sai hợp đồng submissionId=${doc._id} jobId=${job.jobId}`,
-          );
+          await this.failLost(doc, 'result_invalid', requestId);
           return;
         }
         // Kết quả có tên case của nhóm ẩn nên không chép vào bài nộp. Bản đánh giá ghi trước: hỏng
