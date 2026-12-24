@@ -1,6 +1,6 @@
 # M6 — câu hỏi cần quyết và việc cần chủ repo
 
-> Phần của [chỉ mục M6](2026-12-11-m6-index.md); khi chép vào repo đổi tên thành `2026-12-11-m6-open-questions.md`. Plan viết theo cột "Mặc định"; trả lời khác thì người điều phối sửa task ở cột "Ảnh hưởng" trước khi phát lane.
+> Phần của [chỉ mục M6](2026-12-11-m6-index.md). Plan viết theo cột "Mặc định"; trả lời khác thì người điều phối sửa task ở cột "Ảnh hưởng" trước khi phát lane.
 
 ## A. Câu hỏi
 
@@ -47,7 +47,7 @@ Không task nào làm các việc này; chúng là bước trong runbook. "Hạn
 | O6 | Mời khoảng 15 sinh viên và ít nhất một giảng viên, tạo Google Form (tắt thu email), chọn ngày; **quyết cùng Q1** | Trước khảo sát | `docs/eval/survey/README.md` |
 | O7 | Duyệt lời đồng ý dùng LLM (M5 nâng lên bản 3), đối chiếu Luật 91/2025/QH15 (chưa kiểm chứng) | Trước khi người thật dùng | như trên |
 | O8 | Duyệt câu chữ về dữ liệu giữ lại khi xoá (`ERASURE_NOTICE`) và thông báo quyền riêng tư (Q7) | Trước khảo sát | M6e T4 |
-| O9 | Chính sách thời hạn lưu (Q8) | Không chặn | — |
+| O9 | Chính sách thời hạn lưu (Q8). Atlas Free có 512 MB: `atlas-migration.md` ghi cách theo dõi và mức báo 350 MB | Không chặn; trước khi đủ 350 MB | M6f T7 |
 | O10 | Đổi ba secret đã lộ (spec mục 12.1) nếu chưa đổi | Trước khi mở VM | `docs/deploy/vm.md` |
 | O11 | Tăng CPU, RAM của Colima nếu bảng RAM ở M6f T5 đòi (dừng mọi container trên máy) | M6f T5 nếu thiếu | `docs/deploy/laptop.md` |
 | O12 | Tài khoản Azure for Students hoặc VM khác, khoá SSH, tên miền | Runbook VM bước 1–3 | `docs/deploy/vm.md` |
@@ -58,7 +58,7 @@ Không task nào làm các việc này; chúng là bước trong runbook. "Hạn
 | O17 | Ngày bảo vệ, ngân sách, có demo công khai không (câu hỏi mở của spec mục 20) | Trước khi quyết cắt phạm vi | — |
 | O18 | Khoá tập đánh giá A2, chốt GUARD-008, -030, -031, -033 | Trước khi chạy lại số giai đoạn 1 | `docs/eval/runbook-m2.md` |
 | O19 | Đặt `DEMO_PASSWORD` trên máy demo (CI tự sinh) | M6g T2 | `docs/demo/script.md` |
-| O21 | Duyệt ngoại lệ trong `CLAUDE.md`: `docker compose … config` được chạy trong `check-compose.sh` với môi trường rỗng | Khi review nhánh M6 | M6g T6 |
+| O21 | (tuỳ chọn, người điều phối **không** duyệt thay) Ngoại lệ trong `CLAUDE.md` cho `docker compose … config` không lọc. Mặc định không cần: `check-compose.sh` lọc qua `jq` còn tên khoá, nên luật giữ nguyên và không task nào chờ | Không chặn | M6f T2 |
 | O22 | Chọn chạy `runner` trên laptop (mặc định) hay trên VM | Trước khi mở VM | `docs/deploy/vm.md` |
 | O20 | Cho tải qua mạng: extra `eval`, `caddy:2.11.9`, `node:22-bookworm-slim`, Chromium | Lần đầu mỗi thứ | M6a T1, M6f T2, M6g T2 |
 

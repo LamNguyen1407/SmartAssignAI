@@ -348,6 +348,39 @@ Field, index, route và biến dưới đây có trong code M5 nhưng không n�
 
 Giới hạn đã biết và các bước vận hành: [runbook M5](../../eval/runbook-m5.md).
 
+### 6.9 Bổ sung dự kiến ở M6 (người điều phối duyệt 2026-12-24 theo uỷ quyền "auto approve" của chủ repo)
+
+**Dự kiến, chưa xây.** Bảng này ghi thứ M6 sẽ thêm ngoài bảng 6.1, 6.2, theo hợp đồng C1–C20 của [M6](../plans/2026-12-11-m6-contracts.md) và quyết định P1–P54 của [chỉ mục M6](../plans/2026-12-11-m6-index.md). Mọi bổ sung chỉ thêm, không đổi tên, không bỏ và không đổi kiểu field cũ. Task cuối của M6 (M6g Task 7) sửa mục này thành thứ đã xây, kèm `path:line`; phần bị cắt thì xoá.
+
+| Bổ sung | Nội dung | Hợp đồng, task |
+|---|---|---|
+| Route báo cáo (NestJS, dưới `/assignments/:id/reports`) | `GET outcomes`, `GET bridge`, cả hai nhận `?include=draft` | C1, C2; M6c |
+| Route nháp gợi ý (NestJS, cùng chỗ) | `POST`, `GET improvement-drafts`; `PATCH improvement-drafts/:draftId`. Là phần bị cắt đầu tiên nếu thiếu thời gian | C3; M6d T2 |
+| Collection `improvementdrafts` (NestJS ghi) | Nháp do AI viết: `aiText` không bao giờ bị ghi đè, `editedText` là bản giảng viên sửa, `status` (`ai_draft`, `edited`), `model`, `promptVersion`, `traceId` | C3; M6d T2 |
+| Route `ai-api` | `POST /v1/reports/improvement-draft` (đồng bộ, không ghi MongoDB); `DELETE /v1/assessments/{submissionId}`; `POST /v1/documents/{documentId}/reembed` | C6, C18, C19; M6b, m6h T2, T4 |
+| Route `DELETE /me/data` (NestJS) | Sinh viên tự xoá tài khoản và dữ liệu của mình; đáp số bản ghi đã xoá của từng loại và `gradingJobs` (`erased`, `pending`) | C8; M6d T4 |
+| Collection `pendingerasures` (NestJS ghi) | Dấu `{submissionId, createdAt}` của bài đã xoá mà job ở `ai-api` chưa xoá được; không có id hay tên người | C8; M6d T3 |
+| Route `POST /assignments/:id/spec-versions/:documentId/reembed` (NestJS) | Nhúng lại đề nạp trước M6; mặc định chỉ chạy thử | C19; m6i T12 |
+| Route `GET /health` | NestJS (200 khi nối được MongoDB, ngược lại 503) và Next.js | C5; M6d T1, M6e T5 |
+| `kbchunks.embeddingRecipe` | Phiên bản công thức nhúng; khác hiện hành thì truy hồi báo không dùng được cho tới khi nhúng lại | m6h T3 |
+| `Assignment.lastOpenSpecId`, `checkConfigRevision` | Đề sinh viên thấy lần mở trước; khoá lạc quan của cấu hình chấm | C12, C15; m6i T3, T11 |
+| `FaqEntry.clientKey` | Khoá chống tạo trùng, unique partial `{assignmentId, clientKey}` | C16; m6i T9 |
+| Field request tuỳ chọn | `withdrawChangeSummary` (xác nhận đề), `acknowledgedKinds` (dữ liệu cá nhân), `clientKey` (FAQ), `revision` (cấu hình chấm) | C11, C14–C16; m6i |
+| Field response tuỳ chọn | `CheckConfigView.revision`; `VersionDiffSection.truncated` | C15, C20; m6i T11, m6h T5 |
+| Mã lỗi NestJS | 409 `bridge_empty`, `class_too_small`; 403 `role_not_supported`; 429 `user_rate_limited`, `auth_rate_limited` | C3, C8, C13; M6d, m6i |
+| Biến mới | backend: `AI_DRAFT_TIMEOUT_MS`, `COOKIE_SECURE`, `CHAT_USER_LIMIT_PER_MINUTE`, `AUTH_IP_LIMIT_PER_MINUTE`, `AUTH_ACCOUNT_LIMIT_PER_MINUTE`, `SIGNUP_IP_LIMIT_PER_HOUR`; `ai-api`: `IMPROVEMENT_DRAFT_DEADLINE_S`, `IMPROVEMENT_DRAFT_MAX_TOKENS`; `runner`: `SANDBOX_STAGED_MAX_BYTES`; biến của stack triển khai ở C9 | C9, C13; M6b, M6d, m6h, m6i, M6f |
+
+**Bốn chỗ khác các mục khác của spec.**
+
+- **Admin đọc được báo cáo lớp** (Q6), dù mục 7.2 ghi "Giảng viên": cùng luật quyền với trang câu hỏi của M3.
+- **Thêm giới hạn theo phút** ngoài hạn mức ngày và giới hạn theo IP (Q4, P49): hỏi đáp 20 lần mỗi phút theo tài khoản, trần theo IP nâng từ 60 lên 600 để một phòng lab chung một địa chỉ dùng được; đăng nhập, đăng ký, quên và đặt lại mật khẩu có giới hạn riêng. VM công khai dùng bộ số chặt hơn.
+- **Mức của AI có thể bị giữ lại.** AI đọc trọn chưa tới một nửa số dòng của bài thì tiêu chí `review` không có `aiLevel`, chỉ có nhận xét; tiêu chí đó đứng ngoài phép tổng hợp cho tới khi giảng viên chọn mức (m6h T11).
+- **Nhóm dưới 5 sinh viên không vào nháp gợi ý** (P51, mục 12.4): lớp dưới 5 bài được tính thì không tạo nháp; số của nhóm từ 1 đến 4 người gửi cho LLM là `null`.
+
+**Báo cáo lớp đếm gì.** Mỗi sinh viên một bài đánh giá mới nhất; mặc định chỉ tính bài đã duyệt hoặc đã công bố. Đạt hay không theo ngưỡng **lúc chấm**, lưu trong bản đánh giá: đổi ngưỡng sau đó không đổi báo cáo của bài đã chấm.
+
+**Xoá dữ liệu và thời hạn lưu.** M6 không tự xoá gì theo thời gian (Q8 chờ chủ repo), nên câu "Quy tắc lưu giữ dự kiến làm ở M6" của mục 6.7 chỉ được làm một phần: sinh viên tự xoá bằng `DELETE /me/data`, và tài liệu triển khai có bước theo dõi dung lượng Atlas (512 MB) với mức báo. Sau khi xoá vẫn còn, và hộp thoại phải nói đủ: bài giảng viên tải cả lớp, mục FAQ, nháp gợi ý, trace Langfuse (không có chữ câu hỏi), bản sao lưu cũ, chữ đã gửi nhà cung cấp LLM. Câu chữ chờ chủ repo duyệt (O8).
+
 ## 7. Hợp đồng
 
 ### 7.1 API nội bộ của AI service
