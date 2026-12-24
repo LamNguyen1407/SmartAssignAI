@@ -95,6 +95,9 @@ def evaluate_static_rule(rule: StaticRule, result: AssessmentResultView) -> Stat
         ok, detail = _max_cyclomatic(static, rule.max)
     else:
         ok, detail = _cppcheck_no_errors(static)
+    if ok and not result.summary.compile_ok:
+        # không thấy vi phạm ở bài không biên dịch được thì chưa đủ để coi là đạt
+        ok, detail = None, "bài không biên dịch được nên chưa xét luật này"
     return StaticRuleRef(rule=rule.kind, ok=ok, detail=detail)
 
 

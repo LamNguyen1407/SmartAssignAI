@@ -20,7 +20,14 @@ from pipelines.assessment.scoring import (
     score_static,
     score_tests,
 )
-from runner.models import CriterionSnapshot, RuleViolation, StaticConfig, StaticRule, TestsConfig
+from runner.models import (
+    CriterionSnapshot,
+    RuleViolation,
+    StaticConfig,
+    StaticResult,
+    StaticRule,
+    TestsConfig,
+)
 
 SANITIZER = {"kind": "sanitizer_clean"}
 CPPCHECK = {"kind": "cppcheck_no_errors"}
@@ -80,7 +87,31 @@ def test_compile_failure() -> None:
     assert score_tests(TestsConfig(groups=[PUBLIC]), result).score == 0.0
     sanitizer = evaluate_static_rule(rule(SANITIZER), result)
     assert (sanitizer.ok, sanitizer.detail) == (False, "không biên dịch được")
-    assert evaluate_static_rule(rule(CPPCHECK), result).ok is True
+
+
+@pytest.mark.parametrize("skipped_reason", ["compile_failed", "rules_blocked"])
+def test_static_rule_does_not_pass_without_a_build(skipped_reason: str) -> None:
+    """Công cụ không thấy gì ở bài không biên dịch được thì chưa kết luận; thấy thì vẫn là lỗi."""
+
+    def refs(static: StaticResult) -> list[tuple[bool | None, str]]:
+        result = make_result(
+            compile_ok=False, memory_clean=None, skipped_reason=skipped_reason, static=static
+        )
+        scored = score_static(static_config(CPPCHECK, CYCLOMATIC), result)
+        assert scored.score == 0.0
+        return [(ref.ok, ref.detail) for ref in scored.evidence_refs]
+
+    not_judged = (None, "bài không biên dịch được nên chưa xét luật này")
+    assert refs(make_static(functions=[make_function("f", 3, 5)])) == [not_judged, not_judged]
+    assert refs(make_static(error_count=1, functions=[make_function("f", 3, 15)])) == [
+        (False, "1 lỗi mức error"),
+        (False, "f (charging.cpp:3) CCN 15"),
+    ]
+    unreadable = make_static(status="tool_error", reason="unreadable", functions=[])
+    assert refs(unreadable) == [
+        (None, "cppcheck không đọc được bài"),
+        (None, "không đo được độ phức tạp"),
+    ]
 
 
 def test_blocked_rules_score_zero() -> None:
