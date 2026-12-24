@@ -332,6 +332,8 @@ class JobQueue:
     async def stats(self) -> list[JobCount]:
         cursor = await self._jobs.aggregate(
             [
+                # job của tài liệu đã xoá không phải là lần nạp hỏng
+                {"$match": {"error.code": {"$ne": "canceled"}}},
                 {
                     "$group": {
                         "_id": {"type": "$type", "status": "$status"},

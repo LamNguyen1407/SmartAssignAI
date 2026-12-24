@@ -365,6 +365,26 @@ async def test_stats_counts(db) -> None:
     ]
 
 
+async def test_stats_leaves_out_deleted_documents(db) -> None:
+    clock = Clock()
+    q = _queue(db, clock)
+    await q.ensure_indexes()
+    documents = [f"665f0000000000000000010{number}" for number in range(3)]
+    for document_id in documents:
+        await q.enqueue_ingestion(document_id, {})
+        claimed = await q.claim(types=TYPES)
+        assert claimed is not None and await q.complete(claimed, {})
+    await q.cancel_for_document(documents[0])
+    await q.cancel_for_document("665f00000000000000000199")  # chưa từng nạp
+    assert await q.stats() == [JobCount("ingestion", "succeeded", 2, clock.now)]
+
+    await q.enqueue_ingestion("665f00000000000000000198", {})
+    claimed = await q.claim(types=TYPES)
+    assert claimed is not None
+    await q.fail(claimed, JobError("no_text_layer", "x"), retryable=False)
+    assert JobCount("ingestion", "failed", 1, clock.now) in await q.stats()
+
+
 async def test_ingestion_job_has_no_submission(db) -> None:
     job, _ = await _queue(db).enqueue_ingestion(DOC, {})
     assert job.submission_id is None
