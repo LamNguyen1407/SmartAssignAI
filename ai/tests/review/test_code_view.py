@@ -115,3 +115,11 @@ def test_very_long_line_is_cut_quickly() -> None:
     assert time.monotonic() - started < 2
     assert len(code.text) < 1000 and "a… (đã cắt)\n   2| int b;" in code.text
     assert code.valid_refs == {("a.cpp", 1), ("a.cpp", 2)} and code.truncated
+    assert (code.line_count, code.whole_lines, code.total_lines) == (2, 1, 2)
+
+
+def test_only_lines_shown_in_full_count_as_whole() -> None:
+    files = {"a.cpp": "x" * 300 + "\n" + "y" * 301 + "\n" + "z" * 301 + "\nint b;\nint c;"}
+    code = number_code(files, {"a.cpp": [3]}, max_lines=4, nonce="n")
+    # dòng 3 bị ẩn chứ không bị cắt
+    assert (code.line_count, code.whole_lines, code.total_lines) == (4, 3, 5)

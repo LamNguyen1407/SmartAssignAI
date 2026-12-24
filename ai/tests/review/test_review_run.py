@@ -312,6 +312,25 @@ async def test_job_result_says_how_much_code_was_read() -> None:
     assert (outcome.status, outcome.lines_sent, outcome.lines_total) == ("done", 5, 20)
 
 
+async def test_code_on_a_cut_line_is_not_reported_as_read(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    rig = Rig(replies(GOOD.replace("int x3;", "int x3; f();")))
+    outcome = await rig.review(make_input("int a;\nint b;\nint x3;" + " f();" * 8000))
+    assert (outcome.status, outcome.lines_sent, outcome.lines_total) == ("done", 2, 3)
+    assert outcome.items[0].citations == ((FILE, 3),)  # phần đầu của dòng đã được gửi
+    assert rig.tracer.traces[0]["events"][0][1]["linesSent"] == 2
+    [record] = [r for r in caplog.records if r.getMessage() == "assessment_review_code_cut"]
+    assert record.fields == {"linesSent": 2, "linesTotal": 3}
+
+
+async def test_code_with_every_line_cut_is_still_reviewed() -> None:
+    answer = GOOD.replace("int x3;", "int x3; f();").replace('"line": 3', '"line": 1')
+    outcome = await Rig(replies(answer)).review(make_input("int x3;" + " f();" * 8000))
+    assert (outcome.status, outcome.reason, len(outcome.items)) == ("done", None, 1)
+    assert (outcome.lines_sent, outcome.lines_total) == (0, 1)
+
+
 async def test_code_hidden_in_full_is_not_reported_as_missing_room() -> None:
     outcome = await Rig().review(make_input(redacted_lines={FILE: list(range(1, 21))}))
     assert (outcome.status, outcome.reason) == ("skipped", None)

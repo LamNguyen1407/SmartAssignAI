@@ -63,7 +63,7 @@ class LlmReviewStep:
                 return ReviewOutcome(
                     status="skipped",
                     reason="no_room_for_code" if cut else None,
-                    lines_sent=code.line_count,
+                    lines_sent=code.whole_lines,
                     lines_total=code.total_lines,
                 )
             if code.truncated:
@@ -78,7 +78,7 @@ class LlmReviewStep:
                     reason="invalid_output",
                     model=model,
                     trace_id=handle.trace_id,
-                    lines_sent=code.line_count,
+                    lines_sent=code.whole_lines,
                     lines_total=code.total_lines,
                 )
             verified = verify_review(
@@ -101,7 +101,7 @@ class LlmReviewStep:
                 dropped_comments=verified.dropped,
                 model=model,
                 trace_id=handle.trace_id,
-                lines_sent=code.line_count,
+                lines_sent=code.whole_lines,
                 lines_total=code.total_lines,
             )
 
@@ -153,4 +153,4 @@ class LlmReviewStep:
 
 
 def _sizes(code: NumberedCode) -> dict[str, int]:
-    return {"linesSent": code.line_count, "linesTotal": code.total_lines}
+    return {"linesSent": code.whole_lines, "linesTotal": code.total_lines}
