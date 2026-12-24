@@ -1,0 +1,173 @@
+{
+  "compileCommand": "g++ -std=c++17 -Wall -Wextra -O2 -o charging main.cpp charging.cpp",
+  "submitFiles": [
+    "charging.cpp"
+  ],
+  "rules": {
+    "allowedIncludes": [
+      "<iostream>",
+      "<fstream>",
+      "<string>",
+      "<cmath>",
+      "<iomanip>",
+      "\"charging.h\""
+    ],
+    "bannedPatterns": [
+      "rule:no_main",
+      "rule:no_output"
+    ]
+  },
+  "starterDir": "../../sample-starter",
+  "groups": [
+    {
+      "id": "public-io",
+      "name": "public-io",
+      "visibility": "public",
+      "kind": "io",
+      "compare": "trim",
+      "compileCommand": "g++ -std=c++17 -Wall -Wextra -O2 -o charging main.cpp charging.cpp",
+      "directory": "../../sample-tests/public-io"
+    },
+    {
+      "id": "public-driver",
+      "name": "public-driver",
+      "visibility": "public",
+      "kind": "driver",
+      "compare": "trim",
+      "compileCommand": "g++ -std=c++17 -Wall -Wextra -O2 -o driver driver.cpp charging.cpp",
+      "directory": "../../sample-tests/public-driver"
+    },
+    {
+      "id": "hidden-io",
+      "name": "hidden-io",
+      "visibility": "hidden",
+      "kind": "io",
+      "compare": "trim",
+      "compileCommand": "g++ -std=c++17 -Wall -Wextra -O2 -o charging main.cpp charging.cpp",
+      "directory": "../../sample-tests/hidden-io"
+    }
+  ],
+  "criteria": [
+    {
+      "code": "T1",
+      "title": "Chương trình chạy đúng các test",
+      "description": "",
+      "evidence": "tests",
+      "levels": [],
+      "outcomeCodes": [
+        "CĐR2",
+        "CĐR3"
+      ],
+      "config": {
+        "groups": [
+          "public-io",
+          "public-driver",
+          "hidden-io"
+        ]
+      },
+      "weight": 2,
+      "threshold": 0.5
+    },
+    {
+      "code": "S1",
+      "title": "Không lỗi phân tích tĩnh, hàm không quá phức tạp",
+      "description": "",
+      "evidence": "static",
+      "levels": [],
+      "outcomeCodes": [
+        "CĐR1"
+      ],
+      "config": {
+        "rules": [
+          {
+            "kind": "cppcheck_no_errors"
+          },
+          {
+            "kind": "max_cyclomatic",
+            "max": 10
+          }
+        ]
+      },
+      "weight": 1,
+      "threshold": 0.5
+    },
+    {
+      "code": "R1",
+      "title": "Phân rã hàm",
+      "description": "Mỗi hàm làm một việc rõ ràng, tham số truyền đúng cách.",
+      "evidence": "review",
+      "levels": [
+        "Không tách hàm hoặc tách sai nhiệm vụ",
+        "Có tách hàm nhưng còn hàm dài làm nhiều việc",
+        "Tách hàm hợp lý, còn vài chỗ lặp hoặc truyền tham số chưa hợp lý",
+        "Mỗi hàm một việc, không lặp, truyền tham số đúng"
+      ],
+      "outcomeCodes": [
+        "CĐR1"
+      ],
+      "config": {},
+      "weight": 1,
+      "threshold": 0.5
+    },
+    {
+      "code": "R2",
+      "title": "Đặt tên và trình bày",
+      "description": "Tên biến, tên hàm nói đúng ý nghĩa; thụt lề và khoảng trắng nhất quán; dùng hằng có sẵn thay cho số viết thẳng trong code.",
+      "evidence": "review",
+      "levels": [
+        "Tên không có nghĩa, trình bày lộn xộn, khó đọc",
+        "Một phần tên có nghĩa, trình bày chưa nhất quán hoặc nhiều số viết thẳng",
+        "Tên rõ nghĩa, trình bày nhất quán, còn vài chỗ tên mơ hồ hoặc số viết thẳng",
+        "Tên rõ nghĩa ở mọi chỗ, trình bày nhất quán, dùng hằng đặt tên thay cho số"
+      ],
+      "outcomeCodes": [
+        "CĐR1"
+      ],
+      "config": {},
+      "weight": 1,
+      "threshold": 0.5
+    },
+    {
+      "code": "R3",
+      "title": "Xử lý dữ liệu biên",
+      "description": "Kiểm tra dữ liệu đầu vào trước khi dùng: tệp không mở được, dòng hỏng, mảng rỗng hoặc đầy, giá trị ở ranh giới.",
+      "evidence": "review",
+      "levels": [
+        "Không kiểm tra dữ liệu đầu vào, giả định mọi thứ đều hợp lệ",
+        "Chỉ kiểm tra một vài trường hợp, bỏ sót nhiều trường hợp biên đề đã nêu",
+        "Kiểm tra hầu hết trường hợp biên đề đã nêu, còn sót một hai chỗ",
+        "Kiểm tra đủ các trường hợp biên đề đã nêu, xử lý rõ ràng và không lặp"
+      ],
+      "outcomeCodes": [
+        "CĐR3"
+      ],
+      "config": {},
+      "weight": 1,
+      "threshold": 0.5
+    }
+  ],
+  "outcomes": [
+    {
+      "code": "CĐR1",
+      "description": "Phân rã một bài toán thành các hàm có nhiệm vụ rõ ràng; truyền tham số theo giá trị, theo tham chiếu và truyền mảng đúng cách.",
+      "courseOutcomeCodes": [
+        "L.O.1"
+      ]
+    },
+    {
+      "code": "CĐR2",
+      "description": "Dùng mảng một chiều và chuỗi ký tự để lưu trữ, tìm kiếm và biến đổi dữ liệu.",
+      "courseOutcomeCodes": [
+        "L.O.2"
+      ]
+    },
+    {
+      "code": "CĐR3",
+      "description": "Đọc dữ liệu từ tệp văn bản, kiểm tra tính hợp lệ của dữ liệu đầu vào và xử lý đúng các trường hợp biên.",
+      "courseOutcomeCodes": [
+        "L.O.3"
+      ]
+    }
+  ],
+  "outcomeThreshold": 0.6
+}
