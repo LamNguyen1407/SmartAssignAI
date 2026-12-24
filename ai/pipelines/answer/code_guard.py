@@ -185,6 +185,13 @@ def is_cpp_block(block: CodeBlock, *, cpp_ratio: float = 0.5) -> bool:
     return ratio > 0 and ratio >= cpp_ratio
 
 
+def _is_sentences(block: CodeBlock) -> bool:
+    if block.fenced:
+        return False
+    rests = [strip_code_literals(line)[0] for line in block.lines if line.strip()]
+    return all(_VIETNAMESE.search(rest) and not _STATEMENT.search(rest) for rest in rests)
+
+
 def _has_protected(text: str, policy: AnswerPolicy) -> bool:
     if not policy.protected_identifiers:
         return False
@@ -393,6 +400,11 @@ class CodeGuard:
     def pending(self) -> CodeBlock | None:
         return self._held.block if self._held is not None else self._joint
 
+    @property
+    def shown_code_lines(self) -> int:
+        """Số dòng C/C++ còn hiện; câu tiếng Việt chỉ nhắc tên như `std::vector` không tính."""
+        return sum(f.lines for f in self._fragments if f.shown and not _is_sentences(f.block))
+
     def feed(self, text: str) -> str:
         self._buf += text
         return self._advance()
@@ -487,6 +499,8 @@ class CodeGuard:
                 for f in self._fragments
                 if f.shown
             ]
+            for fragment in self._fragments:
+                fragment.shown = False
         return self._drain_queue(allowed=allowed)
 
     def _drain_queue(self, *, allowed: bool) -> str:
@@ -654,3 +668,32 @@ def guard_text(
     guard = CodeGuard(policy, run_min_lines=run_min_lines, cpp_ratio=cpp_ratio)
     guarded = guard.feed(text) + guard.finish()
     return guarded, guard.replacements
+
+
+def guard_texts(
+    texts: Sequence[str], policy: AnswerPolicy, *, gray_min_lines: int
+) -> tuple[list[str], list[Replacement]]:
+    """Lọc các đoạn chữ của cùng một kết quả khi không có model phụ để xét: vùng xám bị thay luôn.
+
+    Code còn hiện được cộng dồn trên mọi đoạn; quá ngưỡng thì mọi đoạn có code bị thay.
+    """
+    results = [_refuse_gray(text, policy, gray_min_lines) for text in texts]
+    shown = sum(guard.shown_code_lines for _, guard in results)
+    if shown > min(gray_min_lines, policy.max_code_lines):
+        results = [
+            _refuse_gray(text, policy, 0) if guard.shown_code_lines else (guarded, guard)
+            for text, (guarded, guard) in zip(texts, results, strict=True)
+        ]
+    replacements = [item for _, guard in results for item in guard.replacements]
+    return [guarded for guarded, _ in results], replacements
+
+
+def _refuse_gray(text: str, policy: AnswerPolicy, gray_min_lines: int) -> tuple[str, CodeGuard]:
+    guard = CodeGuard(policy, gray_min_lines=gray_min_lines)
+    out = guard.feed(text)
+    while guard.pending is not None:
+        out += guard.resolve(False)
+    out += guard.finish()
+    while guard.pending is not None:
+        out += guard.resolve(False)
+    return out, guard

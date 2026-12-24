@@ -58,7 +58,10 @@ class LlmReviewStep:
                     "assessment_review_no_code",
                     extra={"fields": {"limit": self._settings.review_max_prompt_tokens}},
                 )
-                return skipped_review("no_targets")
+                # hợp đồng chưa có `reason` cho trường hợp này; `no_targets` sẽ báo sai cho giảng viên
+                return skipped_review(None)
+            if code.truncated:
+                logger.warning("assessment_review_code_cut", extra={"fields": _sizes(code)})
             try:
                 output, model = await self._ask(prompt, handle)
             except (DeadlineExceeded, StreamInterrupted) as exc:
@@ -67,13 +70,16 @@ class LlmReviewStep:
                 return ReviewOutcome(
                     status="failed", reason="invalid_output", model=model, trace_id=handle.trace_id
                 )
-            verified = verify_review(output, inp, code)
+            verified = verify_review(
+                output, inp, code, gray_min_lines=self._settings.gray_min_lines
+            )
             handle.event(
                 "review_verified",
                 {
                     "dropped": verified.dropped,
                     "codeReplacements": verified.code_replacements,
                     "truncated": code.truncated,
+                    **_sizes(code),
                 },
             )
             return ReviewOutcome(
@@ -131,3 +137,7 @@ class LlmReviewStep:
             return parse_review_output(text), usage.model
         except ReviewParseError:
             return None, usage.model
+
+
+def _sizes(code: NumberedCode) -> dict[str, int]:
+    return {"linesSent": code.line_count, "linesTotal": code.total_lines}

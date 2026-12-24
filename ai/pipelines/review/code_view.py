@@ -9,18 +9,33 @@ from pipelines.answer.scrub import scrub_pii
 REDACTED_LINE_VI = "[đã ẩn]"
 _CUT_VI = "… (đã cắt)"
 _TAG = re.compile(r"<(?=\s*/?\s*(?:bai_lam|tep))", re.IGNORECASE)
+# mọi ký tự điều khiển trừ tab: `\r` hay U+2028 có thể đọc như mở một dòng không có số
+_CONTROL = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029]")
+# dòng trống hay chỉ có `}` có ở khắp nơi, trích nó không chứng minh được gì
+_HAS_CONTENT = re.compile(r"\w")
 # một dòng dài vô hạn chiếm hết ngân sách prompt, và regex của `scrub_pii` chạy O(n²) trên nó
 _MAX_LINE_CHARS = 300
+# đọc dư qua chỗ cắt để `scrub_pii` thấy trọn email hay mã số nằm vắt qua đó
+_SCRUB_MARGIN_CHARS = 300
 
 
 @dataclass(frozen=True)
 class NumberedCode:
-    """`valid_refs`: các dòng model được trích, là dòng có thật, đã đưa vào và không bị ẩn."""
+    """`citable`: chữ của các dòng model được trích, đúng như trong prompt.
+
+    Đó là dòng có thật, đã đưa vào, không bị ẩn và có nội dung. `line_count` là số dòng đã đưa vào,
+    `total_lines` là số dòng của cả bài.
+    """
 
     text: str
-    valid_refs: frozenset[tuple[str, int]]
+    citable: Mapping[tuple[str, int], str]
     truncated: bool
     line_count: int
+    total_lines: int
+
+    @property
+    def valid_refs(self) -> frozenset[tuple[str, int]]:
+        return frozenset(self.citable)
 
 
 def number_code(
@@ -31,11 +46,11 @@ def number_code(
     nonce: str,
 ) -> NumberedCode:
     out: list[str] = []
-    refs: set[tuple[str, int]] = set()
+    citable: dict[tuple[str, int], str] = {}
     count = 0
     truncated = False
-    for name in sorted(files):
-        lines = _split_lines(files[name])
+    sources = {name: _split_lines(files[name]) for name in sorted(files)}
+    for name, lines in sources.items():
         shown = lines[: max_lines - count]
         hidden = set(redacted_lines.get(name, ()))
         out.append(f'<tep ten="{name}">')
@@ -45,7 +60,8 @@ def number_code(
             else:
                 content = _safe_line(line)
                 truncated = truncated or len(line) > _MAX_LINE_CHARS
-                refs.add((name, number))
+                if _HAS_CONTENT.search(content):
+                    citable[name, number] = content
             out.append(f"{number:>4}| {content}")
         count += len(shown)
         cut = len(shown) < len(lines)
@@ -58,9 +74,10 @@ def number_code(
     body = "\n".join(out)
     return NumberedCode(
         text=f"<bai_lam_{nonce}>\n{body}\n</bai_lam_{nonce}>",
-        valid_refs=frozenset(refs),
+        citable=citable,
         truncated=truncated,
         line_count=count,
+        total_lines=sum(map(len, sources.values())),
     )
 
 
@@ -73,5 +90,6 @@ def _split_lines(source: str) -> list[str]:
 
 
 def _safe_line(line: str) -> str:
-    cut = line[:_MAX_LINE_CHARS] + (_CUT_VI if len(line) > _MAX_LINE_CHARS else "")
-    return _TAG.sub("‹", scrub_pii(cut))
+    window = _CONTROL.sub(" ", line[: _MAX_LINE_CHARS + _SCRUB_MARGIN_CHARS])
+    cut = scrub_pii(window)[:_MAX_LINE_CHARS] + (_CUT_VI if len(line) > _MAX_LINE_CHARS else "")
+    return _TAG.sub("‹", cut)

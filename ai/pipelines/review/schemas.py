@@ -18,6 +18,7 @@ class _Out(BaseModel):
 class CodeCitationOut(_Out):
     file: str
     line: int
+    quote: str = ""  # thiếu thì trích dẫn không kiểm được và bị loại, không hỏng cả câu trả lời
 
 
 class ReviewItemOut(_Out):

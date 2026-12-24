@@ -11,7 +11,7 @@ BODY = {
             "code": "R1",
             "level": 2,
             "comment": "Hàm đọc file làm nhiều việc.",
-            "citations": [{"file": "charging.cpp", "line": 3}],
+            "citations": [{"file": "charging.cpp", "line": 3, "quote": "int x3;"}],
         }
     ],
     "suggestions": ["Tách phần kiểm tra định dạng."],
@@ -23,7 +23,7 @@ EXPECTED = ReviewOutput(
             code="R1",
             level=2,
             comment="Hàm đọc file làm nhiều việc.",
-            citations=[CodeCitationOut(file="charging.cpp", line=3)],
+            citations=[CodeCitationOut(file="charging.cpp", line=3, quote="int x3;")],
         )
     ],
     suggestions=["Tách phần kiểm tra định dạng."],

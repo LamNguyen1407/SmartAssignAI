@@ -44,7 +44,15 @@ def user_message(inp: ReviewInput) -> str:
 
 def test_system_prompt_states_the_rules() -> None:
     assert REVIEW_SYSTEM_VI.startswith(f"# {ASSESSMENT_REVIEW_PROMPT_ID}\n")
-    for phrase in ("<bai_lam_", "bỏ qua", "số nguyên 0–3", '"citations"', '"suggestions"', "JSON"):
+    for phrase in (
+        "<bai_lam_",
+        "bỏ qua",
+        "số nguyên 0–3",
+        '"citations"',
+        '"quote"',
+        '"suggestions"',
+        "JSON",
+    ):
         assert phrase in REVIEW_SYSTEM_VI
 
 

@@ -39,7 +39,7 @@ GOOD = json.dumps(
                 "code": "R1",
                 "level": 2,
                 "comment": "Hàm đọc file làm nhiều việc.",
-                "citations": [{"file": FILE, "line": 3}],
+                "citations": [{"file": FILE, "line": 3, "quote": "int x3;"}],
             }
         ],
         "suggestions": ["Tách phần kiểm tra định dạng."],
@@ -112,7 +112,16 @@ async def test_happy_path() -> None:
     assert trace["user_ref"] == "ref-0000001" and outcome.trace_id == "trace-test-1"
     assert [(name, model) for name, model, _ in trace["generations"]] == [("review", "fake-1")]
     assert trace["events"] == [
-        ("review_verified", {"dropped": 0, "codeReplacements": 0, "truncated": False})
+        (
+            "review_verified",
+            {
+                "dropped": 0,
+                "codeReplacements": 0,
+                "truncated": False,
+                "linesSent": 20,
+                "linesTotal": 20,
+            },
+        )
     ]
     [(_, _, options)] = rig.provider.calls
     assert (options.max_output_tokens, options.temperature, options.thinking) == (2048, 0.0, "low")
@@ -207,10 +216,39 @@ async def test_line_cap_applies_when_the_budget_is_large() -> None:
     assert " 800| int x800;" in content and "x801" not in content
 
 
+async def test_cut_code_is_logged_with_its_size(caplog: pytest.LogCaptureFixture) -> None:
+    rig = Rig(review_max_code_lines=5)
+    await rig.review()
+    [record] = [r for r in caplog.records if r.getMessage() == "assessment_review_code_cut"]
+    assert record.levelno == logging.WARNING
+    assert record.fields == {"linesSent": 5, "linesTotal": 20}
+    caplog.clear()
+    await Rig().review()
+    assert caplog.records == []
+
+
+async def test_gray_zone_limit_comes_from_the_settings() -> None:
+    code = "```cpp\nint a = 1;\nint b = 2;\n```"
+    answer = json.dumps({**json.loads(GOOD), "suggestions": [code]})
+    assert (await Rig(replies(answer)).review()).suggestions == (code,)
+    outcome = await Rig(replies(answer), gray_min_lines=1).review()
+    assert "int a" not in outcome.suggestions[0]
+
+
+async def test_nonce_changes_between_reviews() -> None:
+    rig = Rig()
+    step = LlmReviewStep(rig.step._llm, RecordingTracer(), rig.settings)
+    for _ in range(2):
+        await step.review(make_input())
+    tags = [re.findall(r"<bai_lam_(\w+)>", text_of(p)) for p in rig.prompts]
+    assert [len(t) for t in tags] == [1, 1] and tags[0] != tags[1]
+
+
 async def test_no_code_in_the_budget_asks_nothing(caplog: pytest.LogCaptureFixture) -> None:
     rig = Rig(review_max_prompt_tokens=100)
     outcome = await rig.review()
-    assert (outcome.status, outcome.reason) == ("skipped", "no_targets")
+    # `no_targets` nghĩa là không có tiêu chí nào cần đọc code, sai với trường hợp này
+    assert (outcome.status, outcome.reason) == ("skipped", None)
     assert rig.provider.calls == []
     [record] = [r for r in caplog.records if r.getMessage() == "assessment_review_no_code"]
     assert record.levelno == logging.WARNING and record.fields == {"limit": 100}

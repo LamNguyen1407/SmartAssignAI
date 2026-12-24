@@ -1,13 +1,19 @@
 """Kiểm kết quả của model trước khi lưu: mã tiêu chí, mức, trích dẫn, danh tính và code lời giải."""
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, replace
 
-from pipelines.answer.code_guard import guard_text
+from pipelines.answer.code_guard import guard_texts
 from pipelines.answer.schemas import AnswerPolicy
 from pipelines.answer.scrub import scrub_pii
 from pipelines.assessment.review_types import ReviewedItem, ReviewInput
 from pipelines.review.code_view import NumberedCode
-from pipelines.review.schemas import ReviewOutput
+from pipelines.review.schemas import CodeCitationOut, ReviewOutput
+
+_LINE_PREFIX = re.compile(r"^\s*\d+\|")
+_SPACES = re.compile(r"\s+")
+# ngắn hơn thì phải là trọn dòng: `int` hay `}` có ở quá nhiều dòng
+_MIN_PARTIAL_QUOTE_CHARS = 8
 
 
 @dataclass(frozen=True)
@@ -18,17 +24,10 @@ class VerifiedReview:
     code_replacements: int
 
 
-def verify_review(output: ReviewOutput, inp: ReviewInput, code: NumberedCode) -> VerifiedReview:
+def verify_review(
+    output: ReviewOutput, inp: ReviewInput, code: NumberedCode, *, gray_min_lines: int
+) -> VerifiedReview:
     evidence = {target.code: target.evidence for target in inp.targets}
-    policy = AnswerPolicy(**inp.policy.model_dump())
-    replaced = 0
-
-    def clean(text: str) -> str:
-        nonlocal replaced
-        guarded, replacements = guard_text(scrub_pii(text), policy)
-        replaced += len(replacements)
-        return guarded.strip()
-
     items: list[ReviewedItem] = []
     seen: set[str] = set()
     for item in output.items:
@@ -38,22 +37,39 @@ def verify_review(output: ReviewOutput, inp: ReviewInput, code: NumberedCode) ->
         graded = evidence[item.code] == "review"
         if graded and item.level not in range(4):
             continue
-        cited = dict.fromkeys((ref.file, ref.line) for ref in item.citations)
-        citations = tuple(ref for ref in cited if ref in code.valid_refs)
+        cited = dict.fromkeys(
+            (ref.file, ref.line) for ref in item.citations if _quote_matches(ref, code)
+        )
+        citations = tuple(cited)
         if not citations:
             continue
         items.append(
             ReviewedItem(
                 code=item.code,
                 level=item.level if graded else None,
-                comment=clean(item.comment),
+                comment=item.comment,
                 citations=citations,
             )
         )
-    suggestions = tuple(filter(None, map(clean, output.suggestions)))
-    return VerifiedReview(
-        items=tuple(items),
-        suggestions=suggestions,
-        dropped=len(output.items) - len(items),
-        code_replacements=replaced,
+    texts = [scrub_pii(text) for text in (*(i.comment for i in items), *output.suggestions)]
+    guarded, replacements = guard_texts(
+        texts, AnswerPolicy(**inp.policy.model_dump()), gray_min_lines=gray_min_lines
     )
+    cleaned = [text.strip() for text in guarded]
+    return VerifiedReview(
+        items=tuple(
+            replace(item, comment=comment) for item, comment in zip(items, cleaned, strict=False)
+        ),
+        suggestions=tuple(filter(None, cleaned[len(items) :])),
+        dropped=len(output.items) - len(items),
+        code_replacements=len(replacements),
+    )
+
+
+def _quote_matches(ref: CodeCitationOut, code: NumberedCode) -> bool:
+    """Câu trích phải nằm trên đúng dòng model ghi; chỉ bỏ qua khác biệt về khoảng trắng."""
+    line = _SPACES.sub("", code.citable.get((ref.file, ref.line), ""))
+    quote = _SPACES.sub("", _LINE_PREFIX.sub("", ref.quote))
+    if not line or not quote:
+        return False
+    return quote == line or (len(quote) >= _MIN_PARTIAL_QUOTE_CHARS and quote in line)

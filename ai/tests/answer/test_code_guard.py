@@ -10,6 +10,7 @@ from pipelines.answer.code_guard import (
     Verdict,
     classify_block,
     guard_text,
+    guard_texts,
     looks_like_cpp_line,
     strip_code_literals,
 )
@@ -666,3 +667,19 @@ def test_prose_lines_ending_with_semicolons_do_not_count_as_code(size: int) -> N
     streamed = "".join(guard.feed(text[i : i + size]) for i in range(0, len(text), size))
     assert streamed == text
     assert guard.finish() == "" and guard.pending is None
+
+
+def test_guard_texts_does_not_count_code_it_already_replaced() -> None:
+    pieces = fenced(cpp_block(2)) + "Rồi:\n" + fenced(cpp_block(2))
+    short = fenced(cpp_block(2))
+    texts, replacements = guard_texts([pieces, short], POLICY, gray_min_lines=3)
+    assert texts == [f"{CODE_REPLACEMENT_VI}\n\nRồi:\n{CODE_REPLACEMENT_VI}\n\n", short]
+    assert [r.lines for r in replacements] == [2, 2]
+
+
+def test_guard_texts_counts_against_a_policy_stricter_than_the_gray_zone() -> None:
+    policy = AnswerPolicy(protected_identifiers=[], max_code_lines=2)
+    short = fenced(cpp_block(1))
+    assert guard_texts([short] * 2, policy, gray_min_lines=3)[0] == [short] * 2
+    texts, replacements = guard_texts([short] * 3, policy, gray_min_lines=3)
+    assert len(replacements) == 3 and all(CODE_REPLACEMENT_VI in text for text in texts)

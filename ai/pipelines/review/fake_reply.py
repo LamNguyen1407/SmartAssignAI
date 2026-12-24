@@ -1,4 +1,4 @@
-"""Kịch bản S5 của `LLM_PROVIDER=fake`: mọi tiêu chí mức 2, trích dòng đầu tiên không bị ẩn."""
+"""Kịch bản S5 của `LLM_PROVIDER=fake`: mọi tiêu chí mức 2, trích dòng đầu tiên có nội dung và không bị ẩn."""
 
 import json
 import re
@@ -10,7 +10,7 @@ from pipelines.review.prompt import EXPLAIN_HEADING_VI, GRADE_HEADING_VI
 
 _CRITERION = re.compile(r"^### ([A-Za-z0-9._-]{1,20}) — ", re.MULTILINE)
 _FIRST_FILE = re.compile(r'<tep ten="([^"\n]+)">\n(.*?)\n</tep>', re.DOTALL)
-_VISIBLE_LINE = re.compile(rf"^ *(\d+)\| (?!{re.escape(REDACTED_LINE_VI)}$)", re.MULTILINE)
+_VISIBLE_LINE = re.compile(rf"^ *(\d+)\| (?!{re.escape(REDACTED_LINE_VI)}$)(.*\w.*)$", re.MULTILINE)
 
 
 def fake_review_reply(model: str, prompt: Prompt) -> FakeReply:
@@ -20,7 +20,7 @@ def fake_review_reply(model: str, prompt: Prompt) -> FakeReply:
     file = _FIRST_FILE.search(message)
     line = _VISIBLE_LINE.search(file[2]) if file else None
     if file and line:
-        citations.append({"file": file[1], "line": int(line[1])})
+        citations.append({"file": file[1], "line": int(line[1]), "quote": line[2]})
     items = [
         {
             "code": code,

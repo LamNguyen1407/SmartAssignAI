@@ -1,3 +1,5 @@
+import pytest
+
 from pipelines.answer.code_guard import CODE_REPLACEMENT_VI
 from pipelines.assessment.review_types import ReviewInput, ReviewTarget
 from pipelines.review.code_view import NumberedCode, number_code
@@ -6,7 +8,8 @@ from pipelines.review.verify import VerifiedReview, verify_review
 from runner.models import ReviewPolicy
 
 FILE = "charging.cpp"
-SOURCE = {FILE: "\n".join(f"int x{n};" for n in range(1, 21))}
+LINES = [f"int x{n};" for n in range(1, 21)] + ["", "}", "    total  += calculateFee(a, b);"]
+SOURCE = {FILE: "\n".join(LINES)}
 LEVELS = ("Mức 0", "Mức 1", "Mức 2", "Mức 3")
 FUNCTION = "\n".join(
     ["int demSo(int n) {", "    int dem = 0;"]
@@ -35,19 +38,25 @@ def numbered() -> NumberedCode:
     return number_code(SOURCE, INPUT.redacted_lines, max_lines=800, nonce="n")
 
 
+def quoted(file: str, line: int) -> CodeCitationOut:
+    """Trích đúng chữ của dòng nếu dòng có thật."""
+    quote = LINES[line - 1] if 0 < line <= len(LINES) else "int x3;"
+    return CodeCitationOut(file=file, line=line, quote=quote)
+
+
 def item(
     code: str,
     level: int | None = 2,
     *refs: tuple[str, int],
     comment: str = "Hàm này làm nhiều việc.",
 ) -> ReviewItemOut:
-    citations = [CodeCitationOut(file=file, line=line) for file, line in refs or ((FILE, 3),)]
+    citations = [quoted(file, line) for file, line in refs or ((FILE, 3),)]
     return ReviewItemOut(code=code, level=level, comment=comment, citations=citations)
 
 
 def verify(*items: ReviewItemOut, suggestions: tuple[str, ...] = ()) -> VerifiedReview:
     output = ReviewOutput(items=list(items), suggestions=list(suggestions))
-    return verify_review(output, INPUT, numbered())
+    return verify_review(output, INPUT, numbered(), gray_min_lines=3)
 
 
 def test_unknown_and_duplicate_codes_dropped() -> None:
@@ -91,6 +100,68 @@ def test_solution_code_replaced() -> None:
     assert CODE_REPLACEMENT_VI in review.items[0].comment
     assert "startMinute" not in review.items[0].comment
     assert review.code_replacements == 2
+
+
+def cited(line: int, quote: str) -> VerifiedReview:
+    ref = CodeCitationOut(file=FILE, line=line, quote=quote)
+    return verify(ReviewItemOut(code="R1", level=2, comment="Dòng này sai.", citations=[ref]))
+
+
+@pytest.mark.parametrize(
+    ("line", "quote"),
+    [
+        (3, "int x3;"),
+        (3, " int  x3 ; "),
+        (3, "   3| int x3;"),
+        (23, "total += calculateFee(a, b);"),
+        (23, "total += calculateFee("),
+    ],
+)
+def test_matching_quote_is_kept(line: int, quote: str) -> None:
+    review = cited(line, quote)
+    assert [i.citations for i in review.items] == [((FILE, line),)] and review.dropped == 0
+
+
+@pytest.mark.parametrize(
+    ("line", "quote"),
+    [
+        (4, "int x3;"),  # lệch một dòng
+        (3, "return a;"),
+        (3, "int"),  # quá ngắn để phân biệt với dòng khác
+        (3, ""),
+        (3, ";"),
+        (21, ""),
+        (22, "}"),
+    ],
+)
+def test_quote_that_is_not_on_the_line_is_dropped(line: int, quote: str) -> None:
+    review = cited(line, quote)
+    assert (review.items, review.dropped) == ((), 1)
+
+
+def test_complete_short_function_is_replaced() -> None:
+    body = "\n".join([*FUNCTION.splitlines()[:6], *FUNCTION.splitlines()[-2:]])
+    review = verify(item("R1", comment=f"Nên viết:\n{body}"), suggestions=(f"```cpp\n{body}\n```",))
+    assert "demSo" not in review.items[0].comment + review.suggestions[0]
+    assert review.items[0].comment.startswith("Nên viết:\n") and review.code_replacements == 2
+
+
+def test_code_spread_over_the_texts_of_one_review_is_replaced() -> None:
+    parts = FUNCTION.splitlines()
+    chunks = ["\n".join(["```cpp", *parts[i : i + 3], "```"]) for i in (0, 3, 6)]
+    review = verify(
+        item("R1", comment=chunks[0]), suggestions=(*chunks[1:], "Dùng std::vector cho gọn.")
+    )
+    assert "dem" not in review.items[0].comment + "".join(review.suggestions[:2])
+    assert review.suggestions[2] == "Dùng std::vector cho gọn." and review.code_replacements == 3
+
+
+def test_short_code_and_code_names_in_prose_are_kept() -> None:
+    texts = tuple(f"Nên truyền std::vector thứ {n} bằng tham chiếu hằng." for n in range(5))
+    comment = "Thiếu kiểm tra:\n```cpp\nif (n < 0) {\n    return 0;\n}\n```"
+    review = verify(item("R1", comment=comment), suggestions=texts)
+    assert (review.items[0].comment, review.suggestions) == (comment, texts)
+    assert review.code_replacements == 0
 
 
 def test_naming_a_protected_function_in_prose_is_kept() -> None:

@@ -32,14 +32,15 @@ tiêu chí đó, và nêu lý do ngắn trong "comment".
 sao chưa đạt, dựa vào bằng chứng tự động và bài làm. Bằng chứng tự động có thể do công cụ hiểu \
 nhầm: chỉ mô tả điều thấy trong code, không kết luận sinh viên gian lận.
 - Mỗi nhận xét phải trích ít nhất một dòng trong "citations", với "file" và "line" có trong phần \
-đánh số. Nhận xét không có trích dẫn đúng sẽ bị loại.
+đánh số, và "quote" chép nguyên văn dòng đó, không kèm số dòng (dòng dài thì chép 60 ký tự đầu). \
+Không trích dòng trống hay dòng chỉ có dấu ngoặc. Nhận xét không có trích dẫn đúng sẽ bị loại.
 - Không viết lại hàm hay đoạn code lời giải trong nhận xét và gợi ý, chỉ nêu hướng sửa bằng lời.
 - Viết tiếng Việt, mỗi nhận xét tối đa 3 câu, tối đa 5 gợi ý chung cho cả bài.
 
 KẾT QUẢ
 Trả về duy nhất một đối tượng JSON đúng mẫu, không viết gì khác:
 {{"items": [{{"code": "mã tiêu chí", "level": 2, "comment": "nhận xét", \
-"citations": [{{"file": "tên tệp", "line": 12}}]}}], "suggestions": ["gợi ý cải thiện"]}}
+"citations": [{{"file": "tên tệp", "line": 12, "quote": "nội dung dòng 12"}}]}}], "suggestions": ["gợi ý cải thiện"]}}
 """
 
 REVIEW_RETRY_VI = (

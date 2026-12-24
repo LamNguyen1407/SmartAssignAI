@@ -53,5 +53,5 @@ class ReviewStep(Protocol):
         ...
 
 
-def skipped_review(reason: str) -> ReviewOutcome:
+def skipped_review(reason: str | None) -> ReviewOutcome:
     return ReviewOutcome(status="skipped", reason=reason)
