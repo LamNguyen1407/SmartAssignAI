@@ -25,7 +25,9 @@ class ReviewItemOut(_Out):
     code: str
     level: int | None = None
     comment: Annotated[str, AfterValidator(lambda text: text[:_COMMENT_MAX_CHARS])]
-    citations: Annotated[list[CodeCitationOut], AfterValidator(lambda refs: refs[:_MAX_CITATIONS])]
+    citations: Annotated[
+        list[CodeCitationOut], AfterValidator(lambda refs: refs[:_MAX_CITATIONS])
+    ] = []
 
 
 class ReviewOutput(_Out):
@@ -33,4 +35,4 @@ class ReviewOutput(_Out):
     suggestions: Annotated[
         list[Annotated[str, AfterValidator(lambda text: text[:_SUGGESTION_MAX_CHARS])]],
         AfterValidator(lambda texts: texts[:_MAX_SUGGESTIONS]),
-    ]
+    ] = []

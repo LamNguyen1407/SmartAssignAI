@@ -49,6 +49,13 @@ def test_extra_keys_ignored() -> None:
     assert parse_review_output(text) == EXPECTED
 
 
+def test_missing_lists_are_empty() -> None:
+    item = {key: value for key, value in BODY["items"][0].items() if key != "citations"}
+    output = parse_review_output(json.dumps({"items": [item, BODY["items"][0]]}))
+    assert output.suggestions == [] and output.items[0].citations == []
+    assert output.items[1] == EXPECTED.items[0]
+
+
 @pytest.mark.parametrize(
     "text", ["", "không có JSON", '{"items": "x"}', "{}", "[1]", '```json\n{"items": [\n```']
 )
