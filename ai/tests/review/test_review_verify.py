@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from pipelines.answer.code_guard import CODE_REPLACEMENT_VI
@@ -183,3 +185,75 @@ def test_blank_texts() -> None:
     review = verify(item("R1", 1, comment="  \n"), suggestions=(" ", "", "Đặt tên biến rõ hơn."))
     assert (review.items[0].comment, review.items[0].level) == ("", 1)
     assert review.suggestions == ("Đặt tên biến rõ hơn.",)
+
+
+OWN_LINES = [
+    "int total;",
+    "    total += fee;",
+    "    return total;",
+    "    delete arr;",
+    "if (start > end)",
+    "    fee = rate * hours;",
+    "    cout << fee;",
+    "    return 0;",
+    "minutes = end - start;",
+    "hours = minutes / 60;",
+    "if (type = 1) {",
+    "    total = fee;",
+    "    a += b + c;",
+]
+
+
+def verify_comment(comment: str) -> VerifiedReview:
+    source = {FILE: "\n".join(OWN_LINES)}
+    code = number_code(source, {}, max_lines=800, nonce="n")
+    output = ReviewOutput(
+        items=[
+            ReviewItemOut(
+                code="R1",
+                level=1,
+                comment=comment,
+                citations=[CodeCitationOut(file=FILE, line=1, quote=OWN_LINES[0])],
+            )
+        ],
+        suggestions=[],
+    )
+    inp = replace(INPUT, files=source, redacted_lines={})
+    return verify_review(output, inp, code, gray_min_lines=3)
+
+
+@pytest.mark.parametrize(
+    "comment",
+    [
+        (
+            "Bài khai báo `int total;` ở dòng 1 mà không khởi tạo. Dòng 2 `total += fee;` cộng dồn trên "
+            "giá trị rác. Dòng 3 `return total;` nên kết quả không ổn định. Dòng 4 `delete arr;` sai "
+            "với mảng, phải là `delete[] arr;`."
+        ),
+        (
+            "Điều kiện `if (start > end)` bỏ sót trường hợp bằng nhau. Dòng 6 `fee = rate * hours;` "
+            "không làm tròn lên. Dòng 7 `cout << fee` thiếu xuống dòng. Dòng 8 `return 0;` nằm giữa hàm."
+        ),
+        (
+            "Dòng 9 `minutes = end - start` không xét qua đêm. Dòng 10 `hours = minutes / 60` làm tròn "
+            "xuống. Dòng 11 `if (type = 1)` là phép gán. Dòng 12 `total  =  fee;` ghi đè."
+        ),
+    ],
+)
+def test_quotes_of_the_students_own_code_are_kept(comment: str) -> None:
+    result = verify_comment(comment)
+    assert result.code_replacements == 0 and result.items[0].comment == comment
+
+
+def test_changed_or_completed_lines_still_count() -> None:
+    comment = (
+        "Sửa thành `int total = 0;`, `total += fee * hours;`, `return total / count;` và "
+        "`fee = rate * hours + 1;`."
+    )
+    result = verify_comment(comment)
+    assert result.code_replacements == 4 and "total" not in result.items[0].comment
+
+
+def test_a_short_part_of_a_line_is_not_a_quote_of_it() -> None:
+    comment = "Viết `a += b` rồi `a += b`, sau đó `a += b` và `a += b`."
+    assert verify_comment(comment).code_replacements == 4
