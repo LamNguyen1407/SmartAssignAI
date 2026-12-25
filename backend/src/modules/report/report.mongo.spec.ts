@@ -108,6 +108,53 @@ describeMongo('GET /assignments/:id/reports (MongoDB)', (uri) => {
     ]);
   });
 
+  it('section numbers survive the projection', async () => {
+    const assignmentId = seed.assignmentB;
+    const sessionId = newId();
+    await loop.model(ChatSession).insertMany([
+      {
+        _id: sessionId,
+        userId: newId(),
+        courseId: seed.courseId,
+        title: 'Phiên',
+        assignmentId,
+      },
+    ]);
+    await loop.model(Message).insertMany([
+      {
+        sessionId,
+        type: 'assistant',
+        content: 'Trả lời',
+        status: 'answered',
+        citations: [
+          {
+            n: 1,
+            kind: 'spec',
+            ref: 'p1',
+            documentId: seed.specB,
+            version: 1,
+            section: 'Nhiệm vụ 2',
+            sectionNo: '3.2',
+            page: null,
+            quote: 'Trích dẫn',
+          },
+        ],
+      },
+    ]);
+    const r = await loop.call(
+      seed.outsider,
+      'GET',
+      `/assignments/${assignmentId}/reports/questions`,
+    );
+    // Các test sau đếm câu hỏi của cùng bài tập lớn.
+    await loop.model(Message).deleteMany({ sessionId });
+    await loop.model(ChatSession).deleteMany({ _id: sessionId });
+    expect(r.status).toBe(200);
+    expect(r.json.sections).toMatchObject([
+      { key: '3.2', label: 'Nhiệm vụ 2', questions: 1 },
+    ]);
+  });
+
   it('outcomes reads real documents, one latest submission per student', async () => {
     const assignmentId = seed.assignmentA;
     await loop
