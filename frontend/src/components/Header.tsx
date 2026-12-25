@@ -1,18 +1,40 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import { Button, Drawer, Dropdown, Avatar, Menu } from "antd";
-import { MenuOutlined, UserOutlined, LogoutOutlined, SettingOutlined, MessageOutlined, FileDoneOutlined } from "@ant-design/icons";
+import { Button, Drawer, Dropdown, Avatar, Menu, Modal } from "antd";
+import { MenuOutlined, UserOutlined, LogoutOutlined, SettingOutlined, MessageOutlined, FileDoneOutlined, DeleteOutlined } from "@ant-design/icons";
 import { useAuthStore } from "@/stores/useAuthStore";
+import { ERASURE_NOTICE } from "@/const/erasure-notice";
+import { getErrorMessage } from "@/lib/api-error";
 import { LogoutUser } from "@/services/auth.service";
+import { deleteMyData } from "@/services/me-data.service";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { toast } from "react-toastify";
 import type { DropdownProps, MenuProps } from 'antd';
 import { cn } from "@/lib/utils";
 
+const erasureContent = (
+    <div className="flex flex-col gap-3">
+        <div>
+            <p className="m-0 font-semibold">{ERASURE_NOTICE.deletedTitle}</p>
+            <ul className="m-0 list-disc pl-5">
+                {ERASURE_NOTICE.deleted.map((item) => <li key={item}>{item}</li>)}
+            </ul>
+        </div>
+        <p className="m-0">{ERASURE_NOTICE.irreversible}</p>
+        <div>
+            <p className="m-0 font-semibold">{ERASURE_NOTICE.keptTitle}</p>
+            <ul className="m-0 list-disc pl-5">
+                {ERASURE_NOTICE.kept.map((item) => <li key={item}>{item}</li>)}
+            </ul>
+        </div>
+        <p className="m-0">{ERASURE_NOTICE.retention}</p>
+    </div>
+);
+
 const Header = () => {
-    const { name, role } = useAuthStore();
+    const { name, role, logout } = useAuthStore();
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const [userMenu, setUserMenu] = useState<"closed" | "hover" | "keyboard">("closed");
     const userMenuTrigger = useRef<HTMLButtonElement>(null);
@@ -32,6 +54,33 @@ const Header = () => {
             toast.error(err.response?.data?.message || "Đăng xuất thất bại")
         },
     })
+
+    // The server has already cleared the cookies, so there is no logout request.
+    const { mutate: deleteData, isPending: isDeletePending } = useMutation({
+        mutationFn: deleteMyData,
+        onSuccess: ({ gradingJobs }) => {
+            queryClient.clear(); // the next account in this tab must not see this data
+            logout();
+            toast.success(
+                gradingJobs === "pending"
+                    ? "Đã xoá tài khoản. Kết quả chấm còn lại sẽ được xoá trong ít phút."
+                    : "Đã xoá tài khoản."
+            );
+            router.push("/login");
+        },
+        onError: (err) => toast.error(getErrorMessage(err)),
+    });
+
+    const confirmDeleteData = () =>
+        Modal.confirm({
+            title: ERASURE_NOTICE.title,
+            content: erasureContent,
+            okText: "Xoá tài khoản",
+            okButtonProps: { danger: true },
+            cancelText: "Huỷ",
+            focusable: { autoFocusButton: "cancel" }, // a second Enter must not answer the question
+            onOk: () => deleteData(),
+        });
 
     const userMenuItems: MenuProps['items'] = [
         {
@@ -58,6 +107,15 @@ const Header = () => {
             },
         ] : []),
         { type: "divider" },
+        ...(role === 'user' ? [
+            {
+                key: "delete-data",
+                label: isDeletePending ? "Đang xoá..." : "Xoá tài khoản và dữ liệu của tôi",
+                icon: <DeleteOutlined />,
+                danger: true,
+                disabled: isDeletePending,
+            },
+        ] : []),
         {
             key: "logout",
             label: isLogoutPending ? "Đang đăng xuất..." : "Đăng xuất",
@@ -69,6 +127,7 @@ const Header = () => {
 
     const handleMenuClick: MenuProps['onClick'] = (e) => {
         if (e.key === 'logout') LogoutMutation()
+        else if (e.key === 'delete-data') confirmDeleteData()
         else router.push(e.key)
     };
 
