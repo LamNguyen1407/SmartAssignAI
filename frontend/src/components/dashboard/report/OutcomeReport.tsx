@@ -10,12 +10,12 @@ type CourseOutcomeStats = OutcomeReportView["courseOutcomes"][number];
 type CriterionStats = OutcomeReportView["criteria"][number];
 
 const OUTCOME_COLUMNS: ColumnsType<OutcomeStats> = [
-  { title: "Mã", dataIndex: "code", width: 90 },
+  { title: "Mã", dataIndex: "code", width: 80 },
   { title: "Mô tả", dataIndex: "description" },
   {
     title: "Mức đạt trung bình",
     dataIndex: "meanAttainment",
-    width: 180,
+    width: 160,
     render: (mean: number | null, { code }) =>
       mean === null ? (
         formatAttainment(mean)
@@ -34,7 +34,7 @@ const OUTCOME_COLUMNS: ColumnsType<OutcomeStats> = [
     children: DISTRIBUTION_LABELS.map((label, index) => ({
       title: label,
       dataIndex: ["distribution", index],
-      width: 85,
+      width: 78,
       align: "right" as const,
     })),
   },
@@ -67,7 +67,7 @@ const CRITERION_COLUMNS: ColumnsType<CriterionStats> = [
   {
     title: "Lỗi thường gặp",
     dataIndex: "topIssues",
-    width: 260,
+    width: 220,
     render: (issues: CriterionStats["topIssues"], { missingCount }) => (
       <div className="flex flex-wrap gap-1">
         {issues.map(({ code, label, count }) => (
@@ -93,7 +93,7 @@ export function OutcomeReport({ view }: { view: OutcomeReportView }) {
         <Alert
           type="warning"
           showIcon
-          title="Số liệu đang tính cả bài chưa duyệt: điểm của các bài đó là đề xuất tự động, giảng viên chưa kiểm tra."
+          title="Số liệu đang tính cả bài giảng viên chưa duyệt; điểm của các bài đó còn có thể đổi."
         />
       )}
       {basis.studentCount === 0 ? (
@@ -103,18 +103,20 @@ export function OutcomeReport({ view }: { view: OutcomeReportView }) {
           <section>
             <Typography.Title level={5}>Chuẩn đầu ra của đề</Typography.Title>
             <Table
+              size="small"
               rowKey="code"
               className="tabular-nums"
               columns={OUTCOME_COLUMNS}
               dataSource={outcomes}
               pagination={false}
-              scroll={{ x: 1040 }}
+              scroll={{ x: 860 }}
               locale={{ emptyText: "Đề chưa có chuẩn đầu ra nào." }}
             />
           </section>
           <section>
             <Typography.Title level={5}>Chuẩn đầu ra của môn</Typography.Title>
             <Table
+              size="small"
               rowKey="code"
               className="tabular-nums"
               columns={COURSE_OUTCOME_COLUMNS}
@@ -127,12 +129,13 @@ export function OutcomeReport({ view }: { view: OutcomeReportView }) {
           <section>
             <Typography.Title level={5}>Tiêu chí</Typography.Title>
             <Table
+              size="small"
               rowKey="code"
               className="tabular-nums"
               columns={CRITERION_COLUMNS}
               dataSource={criteria}
               pagination={false}
-              scroll={{ x: 960 }}
+              scroll={{ x: 860 }}
               locale={{ emptyText: "Đề chưa có tiêu chí nào." }}
             />
           </section>

@@ -19,7 +19,7 @@ const MAX_EDITED_LENGTH = 20_000;
 // The text comes from a model: it is shown as it is, never as HTML or Markdown.
 function DraftText({ children }: { children: string }) {
   return (
-    <pre className="m-0 whitespace-pre-wrap break-words rounded-lg bg-gray-50 p-3 font-sans">
+    <pre className="m-0 w-full whitespace-pre-wrap wrap-anywhere rounded-lg bg-gray-50 p-3 font-sans">
       {children}
     </pre>
   );
