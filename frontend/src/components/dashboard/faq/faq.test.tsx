@@ -64,7 +64,10 @@ beforeEach(() => {
     data: { consentedAt: "2026-12-11T00:00:00Z", version: 2 },
   } as never);
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 function renderPage() {
   const client = new QueryClient({
@@ -263,6 +266,25 @@ describe("FaqPage", () => {
     expect(first).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
     expect(again).toBe(first);
     expect(next).not.toBe(first);
+  });
+
+  // `crypto.randomUUID` exists only on https and localhost.
+  it("revises and creates without crypto.randomUUID", async () => {
+    vi.stubGlobal("crypto", {});
+    vi.spyOn(faqs, "fetchFaq").mockResolvedValue([faq]);
+    const create = vi.spyOn(faqs, "createFaq").mockResolvedValue(faq);
+    renderPage();
+    await userEvent.click(within(await rowOf(faq.question)).getByRole("button", { name: "Sửa" }));
+    expect(await screen.findByRole("textbox", { name: "Câu hỏi" })).toHaveValue(faq.question);
+    await userEvent.click(screen.getByRole("button", { name: "Huỷ" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: "Thêm FAQ" }));
+    await screen.findByRole("textbox", { name: "Câu hỏi" });
+    setText("Câu hỏi", "Câu mẫu?");
+    setText("Câu trả lời", "Trả lời mẫu");
+    await userEvent.click(screen.getByRole("button", { name: "Lưu mục FAQ" }));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(create.mock.calls[0][0].clientKey).toBeUndefined();
   });
 
   it("counts the answer in characters as the server does, not in UTF-16 units", async () => {
