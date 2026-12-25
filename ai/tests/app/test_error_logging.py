@@ -180,6 +180,23 @@ async def serving(deps: SimpleNamespace) -> AsyncIterator[str]:
         await task
 
 
+async def test_failed_route_logs_its_request_id_once(capfd: pytest.CaptureFixture[str]) -> None:
+    async def broken(submission_id: str) -> int:
+        raise RuntimeError(MARKER)
+
+    deps = SimpleNamespace(
+        settings=make_settings(), queue=SimpleNamespace(delete_for_submission=broken)
+    )
+    async with serving(deps) as url, httpx.AsyncClient(headers=HEADERS) as client:
+        assert (await client.delete(f"{url}/v1/assessments/sub-1")).status_code == 500
+        assert (await client.get(f"{url}/health/none")).status_code == 404
+    output = "".join(capfd.readouterr())
+    assert MARKER not in output and "sub-1" not in output
+    [line] = [line for line in lines(output) if line["level"] == "ERROR"]
+    assert line["requestId"] == F4["requestId"]
+    assert line["error"] == "RuntimeError" and line["frames"][-1].endswith(" broken")
+
+
 async def test_uncaught_route_error_reaches_uvicorn_without_its_message(
     monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
