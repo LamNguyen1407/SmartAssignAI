@@ -95,16 +95,16 @@ export function TestGroupTable({ assignmentId }: { assignmentId: string }) {
     {
       title: "Số case",
       dataIndex: "caseNames",
-      width: 90,
+      width: 70,
       render: (names: string[]) => names.length,
     },
     { title: "Tệp", dataIndex: "filename" },
     {
       title: "",
       key: "actions",
-      width: 220,
+      width: 110,
       render: (_: unknown, group) => (
-        <Space>
+        <Space orientation="vertical">
           <Button size="small" disabled={busy} onClick={() => openForm(group)}>
             Sửa
           </Button>
@@ -152,7 +152,7 @@ export function TestGroupTable({ assignmentId }: { assignmentId: string }) {
           dataSource={groups.data ?? []}
           loading={groups.isPending}
           pagination={false}
-          scroll={{ x: 960 }}
+          scroll={{ x: 860 }}
           expandable={{
             expandedRowRender: (group) => (
               <div className="flex flex-wrap gap-1">

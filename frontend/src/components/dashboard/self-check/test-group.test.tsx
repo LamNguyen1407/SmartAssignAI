@@ -520,3 +520,16 @@ describe("CheckConfigForm and the groups", () => {
     );
   });
 });
+
+describe("TestGroupTable layout", () => {
+  // jsdom has no layout, so this checks the widths the table asks for. A 1280 px screen leaves it
+  // 866 px; a wider table puts the action buttons out of sight.
+  it("fits a 1280 px screen with room for the other columns", async () => {
+    renderTable();
+    await rowOf(io.name);
+    expect(parseInt(screen.getByRole("table").style.width)).toBeLessThanOrEqual(866);
+    const fixed = [...document.querySelectorAll("col")].map((c) => parseInt(c.style.width) || 0);
+    // 48 px: the column of the expand button.
+    expect(866 - 48 - fixed.reduce((sum, w) => sum + w, 0)).toBeGreaterThanOrEqual(600);
+  });
+});
