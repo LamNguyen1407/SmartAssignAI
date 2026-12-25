@@ -112,6 +112,7 @@ cd ai
 
 - Chấm tay để đo kappa: `python -m evaluation.report_m1 human-sheets` ghi `human-a.csv`, `human-b.csv` (30 % câu `test`); sau khi chấm, `kappa --llm … --human … --human …`.
 - `--allow-fake` chỉ dành cho CI. Lần chạy bằng model giả (`LLM_PROVIDER=fake`, `usage.model` bắt đầu bằng `fake`) làm `a2_runner` thoát mã 2, và `acceptance` không bao giờ báo "đạt" với model giả hay điểm giả. Luôn kiểm `servedModels` trong `run.json` trước khi chấm.
+- `run.json` ghi thêm `auxModel`, `auxThinking`, `retrieval` và `specSha256` (SHA-256 của file truyền bằng `--spec-file`; không truyền thì `null`). Ba khoá đầu là giá trị của **tiến trình đo**, không hỏi được từ `ai-api`: nạp cùng `.env` với service trước khi chạy, và README của thư mục kết quả phải ghi rõ service chạy cùng `.env` đó. Chạy tiếp vào thư mục cũ chưa có các khoá này thì chúng vẫn bỏ trống.
 - Mã thoát 4 của `a2_runner` nghĩa là nhà cung cấp hết quota (3 câu liên tiếp `provider_unavailable`): câu đã xong được giữ nguyên, chạy lại đúng lệnh được in ra vào ngày sau để chạy tiếp.
 - `acceptance` thoát 0 (đạt cả ba), 1 (có tiêu chí không đạt), 3 (chưa xác định: ngưỡng chưa đặt, A0 thiếu mã băm bộ câu hỏi, sai tập, model giả). Cách đặt ngưỡng: `evaluation/thresholds/README.md`.
 - Hoãn sang M2: Ragas faithfulness, P/R của bộ chặn code, Recall@k/MRR (cần nhánh A1).
