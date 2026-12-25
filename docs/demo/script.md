@@ -1,6 +1,6 @@
 # Kịch bản buổi demo (10 phút)
 
-Demo chạy trên laptop của nhóm, sau Caddy ở `http://localhost:8080`, trên database riêng `smartassign_demo`. Bản tự động của cùng kịch bản, với model giả: `e2e/demo/demo.spec.ts`. Cài máy từ đầu: [`docs/deploy/laptop.md`](../deploy/laptop.md).
+Demo chạy trên laptop của nhóm, sau Caddy ở `http://localhost:8080`, trên database riêng `smartassign_demo`. Bản tự động của cùng kịch bản, với model giả: `e2e/demo/demo.spec.ts`. Cài máy từ đầu: [`docs/deploy/laptop.md`](../deploy/laptop.md). Cổng 8080 đã có chương trình khác dùng thì đổi như `docs/deploy/laptop.md` (mục "Mỗi ngày"), thay 8080 trong mọi lệnh dưới đây và đặt `DEMO_BASE_URL` cho bản tự động.
 
 Không in, không chiếu giá trị trong `deploy/.env`. Mọi lệnh chạy từ gốc repo, trong **một** terminal.
 
