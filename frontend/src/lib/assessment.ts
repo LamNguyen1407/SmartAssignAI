@@ -76,8 +76,21 @@ export function reviewProblemText({
 const partialRead = (linesSent: number, linesTotal: number) =>
   `AI chỉ đọc trọn ${linesSent}/${linesTotal} dòng code; phần còn lại bị che vì có thể chứa danh tính hoặc vượt giới hạn đầu vào.`;
 
-export const partialReadText = (linesSent: number, linesTotal: number): string =>
-  `${partialRead(linesSent, linesTotal)} Mức AI đề xuất có thể thiếu căn cứ.`;
+export function partialReadText(
+  linesSent: number,
+  linesTotal: number,
+  criteria: AssessmentView["criteria"],
+): string {
+  const text = partialRead(linesSent, linesTotal);
+  const graded = criteria.filter((c) => c.evidence === "review");
+  if (graded.some((c) => c.aiLevel !== null)) return `${text} Mức AI đề xuất có thể thiếu căn cứ.`;
+  // The AI grades and comments together. A comment alone means that its level was withheld,
+  // which happens when it read less than half (`_MIN_READ_RATIO` in ai/pipelines/review/run.py).
+  if (graded.some((c) => c.aiComment !== null)) {
+    return `${text} AI đọc chưa tới một nửa bài nên không đề xuất mức.`;
+  }
+  return text;
+}
 
 // The report shows the student no level of the AI, only comments.
 export const studentPartialReadText = (linesSent: number, linesTotal: number): string =>
