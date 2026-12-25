@@ -31,11 +31,31 @@ export function resolveAuthLimitsConfig(
   return config;
 }
 
-// Đăng ký ở `ThrottlerModule` duy nhất của app (`AppModule`).
+// Mỗi lần gọi là một email tới hộp thư của người khác, nên trần thấp hơn đăng nhập.
+const FORGOT_ACCOUNT_PER_HOUR = 5;
+
+// Đăng ký ở `ThrottlerModule` duy nhất của app (`AppModule`). `blockDuration: 0` là cửa sổ trượt:
+// lượt cũ nhất hết hạn là có chỗ, người chung IP không bị khoá thêm trọn một `ttl`.
 export function authThrottlers(config: AuthLimitsConfig): ThrottlerOptions[] {
   return [
-    { name: 'auth-ip', ttl: 60_000, limit: config.ipPerMinute },
+    {
+      name: 'auth-ip',
+      ttl: 60_000,
+      limit: config.ipPerMinute,
+      blockDuration: 0,
+    },
     { name: 'auth-account', ttl: 60_000, limit: config.accountPerMinute },
-    { name: 'signup-ip', ttl: 3_600_000, limit: config.signupIpPerHour },
+    {
+      name: 'forgot-account',
+      ttl: 3_600_000,
+      limit: FORGOT_ACCOUNT_PER_HOUR,
+      blockDuration: 0,
+    },
+    {
+      name: 'signup-ip',
+      ttl: 3_600_000,
+      limit: config.signupIpPerHour,
+      blockDuration: 0,
+    },
   ];
 }
