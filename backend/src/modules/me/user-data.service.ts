@@ -106,12 +106,13 @@ export class UserDataService {
     const quotas =
       (await count(this.chatQuotaModel)) +
       (await count(this.selfCheckQuotaModel));
+    // Sau dữ liệu khác: lỗi ở các bước trên thì lần gọi lại vẫn còn bài để biết phải xoá job nào.
+    const { submissionIds, ...submissions } =
+      await this.eraseSubmissions(userId);
+    // Sau cùng: lỗi giữa chừng thì sinh viên vẫn gia hạn được đăng nhập để thử lại.
     const tokens =
       (await count(this.refreshTokenModel)) +
       (await count(this.resetTokenModel));
-    // Sau cùng: lỗi ở các bước trên thì lần gọi lại vẫn còn bài để biết phải xoá job nào.
-    const { submissionIds, ...submissions } =
-      await this.eraseSubmissions(userId);
     return {
       deleted: { ...chat, notifications, quotas, tokens, ...submissions },
       submissionIds,

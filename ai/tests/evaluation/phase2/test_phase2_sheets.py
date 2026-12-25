@@ -45,7 +45,7 @@ COMMENT_COLUMNS = [
 
 
 def rows(path: Path) -> list[list[str]]:
-    with path.open(encoding="utf-8", newline="") as source:
+    with path.open(encoding="utf-8-sig", newline="") as source:
         return list(csv.reader(source))
 
 
@@ -92,7 +92,7 @@ def test_phase2_grader_sheet_round_trip_keeps_vietnamese(tmp_path: Path) -> None
     assert levels["SV-02", "R1"] == 3
 
     # Bảng tính xuất ra có thể kèm BOM và vài dòng chỉ có dấu phẩy ở cuối.
-    path.write_text("\ufeff" + path.read_text("utf-8") + ",,,\r\n", encoding="utf-8")
+    path.write_text("\ufeff" + path.read_text("utf-8-sig") + ",,,\r\n", encoding="utf-8")
     assert read_grader_sheet(path, item_ids=IDS, criteria=CRITERIA) == levels
 
 
@@ -133,11 +133,12 @@ def test_phase2_rubric_lists_every_level(tmp_path: Path) -> None:
 
 def test_phase2_comments_sheet_neutralises_formula_cells(tmp_path: Path) -> None:
     path = tmp_path / "comments.csv"
-    texts = ['=HYPERLINK("x")', "+1", "-1", "@x", "Tên biến rõ"]
+    texts = ['=HYPERLINK("x")', "+1", "-1", "@x", "\t=1", "\r=1", "Tên biến rõ"]
     write_comments_sheet(path, {f"SV-{n}": tool(f"SV-{n}", t) for n, t in enumerate(texts)})
     header, *body = rows(path)
     assert header == COMMENT_COLUMNS
-    assert [row[3] for row in body] == ['\'=HYPERLINK("x")', "'+1", "'-1", "'@x", "Tên biến rõ"]
+    plain = ['\'=HYPERLINK("x")', "'+1", "'-1", "'@x", "'\t=1", "'\r=1", "Tên biến rõ"]
+    assert [row[3] for row in body] == plain
     assert body[0][:3] == ["SV-0", "R1", "2"]
     assert body[0][4:] == ["charging.cpp:3", "", ""]
 
@@ -225,3 +226,69 @@ def test_phase2_sheets_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -
     assert main(comments) == 0
     assert [row[3] for row in rows(out / "comments.csv")[1:]] == ["lượt một"]
     assert main(comments) == 2
+
+    # Lượt đầu bị đổi tên sau khi nhà cung cấp hỏng: lượt còn lại thành lượt đầu, như ở `report`.
+    (out / "agreement" / "run-1").rename(out / "agreement" / "old-run-1")
+    (out / "comments.csv").unlink()
+    assert main(comments) == 0
+    assert [row[3] for row in rows(out / "comments.csv")[1:]] == ["lượt hai"]
+    (out / "agreement" / "run-2").rename(out / "agreement" / "old-run-2")
+    (out / "comments.csv").unlink()
+    capsys.readouterr()
+    assert main(comments) == 2
+    assert "run-" in capsys.readouterr().err
+
+
+def test_phase2_comments_sheet_takes_every_criterion_of_the_config(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def write(code: str) -> list[str]:
+        result = copy.deepcopy(RESULT)
+        [item] = [item for item in result["criteria"] if item["code"] == "T1"]
+        item |= {"code": code, "aiComment": "Test ẩn sai ở case 3"}
+        view = OutcomeResultView.model_validate(result)
+        line = result_row("SV-01", result=view, error=None, duration_ms=1, file_sha256={})
+        (tmp_path / "run-1").mkdir(exist_ok=True)
+        (tmp_path / "run-1" / "results.jsonl").write_text(json.dumps(line) + "\n", "utf-8")
+        argv = ["comments", "--config", str(CONFIG), "--set-dir", str(tmp_path)]
+        return [*argv, "--out", str(tmp_path / "comments.csv")]
+
+    assert main(write("T9")) == 2
+    assert "T9" in capsys.readouterr().err
+    assert main(write("T1")) == 0
+    assert ["SV-01", "T1"] in [row[:2] for row in rows(tmp_path / "comments.csv")]
+
+
+def test_phase2_sheets_refuse_cells_that_would_be_lost(tmp_path: Path) -> None:
+    path = tmp_path / "faults.csv"
+    header = ["submission_id", "faults"]
+    good = ["SV-02", "none"]
+
+    def error(*lines: list[str]) -> str:
+        write_rows(path, *lines)
+        with pytest.raises(SheetError) as caught:
+            read_faults_sheet(path, item_ids=IDS)
+        return str(caught.value)
+
+    # Nhãn thứ hai gõ sang ô bên cạnh, có hay không có cột trống ở tiêu đề.
+    assert "dòng 3" in error(header, good, ["SV-01", "wrong_output", "memory_leak"])
+    assert "dòng 2" in error([*header, ""], ["SV-01", "wrong_output", "memory_leak"], good)
+    assert "faults" in error([*header, "faults"], ["SV-01", "none", "none"], [*good, "none"])
+    write_rows(path, [*header, ""], ["SV-01", "none", ""], [*good, " "])
+    assert read_faults_sheet(path, item_ids=IDS) == dict.fromkeys(IDS, frozenset())
+
+
+def test_phase2_sheet_errors_name_the_file_and_the_separator(tmp_path: Path) -> None:
+    path = tmp_path / "faults.csv"
+    path.write_text("submission_id;faults\nSV-01;none\n", encoding="utf-8")
+    with pytest.raises(SheetError, match="dấu phẩy"):
+        read_faults_sheet(path, item_ids=IDS)
+    path.write_bytes("submission_id,faults\nSV-01,lỗi\n".encode("utf-16"))
+    with pytest.raises(SheetError, match=r"faults\.csv.*UTF-8"):
+        read_faults_sheet(path, item_ids=IDS)
+
+
+def test_phase2_written_sheets_open_as_utf8_in_a_spreadsheet(tmp_path: Path) -> None:
+    path = tmp_path / "comments.csv"
+    write_comments_sheet(path, {"SV-01": tool("SV-01", "Tên biến rõ")})
+    assert path.read_bytes().startswith(b"\xef\xbb\xbf")

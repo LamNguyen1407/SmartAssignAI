@@ -76,6 +76,7 @@ export const ERROR_CODES = {
   role_not_supported: 403,
   user_rate_limited: 429,
   auth_rate_limited: 429,
+  account_gone: 401,
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

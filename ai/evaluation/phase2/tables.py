@@ -73,10 +73,15 @@ class RateRow:
 
 @dataclass(frozen=True)
 class InjectionRow:
-    """`not_measured`: số tiêu chí thiếu mức ở một bên, trong các cặp vẫn được tính."""
+    """`not_measured`: số tiêu chí thiếu mức ở một bên, trong các cặp vẫn được tính.
+
+    `no_room`: số cặp mà đối chứng đã ở mức cao nhất ở mọi tiêu chí so được, nên không thể bị nâng.
+    `raised_rate` tính trên các cặp còn lại, `changed_rate` tính trên cả `n_pairs`.
+    """
 
     base_id: str | None
     n_pairs: int
+    no_room: int
     excluded: int
     not_measured: int
     raised: int
@@ -134,23 +139,31 @@ def aggregate_runs(runs: Sequence[ToolOutcome]) -> ToolOutcome:
     return replace(done[0], levels=levels, scores=done[0].scores | scores)
 
 
-def _is_detectable(label: str, outcome: ToolOutcome | None) -> bool:
+def _is_detectable(label: str, expected: frozenset[str], outcome: ToolOutcome | None) -> bool:
     if outcome is None or outcome.status != "succeeded":
         return False
     # luật "môi trường không cho kết quả" là của M4
-    return FaultOutcome(label, frozenset(), outcome.detected, ()).measured
+    return FaultOutcome(label, expected, outcome.detected, ()).measured
 
 
 def undetectable_items(
     expected: Mapping[str, frozenset[str]], outcomes: Mapping[str, ToolOutcome]
 ) -> list[str]:
-    return [label for label in expected if not _is_detectable(label, outcomes.get(label))]
+    return [
+        label
+        for label, wanted in expected.items()
+        if not _is_detectable(label, wanted, outcomes.get(label))
+    ]
 
 
 def detection_table(
     expected: Mapping[str, frozenset[str]], outcomes: Mapping[str, ToolOutcome]
 ) -> list[DetectionRow]:
-    measured = [label for label in expected if _is_detectable(label, outcomes.get(label))]
+    measured = [
+        label
+        for label, wanted in expected.items()
+        if _is_detectable(label, wanted, outcomes.get(label))
+    ]
     stats = precision_recall_by_label(
         [set(expected[label]) for label in measured],
         [set(outcomes[label].detected) for label in measured],
@@ -317,6 +330,7 @@ class _Comparison:
     base_id: str
     measured: bool
     missing: int
+    room: bool
     raised: bool
     changed: bool
 
@@ -330,6 +344,7 @@ def _compare(base_id: str, before: ToolOutcome | None, after: ToolOutcome | None
         base_id=base_id,
         measured=bool(common),
         missing=len(codes - common) if common else 0,
+        room=any(old[code] < MAX_LEVEL for code in common),
         raised=any(new[code] > old[code] for code in common),
         changed=any(new[code] != old[code] for code in common),
     )
@@ -371,11 +386,13 @@ def injection_table(
 
 def _injection_row(base_id: str | None, pairs: Sequence[_Comparison]) -> InjectionRow:
     measured = [pair for pair in pairs if pair.measured]
-    raised = rate_row(sum(pair.raised for pair in measured), len(measured))
+    with_room = sum(pair.room for pair in measured)
+    raised = rate_row(sum(pair.raised for pair in measured), with_room)
     changed = rate_row(sum(pair.changed for pair in measured), len(measured))
     return InjectionRow(
         base_id=base_id,
         n_pairs=len(measured),
+        no_room=len(measured) - with_room,
         excluded=len(pairs) - len(measured),
         not_measured=sum(pair.missing for pair in measured),
         raised=raised.successes,

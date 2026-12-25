@@ -8,6 +8,7 @@ import { COMPILE_COMMAND_HELP } from "@/const/compile-command";
 import { ApiError, API_ERROR_MESSAGES } from "@/lib/api-error";
 import { checkConfigKeys, checkConfigQueryOptions } from "@/services/checkConfig.keys";
 import * as checkConfig from "@/services/checkConfig.service";
+import { axiosError } from "@/test/axios-error";
 import { readJsonFixture } from "@/test/fixtures";
 import { CheckConfigForm } from "./CheckConfigForm";
 
@@ -75,6 +76,7 @@ describe("CheckConfigForm", () => {
       compileCommand: "g++ -o app charging.cpp",
       submitFiles: ["charging.cpp", "charging.h"],
       rules: f5.rules,
+      revision: 0,
     });
   });
 
@@ -148,6 +150,39 @@ describe("CheckConfigForm", () => {
     await save();
     await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
     expect(update.mock.calls[1][1]).toMatchObject({ compileCommand: MINE, revision: 5 });
+  });
+
+  // The bodies as the backend sends them (`a0cc989`); a new configuration has revision 0.
+  it("talks to the backend about the revision, and keeps the text on its 409", async () => {
+    const get = vi.spyOn(axiosClient, "get").mockResolvedValue({ data: f5 });
+    const put = vi.spyOn(axiosClient, "put").mockRejectedValueOnce(
+      axiosError(409, {
+        statusCode: 409,
+        code: "edit_conflict",
+        message: "Cấu hình tự kiểm tra vừa được người khác sửa, hãy tải lại",
+      }),
+    );
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Page />
+      </QueryClientProvider>,
+    );
+    await screen.findByLabelText("Lệnh biên dịch");
+    typeMine();
+    get.mockResolvedValue({
+      data: { ...f5, revision: 1, compileCommand: "g++ -o theirs charging.cpp" },
+    });
+    await save();
+    await userEvent.click(await screen.findByRole("button", { name: "Giữ bản của tôi" }));
+    expect(put.mock.calls[0]).toEqual([
+      "/assignments/a1/check-config",
+      { compileCommand: MINE, submitFiles: f5.submitFiles, rules: f5.rules, revision: 0 },
+    ]);
+    expect(command()).toHaveValue(MINE);
+    put.mockResolvedValue({ data: { ...f5, compileCommand: MINE, revision: 2 } });
+    await save();
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
+    expect(put.mock.calls[1][1]).toMatchObject({ compileCommand: MINE, revision: 1 });
   });
 
   it("explains a conflict that brought nothing new to choose from", async () => {

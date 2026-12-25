@@ -64,7 +64,9 @@ export function AnswerMarkdown({
   userWritten?: boolean; // shown word for word: no citation markers, HTML as text
 }) {
   return (
-    <div className="prose prose-sm max-w-none dark:prose-invert">
+    // Smaller headings (a message, not a page), no backticks around inline code, and code
+    // blocks that do not shrink twice.
+    <div className="prose prose-sm max-w-none dark:prose-invert prose-h1:text-xl prose-h2:text-lg prose-h3:text-base prose-code:before:content-none prose-code:after:content-none [&_pre_code]:text-[length:inherit]">
       <Markdown
         remarkPlugins={userWritten ? [remarkGfm, remarkHtmlAsText] : [remarkGfm]}
         rehypePlugins={

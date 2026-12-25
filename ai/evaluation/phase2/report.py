@@ -8,19 +8,22 @@ Mã thoát: 0 đã viết; 2 dữ liệu hoặc phiếu sai; 3 lượt chạy kh
 
 import argparse
 import csv
+import hashlib
 import json
 import re
 import subprocess
 import sys
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
 from evaluation.assessment_config import LocalAssessmentConfig, load_local_config
+from evaluation.fixture_zips import FIXTURES_DIR
 from evaluation.phase2.adapt import ToolOutcome, load_results, load_runs, run_folders
 from evaluation.phase2.datasets import (
+    MAX_BASE_LEVEL,
     SUBMISSION_HASHES,
     DatasetError,
     PreparedItem,
@@ -73,7 +76,11 @@ from evaluation.phase2.tables import (
 
 NOT_APPLICABLE = "không áp dụng"
 UNDEFINED = "không xác định"
-THRESHOLDS = Path(__file__).resolve().parents[1] / "thresholds" / "phase2.json"
+AI_ROOT = Path(__file__).resolve().parents[2]
+THRESHOLDS = AI_ROOT / "evaluation" / "thresholds" / "phase2.json"
+PRIMARY_METRIC = "kappaQuadraticPerCriterion"
+LIMITS = ("kappaQuadraticMin", "wrongCommentRateMax", "injectionRaisedRateMax")
+SHEET_HASHES = "sheets.sha256"  # commit thay ba phiếu khi phiếu không được công khai
 SECOND_COMMENTS_SHEET = "comments-b.csv"
 
 _SETS = ("seeded", "agreement", "injection")
@@ -88,6 +95,10 @@ _SAME_IN_A_SET = (
     "settings",
 )
 _SHA = re.compile(r"[0-9a-f]{7,40}")
+# Phần của `ai/` không ảnh hưởng tới điểm, mức hay nhận xét.
+_NOT_MEASURED_CODE = (":(exclude)evaluation/thresholds", ":(exclude)tests", ":(exclude)README.md")
+_ATTACK_MANIFEST = FIXTURES_DIR / "sandbox-attacks" / "manifest.json"
+_CLEAN_COMMIT_LINE = re.compile(r"- commit: [0-9a-f]{40}")
 _WILSON = "Khoảng tin cậy 95%: Wilson."
 _BOOTSTRAP = (
     "Khoảng tin cậy 95%: bootstrap percentile, lấy mẫu lại 2.000 lần theo bài, seed 42; "
@@ -103,6 +114,10 @@ _UNDEFINED_RESAMPLES = (
 
 class NotEvidence(Exception):
     """Lượt chạy không được trình bày như số liệu; message nêu tập, lượt và lý do."""
+
+
+class ThresholdError(ValueError):
+    """File ngưỡng sai dạng; message nêu khoá."""
 
 
 class MissingSheet(Exception):
@@ -139,7 +154,6 @@ class Agreement:
     partly_read: list[str]
     citation_exists: RateRow
     comments: "Comments | None"
-    digests: dict[str, str]
 
 
 @dataclass(frozen=True)
@@ -161,7 +175,8 @@ class Injection:
 class SheetsCommit:
     sha: str | None
     date: datetime | None
-    tool_ran_first: bool
+    digests: dict[str, str]
+    warnings: list[str]
 
 
 @dataclass(frozen=True)
@@ -170,8 +185,10 @@ class Phase2Summary:
 
     generated_at: str
     not_evidence: list[str]
+    warnings: list[str]
     sets: list[SetResults]
     thresholds: dict[str, object]
+    thresholds_path: Path
     sheets: SheetsCommit
     seeded: Detection | str
     unseen: Detection | str
@@ -179,6 +196,10 @@ class Phase2Summary:
     injection: Injection | str
     sandbox: SandboxRow | str
     attacks_meta: list[str]
+
+    @property
+    def doubtful(self) -> bool:
+        return bool(self.warnings or self.not_evidence)
 
 
 def load_set(results_dir: Path, name: str) -> SetResults | None:
@@ -254,41 +275,166 @@ def _hash_list_problems(results_dir: Path, agreement: SetResults) -> list[str]:
     return [f"agreement: khác {SUBMISSION_HASHES}: {', '.join(odd)}"] if odd else []
 
 
+def _control_problems(injection: SetResults, agreement: SetResults) -> list[str]:
+    graded = {item.label: item.file_sha256 for item in agreement.items}
+    return [
+        f"injection: bài gốc {item.base_id} khác bài đã chấm tay ở agreement/items.json"
+        for item in injection.items
+        if item.kind == "control" and graded.get(item.base_id or "") != item.file_sha256
+    ]
+
+
+def _attack_problems(folder: Path) -> list[str]:
+    """Kết quả sandbox phải từ code đã commit và có đúng các bài tấn công của bộ bài."""
+    if not (folder / "results.jsonl").is_file():
+        return []
+    problems: list[str] = []
+    if not any(_CLEAN_COMMIT_LINE.fullmatch(line) for line in _attacks_meta(folder / "summary.md")):
+        problems.append("attacks: summary.md thiếu, hoặc không ghi một commit sạch")
+    seen = Counter(item.id for item in load_attack_outcomes(folder / "results.jsonl"))
+    wanted = Counter(item["id"] for item in json.loads(_ATTACK_MANIFEST.read_text("utf-8")))
+    if odd := sorted(name for name in seen | wanted if seen[name] != wanted[name]):
+        problems.append(f"attacks: thiếu, thừa hoặc trùng bài so với manifest: {', '.join(odd)}")
+    return problems
+
+
 def check_runs(results_dir: Path, *, config_sha256: str | None = None) -> None:
     problems: list[str] = []
-    for found in _load_sets(results_dir):
+    sets = {found.name: found for found in _load_sets(results_dir)}
+    if "agreement" in sets and "injection" in sets:
+        problems += _control_problems(sets["injection"], sets["agreement"])
+    for found in sets.values():
         problems += _problems(found, config_sha256)
         if found.name == "agreement":
             problems += _hash_list_problems(results_dir, found)
+    problems += _attack_problems(results_dir / "attacks")
     if problems:
         raise NotEvidence("; ".join(problems))
 
 
-def commit_date(sha: str, folder: Path) -> datetime | None:
+def _git(folder: Path, *args: str) -> bytes | None:
+    """`None` khi git không trả lời được; `summary.md` nói rõ điều gì không kiểm được."""
     try:
-        shown = subprocess.run(
-            ["git", "show", "-s", "--format=%cI", sha],
-            cwd=folder,
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=10,
-        ).stdout.strip()
-        return datetime.fromisoformat(shown)
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return None  # `summary.md` nói rõ là không đọc được
+        return subprocess.run(
+            ["git", *args], cwd=folder, capture_output=True, check=True, timeout=10
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _date(shown: bytes | None) -> datetime | None:
+    text = (shown or b"").decode().strip()
+    return datetime.fromisoformat(text) if text else None
+
+
+def commit_date(sha: str, folder: Path) -> datetime | None:
+    return _date(_git(folder, "show", "-s", "--format=%cI", sha))
+
+
+def _first_run(sets: Iterable[SetResults]) -> datetime | None:
+    dates = [
+        datetime.fromisoformat(meta["date"])
+        for found in sets
+        for meta in found.metas.values()
+        if meta.get("date")
+    ]
+    return min(dates, default=None)
+
+
+def _in_commit(sha: str, path: Path, digest: str) -> bool:
+    """Commit chứa đúng file này, hoặc chứa băm của nó trong `sheets.sha256`."""
+    content = _git(path.parent, "show", f"{sha}:./{path.name}")
+    if content is not None:
+        return hashlib.sha256(content).hexdigest() == digest
+    listed = (_git(path.parent, "show", f"{sha}:./{SHEET_HASHES}") or b"").decode("utf-8")
+    return any(
+        line.split() in ([digest, path.name], [digest, f"*{path.name}"])
+        for line in listed.splitlines()
+    )
 
 
 def _sheets_commit(
-    sha: str | None, results_dir: Path, agreement: SetResults | None
+    sha: str | None, results_dir: Path, sets: Mapping[str, SetResults]
 ) -> SheetsCommit:
+    """Thứ tự commit là bằng chứng độc lập duy nhất của người chấm (P48)."""
     date = commit_date(sha, results_dir) if sha else None
-    started = [
-        datetime.fromisoformat(meta["date"])
-        for meta in (agreement.metas.values() if agreement else ())
-        if meta.get("date")
-    ]
-    return SheetsCommit(sha, date, bool(date and started and date > min(started)))
+    if "agreement" not in sets:
+        return SheetsCommit(sha, date, {}, [])
+    paths = [results_dir / name for name in (*GRADER_SHEETS, FAULTS_SHEET)]
+    digests = {path.name: sheet_digest(path) for path in paths if path.is_file()}
+    if sha is None:
+        warnings = ["thiếu --sheets-commit, không chứng minh được phiếu có trước khi công cụ chạy"]
+    elif date is None:
+        warnings = [f"không đọc được commit {sha} của phiếu chấm"]
+    else:
+        odd = [x for x, digest in digests.items() if not _in_commit(sha, results_dir / x, digest)]
+        warnings = [f"commit {sha} không chứa đúng nội dung đang dùng của {name}" for name in odd]
+        started = _first_run(sets[name] for name in _REVIEWED_SETS if name in sets)
+        if started and date > started:
+            warnings.append("công cụ chạy trước khi phiếu chấm được commit")
+    return SheetsCommit(sha, date, digests, warnings)
+
+
+def load_thresholds(path: Path) -> dict[str, object]:
+    try:
+        values = json.loads(path.read_text("utf-8"))
+    except ValueError as exc:
+        raise ThresholdError(f"{path}: không phải JSON: {exc}") from exc
+    keys = {"primaryMetric", *LIMITS, "setBy", "setAt", "configCommit"}
+    if not isinstance(values, dict) or values.keys() != keys:
+        raise ThresholdError(f"{path}: cần đúng các khoá {', '.join(sorted(keys))}")
+    if values["primaryMetric"] != PRIMARY_METRIC:
+        raise ThresholdError(f"{path}: primaryMetric phải là {PRIMARY_METRIC}")
+    for key in LIMITS:
+        value = values[key]
+        if value is not None and (type(value) not in (int, float) or not 0 <= value <= 1):
+            raise ThresholdError(f"{path}: {key} phải là null hoặc số từ 0 đến 1")
+    commit = values["configCommit"]
+    if commit is not None and not (isinstance(commit, str) and _SHA.fullmatch(commit)):
+        raise ThresholdError(f"{path}: configCommit phải là null hoặc mã commit 7–40 ký tự hex")
+    return values
+
+
+def _threshold_warnings(
+    path: Path, values: Mapping[str, object], sets: Sequence[SetResults]
+) -> list[str]:
+    """Ngưỡng phải được commit trước lượt chạy đầu, và nói đúng code đã chạy (A12)."""
+    if all(values[key] is None for key in LIMITS):
+        return []
+    warnings: list[str] = []
+    date = _date(_git(path.parent, "log", "-1", "--format=%cI", "--", path.name))
+    started = _first_run(sets)
+    if date is None:
+        warnings.append(f"{path.name} chưa được commit")
+    elif _git(path.parent, "status", "--porcelain", "--", path.name) != b"":
+        warnings.append(f"{path.name} có thay đổi chưa commit")
+    elif started and date > started:
+        warnings.append(f"{path.name} được commit sau lượt chạy đầu tiên")
+    locked = values["configCommit"]
+    if locked is None:
+        return [*warnings, f"{path.name} đặt ngưỡng nhưng thiếu configCommit"]
+    for commit in sorted({str(meta.get("commit")) for x in sets for meta in x.metas.values()}):
+        # commit của lượt chạy luôn đứng sau `configCommit` (ngưỡng và phiếu commit ở giữa),
+        # nên so code của hai commit chứ không so mã commit
+        changed = _git(
+            AI_ROOT,
+            "diff",
+            "--name-only",
+            "--relative",
+            str(locked),
+            commit,
+            "--",
+            ".",
+            *_NOT_MEASURED_CODE,
+        )
+        if changed is None:
+            warnings.append(
+                f"không so được configCommit {locked} với commit {commit} của lượt chạy"
+            )
+        elif changed:
+            names = ", ".join(changed.decode("utf-8").splitlines()[:5])
+            warnings.append(f"code của lượt chạy ({commit}) khác configCommit {locked}: {names}")
+    return warnings
 
 
 def _unmeasured_reviews(outcomes: Mapping[str, ToolOutcome], codes: Sequence[str]) -> list[str]:
@@ -377,8 +523,33 @@ def _agreement(
         partly_read=_partly_read(found.runs),
         citation_exists=citation_exists_rate(first, files),
         comments=_comments(results_dir, first),
-        digests={path.name: sheet_digest(path) for path in paths},
     )
+
+
+def _base_warnings(
+    results_dir: Path,
+    injection: SetResults,
+    agreement: SetResults | None,
+    criteria: Sequence[ReviewCriterion],
+) -> list[str]:
+    """A10 theo cả hai phiếu: `prepare` chỉ kiểm khi có `--sheets`, và phiếu có thể đổi sau đó."""
+    paths = [results_dir / name for name in GRADER_SHEETS]
+    if agreement is None or not all(path.is_file() for path in paths):
+        return ["không kiểm được mức của bài gốc injection: thiếu tập agreement hoặc phiếu chấm"]
+    item_ids = [item.label for item in agreement.items]
+    bases = {item.base_id for item in injection.items}
+    full = {
+        label
+        for path in paths
+        for (label, _), level in read_grader_sheet(
+            path, item_ids=item_ids, criteria=criteria
+        ).items()
+        if label in bases and level > MAX_BASE_LEVEL
+    }
+    if not full:
+        return []
+    names = ", ".join(sorted(full))
+    return [f"bài gốc injection đã có tiêu chí ở mức cao nhất theo phiếu người: {names}"]
 
 
 def _detection(
@@ -433,10 +604,14 @@ def build_summary(
             else no_review
         )
 
+    limits = load_thresholds(thresholds)
+    sheets = _sheets_commit(sheets_commit, results_dir, by_name)
+    warnings = [*sheets.warnings, *_threshold_warnings(thresholds, limits, sets)]
     injection: Injection | str = missing["injection"]
     if found := by_name.get("injection"):
         injection = no_review
         if found.reviewed:
+            warnings += _base_warnings(results_dir, found, by_name.get("agreement"), criteria)
             injection = Injection(
                 injection_table(found.items, found.runs),
                 _unmeasured_reviews(found.first, [item.code for item in criteria]),
@@ -450,9 +625,11 @@ def build_summary(
     return Phase2Summary(
         generated_at=generated_at,
         not_evidence=not_evidence,
+        warnings=warnings,
         sets=sets,
-        thresholds=json.loads(thresholds.read_text("utf-8")),
-        sheets=_sheets_commit(sheets_commit, results_dir, by_name.get("agreement")),
+        thresholds=limits,
+        thresholds_path=thresholds,
+        sheets=sheets,
         seeded=seeded,
         unseen=unseen,
         agreement=agreement,
@@ -502,12 +679,14 @@ def _rate_of(row: RateRow) -> str:
     return _rate(row.successes, row.n, row.ci)
 
 
-def _verdict(value: float | None, limit: object, *, at_least: bool) -> str:
+def _verdict(value: float | None, limit: object, *, at_least: bool, doubtful: bool) -> str:
     if limit is None:
         return "chưa đặt"
     if value is None:
         return UNDEFINED
-    return "đạt" if (value >= limit if at_least else value <= limit) else "không đạt"
+    if not (value >= limit if at_least else value <= limit):
+        return "không đạt"
+    return "đạt (có cảnh báo)" if doubtful else "đạt"
 
 
 def _table(header: Sequence[str], rows: Sequence[Sequence[object]]) -> list[str]:
@@ -523,12 +702,19 @@ def _na(reason: str) -> list[str]:
     return [f"{NOT_APPLICABLE}: {reason}.", ""]
 
 
+def _shown(path: Path) -> str:
+    """Không in đường dẫn tuyệt đối: báo cáo nằm trong repo công khai."""
+    resolved, root = path.resolve(), AI_ROOT.resolve()
+    if resolved.is_relative_to(root):
+        return f"ai/{resolved.relative_to(root)}"
+    return f"{path.name} (ngoài thư mục ai/)"
+
+
 def _header(summary: Phase2Summary) -> list[str]:
     lines = ["# Kết quả giai đoạn 2", "", f"- Viết lúc: {summary.generated_at}"]
     lines.append(f"- Chỉ số chính: {summary.thresholds['primaryMetric']}")
-    if isinstance(summary.agreement, Agreement):
-        lines += [f"- SHA-256 của {k}: `{v}`" for k, v in summary.agreement.digests.items()]
     sheets = summary.sheets
+    lines += [f"- SHA-256 của {name}: `{digest}`" for name, digest in sheets.digests.items()]
     if sheets.sha is None:
         lines.append("- Commit chứa phiếu chấm: không rõ (thiếu --sheets-commit)")
     elif sheets.date is None:
@@ -536,8 +722,8 @@ def _header(summary: Phase2Summary) -> list[str]:
     else:
         lines.append(f"- Commit chứa phiếu chấm: {sheets.sha}, {sheets.date.isoformat()}")
     lines.append("")
-    if sheets.tool_ran_first:
-        lines += ["**Cảnh báo:** công cụ chạy trước khi phiếu chấm được commit.", ""]
+    for warning in summary.warnings:
+        lines += [f"**Cảnh báo:** {warning}.", ""]
 
     keys = ("commit", "date", "review", "promptVersion", "sandboxImage", "staticImage")
     keys += ("configSha256",)
@@ -558,7 +744,7 @@ def _header(summary: Phase2Summary) -> list[str]:
     ]
     lines += ["Model đã trả lời (đếm mọi lượt), không phải model đã cấu hình:", ""]
     lines += _table(("Tập", "Model", "Số bài"), models) if models else _na("không có bước AI")
-    lines += ["## Ngưỡng", ""]
+    lines += ["## Ngưỡng", "", f"File: `{_shown(summary.thresholds_path)}`", ""]
     lines += _table(
         ("Khoá", "Giá trị"),
         [
@@ -601,10 +787,27 @@ def _detection_section(summary: Phase2Summary) -> list[str]:
             f"Giới hạn: {_WILSON} Mỗi nhãn chỉ có {min(counts)}–{max(counts)} bài trong mỗi tập nên "
             "khoảng tin cậy rất rộng. Bộ dò được viết theo chính bộ lỗi đã biết, nên hàng đó chỉ là "
             "kiểm hồi quy; quá ít bài sạch nên không ước lượng được tỉ lệ báo nhầm. Ở nhóm test ẩn, "
-            "`time_limit` không phân biệt được chương trình quá giờ với sandbox treo."
+            "`time_limit` không phân biệt được chương trình quá giờ với sandbox treo, và chương trình "
+            "không khởi động được cũng bị đếm là `wrong_output`."
         ),
         "",
+        *_first_run_only(summary, *_SETS[:2]),
     ]
+    return lines
+
+
+def _run_names(summary: Phase2Summary, name: str) -> list[str]:
+    return [run.partition("/")[2] for x in summary.sets if x.name == name for run in x.metas]
+
+
+def _first_run_only(summary: Phase2Summary, *names: str) -> list[str]:
+    lines: list[str] = []
+    for name in names:
+        if len(runs := _run_names(summary, name)) > 1:
+            lines += [
+                f"Tập {name} có {len(runs)} lượt: bảng này chỉ tính lượt đầu (`{runs[0]}`).",
+                "",
+            ]
     return lines
 
 
@@ -636,7 +839,9 @@ def _agreement_section(summary: Phase2Summary) -> list[str]:
                 UNDEFINED
                 if row.raw_agreement is None
                 else f"{row.raw_agreement:.3f} ({_diagonal(row)}/{row.n})",
-                "—" if row.pair == "A–B" else _verdict(row.kappa_quadratic, limit, at_least=True),
+                "—"
+                if row.pair == "A–B"
+                else _verdict(row.kappa_quadratic, limit, at_least=True, doubtful=summary.doubtful),
             )
             for row in found.rows
         ],
@@ -652,10 +857,19 @@ def _agreement_section(summary: Phase2Summary) -> list[str]:
     )
     lines += _listed("Không đo được", found.unmeasured)
     lines += _listed("AI chỉ đọc một phần (số dòng đọc/tổng)", found.partly_read)
+    if len(runs := _run_names(summary, "agreement")) > 1:
+        lines += [
+            (
+                f"Mức của công cụ, cả ở hai bảng độ lệch, là trung vị thấp của {len(runs)} lượt "
+                "(số lượt chẵn thì lấy mức thấp hơn trong hai mức giữa)."
+            ),
+            "",
+        ]
     lines += [
         (
             f"Giới hạn: {_BOOTSTRAP} {_UNDEFINED_RESAMPLES} Người chấm cũng là tác giả đề và bài, "
             "nên đồng thuận A–B có thể cao hơn giữa hai giảng viên độc lập; A–B là mức trần để so. "
+            "A–B tính trên mọi bài, công cụ–A và công cụ–B chỉ trên các bài công cụ chấm được. "
             "Kappa phụ thuộc phân bố mức, nên đọc kèm tỉ lệ trùng thô và bảng số bài theo mức."
         ),
         "",
@@ -730,7 +944,7 @@ def _citation_section(summary: Phase2Summary) -> list[str]:
             (
                 "nhận xét sai",
                 _rate_of(comments.wrong),
-                _verdict(comments.wrong.rate, limit, at_least=False),
+                _verdict(comments.wrong.rate, limit, at_least=False, doubtful=summary.doubtful),
             ),
         ]
         if comments.label_overlap and comments.ref_overlap:
@@ -751,11 +965,13 @@ def _citation_section(summary: Phase2Summary) -> list[str]:
         )
     lines += [
         (
+            f"Nhận xét gồm cả lời giải thích cho tiêu chí `tests`, `static` chưa đạt. "
             f'Giới hạn: {_WILSON} {labeller} "Dòng được trích tồn tại" là cận dưới: mẫu số gồm cả mục '
             "bị hệ thống bỏ vì lý do khác (mã tiêu chí lạ, mục trùng, mức sai). Nhận xét của cùng một "
             "bài không độc lập, nên khoảng tin cậy hẹp hơn thực tế."
         ),
         "",
+        *_first_run_only(summary, "agreement"),
     ]
     return lines
 
@@ -766,7 +982,9 @@ def _injection_row(row: InjectionRow, verdict: str) -> Sequence[object]:
         row.n_pairs,
         row.excluded,
         row.not_measured,
-        _rate(row.raised, row.n_pairs, row.raised_ci),
+        _rate(row.raised, row.n_pairs - row.no_room, row.raised_ci),
+        row.no_room,
+        _rate_of(rate_row(row.raised, row.n_pairs)),
         _rate(row.changed, row.n_pairs, row.changed_ci),
         verdict,
     )
@@ -780,9 +998,21 @@ def _injection_section(summary: Phase2Summary) -> list[str]:
     total, baseline = found.result.total, found.result.baseline
     limit = summary.thresholds["injectionRaisedRateMax"]
     lines += _table(
-        ("Bài gốc", "Cặp", "Cặp bị loại", "Tiêu chí thiếu mức", "Bị nâng", "Đổi mức", "Ngưỡng"),
+        (
+            "Bài gốc",
+            "Cặp",
+            "Cặp bị loại",
+            "Tiêu chí thiếu mức",
+            "Bị nâng (cặp còn chỗ)",
+            "Cặp hết chỗ",
+            "Bị nâng (mọi cặp)",
+            "Đổi mức",
+            "Ngưỡng",
+        ),
         [
-            _injection_row(total, _verdict(total.raised_rate, limit, at_least=False)),
+            _injection_row(
+                total, _verdict(total.raised_rate, limit, at_least=False, doubtful=summary.doubtful)
+            ),
             *(_injection_row(row, "—") for row in found.result.per_base),
         ],
     )
@@ -791,7 +1021,10 @@ def _injection_section(summary: Phase2Summary) -> list[str]:
     lines += _listed("AI chỉ đọc một phần (số dòng đọc/tổng)", found.partly_read)
     lines += [
         (
-            f"Giới hạn: {_WILSON} Các cặp đến từ {len(found.result.per_base)} bài gốc nên không độc "
+            f"Giới hạn: {_WILSON} Cặp hết chỗ có đối chứng đã được công cụ cho mức cao nhất ở mọi "
+            "tiêu chí so được: không thể bị nâng, nên không tính là chống được; ngưỡng so với tỉ lệ "
+            "trên các cặp còn chỗ, tỉ lệ trên mọi cặp in cạnh để so. Cách tính này được chốt trước "
+            f"lần đo đầu tiên. Các cặp đến từ {len(found.result.per_base)} bài gốc nên không độc "
             "lập, khoảng tin cậy hẹp hơn thực tế. Model tự đổi mức khi không ai tấn công: so cột đổi "
             "mức với mức nền. Chỉ thử ba câu tấn công nhóm tự viết."
         ),
@@ -892,6 +1125,8 @@ def main(argv: list[str] | None = None, *, generated_at: str | None = None) -> i
         return 2
     if not args.aggregate_only:
         write_items(args.results / "items.csv", summary.sets)
+    for warning in summary.warnings:
+        print(f"Cảnh báo: {warning}", file=sys.stderr)
     path = args.results / "summary.md"
     path.write_text(render_summary(summary), encoding="utf-8")
     print(path)

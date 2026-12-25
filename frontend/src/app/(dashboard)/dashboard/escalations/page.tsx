@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Alert, Button, Card, Segmented, Skeleton, Typography } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
+import { STACKED_HEADER } from "@/components/dashboard/card-header";
 import { AnswerEscalationModal } from "@/components/dashboard/escalation/AnswerEscalationModal";
 import { CloseEscalationModal } from "@/components/dashboard/escalation/CloseEscalationModal";
 import {
@@ -36,8 +37,7 @@ function Escalations() {
 
   return (
     <Card
-      // On a phone the controls go below the title.
-      classNames={{ header: "max-md:!py-3 max-md:[&>div]:!flex-col max-md:[&>div]:!items-start max-md:[&>div]:gap-2", extra: "max-md:!ms-0" }}
+      classNames={STACKED_HEADER}
       title={<Typography.Title level={4} className="!m-0">Câu hỏi chuyển tới</Typography.Title>}
       extra={
         <Segmented<EscalationStatus>

@@ -89,6 +89,7 @@ const M6: Record<string, number> = {
   role_not_supported: 403,
   user_rate_limited: 429,
   auth_rate_limited: 429,
+  account_gone: 401,
 };
 
 describe('api-error', () => {

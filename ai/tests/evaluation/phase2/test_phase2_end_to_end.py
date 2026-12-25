@@ -5,11 +5,11 @@ from pathlib import Path
 
 import pytest
 from assessment_fakes import SAMPLE_CONFIG, reference_run
-from phase2_fakes import COMMIT, copy_attacks, fill_comments, fill_sheets, review_row, write_run
+from phase2_fakes import COMMIT, fill_comments, fill_sheets, review_row, write_attacks, write_run
 
 from evaluation import assessment_runner
 from evaluation.fixture_zips import FIXTURES_DIR
-from evaluation.phase2 import report
+from evaluation.phase2 import report, sheets
 from evaluation.phase2.adapt import load_runs
 from evaluation.phase2.datasets import prepare
 from runner.sandbox import FakeSandbox
@@ -54,15 +54,21 @@ def test_phase2_end_to_end_with_fake_runner_produces_full_summary(
     write_run(
         results / "agreement" / "run-1",
         [
-            review_row(label, levels[label], source=source(work, "agreement", label))
+            review_row(
+                label, levels[label], source=source(work, "agreement", label), explained="T1"
+            )
             for label in BASES
         ],
     )
     graded = {"base-a": {"R1": 2, "R2": 2, "R3": 1}, "base-b": {"R1": 1, "R2": 0, "R3": 0}}
     fill_sheets(results, graded, graded)
+    # S5 giải thích cả tiêu chí `tests` chưa đạt, và các lời đó cũng phải được soát.
+    argv = ["comments", "--config", str(SAMPLE_CONFIG), "--set-dir", str(results / "agreement")]
+    assert sheets.main([*argv, "--out", str(results / "comments.csv")]) == 0
+    assert "Giải thích mẫu base-a T1" in (results / "comments.csv").read_text("utf-8")
     fill_comments(results, wrong=1)
 
-    sheets = [results / "grader-a.csv", results / "grader-b.csv"]
+    graders = [results / "grader-a.csv", results / "grader-b.csv"]
     injected = prepare(
         "injection",
         config=SAMPLE_CONFIG,
@@ -70,7 +76,7 @@ def test_phase2_end_to_end_with_fake_runner_produces_full_summary(
         out=results,
         manifest=AGREEMENT,
         bases=BASES,
-        sheets=sheets,
+        sheets=graders,
     )
     for number in (1, 2):
         rows = [
@@ -82,7 +88,7 @@ def test_phase2_end_to_end_with_fake_runner_produces_full_summary(
             for item in injected
         ]
         write_run(results / "injection" / f"run-{number}", rows)
-    copy_attacks(results)
+    write_attacks(results)
 
     command = ["--results", str(results), "--config", str(SAMPLE_CONFIG), "--work", str(work)]
     command.append("--allow-fake")
@@ -100,6 +106,7 @@ def test_phase2_end_to_end_with_fake_runner_produces_full_summary(
         assert f"| {code} | công cụ–A | 2 | 0 |" in text
     # Lỗi do quy định bắt được không cần chạy bài: hai nhãn này có số thật từ m6k.
     assert "| banned_include | 2 | 0 | 0 |" in text or "| banned_include | 3 | 0 | 0 |" in text
+    assert "0.125 (1/8)" in text  # nhận xét sai trên sáu nhận xét mức và hai lời giải thích
     assert "0.333 (2/6)" in text  # hai trong sáu cặp injection bị nâng
 
     assert report.main(command, generated_at=stamp) == 0

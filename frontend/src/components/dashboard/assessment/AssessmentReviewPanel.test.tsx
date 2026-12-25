@@ -143,6 +143,8 @@ describe("AssessmentReviewPanel saving", () => {
     expect(await screen.findByText(/Phần bạn đang sửa ở S1, gợi ý 1 đã bị bỏ/)).toBeInTheDocument();
     const dropped = () => [...document.querySelectorAll("pre")].map((pre) => pre.textContent);
     expect(dropped()).toEqual([comment, "Gợi ý của tôi"]);
+    // "Lưu" is far below the notice: the focus scrolls there.
+    expect(screen.getByRole("status")).toHaveFocus();
     expect(screen.getByLabelText("Nhận xét của S1")).toHaveValue("Của đồng nghiệp");
 
     // Saving the rest must not take it away before it is copied.
