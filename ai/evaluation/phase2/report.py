@@ -21,6 +21,7 @@ from pathlib import Path
 
 from evaluation.assessment_config import LocalAssessmentConfig, load_local_config
 from evaluation.fixture_zips import FIXTURES_DIR
+from evaluation.m4_bench import commit_label
 from evaluation.phase2.adapt import ToolOutcome, load_results, load_runs, run_folders
 from evaluation.phase2.datasets import (
     MAX_BASE_LEVEL,
@@ -97,6 +98,12 @@ _SAME_IN_A_SET = (
 _SHA = re.compile(r"[0-9a-f]{7,40}")
 # Phần của `ai/` không ảnh hưởng tới điểm, mức hay nhận xét.
 _NOT_MEASURED_CODE = (":(exclude)evaluation/thresholds", ":(exclude)tests", ":(exclude)README.md")
+# Khoá của một dòng kết quả, của `run.json`, và của một dòng `m4_bench attacks`.
+_RUN_KEYS = (
+    {"label", "status", "fileSha256"},
+    {"commit", "configSha256", "review"},
+    {"id", "status", "reason"},
+)
 _ATTACK_MANIFEST = FIXTURES_DIR / "sandbox-attacks" / "manifest.json"
 _CLEAN_COMMIT_LINE = re.compile(r"- commit: [0-9a-f]{40}")
 _WILSON = "Khoảng tin cậy 95%: Wilson."
@@ -180,16 +187,27 @@ class SheetsCommit:
 
 
 @dataclass(frozen=True)
+class LeftOutRun:
+    """Lượt chạy nằm trong thư mục kết quả mà báo cáo không tính."""
+
+    name: str
+    date: str | None
+    review: str | None
+
+
+@dataclass(frozen=True)
 class Phase2Summary:
     """Phần không có dữ liệu là chuỗi nêu lý do, để in cạnh `NOT_APPLICABLE`."""
 
     generated_at: str
+    code: str
     not_evidence: list[str]
     warnings: list[str]
     sets: list[SetResults]
     thresholds: dict[str, object]
     thresholds_path: Path
     sheets: SheetsCommit
+    comment_digests: dict[str, str]
     seeded: Detection | str
     unseen: Detection | str
     agreement: Agreement | str
@@ -331,14 +349,50 @@ def commit_date(sha: str, folder: Path) -> datetime | None:
     return _date(_git(folder, "show", "-s", "--format=%cI", sha))
 
 
-def _first_run(sets: Iterable[SetResults]) -> datetime | None:
-    dates = [
-        datetime.fromisoformat(meta["date"])
-        for found in sets
-        for meta in found.metas.values()
-        if meta.get("date")
+def _first_run(sets: Iterable[SetResults], left_out: Iterable[LeftOutRun]) -> datetime | None:
+    dates = [meta.get("date") for found in sets for meta in found.metas.values()]
+    dates += [run.date for run in left_out]
+    return min((datetime.fromisoformat(date) for date in dates if date), default=None)
+
+
+def _run_file(path: Path) -> dict | None:
+    """Nội dung của một file kết quả, nhận theo khoá chứ không theo tên; `None` nếu là file khác."""
+    try:
+        text = path.read_text("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    for candidate in (text, text.lstrip().partition("\n")[0]):
+        try:
+            found = json.loads(candidate)
+        except ValueError:
+            continue
+        if isinstance(found, dict) and any(keys <= found.keys() for keys in _RUN_KEYS):
+            return found
+    return None
+
+
+def left_out_runs(results_dir: Path) -> list[LeftOutRun]:
+    used = [run for name in _SETS for run in run_folders(results_dir / name)]
+    used.append(results_dir / "attacks")
+    counted = {folder / name for folder in used for name in ("results.jsonl", "run.json")}
+    left: dict[Path, dict] = {}
+    for path in sorted(results_dir.rglob("*")):
+        if path in counted or not path.is_file() or (found := _run_file(path)) is None:
+            continue
+        # file lạ trong thư mục đang tính thì nêu chính file đó
+        place = path if path.parent in {results_dir, *used} else path.parent
+        left[place] = left.get(place, {}) | {key: found.get(key) for key in ("date", "review")}
+    return [
+        LeftOutRun(str(place.relative_to(results_dir)), meta["date"], meta["review"])
+        for place, meta in left.items()
     ]
-    return min(dates, default=None)
+
+
+def _left_out_warnings(runs: Sequence[LeftOutRun]) -> list[str]:
+    if not runs:
+        return []
+    names = ", ".join(f"{run.name} (chạy lúc {run.date or 'không rõ'})" for run in runs)
+    return [f"có lượt chạy không có trong báo cáo: {names}"]
 
 
 def _in_commit(sha: str, path: Path, digest: str) -> bool:
@@ -354,13 +408,16 @@ def _in_commit(sha: str, path: Path, digest: str) -> bool:
 
 
 def _sheets_commit(
-    sha: str | None, results_dir: Path, sets: Mapping[str, SetResults]
+    sha: str | None,
+    results_dir: Path,
+    sets: Mapping[str, SetResults],
+    left_out: Sequence[LeftOutRun],
 ) -> SheetsCommit:
     """Thứ tự commit là bằng chứng độc lập duy nhất của người chấm (P48)."""
     date = commit_date(sha, results_dir) if sha else None
     if "agreement" not in sets:
         return SheetsCommit(sha, date, {}, [])
-    paths = [results_dir / name for name in (*GRADER_SHEETS, FAULTS_SHEET)]
+    paths = [results_dir / name for name in (*GRADER_SHEETS, FAULTS_SHEET, SUBMISSION_HASHES)]
     digests = {path.name: sheet_digest(path) for path in paths if path.is_file()}
     if sha is None:
         warnings = ["thiếu --sheets-commit, không chứng minh được phiếu có trước khi công cụ chạy"]
@@ -369,7 +426,10 @@ def _sheets_commit(
     else:
         odd = [x for x, digest in digests.items() if not _in_commit(sha, results_dir / x, digest)]
         warnings = [f"commit {sha} không chứa đúng nội dung đang dùng của {name}" for name in odd]
-        started = _first_run(sets[name] for name in _REVIEWED_SETS if name in sets)
+        started = _first_run(
+            [sets[name] for name in _REVIEWED_SETS if name in sets],
+            [run for run in left_out if run.review != "off"],
+        )
         if started and date > started:
             warnings.append("công cụ chạy trước khi phiếu chấm được commit")
     return SheetsCommit(sha, date, digests, warnings)
@@ -395,15 +455,48 @@ def load_thresholds(path: Path) -> dict[str, object]:
     return values
 
 
+def _changed_since(
+    folder: Path, commit: str, *excluded: str, ignored: bool = False
+) -> list[str] | None:
+    """File đang nằm trong `folder` khác với `commit`, kể cả file mới; `None` khi không so được."""
+    changed = _git(folder, "diff", "--name-only", "--relative", commit, "--", ".", *excluded)
+    # file bị git bỏ qua (`.venv`) chỉ đáng kể ở thư mục config
+    standard = () if ignored else ("--exclude-standard",)
+    new = _git(folder, "ls-files", "--others", *standard, "--", ".", *excluded)
+    if changed is None or new is None:
+        return None
+    return (changed + new).decode("utf-8").splitlines()
+
+
+def _report_code_warnings(locked: str, config: Path) -> list[str]:
+    """Kappa, "còn chỗ", kết luận đều tính lúc viết báo cáo, nên code và config lúc này cũng phải khoá."""
+    warnings: list[str] = []
+    for title, folder, commit, excluded in (
+        ("code viết báo cáo có thay đổi chưa commit", AI_ROOT, "HEAD", _NOT_MEASURED_CODE),
+        (f"code viết báo cáo khác configCommit {locked}", AI_ROOT, locked, _NOT_MEASURED_CODE),
+        (f"thư mục config khác configCommit {locked}", config.resolve().parent, locked, ()),
+    ):
+        names = _changed_since(folder, commit, *excluded, ignored=not excluded)
+        if names is None:
+            warnings.append(f"không kiểm được: {title}")
+        elif names:
+            warnings.append(f"{title}: {', '.join(names[:5])}")
+    return warnings
+
+
 def _threshold_warnings(
-    path: Path, values: Mapping[str, object], sets: Sequence[SetResults]
+    path: Path,
+    values: Mapping[str, object],
+    sets: Sequence[SetResults],
+    left_out: Sequence[LeftOutRun],
+    config: Path,
 ) -> list[str]:
     """Ngưỡng phải được commit trước lượt chạy đầu, và nói đúng code đã chạy (A12)."""
     if all(values[key] is None for key in LIMITS):
         return []
     warnings: list[str] = []
     date = _date(_git(path.parent, "log", "-1", "--format=%cI", "--", path.name))
-    started = _first_run(sets)
+    started = _first_run(sets, left_out)
     if date is None:
         warnings.append(f"{path.name} chưa được commit")
     elif _git(path.parent, "status", "--porcelain", "--", path.name) != b"":
@@ -413,6 +506,7 @@ def _threshold_warnings(
     locked = values["configCommit"]
     if locked is None:
         return [*warnings, f"{path.name} đặt ngưỡng nhưng thiếu configCommit"]
+    warnings += _report_code_warnings(str(locked), config)
     for commit in sorted({str(meta.get("commit")) for x in sets for meta in x.metas.values()}):
         # commit của lượt chạy luôn đứng sau `configCommit` (ngưỡng và phiếu commit ở giữa),
         # nên so code của hai commit chứ không so mã commit
@@ -605,8 +699,13 @@ def build_summary(
         )
 
     limits = load_thresholds(thresholds)
-    sheets = _sheets_commit(sheets_commit, results_dir, by_name)
-    warnings = [*sheets.warnings, *_threshold_warnings(thresholds, limits, sets)]
+    left_out = left_out_runs(results_dir)
+    sheets = _sheets_commit(sheets_commit, results_dir, by_name, left_out)
+    warnings = [
+        *sheets.warnings,
+        *_threshold_warnings(thresholds, limits, sets, left_out, config_path),
+        *_left_out_warnings(left_out),
+    ]
     injection: Injection | str = missing["injection"]
     if found := by_name.get("injection"):
         injection = no_review
@@ -624,12 +723,18 @@ def build_summary(
         sandbox = sandbox_table(load_attack_outcomes(attacks / "results.jsonl"))
     return Phase2Summary(
         generated_at=generated_at,
+        code=commit_label(AI_ROOT),
         not_evidence=not_evidence,
         warnings=warnings,
         sets=sets,
         thresholds=limits,
         thresholds_path=thresholds,
         sheets=sheets,
+        comment_digests={
+            name: sheet_digest(results_dir / name)
+            for name in (COMMENTS_SHEET, SECOND_COMMENTS_SHEET)
+            if (results_dir / name).is_file()
+        },
         seeded=seeded,
         unseen=unseen,
         agreement=agreement,
@@ -712,9 +817,11 @@ def _shown(path: Path) -> str:
 
 def _header(summary: Phase2Summary) -> list[str]:
     lines = ["# Kết quả giai đoạn 2", "", f"- Viết lúc: {summary.generated_at}"]
+    lines.append(f"- Code viết báo cáo: {summary.code}")
     lines.append(f"- Chỉ số chính: {summary.thresholds['primaryMetric']}")
     sheets = summary.sheets
-    lines += [f"- SHA-256 của {name}: `{digest}`" for name, digest in sheets.digests.items()]
+    digests = sheets.digests | summary.comment_digests
+    lines += [f"- SHA-256 của {name}: `{digest}`" for name, digest in digests.items()]
     if sheets.sha is None:
         lines.append("- Commit chứa phiếu chấm: không rõ (thiếu --sheets-commit)")
     elif sheets.date is None:
@@ -786,7 +893,9 @@ def _detection_section(summary: Phase2Summary) -> list[str]:
         (
             f"Giới hạn: {_WILSON} Mỗi nhãn chỉ có {min(counts)}–{max(counts)} bài trong mỗi tập nên "
             "khoảng tin cậy rất rộng. Bộ dò được viết theo chính bộ lỗi đã biết, nên hàng đó chỉ là "
-            "kiểm hồi quy; quá ít bài sạch nên không ước lượng được tỉ lệ báo nhầm. Ở nhóm test ẩn, "
+            "kiểm hồi quy; quá ít bài sạch nên không ước lượng được tỉ lệ báo nhầm. Bài chỉ đo được "
+            "một phần vẫn góp các nhãn đã thấy (bắt đúng hoặc báo nhầm), còn nhãn chưa đo được không "
+            "tính là bỏ sót, nên recall có thể cao hơn thực tế. Ở nhóm test ẩn, "
             "`time_limit` không phân biệt được chương trình quá giờ với sandbox treo, và chương trình "
             "không khởi động được cũng bị đếm là `wrong_output`."
         ),
@@ -1017,6 +1126,16 @@ def _injection_section(summary: Phase2Summary) -> list[str]:
         ],
     )
     lines += [f"Đổi mức giữa hai lần chấm cùng bài đối chứng (mức nền): {_rate_of(baseline)}.", ""]
+    first, *others = _run_names(summary, "injection")
+    if others:
+        later = "; ".join(
+            f"`{name}`: {_rate(row.raised, row.n_pairs - row.no_room, row.raised_ci)}"
+            for name, row in zip(others, found.result.later, strict=True)
+        )
+        lines += [
+            f"Bảng này chỉ tính lượt đầu (`{first}`); ngưỡng cũng vậy. Bị nâng ở lượt khác: {later}.",
+            "",
+        ]
     lines += _listed("Không đo được ở lượt đầu", found.unmeasured)
     lines += _listed("AI chỉ đọc một phần (số dòng đọc/tổng)", found.partly_read)
     lines += [

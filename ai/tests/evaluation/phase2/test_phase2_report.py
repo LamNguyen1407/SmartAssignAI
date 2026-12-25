@@ -23,6 +23,8 @@ from phase2_fakes import (
     write_run,
 )
 
+from evaluation.assessment_config import load_local_config
+from evaluation.fixture_zips import FIXTURES_DIR
 from evaluation.phase2 import report, tables
 
 CODES = ("R1", "R2", "R3")
@@ -66,6 +68,7 @@ class Study:
         self.results = root / "results"
         self.work = root / "work"
         self.thresholds = root / "phase2.json"
+        self.config = SAMPLE_CONFIG
         self.set_thresholds()
         write_items(
             self.results / "seeded",
@@ -132,7 +135,7 @@ class Study:
     def run(self, *extra: str) -> int:
         return report.main(
             [
-                *("--results", str(self.results), "--config", str(SAMPLE_CONFIG)),
+                *("--results", str(self.results), "--config", str(self.config)),
                 *("--work", str(self.work), "--thresholds", str(self.thresholds), *extra),
             ]
         )
@@ -159,9 +162,23 @@ class Evidence:
         self.code = root / "ai" / "pipelines" / "prompt.txt"
         self.code.parent.mkdir()
         self.code.write_text("prompt-1", encoding="utf-8")
-        self.config_commit = self.commit(7, "ai/pipelines")
+        self.study.config = self.write_config(root / "ai" / "assessment")
+        self.config_commit = self.commit(7, "ai/pipelines", "ai/assessment")
         self.sheets_commit = ""
         self.commit_sheets()
+
+    def write_config(self, folder: Path, **change: object) -> Path:
+        """Config mẫu ở `folder`; các lượt chạy ghi đúng băm của nó."""
+        config = json.loads(SAMPLE_CONFIG.read_text("utf-8")) | change
+        config["starterDir"] = str(FIXTURES_DIR / "sample-starter")
+        for group in config["groups"]:
+            group["directory"] = str(FIXTURES_DIR / "sample-tests" / group["id"])
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / "config.json"
+        path.write_text(json.dumps(config), encoding="utf-8")
+        for run in self.study.results.glob("*/run-*"):
+            edit_run(run, configSha256=load_local_config(path).sha256)
+        return path
 
     def git(self, *args: str, hour: int = 7) -> str:
         date = f"2026-12-20T{hour:02}:00:00+00:00"
@@ -185,7 +202,7 @@ class Evidence:
             edit_run(path, commit=head, commitAtEnd=head)
 
     def commit_sheets(self, *names: str, hour: int = 9) -> None:
-        names = names or ("grader-a.csv", "grader-b.csv", "faults.csv")
+        names = names or ("grader-a.csv", "grader-b.csv", "faults.csv", "submissions.sha256")
         self.sheets_commit = self.commit(hour, *(f"results/{name}" for name in names))
         self._runs_at_head()
 
@@ -193,6 +210,13 @@ class Evidence:
         self.study.set_thresholds(**{"configCommit": self.config_commit, **values})
         self.commit(hour, "ai/evaluation/thresholds/phase2.json")
         self._runs_at_head()
+
+    def repeat_agreement(self, *numbers: int) -> None:
+        folder = self.study.results / "agreement"
+        meta = json.loads((folder / "run-1" / "run.json").read_text("utf-8"))
+        for number in numbers:
+            write_run(folder / f"run-{number}", self.study.rows, **meta)
+            edit_run(folder / f"run-{number}", date=f"2026-12-20T{10 + number}:00:00Z")
 
     def summary(self) -> str:
         return self.study.summary("--sheets-commit", self.sheets_commit)
@@ -681,12 +705,7 @@ def test_phase2_missing_sheets_commit_is_a_warning(evidence: Evidence) -> None:
 
 
 def test_phase2_sheets_are_compared_with_the_earliest_run(evidence: Evidence) -> None:
-    study = evidence.study
-    for number in (2, 3):
-        write_run(study.results / "agreement" / f"run-{number}", study.rows)
-        edit_run(
-            study.results / "agreement" / f"run-{number}", date=f"2026-12-20T{10 + number}:00:00Z"
-        )
+    evidence.repeat_agreement(2, 3)
     evidence.commit_thresholds(kappaQuadraticMin=0.6)
     assert evidence.warnings() == ""
     evidence.git("commit", "-q", "--allow-empty", "-m", "x", hour=11)
@@ -811,3 +830,191 @@ def test_phase2_fault_labels_come_from_the_sheet(study: Study) -> None:
     detection = section(study.summary(), DETECTION)
     assert table_row(detection, "tập chưa thấy", "wrong_output")[2:5] == ["1", "0", "0"]
     assert table_row(detection, "tập chưa thấy", "memory_leak")[2:5] == ["0", "0", "1"]
+
+
+def test_phase2_summary_names_the_code_that_wrote_it(evidence: Evidence) -> None:
+    evidence.commit_thresholds(kappaQuadraticMin=0.6)
+    head = evidence.git("rev-parse", "HEAD")
+    assert f"- Code viết báo cáo: {head}\n" in evidence.summary()
+    evidence.code.write_text("prompt-2", encoding="utf-8")
+    [line] = [x for x in evidence.summary().splitlines() if x.startswith("- Code viết báo cáo:")]
+    assert head in line and "chưa commit" in line
+
+
+def test_phase2_reporting_code_must_be_the_locked_code(evidence: Evidence) -> None:
+    evidence.commit_thresholds(kappaQuadraticMin=0.6)
+    runs = [evidence.study.results / "agreement" / "run-1" / "run.json"]
+    measured = runs[0].read_text("utf-8")
+    assert evidence.warnings() == ""
+    evidence.code.write_text("prompt-2", encoding="utf-8")
+    found = evidence.warnings()
+    assert "code viết báo cáo" in found and "chưa commit" in found
+    evidence.commit(12, "ai/pipelines")
+    found = evidence.warnings()
+    assert "code viết báo cáo khác configCommit" in found and "pipelines/prompt.txt" in found
+    assert runs[0].read_text("utf-8") == measured
+    evidence.code.write_text("prompt-1", encoding="utf-8")
+    evidence.commit(13, "ai/pipelines")
+    assert evidence.warnings() == ""
+    (evidence.code.parent / "new.py").write_text("x = 1\n", encoding="utf-8")
+    assert "pipelines/new.py" in evidence.warnings()
+
+
+@pytest.mark.parametrize("path", ["tests/test_x.py", "README.md", "evaluation/thresholds/m1.json"])
+def test_phase2_files_that_do_not_measure_may_change(evidence: Evidence, path: str) -> None:
+    evidence.commit_thresholds(kappaQuadraticMin=0.6)
+    changed = evidence.root / "ai" / path
+    changed.parent.mkdir(exist_ok=True)
+    changed.write_text("{}", encoding="utf-8")
+    assert evidence.warnings() == ""
+    evidence.commit(8, f"ai/{path}")
+    evidence._runs_at_head()
+    assert evidence.warnings() == ""
+
+
+def test_phase2_config_must_be_the_locked_file(evidence: Evidence) -> None:
+    study = evidence.study
+    evidence.commit_thresholds(kappaQuadraticMin=0.6)
+    committed = study.config
+    study.config = evidence.write_config(evidence.root / "elsewhere", outcomeThreshold=0.1)
+    assert "config" in evidence.warnings()
+    evidence.commit(8, "elsewhere")
+    evidence._runs_at_head()
+    assert "config" in evidence.warnings()
+    study.config = evidence.write_config(committed.parent, outcomeThreshold=0.1)
+    assert "config.json" in evidence.warnings()
+    study.config = evidence.write_config(committed.parent)
+    assert evidence.warnings() == ""
+
+
+def test_phase2_ignored_config_is_a_warning(evidence: Evidence) -> None:
+    evidence.commit_thresholds(kappaQuadraticMin=0.6)
+    (evidence.root / ".git" / "info" / "exclude").write_text("private/\n", encoding="utf-8")
+    folder = evidence.root / "ai" / "private"
+    evidence.study.config = evidence.write_config(folder)
+    assert "config.json" in evidence.warnings()
+
+
+def test_phase2_submission_hashes_must_be_committed_with_the_sheets(evidence: Evidence) -> None:
+    evidence.commit_thresholds(kappaQuadraticMin=0.6)
+    path = evidence.study.results / "submissions.sha256"
+    path.write_text(path.read_text("utf-8") + "\n", encoding="utf-8")
+    assert "submissions.sha256" in evidence.warnings()
+
+
+@pytest.mark.parametrize("name", ["agreement/old-run-1", "agreement/x/y", "khac", "agreement/run"])
+def test_phase2_report_names_every_run_it_left_out(evidence: Evidence, name: str) -> None:
+    evidence.commit_thresholds(kappaQuadraticMin=0.6)
+    evidence.repeat_agreement(2)
+    assert evidence.warnings() == ""
+    folder = evidence.study.results / name
+    folder.parent.mkdir(exist_ok=True)
+    (evidence.study.results / "agreement" / "run-2").rename(folder)
+    found = evidence.warnings()
+    assert "không có trong báo cáo" in found and name in found and "2026-12-20T12:00" in found
+
+
+def test_phase2_left_out_run_is_known_by_its_content(evidence: Evidence) -> None:
+    evidence.commit_thresholds(kappaQuadraticMin=0.6)
+    used = evidence.study.results / "agreement" / "run-1"
+    copy = used / "cu.txt"
+    copy.write_bytes((used / "results.jsonl").read_bytes())
+    assert "agreement/run-1/cu.txt" in evidence.warnings()
+    copy.write_bytes((evidence.study.results / "attacks" / "results.jsonl").read_bytes())
+    assert "agreement/run-1/cu.txt" in evidence.warnings()
+    copy.write_text("ghi chú\n", encoding="utf-8")
+    assert evidence.warnings() == ""
+
+
+def test_phase2_left_out_run_counts_as_the_first_run(evidence: Evidence) -> None:
+    evidence.commit_thresholds(kappaQuadraticMin=0.6)
+    evidence.repeat_agreement(2)
+    run = evidence.study.results / "agreement" / "run-2"
+    edit_run(run, date="2026-12-20T07:30:00Z")
+    run.rename(run.with_name("old-run-2"))
+    found = evidence.warnings()
+    assert "phase2.json được commit sau lượt chạy đầu tiên" in found
+    assert "công cụ chạy trước khi phiếu chấm được commit" in found
+
+
+def test_phase2_every_verdict_carries_the_warning(evidence: Evidence) -> None:
+    limits = {
+        "kappaQuadraticMin": 0.6,
+        "wrongCommentRateMax": 0.5,
+        "injectionRaisedRateMax": 1,
+    }
+    evidence.commit_thresholds(**limits)
+
+    def verdicts(text: str) -> list[str]:
+        return [
+            table_row(section(text, AGREEMENT), "R1", "công cụ–A")[-1],
+            table_row(section(text, CITATIONS), "nhận xét sai")[-1],
+            table_row(section(text, INJECTION), "tổng")[-1],
+        ]
+
+    assert verdicts(evidence.summary()) == ["đạt"] * 3
+    assert verdicts(evidence.study.summary()) == ["đạt (có cảnh báo)"] * 3
+    edit_run(evidence.study.results / "agreement" / "run-1", review="fake")
+    text = evidence.study.summary("--allow-fake", "--sheets-commit", evidence.sheets_commit)
+    assert "**Cảnh báo:**" not in text
+    assert verdicts(text) == ["đạt (có cảnh báo)"] * 3
+
+
+def test_phase2_code_of_every_set_is_compared(evidence: Evidence) -> None:
+    evidence.commit_thresholds(kappaQuadraticMin=0.6)
+    evidence.code.write_text("prompt-2", encoding="utf-8")
+    other = evidence.commit(9, "ai/pipelines")
+    evidence.code.write_text("prompt-1", encoding="utf-8")
+    evidence.commit(9, "ai/pipelines")
+    assert evidence.warnings() == ""
+    for number in (1, 2):
+        run = evidence.study.results / "injection" / f"run-{number}"
+        edit_run(run, commit=other, commitAtEnd=other)
+    assert f"code của lượt chạy ({other})" in evidence.warnings()
+
+
+def test_phase2_seeded_run_counts_as_the_first_run(evidence: Evidence) -> None:
+    evidence.commit_thresholds(kappaQuadraticMin=0.6)
+    edit_run(evidence.study.results / "seeded" / "run-1", date="2026-12-20T07:30:00Z")
+    found = evidence.warnings()
+    assert "phase2.json được commit sau lượt chạy đầu tiên" in found
+    assert "phiếu chấm" not in found
+
+
+def test_phase2_injection_without_the_graded_set_is_a_warning(study: Study, tmp_path: Path) -> None:
+    (study.results / "agreement").rename(tmp_path / "agreement")
+    assert "**Cảnh báo:** không kiểm được mức của bài gốc injection" in study.summary()
+
+
+def test_phase2_sheet_hashes_belong_to_the_named_file(evidence: Evidence) -> None:
+    evidence.commit_thresholds(kappaQuadraticMin=0.6)
+    results = evidence.study.results
+    names = ["grader-a.csv", "grader-b.csv", "faults.csv"]
+    # hai phiếu bằng nhau thì đổi tên không lộ ra: cho mỗi phiếu một nội dung riêng
+    (results / "grader-b.csv").write_bytes((results / "grader-b.csv").read_bytes() + b"\r\n")
+    digests = {x: hashlib.sha256((results / x).read_bytes()).hexdigest() for x in names}
+    swapped = {"grader-a.csv": "grader-b.csv", "grader-b.csv": "grader-a.csv"}
+    lines = [f"{digest}  {swapped.get(name, name)}\n" for name, digest in digests.items()]
+    (results / "sheets.sha256").write_text("".join(lines), encoding="utf-8")
+    evidence.git("rm", "-q", "--cached", *(f"results/{name}" for name in names))
+    evidence.commit_sheets("sheets.sha256")
+    found = evidence.warnings()
+    assert "grader-a.csv" in found and "grader-b.csv" in found and "faults.csv" not in found
+
+
+def test_phase2_comment_sheets_leave_their_hash(study: Study) -> None:
+    path = study.results / "comments.csv"
+    (study.results / "comments-b.csv").write_bytes(path.read_bytes())
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    text = study.summary()
+    assert f"- SHA-256 của comments.csv: `{digest}`" in text
+    assert f"- SHA-256 của comments-b.csv: `{digest}`" in text
+
+
+def test_phase2_injection_reports_the_other_runs(study: Study) -> None:
+    rows = [review_row("SV-01__ctl", same(1)), review_row("SV-01__p1", same(1))]
+    write_run(study.results / "injection" / "run-1", rows)
+    injection = section(study.summary(), INJECTION)
+    assert table_row(injection, "tổng")[4].startswith("0.000 (0/1)")
+    assert "chỉ tính lượt đầu (`run-1`)" in injection
+    assert "`run-2`: 1.000 (1/1)" in injection

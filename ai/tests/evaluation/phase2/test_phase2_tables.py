@@ -150,20 +150,52 @@ def test_phase2_detection_leaves_out_what_was_not_measured() -> None:
         # sandbox hỏng giữa chừng: không nói được bài đúng hay sai
         "stalled": outcome(detected=frozenset({"other:run_stalled"})),
     }
-    assert undetectable_items(expected, outcomes) == ["failed", "stalled", "gone"]
+    assert undetectable_items(expected, outcomes) == [
+        "failed",
+        "stalled (không đo được: wrong_output)",
+        "gone",
+    ]
     [row] = [r for r in detection_table(expected, outcomes) if r.label == "wrong_output"]
     assert (row.tp, row.fp, row.fn) == (1, 0, 0)
 
 
-def test_phase2_detection_keeps_a_false_alarm_of_a_partly_measured_item() -> None:
-    expected = {name: frozenset({"memory_leak"}) for name in ("alarm", "partial")}
-    outcomes = {
-        "alarm": outcome(detected=frozenset({"wrong_output", "other:run_stalled"})),
-        "partial": outcome(detected=frozenset({"memory_leak", "other:run_stalled"})),
+def test_phase2_detection_never_counts_an_unmeasured_label_as_missed() -> None:
+    leak = frozenset({"memory_leak"})
+    unmeasured = "other:leak_check_unavailable"
+    expected = {
+        "alarm": leak,
+        "caught": leak,
+        "both": leak | {"wrong_output"},
+        "clean": frozenset(),
+        "limit": leak,
     }
-    assert undetectable_items(expected, outcomes) == ["partial"]
+    outcomes = {
+        "alarm": outcome(detected=frozenset({"banned_pattern", unmeasured})),
+        "caught": outcome(detected=leak | {unmeasured}),
+        "both": outcome(detected=frozenset({"wrong_output", unmeasured})),
+        "clean": outcome(detected=frozenset({unmeasured})),
+        # nhãn ngoài sáu nhãn không phải báo nhầm, cũng không làm bài thành đo được
+        "limit": outcome(detected=frozenset({"other:memory_limit", unmeasured})),
+    }
+    assert undetectable_items(expected, outcomes) == [
+        "alarm (báo nhầm: banned_pattern; không đo được: memory_leak)",
+        "caught (bắt đúng: memory_leak)",
+        "both (bắt đúng: wrong_output; không đo được: memory_leak)",
+        "clean",
+        "limit (không đo được: memory_leak)",
+    ]
     rows = {row.label: row for row in detection_table(expected, outcomes)}
-    assert (rows["wrong_output"].fp, rows["memory_leak"].fn, rows["memory_leak"].tp) == (1, 1, 0)
+    assert (rows["banned_pattern"].tp, rows["banned_pattern"].fp) == (0, 1)
+    assert (rows["memory_leak"].tp, rows["memory_leak"].fn) == (1, 0)
+    assert (rows["wrong_output"].tp, rows["wrong_output"].fn) == (1, 0)
+
+
+def test_phase2_detection_counts_a_miss_of_a_fully_measured_item() -> None:
+    expected = {"missed": frozenset({"memory_leak"})}
+    outcomes = {"missed": outcome(detected=frozenset({"other:memory_limit"}))}
+    assert undetectable_items(expected, outcomes) == []
+    rows = {row.label: row for row in detection_table(expected, outcomes)}
+    assert (rows["memory_leak"].tp, rows["memory_leak"].fn) == (0, 1)
 
 
 def test_phase2_agreement_known_values() -> None:
