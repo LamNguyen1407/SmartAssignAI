@@ -44,9 +44,9 @@ Cài Docker Engine và Compose plugin theo [tài liệu chính thức cho Ubuntu
 
 Kiểm: `docker compose version` in phiên bản, `docker run --rm hello-world` chạy được không cần `sudo`.
 
-## 4. Quyền kéo image
+## 4. Image trên GHCR
 
-Workflow CD đẩy bốn image lên GHCR sau mỗi lần CI xanh trên `main`: `smartassign-api`, `smartassign-web`, `smartassign-ai`, `smartassign-runner-static`. Package mới tạo là **private**. Chọn một:
+Workflow CD không đẩy gì cho tới khi có biến của repo `PUBLISH_IMAGES=true` (Settings > Secrets and variables > Actions > Variables). Đặt xong thì mỗi lần CI xanh trên `main` nó đẩy bốn image lên GHCR: `smartassign-api`, `smartassign-web`, `smartassign-ai`, `smartassign-runner-static`; commit đã xanh từ trước thì mở lượt CI của nó và chọn "Re-run all jobs". Package mới tạo là **private**. Chọn một:
 
 - đổi package sang public ở trang cài đặt của từng package; hoặc
 - trên VM: `docker login ghcr.io -u <tên GitHub>` với token chỉ có quyền `read:packages`.
@@ -149,7 +149,7 @@ read -rs SMOKE_PASSWORD && export SMOKE_PASSWORD
 | `mã 0` | mở 443/tcp và 443/udp cho mọi người |
 | khác 0 | **dừng, không mở.** Sửa, deploy lại, chạy lại. Không có ngoại lệ |
 
-Script kiểm HTTPS, cookie `Secure`, giới hạn đăng nhập và việc giả `X-Forwarded-For`. Chạy lại sau **mỗi** lần đổi `compose.prod.yml` hoặc `Caddyfile`; trong lúc chờ kết quả thì đóng 443 lại như bước 2.
+Script kiểm HTTPS, cookie `Secure`, giới hạn đăng nhập và việc giả `X-Forwarded-For`. Nó dùng hết lượt đăng nhập của IP này: chạy lại hay đăng nhập từ cùng mạng thì đợi một phút. Đổi `AUTH_ACCOUNT_LIMIT_PER_MINUTE` (10) hay `AUTH_IP_LIMIT_PER_MINUTE` (30) trong `compose.prod.yml` thì đổi cả hai hằng ở đầu script. Chạy lại sau **mỗi** lần đổi `compose.prod.yml` hoặc `Caddyfile`; trong lúc chờ kết quả thì đóng 443 lại như bước 2.
 
 ### Bật CD tự deploy (không bắt buộc)
 
@@ -157,7 +157,7 @@ Chỉ sau khi cổng đạt. Mặc định job `deploy` tắt và mỗi lần de
 
 1. Settings > Environments > `production`: bật duyệt tay (Required reviewers).
 2. Secret: `DEPLOY_SSH_KEY` (khoá riêng chỉ dùng cho việc này), `DEPLOY_KNOWN_HOSTS` (`ssh-keyscan <IP>`, so dấu vân tay với `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` trên VM trước khi lưu).
-3. Biến của repo: `DEPLOY_HOST`, `DEPLOY_USER`, rồi `DEPLOY_ENABLED=true`.
+3. Biến của repo: `DEPLOY_HOST`, `DEPLOY_USER`, rồi `DEPLOY_ENABLED=true` (`PUBLISH_IMAGES` vẫn phải là `true`).
 4. **Cổng 22:** máy của GitHub có IP thay đổi, nên luật "chỉ IP của nhóm" ở bước 2 chặn luôn CD. Muốn CD tự deploy thì phải mở cổng 22 cho mọi IP (vẫn chỉ nhận khoá SSH). Không chấp nhận điều đó thì để `DEPLOY_ENABLED` trống và deploy tay.
 
 Commit làm CI đỏ không bao giờ có image, nên không deploy được.

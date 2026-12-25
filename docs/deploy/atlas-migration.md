@@ -25,7 +25,15 @@ Việc của **chủ repo**, làm một lần, sau khi đã có số đo A0 (spe
 
 4. Atlas UI: tổng số search index của cluster ≤ 3, trong đó có hai index trên.
 
-5. Đề nạp trước khi đổi cách nhúng: `python -m app.reembed --dry-run` (cùng biến như bước 2, thêm `GEMINI_API_KEY` và các biến bắt buộc của `ai`) → `stale: 0`. Khác 0 thì chạy lại không có `--dry-run`; việc này gọi API nhúng thật.
+5. **Nhúng lại đề nạp trước M6.** Đề dài (chế độ `retrieval`) nạp trước M6 bị từ chối trả lời cho tới khi lệnh dưới chạy xong; đề ngắn không bị ảnh hưởng. Lệnh gọi API nhúng **thật** và tính vào hạn mức. Chạy trên VM, vì nó cần đủ biến của `ai` (hàm `dc` ở `vm.md`, bước 7):
+
+   ```bash
+   dc exec -T ai-api python -m app.reembed --dry-run   # liệt kê đề còn chunk cũ, không gọi API
+   dc exec -T ai-api python -m app.reembed
+   dc exec -T ai-api python -m app.reembed --dry-run   # không in gì: đã xong
+   ```
+
+   Mã 1 là còn đề lỗi (thường do hạn mức): chạy lại, phần đã nhúng được giữ. Mã 2 là thiếu biến.
 
 ## User MongoDB
 

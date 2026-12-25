@@ -52,6 +52,6 @@ rm deploy/backups/<tên file>
 Chủ repo làm, vào một database trống. Ghi URI vào file cấu hình tạm quyền `600` (một dòng `uri: '<URI>'`) rồi dùng `mongorestore --config <file>`: tham số `--uri` để lộ mật khẩu trong danh sách tiến trình.
 
 1. `mongorestore --config <file> --archive=<bản xuất> --gzip` → `0 document(s) failed to restore`. Xoá file cấu hình.
-2. Tạo lại search index (`mongodump` có giữ search index hay không: chưa kiểm chứng): `python -m app.search_indexes --wait 120` → mã 0.
-3. `python -m app.reembed --dry-run` → `stale: 0` ở mọi đề. Khác 0 thì chạy lại không có `--dry-run`.
+2. Tạo lại search index (`mongodump` có giữ search index hay không: chưa kiểm chứng): `atlas-migration.md`, bước 2 → mã 0.
+3. Nhúng lại đề cũ nếu có: `atlas-migration.md`, bước 5.
 4. **Làm lại các lần xoá dữ liệu.** Người đã xoá tài khoản hay dữ liệu sau ngày xuất thì **sống lại** trong bản khôi phục. Chủ repo giữ danh sách mã giả danh của những lần xoá đó và xoá lại từng người trước khi mở trang.

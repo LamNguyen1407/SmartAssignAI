@@ -68,14 +68,14 @@ Dữ liệu demo nằm ở database riêng `smartassign_demo`, không bao giờ 
 
 1. `docker context show` → `colima`; `colima status` → đang chạy. Đang tắt thì **chủ repo** chạy `colima start`, không kèm `--cpu` hay `--memory`.
 
-2. Dựng stack trên database demo với model giả. Hai biến phải có ở **mọi** lệnh `up` của buổi đó, nên đặt một lần cho cả terminal:
+2. Dựng stack trên database demo với model giả. Các biến dưới phải có ở **mọi** lệnh `up` của buổi đó, nên đặt một lần cho cả terminal:
 
    ```bash
-   export MONGODB_DB=smartassign_demo LLM_PROVIDER=fake
+   export MONGODB_DB=smartassign_demo LLM_PROVIDER=fake FAKE_LLM_MIN_COVERAGE=0.6
    docker compose -f deploy/compose.dev.yml --profile stack --profile runner up -d --build --wait
    ```
 
-   Mã 0 là mọi service có healthcheck đều khoẻ. Chạy `up` ở terminal khác mà quên hai biến thì compose tạo lại container theo `deploy/.env`: trang vẫn mở được nhưng là database khác.
+   Mã 0 là mọi service có healthcheck đều khoẻ. Chạy `up` ở terminal khác mà quên chúng thì compose tạo lại container theo `deploy/.env`: trang vẫn mở được nhưng là database khác.
 
 3. Kiểm:
 
@@ -95,11 +95,13 @@ Dữ liệu demo nằm ở database riêng `smartassign_demo`, không bao giờ 
 
    Lệnh này dừng cả `mongo` mà test của backend và `ai` dùng. Dựng lại riêng nó: `docker compose -f deploy/compose.dev.yml up -d --wait mongo`.
 
-Cổng 8080 đã có chương trình khác dùng: đặt `STACK_HTTP_PORT` và `FRONTEND_URL` trong `deploy/.env`, không dừng container của project khác.
+Cổng 8080 đã có chương trình khác dùng (`lsof -nP -iTCP:8080 -sTCP:LISTEN` in ra một dòng): đặt trong `deploy/.env`, ví dụ `STACK_HTTP_PORT=8088` và `FRONTEND_URL=http://localhost:8088`, rồi dùng cổng đó thay cho 8080 trong mọi lệnh của tài liệu này; kịch bản demo tự động nhận `DEMO_BASE_URL=http://127.0.0.1:8088`. Không dừng container của project khác.
 
 Sửa `runner` thì chạy nó trên máy thay cho service trong compose: `ai/README.md`, mục "Chạy `runner` trên máy với Colima". Hai `runner` cùng lúc phải khác `RUNNER_ID`.
 
 ## Dữ liệu demo
+
+`DEMO_PASSWORD` dài 8–20 ký tự, đủ chữ thường, chữ hoa, số và ký tự đặc biệt.
 
 ```bash
 read -rs DEMO_PASSWORD && export DEMO_PASSWORD
@@ -107,8 +109,8 @@ MONGODB_URI='mongodb://127.0.0.1:27017/?directConnection=true' MONGODB_DB=smarta
   ai/.venv/bin/python ai/scripts/seed_demo.py --base http://127.0.0.1:8080/api
 ```
 
-- In tên các đối tượng đã tạo và id bài tập lớn. Chạy lại thì dùng lại đồ cũ, không tạo thêm.
-- Script từ chối (mã 2) mọi database không kết thúc bằng `_demo` hoặc `_e2e` và mọi máy chủ không phải loopback.
+- In ba dòng `Bài tập lớn: <id>`, `Tạo mới: …`, `Dùng lại: …`. Chạy lại thì `Tạo mới: (không có)`.
+- Script từ chối (mã 2) mọi database không kết thúc bằng `_demo` hoặc `_e2e` và mọi máy chủ không phải loopback, của cả `MONGODB_URI` lẫn `--base`.
 - Đăng nhập thử bằng `demo-student@example.invalid` với mật khẩu vừa nhập.
 
 Chạy kịch bản demo tự động: `(cd e2e && npx playwright test --config playwright.demo.config.ts)`, vẫn cần `DEMO_PASSWORD` trong terminal.
@@ -118,8 +120,17 @@ Kiểm chữ của câu trả lời chạy dần qua Caddy (cần mẩu chữ đ
 ```bash
 read -rs SMOKE_PASSWORD && export SMOKE_PASSWORD   # cùng mật khẩu demo
 (cd ai && SMOKE_IDENTIFIER=demo-student@example.invalid \
-  .venv/bin/python scripts/sse_check.py --base http://127.0.0.1:8080/api --assignment <id>)   # mã 0
+  .venv/bin/python scripts/sse_check.py --base http://127.0.0.1:8080/api --assignment <id>)   # dòng cuối `streamed`, mã 0
 ```
+
+Database dev cũ có đề dài nạp trước M6 (chế độ `retrieval`) thì bot từ chối trả lời đề đó cho tới khi nhúng lại; database demo mới dựng không cần:
+
+```bash
+docker compose -f deploy/compose.dev.yml exec -T ai-api python -m app.reembed --dry-run   # không in gì: không có đề cũ
+docker compose -f deploy/compose.dev.yml exec -T ai-api python -m app.reembed
+```
+
+Với `LLM_PROVIDER=real` lệnh thứ hai gọi API nhúng thật và tính vào hạn mức.
 
 ## RAM
 

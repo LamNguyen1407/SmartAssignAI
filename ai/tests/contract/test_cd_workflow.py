@@ -72,6 +72,13 @@ def test_deploy_is_off_until_the_owner_turns_it_on(workflow: dict[Any, Any]) -> 
     assert workflow["jobs"]["deploy"]["if"] == "vars.DEPLOY_ENABLED == 'true'"
 
 
+def test_nothing_is_published_until_the_owner_turns_it_on(workflow: dict[Any, Any]) -> None:
+    # Biến riêng: deploy tay trên VM cũng cần image, nên không gộp với DEPLOY_ENABLED.
+    images = workflow["jobs"]["images"]["if"]
+    assert images.startswith("vars.PUBLISH_IMAGES == 'true' && ")
+    assert "DEPLOY_ENABLED" not in images
+
+
 def test_no_expression_is_pasted_into_a_shell_script(workflow: dict[Any, Any]) -> None:
     for job in workflow["jobs"].values():
         for s in job["steps"]:

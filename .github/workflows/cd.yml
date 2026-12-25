@@ -1,7 +1,7 @@
 name: CD
 
-# Chỉ chạy sau khi CI xanh trên main. Job `deploy` tắt cho tới khi chủ repo đặt biến DEPLOY_ENABLED=true
-# (docs/deploy/vm.md, bước 8).
+# Chỉ chạy sau khi CI xanh trên main, và tắt cho tới khi chủ repo đặt biến của repo: PUBLISH_IMAGES=true để đẩy
+# image (docs/deploy/vm.md, bước 4), thêm DEPLOY_ENABLED=true để tự deploy (bước 8).
 on:
   workflow_run:
     workflows: [CI]
@@ -18,7 +18,7 @@ concurrency:
 # `github.sha` ở đây là đầu nhánh main lúc chạy, không phải commit vừa qua CI: mọi chỗ dùng workflow_run.head_sha.
 jobs:
   images:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    if: vars.PUBLISH_IMAGES == 'true' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
