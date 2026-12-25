@@ -58,12 +58,16 @@ export class UserDataService {
   ) {}
 
   // Job ở ai-api chỉ được đánh dấu ở đây; người gọi chạy `AiErasureService.drain` sau đó.
-  async erase(userId: string): Promise<DeletedCounts> {
+  // `submissionIds` chỉ để hỏi dấu còn lại, không đưa ra response hay log.
+  async erase(
+    userId: string,
+  ): Promise<{ deleted: DeletedCounts; submissionIds: string[] }> {
     // JwtStrategy không đọc `User`: cookie của tài khoản đã xoá vẫn qua guard.
     if (!(await this.userModel.exists({ _id: userId }).exec())) {
       throw new UnauthorizedException('Tài khoản không còn tồn tại');
     }
-    const submissions = await this.eraseSubmissions(userId);
+    const { submissionIds, ...submissions } =
+      await this.eraseSubmissions(userId);
     const chat = await this.eraseChat(userId);
     const count = async (model: Model<any>) =>
       (await model.deleteMany({ userId }).exec()).deletedCount;
@@ -76,12 +80,24 @@ export class UserDataService {
       (await count(this.resetTokenModel));
     const account = (await this.userModel.deleteMany({ _id: userId }).exec())
       .deletedCount;
-    return { ...chat, notifications, quotas, tokens, ...submissions, account };
+    return {
+      deleted: {
+        ...chat,
+        notifications,
+        quotas,
+        tokens,
+        ...submissions,
+        account,
+      },
+      submissionIds,
+    };
   }
 
-  private async eraseSubmissions(
-    userId: string,
-  ): Promise<Pick<DeletedCounts, 'submissions' | 'assessments' | 'files'>> {
+  private async eraseSubmissions(userId: string): Promise<
+    Pick<DeletedCounts, 'submissions' | 'assessments' | 'files'> & {
+      submissionIds: string[];
+    }
+  > {
     const submissions = await this.submissionModel
       .find({ source: 'student', uploadedBy: userId })
       .select('files.storageId')
@@ -102,9 +118,12 @@ export class UserDataService {
     const { deletedCount } = await this.submissionModel
       .deleteMany({ _id: { $in: ids } })
       .exec();
+    // Một lượt xoá job chạy xen giữa đã gỡ dấu, còn bài lúc đó vẫn gửi lại được.
+    await this.erasure.mark(ids);
     // Một lượt đọc danh sách đang bay có thể vừa tạo lại bản đánh giá từ kết quả job.
     const recreated = await eraseAssessments();
     return {
+      submissionIds: ids,
       submissions: deletedCount,
       assessments: assessments + recreated,
       files: files.length,

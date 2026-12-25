@@ -94,6 +94,13 @@ export class AiErasureService
     return { done, left };
   }
 
+  async hasMarks(submissionIds: string[]): Promise<boolean> {
+    const left = await this.markModel
+      .countDocuments({ submissionId: { $in: submissionIds } })
+      .exec();
+    return left > 0;
+  }
+
   private async drainOnSchedule(): Promise<void> {
     const requestId = randomUUID();
     try {

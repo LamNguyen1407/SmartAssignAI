@@ -37,8 +37,13 @@ export class MeDataController {
         'Chỉ tài khoản sinh viên tự xoá được dữ liệu của mình',
       );
     }
-    const deleted = await this.userData.erase(req.user.userId);
-    const gradingJobs = await this.eraseGradingJobs(req.requestId);
+    const { deleted, submissionIds } = await this.userData.erase(
+      req.user.userId,
+    );
+    const gradingJobs = await this.eraseGradingJobs(
+      submissionIds,
+      req.requestId,
+    );
     response.clearCookie('accessToken');
     response.clearCookie('refreshToken');
     // Không ghi id người: chỉ số đếm.
@@ -49,12 +54,16 @@ export class MeDataController {
   }
 
   // Tài khoản đã mất nên lỗi ở đây không được thành 500: dấu còn đó, lượt sau thử lại.
+  // `pending` chỉ khi còn dấu của chính người gọi, không tính dấu của người khác.
   private async eraseGradingJobs(
+    submissionIds: string[],
     requestId: string,
   ): Promise<'erased' | 'pending'> {
     try {
-      const { left } = await this.erasure.drain(requestId);
-      return left === 0 ? 'erased' : 'pending';
+      await this.erasure.drain(requestId);
+      return (await this.erasure.hasMarks(submissionIds))
+        ? 'pending'
+        : 'erased';
     } catch (error) {
       this.logger.error(
         `ai_erasure lỗi requestId=${requestId} ${(error as Error).name}`,

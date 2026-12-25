@@ -116,9 +116,12 @@ const LEFT_AFTER_A = {
 
 async function bootMeData(uri?: string) {
   process.env.JWT_SECRET = TEST_JWT_SECRET;
-  const ai = { down: false };
-  const server = await startFakeAiServer((_, res) => {
+  const ai = { down: false, rejects: '' };
+  const server = await startFakeAiServer((req, res) => {
     if (ai.down) return sendJson(res, 503, {});
+    if (ai.rejects && req.url.endsWith(ai.rejects)) {
+      return sendJson(res, 422, {});
+    }
     res.writeHead(204);
     res.end();
   });
@@ -282,6 +285,7 @@ async function bootMeData(uri?: string) {
 
   return {
     ai,
+    erasure: moduleRef.get(AiErasureService),
     server,
     storage,
     model,
@@ -411,6 +415,71 @@ describe('DELETE /me/data', () => {
       ctx.model(PendingErasure).docs.map(({ submissionId }) => submissionId),
     ).toEqual([ctx.selfCheck._id, ctx.graded._id]);
     expect(await ctx.counts()).toEqual({ ...LEFT_AFTER_A, PendingErasure: 2 });
+  });
+
+  it('marks the jobs again when a drain ran before the submissions were gone', async () => {
+    const target = ctx.model(Submission);
+    const original = target.deleteMany.getMockImplementation();
+    target.deleteMany.mockImplementationOnce((filter: object) => ({
+      exec: async () => {
+        // Lượt xoá của người khác chạy xen vào, rồi ai-api tắt trước lượt của chính request này.
+        expect(await ctx.erasure.drain('req-other')).toEqual({
+          done: 2,
+          left: 0,
+        });
+        ctx.ai.down = true;
+        return original(filter).exec();
+      },
+    }));
+    const res = await ctx.erase(ctx.a).expect(200);
+    expect(res.body.gradingJobs).toBe('pending');
+    const ids = [ctx.selfCheck._id, ctx.graded._id];
+    expect(
+      ctx.model(PendingErasure).docs.map(({ submissionId }) => submissionId),
+    ).toEqual(ids);
+
+    ctx.ai.down = false;
+    ctx.server.requests.length = 0;
+    await ctx.erasure.drain('req-later');
+    expect(ctx.server.requests.map(({ method, url }) => [method, url])).toEqual(
+      ids.map((id) => ['DELETE', `/v1/assessments/${id}`]),
+    );
+  });
+
+  // Dấu của người khác, cũ hơn mọi dấu của A.
+  const markOthers = async (count: number) => {
+    const others = Array.from({ length: count }, () => newId());
+    await ctx.model(PendingErasure).insertMany(
+      others.map((submissionId) => ({
+        submissionId,
+        createdAt: new Date(0),
+      })),
+    );
+    return others;
+  };
+
+  it("answers erased when only someone else's mark is left", async () => {
+    const [other] = await markOthers(1);
+    ctx.ai.rejects = other;
+    const res = await ctx.erase(ctx.a).expect(200);
+    expect(res.body.gradingJobs).toBe('erased');
+    expect(
+      ctx.model(PendingErasure).docs.map(({ submissionId }) => submissionId),
+    ).toEqual([other]);
+  });
+
+  it("answers pending when a full batch of older marks stands before the caller's", async () => {
+    await markOthers(100);
+    const res = await ctx.erase(ctx.a).expect(200);
+    expect(res.body).toEqual({ deleted: DELETED_OF_A, gradingJobs: 'pending' });
+    const ids = [ctx.selfCheck._id, ctx.graded._id];
+    expect(
+      ctx.model(PendingErasure).docs.map(({ submissionId }) => submissionId),
+    ).toEqual(ids);
+    for (const id of ids) {
+      expect(res.text).not.toContain(id);
+      expect(logs.join()).not.toContain(id);
+    }
   });
 
   it('answers 200 pending when the drain itself fails', async () => {
