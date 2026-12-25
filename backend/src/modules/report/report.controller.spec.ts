@@ -1,6 +1,10 @@
+import { Assessment } from 'src/model/schemas/assessment.schema';
+import { Assignment } from 'src/model/schemas/assignment.schema';
 import { ChatSession } from 'src/model/schemas/chatSession.schema';
 import { Escalation } from 'src/model/schemas/escalation.schema';
 import { Message } from 'src/model/schemas/message.schema';
+import { Submission } from 'src/model/schemas/submission.schema';
+import { readContractJson } from '../../../test/helpers/contract-fixtures';
 import { newId } from '../../../test/helpers/fake-model';
 import {
   bootLecturerLoop,
@@ -9,6 +13,12 @@ import {
   seedLecturerLoop,
   TestUser,
 } from '../../../test/helpers/lecturer-loop-app';
+import {
+  buildClassFixture,
+  ClassFixture,
+  insertClassFixture,
+} from '../../../test/helpers/m6-fixtures';
+import { ReportSourceService } from './report-source.service';
 import { ReportController } from './report.controller';
 import { ReportService } from './report.service';
 
@@ -19,7 +29,7 @@ describe('GET /assignments/:id/reports/questions', () => {
   beforeEach(async () => {
     loop = await bootLecturerLoop({
       controllers: [ReportController],
-      providers: [ReportService],
+      providers: [ReportService, ReportSourceService],
     });
     seed = await seedLecturerLoop(loop);
 
@@ -123,5 +133,99 @@ describe('GET /assignments/:id/reports/questions', () => {
   it('gives 404 for an unknown assignment and 401 without a cookie', async () => {
     expect((await report(seed.lecturer, newId())).status).toBe(404);
     expect((await report(null)).status).toBe(401);
+  });
+});
+
+describe('GET /assignments/:id/reports/outcomes', () => {
+  let loop: LecturerLoop;
+  let fixture: ClassFixture;
+
+  beforeEach(async () => {
+    loop = await bootLecturerLoop({
+      controllers: [ReportController],
+      providers: [ReportService, ReportSourceService],
+    });
+    fixture = buildClassFixture();
+    await insertClassFixture(loop, fixture);
+  });
+
+  afterEach(async () => {
+    await loop?.close();
+  });
+
+  const report = (
+    who: TestUser | null,
+    { id = fixture.assignment._id, query = '' } = {},
+  ) => loop.call(who, 'GET', `/assignments/${id}/reports/outcomes${query}`);
+
+  it('matches the browser contract', async () => {
+    const contract = readContractJson('browser-contract/report-outcomes.json');
+    const r = await report(fixture.users.lecturer);
+    expect(r.status).toBe(200);
+    expect(r.json.generatedAt).toMatch(
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
+    );
+    expect({ ...r.json, generatedAt: contract.generatedAt }).toEqual(contract);
+    expect(r.text).not.toContain('SV-0');
+  });
+
+  it('forbids students and other lecturers, allows admins', async () => {
+    const { student, otherLecturer, admin } = fixture.users;
+    for (const who of [student, otherLecturer]) {
+      const r = await report(who);
+      expect(r.status).toBe(403);
+      expect(r.json).not.toHaveProperty('outcomes');
+    }
+    expect((await report(admin)).status).toBe(200);
+
+    await loop
+      .model(Assignment)
+      .updateOne({ _id: fixture.assignment._id }, { status: 'draft' });
+    expect((await report(otherLecturer)).status).toBe(404);
+    expect((await report(admin)).status).toBe(200);
+  });
+
+  it('gives 401 without a cookie and 404 for an unknown assignment', async () => {
+    const { lecturer } = fixture.users;
+    expect((await report(null)).status).toBe(401);
+    expect((await report(lecturer, { id: 'abc' })).status).toBe(404);
+    expect((await report(lecturer, { id: newId() })).status).toBe(404);
+  });
+
+  it('includes drafts only on request', async () => {
+    const { lecturer } = fixture.users;
+    const r = await report(lecturer, { query: '?include=draft' });
+    expect(r.json.basis).toEqual({
+      statuses: ['draft', 'reviewed', 'released'],
+      includesDrafts: true,
+      studentCount: 4,
+      pendingCount: 0,
+    });
+    expect((await report(lecturer, { query: '?include=all' })).status).toBe(
+      400,
+    );
+  });
+
+  it('empty class returns nulls not errors', async () => {
+    await loop.model(Submission).deleteMany({});
+    await loop.model(Assessment).deleteMany({});
+    const r = await report(fixture.users.lecturer);
+    expect(r.status).toBe(200);
+    expect(r.json.basis).toMatchObject({ studentCount: 0, pendingCount: 0 });
+    expect(r.json.outcomes).toEqual([
+      expect.objectContaining({
+        submissionCount: 0,
+        meanAttainment: null,
+        passRate: null,
+        distribution: [0, 0, 0, 0, 0],
+      }),
+    ]);
+    expect(r.json.courseOutcomes[0].meanAttainment).toBeNull();
+    expect(r.json.criteria[0]).toMatchObject({
+      assessedCount: 0,
+      failRate: null,
+      meanScore: null,
+      topIssues: [],
+    });
   });
 });

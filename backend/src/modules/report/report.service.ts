@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
+import { ASSESSMENT_STATUSES } from 'src/model/schemas/assessment.schema';
 import {
   ChatSession,
   ChatSessionDocument,
@@ -12,6 +13,12 @@ import {
 import { Message, MessageDocument } from 'src/model/schemas/message.schema';
 import { AssignmentAccess, AuthUser } from '../assignment/assignment-access';
 import { buildQuestionReport, QuestionReport } from './question-report';
+import { buildOutcomeReport } from './report-math';
+import { ReportSourceService } from './report-source.service';
+import { OutcomeReportView, ReportAssessment } from './report.types';
+
+const countedStatuses = (includeDraft: boolean): ReportAssessment['status'][] =>
+  ASSESSMENT_STATUSES.filter((status) => includeDraft || status !== 'draft');
 
 @Injectable()
 export class ReportService {
@@ -23,6 +30,7 @@ export class ReportService {
     @InjectModel(Escalation.name)
     private readonly escalationModel: Model<EscalationDocument>,
     private readonly access: AssignmentAccess,
+    private readonly source: ReportSourceService,
   ) {}
 
   // Chỉ đọc field cần đếm: báo cáo không mang nội dung hay danh tính (spec mục 12.4).
@@ -62,5 +70,20 @@ export class ReportService {
       escalatedMessageIds: new Set(escalations.map((e) => String(e.messageId))),
       now: new Date(),
     });
+  }
+
+  async outcomes(
+    user: AuthUser,
+    assignmentId: string,
+    includeDraft: boolean,
+  ): Promise<OutcomeReportView> {
+    const assignment = await this.access.findManageable(user, assignmentId);
+    return buildOutcomeReport(
+      await this.source.loadOutcomeInput(
+        assignment,
+        countedStatuses(includeDraft),
+        new Date(),
+      ),
+    );
   }
 }

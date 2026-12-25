@@ -1,6 +1,11 @@
+import { Assessment } from 'src/model/schemas/assessment.schema';
+import { Assignment } from 'src/model/schemas/assignment.schema';
 import { ChatSession } from 'src/model/schemas/chatSession.schema';
+import { Course } from 'src/model/schemas/course.schema';
+import { Criterion } from 'src/model/schemas/criterion.schema';
 import { Escalation } from 'src/model/schemas/escalation.schema';
 import { Message } from 'src/model/schemas/message.schema';
+import { Submission } from 'src/model/schemas/submission.schema';
 import { newId } from '../../../test/helpers/fake-model';
 import {
   bootLecturerLoop,
@@ -10,16 +15,20 @@ import {
   seedLecturerLoop,
 } from '../../../test/helpers/lecturer-loop-app';
 import { describeMongo } from '../../../test/helpers/mongo-test';
+import { ReportSourceService } from './report-source.service';
 import { ReportController } from './report.controller';
 import { ReportService } from './report.service';
 
-describeMongo('GET /assignments/:id/reports/questions (MongoDB)', (uri) => {
+describeMongo('GET /assignments/:id/reports (MongoDB)', (uri) => {
   let loop: LecturerLoop;
   let seed: LecturerLoopSeed;
 
   beforeAll(async () => {
     loop = await bootLecturerLoop(
-      { controllers: [ReportController], providers: [ReportService] },
+      {
+        controllers: [ReportController],
+        providers: [ReportService, ReportSourceService],
+      },
       uri,
     );
     seed = await seedLecturerLoop(loop);
@@ -89,5 +98,105 @@ describeMongo('GET /assignments/:id/reports/questions (MongoDB)', (uri) => {
         wrongRate: 1,
       },
     ]);
+  });
+
+  it('outcomes reads real documents', async () => {
+    const assignmentId = seed.assignmentA;
+    const submissionId = newId();
+    await loop
+      .model(Course)
+      .updateOne(
+        { _id: seed.courseId },
+        { $set: { outcomes: [{ code: 'L.O.1', description: 'Mô tả môn' }] } },
+      );
+    await loop.model(Assignment).updateOne(
+      { _id: assignmentId },
+      {
+        $set: {
+          outcomes: [
+            {
+              code: 'CĐR1',
+              description: 'Mô tả đề',
+              courseOutcomeCodes: ['L.O.1'],
+            },
+          ],
+        },
+      },
+    );
+    await loop.model(Criterion).insertMany([
+      {
+        assignmentId,
+        code: 'C1',
+        title: 'Tiêu chí',
+        evidence: 'review',
+        outcomeCodes: ['CĐR1'],
+        config: {},
+      },
+    ]);
+    await loop.model(Submission).insertMany([
+      {
+        _id: submissionId,
+        assignmentId,
+        mode: 'assessment',
+        source: 'bulk',
+        studentRef: 'SV-01',
+        uploadedBy: seed.lecturer.userId,
+        snapshot: {},
+        snapshotHash: 'h',
+        contentKey: 'k',
+      },
+    ]);
+    await loop.model(Assessment).insertMany([
+      {
+        submissionId,
+        assignmentId,
+        source: 'bulk',
+        studentRef: 'SV-01',
+        status: 'reviewed',
+        criteria: [
+          {
+            code: 'C1',
+            threshold: 0.5,
+            score: null,
+            lecturerScore: 1 / 3,
+            lecturerLevel: 1,
+            evidenceRefs: [
+              { kind: 'static_rule', rule: 'r', ok: false, detail: '' },
+            ],
+          },
+        ],
+        outcomes: [
+          { level: 'assignment', code: 'CĐR1', attainment: 0.7, met: true },
+          { level: 'course', code: 'L.O.1', attainment: 0.7, met: true },
+        ],
+        outcomeThreshold: 0.6,
+        evidence: {},
+        review: {},
+        snapshotHash: 'h',
+      },
+    ]);
+
+    const r = await loop.call(
+      seed.lecturer,
+      'GET',
+      `/assignments/${assignmentId}/reports/outcomes`,
+    );
+    expect(r.status).toBe(200);
+    expect(r.json).toMatchObject({
+      basis: { studentCount: 1, pendingCount: 0 },
+      outcomeThreshold: 0.6,
+      outcomes: [{ code: 'CĐR1', meanAttainment: 0.7, passRate: 1 }],
+      courseOutcomes: [
+        { code: 'L.O.1', description: 'Mô tả môn', meanAttainment: 0.7 },
+      ],
+      criteria: [
+        {
+          code: 'C1',
+          failRate: 1,
+          meanScore: 0.333333,
+          topIssues: [{ code: 'static_rule:r', label: 'Luật: r', count: 1 }],
+        },
+      ],
+    });
   });
 });

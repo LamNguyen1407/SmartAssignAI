@@ -1,15 +1,26 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import {
+  Assessment,
+  AssessmentSchema,
+} from 'src/model/schemas/assessment.schema';
+import {
   ChatSession,
   ChatSessionSchema,
 } from 'src/model/schemas/chatSession.schema';
+import { Course, CourseSchema } from 'src/model/schemas/course.schema';
+import { Criterion, CriterionSchema } from 'src/model/schemas/criterion.schema';
 import {
   Escalation,
   EscalationSchema,
 } from 'src/model/schemas/escalation.schema';
 import { Message, MessageSchema } from 'src/model/schemas/message.schema';
+import {
+  Submission,
+  SubmissionSchema,
+} from 'src/model/schemas/submission.schema';
 import { AssignmentModule } from '../assignment/assignment.module';
+import { ReportSourceService } from './report-source.service';
 import { ReportController } from './report.controller';
 import { ReportService } from './report.service';
 
@@ -19,10 +30,14 @@ import { ReportService } from './report.service';
       { name: ChatSession.name, schema: ChatSessionSchema },
       { name: Message.name, schema: MessageSchema },
       { name: Escalation.name, schema: EscalationSchema },
+      { name: Course.name, schema: CourseSchema },
+      { name: Criterion.name, schema: CriterionSchema },
+      { name: Submission.name, schema: SubmissionSchema },
+      { name: Assessment.name, schema: AssessmentSchema },
     ]),
     AssignmentModule,
   ],
   controllers: [ReportController],
-  providers: [ReportService],
+  providers: [ReportService, ReportSourceService],
 })
 export class ReportModule {}

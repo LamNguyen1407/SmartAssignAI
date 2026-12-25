@@ -17,6 +17,10 @@ import { Connection } from 'mongoose';
 import { requestIdMiddleware } from 'src/common/request-id.middleware';
 import { AI_SERVICE_CONFIG, AiServiceConfig } from 'src/config/ai-service';
 import {
+  Assessment,
+  AssessmentSchema,
+} from 'src/model/schemas/assessment.schema';
+import {
   Assignment,
   AssignmentSchema,
 } from 'src/model/schemas/assignment.schema';
@@ -25,6 +29,7 @@ import {
   ChatSessionSchema,
 } from 'src/model/schemas/chatSession.schema';
 import { Course, CourseSchema } from 'src/model/schemas/course.schema';
+import { Criterion, CriterionSchema } from 'src/model/schemas/criterion.schema';
 import {
   DocumentFile,
   DocumentFileSchema,
@@ -39,6 +44,10 @@ import {
   Notification,
   NotificationSchema,
 } from 'src/model/schemas/notification.schema';
+import {
+  Submission,
+  SubmissionSchema,
+} from 'src/model/schemas/submission.schema';
 import { Role, User, UserSchema } from 'src/model/schemas/user.schema';
 import { AiClientService } from 'src/modules/ai/ai-client.service';
 import { JobView } from 'src/modules/ai/ai-contract';
@@ -66,14 +75,17 @@ export interface TestUser {
 }
 
 const SCHEMAS = [
+  { name: Assessment.name, schema: AssessmentSchema },
   { name: Assignment.name, schema: AssignmentSchema },
   { name: ChatSession.name, schema: ChatSessionSchema },
   { name: Course.name, schema: CourseSchema },
+  { name: Criterion.name, schema: CriterionSchema },
   { name: DocumentFile.name, schema: DocumentFileSchema },
   { name: Escalation.name, schema: EscalationSchema },
   { name: FaqEntry.name, schema: FaqEntrySchema },
   { name: Message.name, schema: MessageSchema },
   { name: Notification.name, schema: NotificationSchema },
+  { name: Submission.name, schema: SubmissionSchema },
   { name: User.name, schema: UserSchema },
 ];
 
