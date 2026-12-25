@@ -10,8 +10,10 @@ import type {
   ImprovementDraftView,
   OutcomeReportView,
 } from "@/interface/report.interface";
+import { LLM_CONSENT_VI } from "@/const/llmConsent";
 import { API_ERROR_MESSAGES, ApiError, getErrorMessage } from "@/lib/api-error";
 import { reportKeys } from "@/services/report.keys";
+import * as consent from "@/services/consent.service";
 import * as reports from "@/services/report.service";
 import { readJsonFixture } from "@/test/fixtures";
 import { BridgeTable } from "./BridgeTable";
@@ -365,6 +367,23 @@ describe("improvement drafts", () => {
       expect(toastError).toHaveBeenCalledExactlyOnceWith(API_ERROR_MESSAGES.bridge_empty),
     );
     expect(await createButton()).toBeEnabled();
+  });
+
+  it("asks for the consent that the server misses, then offers the button again", async () => {
+    createDraft.mockRejectedValue(new ApiError(409, "llm_consent_required"));
+    const give = vi
+      .spyOn(consent, "giveLlmConsent")
+      .mockResolvedValue({ consentedAt: "2026-12-25T00:00:00.000Z", version: LLM_CONSENT_VI.version });
+    await openDrafts(5);
+    await userEvent.click(await createButton());
+    expect(await screen.findByText(LLM_CONSENT_VI.title)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Tạo nháp gợi ý" })).not.toBeInTheDocument();
+    expect(toastError).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: LLM_CONSENT_VI.accept }));
+    expect(await createButton()).toBeEnabled();
+    expect(give).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(LLM_CONSENT_VI.title)).not.toBeInTheDocument();
+    expect(createDraft).toHaveBeenCalledTimes(1); // the lecturer asks again
   });
 
   it("saves the text of the lecturer next to the AI text", async () => {
