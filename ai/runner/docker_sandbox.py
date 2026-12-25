@@ -18,6 +18,7 @@ from docker.errors import APIError, DockerException, ImageNotFound
 from docker.types import LogConfig, Ulimit
 from requests.exceptions import RequestException
 
+from app.logging import error_fields
 from runner.sandbox import (
     CASE_ROOT,
     REPORT_PATH,
@@ -130,9 +131,10 @@ def _removing(resource: _Removable, action: str) -> Iterator[None]:
     except BaseException:
         try:
             resource.remove(force=True)
-        except _DOCKER_ERRORS:
+        except _DOCKER_ERRORS as exc:
             logger.warning(
-                "sandbox_remove_failed", exc_info=True, extra={"fields": {"action": action}}
+                "sandbox_remove_failed",
+                extra={"fields": {"action": action, **error_fields(exc)}},
             )
         raise
     with _docker_call(action):

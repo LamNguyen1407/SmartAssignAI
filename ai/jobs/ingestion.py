@@ -12,7 +12,7 @@ from gridfs import AsyncGridFSBucket
 from gridfs.errors import NoFile
 from pymongo.asynchronous.database import AsyncDatabase
 
-from app.logging import log_event
+from app.logging import error_fields, log_event
 from app.settings import Settings
 from jobs.queue import ClaimedJob, JobError, JobQueue
 from pipelines.kb.change_summary import summarize_changes
@@ -134,8 +134,10 @@ async def _compare_with_previous(
             max_section_chars=settings.diff_max_section_chars,
         )
         found["versionDiff"] = to_json(diff, previous_id, previous.version)
-    except Exception:
-        logger.exception("version_diff_failed jobId=%s", job_id)
+    except Exception as err:  # noqa: BLE001 - chỉ ghi kiểu lỗi và vị trí
+        logger.error(
+            "version_diff_failed", extra={"fields": {"jobId": job_id, **error_fields(err)}}
+        )
         return found, [{"code": "version_diff_failed", "count": 1}]
 
     if deps.summarizer is None or not diff.sections:
@@ -160,8 +162,10 @@ async def _compare_with_previous(
         log_event(logger, "change_summary_failed", jobId=job_id, error="empty")
     except LlmError as err:
         log_event(logger, "change_summary_failed", jobId=job_id, error=type(err).__name__)
-    except Exception:
-        logger.exception("change_summary_failed jobId=%s", job_id)
+    except Exception as err:  # noqa: BLE001 - chỉ ghi kiểu lỗi và vị trí
+        logger.error(
+            "change_summary_failed", extra={"fields": {"jobId": job_id, **error_fields(err)}}
+        )
     return found, [{"code": "change_summary_failed", "count": 1}]
 
 
@@ -323,22 +327,28 @@ async def run_ingestion(claimed: ClaimedJob, deps: IngestionDeps) -> None:
     except _LeaseLost:
         await cleanup()
         return
-    except Exception as err:
+    except Exception as err:  # noqa: BLE001 - chỉ ghi kiểu lỗi và vị trí
         if completed:
             log_event(logger, "ingestion_post_complete_failed", jobId=job.job_id)
             return
         await cleanup()
         error, retryable = _classify(err)
         if error.code == "internal_error":
-            logger.exception("ingestion_internal_error jobId=%s", job.job_id)
+            logger.error(
+                "ingestion_internal_error",
+                extra={"fields": {"jobId": job.job_id, **error_fields(err)}},
+            )
         await deps.queue.fail(claimed, error, retryable=retryable)
         return
 
     if prev is not None and prev.active_run_id != run_id:
         try:
             await deps.kb.delete_run(document_id, prev.active_run_id)
-        except Exception:
-            logger.exception("ingestion_old_run_cleanup_failed jobId=%s", job.job_id)
+        except Exception as err:  # noqa: BLE001 - chỉ ghi kiểu lỗi và vị trí
+            logger.error(
+                "ingestion_old_run_cleanup_failed",
+                extra={"fields": {"jobId": job.job_id, **error_fields(err)}},
+            )
     log_event(logger, "ingestion_done", jobId=job.job_id, chunkCount=len(drafts))
 
 

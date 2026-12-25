@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from app.auth import ApiError, require_service_token
 from app.logging import log_event, request_id_var
 from app.schemas import AssessmentAccepted
+from jobs.queue import JobErased
 from runner.models import AssessmentContractError, AssessmentRequest, check_assessment_request
 
 logger = logging.getLogger("ai.assessments")
@@ -22,9 +23,13 @@ async def create_assessment(body: AssessmentRequest, request: Request) -> Assess
     # chỉ ghi field bên gọi đã gửi: job tự kiểm tra giữ đúng hình cũ, mặc định do model điền
     payload = body.model_dump(by_alias=True, mode="json", exclude_unset=True)
     payload["requestId"] = request_id_var.get()
-    job, created = await request.app.state.deps.queue.enqueue_assessment(
-        body.submission_id, payload
-    )
+    try:
+        job, created = await request.app.state.deps.queue.enqueue_assessment(
+            body.submission_id, payload
+        )
+    except JobErased as err:
+        # 422 chứ không 404: NestJS coi 404 là sai cấu hình, giữ bài `queued` và gửi lại bài đã xoá
+        raise ApiError(422, "job_not_found", "Job của bài này vừa bị xoá") from err
     log_event(
         logger,
         "assessment_enqueued",

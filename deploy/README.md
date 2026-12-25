@@ -24,7 +24,9 @@ Sửa file compose thì chạy `bash deploy/scripts/check-compose.sh` (cần `jq
 
 Số đo bằng `docker stats --no-stream` với `LLM_PROVIDER=fake`. Bộ đọc chạy trong tiến trình con tự giới hạn 1.024 MiB (`READER_MAX_MEMORY_MB`), nên `ai-worker` được 1.536 MiB; đề mẫu đọc xong dưới một giây nên lần đo không bắt được đỉnh của tiến trình con. Một file đề lớn hay một PDF nén bất thường không ăn được quá giới hạn này.
 
-Hai cổng chỉ mở trên `127.0.0.1` của máy: `mongo` không bật xác thực, máy khác trong cùng mạng không được kết nối.
+Profile `stack` thêm `api`, `web` và `caddy`; chỉ `caddy` mở cổng, `127.0.0.1:8080` (đổi bằng `STACK_HTTP_PORT`). Cách dựng: [laptop.md](../docs/deploy/laptop.md).
+
+Mọi cổng chỉ mở trên `127.0.0.1` của máy: `mongo` không bật xác thực, máy khác trong cùng mạng không được kết nối.
 
 ## Yêu cầu: Colima
 
@@ -125,14 +127,14 @@ Thiếu image thì container `unhealthy`, không nhận job, log `sandbox_unavai
 
 - **Socket Docker gần như quyền root với daemon.** Container sandbox là anh em của `runner`, nên `runner` phải được nối `/var/run/docker.sock`. Đổi lại nó không mở cổng, không giữ `AI_SERVICE_TOKEN` hay key LLM, bỏ mọi capability, hệ file chỉ đọc. Không thêm biến bí mật nào vào service này.
 - **Phần còn hở.** Chương trình của sinh viên chỉ chạy trong container sandbox, nhưng bước kiểm quy định (S1) đọc mã nguồn của sinh viên bằng tree-sitter (mã C) trong một tiến trình con ngay tại container `runner`. Lỗi trong bộ phân tích đó có thể chạm tới socket Docker.
-- **Máy amd64:** ASan có thể không khởi động được khi `vm.mmap_rnd_bits` là 32 (chưa kiểm chứng với GCC 14.4). Một lượt sanitizer không tìm ra lỗi chỉ được coi là sạch khi mã thoát của nó bằng mã thoát của lượt chạy thường (`ai/runner/pipeline.py:190`). ASan hỏng lúc khởi động và thoát bằng mã khác thì phần bộ nhớ báo "Có test không kiểm được bộ nhớ vì quá giới hạn hoặc dừng giữa chừng" (`run_incomplete`), không báo là sạch; nếu mã thoát trùng với lượt thường thì quy tắc này không phân biệt được. Bài đánh giá (M5) không dính chỗ hở đó: nó đòi thêm dòng thống kê ASan ghi lúc thoát bình thường, thiếu thì báo `evidence_untrusted`. ASan của GCC 14.4 thật sự khởi động ra sao trên amd64 thì chưa đo, cho tới lần chạy CI đầu tiên của job `sandbox`. Job CI `sandbox` đặt trước `sudo sysctl vm.mmap_rnd_bits=28`; gặp triệu chứng này thì đặt như vậy trên máy chạy Docker.
+- **Máy amd64:** ASan có thể không khởi động được khi `vm.mmap_rnd_bits` là 32 (chưa kiểm chứng với GCC 14.4). Một lượt sanitizer không tìm ra lỗi chỉ được coi là sạch khi mã thoát của nó bằng mã thoát của lượt chạy thường (`ai/runner/pipeline.py:202`). ASan hỏng lúc khởi động và thoát bằng mã khác thì phần bộ nhớ báo "Có test không kiểm được bộ nhớ vì quá giới hạn hoặc dừng giữa chừng" (`run_incomplete`), không báo là sạch; nếu mã thoát trùng với lượt thường thì quy tắc này không phân biệt được. Bài đánh giá (M5) không dính chỗ hở đó: nó đòi thêm dòng thống kê ASan ghi lúc thoát bình thường, thiếu thì báo `evidence_untrusted`. ASan của GCC 14.4 thật sự khởi động ra sao trên amd64 thì chưa đo, cho tới lần chạy CI đầu tiên của job `sandbox`. Job CI `sandbox` đặt trước `sudo sysctl vm.mmap_rnd_bits=28`; gặp triệu chứng này thì đặt như vậy trên máy chạy Docker.
 - `DOCKER_SOCKET` là đường dẫn phía daemon, tức là trong VM Colima (mặc định `/var/run/docker.sock`), không phải `~/.colima/default/docker.sock` của Mac.
 - `RUNNER_ID` cố định `compose`. Lúc khởi động, `runner` xoá container và volume mang nhãn của chính nó; hai `runner` chạy cùng lúc mà trùng `RUNNER_ID` sẽ xoá đồ của nhau.
 - `stop_grace_period: 120s` phải dài hơn 100 giây `runner` tự cho mình để làm xong job (`SHUTDOWN_S` trong `ai/runner/worker.py`).
 - `mem_limit: 768m`: file khung 20 MiB với 50 nhóm `driver` có đỉnh 88 MiB, thêm 98 MB dữ liệu test thì 181 MiB (`memory.peak` của container, Colima arm64, 2026-12-23). Tiến trình con phân tích S1 được dùng thêm tới 256 MiB, tiến trình con lizard của S4 (chạy sau S1–S3) tới 512 MiB. Với bài đó volume tạm trên đĩa VM tới khoảng 2 GiB, xoá khi xong lượt.
 - `healthy` chỉ nói MongoDB, Docker và image dùng được. Vòng lặp chính bị kẹt thì healthcheck không thấy, chỉ có dòng log `runner_stuck`: khởi động lại `runner`.
 
-Mọi container, volume của sandbox mang nhãn `io.smartassign.sandbox=1`. Volume tên `sbx-<ngẫu nhiên>` (`ai/runner/docker_sandbox.py:181`), không chứa `RUNNER_ID`: tìm theo nhãn, không theo tên. Kiểm không còn gì sót khi không có lượt nào đang chạy (cả hai lệnh không in gì):
+Mọi container, volume của sandbox mang nhãn `io.smartassign.sandbox=1`. Volume tên `sbx-<ngẫu nhiên>` (`ai/runner/docker_sandbox.py:186`), không chứa `RUNNER_ID`: tìm theo nhãn, không theo tên. Kiểm không còn gì sót khi không có lượt nào đang chạy (cả hai lệnh không in gì):
 
 ```bash
 docker ps -aq --filter label=io.smartassign.sandbox=1
@@ -217,6 +219,10 @@ docker compose -f deploy/compose.dev.yml config --format json \
 - `CHAT_MAX_CODE_LINES=<1–200>`, `CHAT_HISTORY_MAX_MESSAGES=<1–40>`
 - `CHAT_DAILY_QUOTA=<số nguyên ≥ 1>` (mặc định 30): số câu hỏi mỗi người mỗi ngày, ngày tính theo giờ Việt Nam
 - `CHAT_IP_LIMIT_PER_MINUTE=<số nguyên ≥ 1>` (mặc định 600): số request hỏi đáp mỗi phút từ một IP, chỉ áp cho route stream
+- `CHAT_USER_LIMIT_PER_MINUTE=<số nguyên ≥ 1>` (mặc định 20): số request hỏi đáp mỗi phút của một tài khoản, mọi vai trò
+- `AUTH_IP_LIMIT_PER_MINUTE` (120), `AUTH_ACCOUNT_LIMIT_PER_MINUTE` (10), `SIGNUP_IP_LIMIT_PER_HOUR` (200): giới hạn đăng nhập, quên và đặt lại mật khẩu, đăng ký; xem mục dưới
+- `AI_DRAFT_TIMEOUT_MS=<số ms>` (mặc định 75000; phải lớn hơn `IMPROVEMENT_DRAFT_DEADLINE_S` x 1000 của ai, mặc định 60 s)
+- `COOKIE_SECURE=<true|false>` (trống = `true` khi `NODE_ENV=production`): chạy bản production qua HTTP thì đặt `false`, không thì trình duyệt bỏ cookie đăng nhập
 - `CHAT_QUOTA_EXEMPT_ROLES=<vai trò cách nhau bởi dấu phẩy: user, lecture, admin>` (không đặt = `lecture,admin`). Khác các biến còn lại, đặt chuỗi rỗng (`CHAT_QUOTA_EXEMPT_ROLES=`) nghĩa là **không ai được miễn**, không phải dùng mặc định
 - `TRUST_PROXY_HOPS=<số nguyên không âm>` (0 khi chạy trên máy)
 
@@ -225,7 +231,7 @@ Backend dừng lúc khởi động nếu `AI_SERVICE_TOKEN`, `USER_REF_SECRET` h
 ### Giới hạn theo IP khi triển khai
 
 - IP vượt `CHAT_IP_LIMIT_PER_MINUTE` bị chặn đủ 60 giây (429 `ip_rate_limited`, header `Retry-After`). Cả lớp sau một NAT dùng chung một IP nên dùng chung giới hạn này.
-- Đăng nhập, quên và đặt lại mật khẩu dùng `AUTH_IP_LIMIT_PER_MINUTE`, đăng ký dùng `SIGNUP_IP_LIMIT_PER_HOUR` (429 `auth_rate_limited`). Hai giới hạn này là cửa sổ trượt: lượt cũ nhất hết hạn là có chỗ, không bị chặn thêm. Cả lớp đăng ký trong một buổi từ một NAT thì `SIGNUP_IP_LIMIT_PER_HOUR` phải lớn hơn sĩ số; máy công khai đặt 200.
+- Đăng nhập, quên và đặt lại mật khẩu dùng `AUTH_IP_LIMIT_PER_MINUTE` (mỗi route đếm riêng), đăng ký dùng `SIGNUP_IP_LIMIT_PER_HOUR` (429 `auth_rate_limited`). Hai giới hạn này là cửa sổ trượt: lượt cũ nhất hết hạn là có chỗ, không bị chặn thêm. Cả lớp đăng ký trong một buổi từ một NAT thì `SIGNUP_IP_LIMIT_PER_HOUR` phải lớn hơn sĩ số; máy công khai đặt 200.
 - Quên mật khẩu gửi tối đa 5 email mỗi giờ cho một địa chỉ (hằng trong `backend/src/config/auth-limits.ts`).
 - Bộ đếm IP nằm trong bộ nhớ của từng tiến trình backend: khởi động lại thì về 0, chạy N tiến trình thì giới hạn thực tế tới N lần. Quota theo ngày nằm trong MongoDB nên không bị ảnh hưởng.
 - `TRUST_PROXY_HOPS` phải bằng đúng số reverse proxy đứng trước backend. Đặt thấp hơn thì mọi người dùng mang IP của proxy và chung một giới hạn; đặt cao hơn thì client giả được IP qua `X-Forwarded-For`.

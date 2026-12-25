@@ -57,7 +57,7 @@ def test_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
         compile_timeout_s=60,
         compile_memory_mb=1024,
         compile_tmpfs_mb=256,
-        compile_file_size_mb=64,
+        compile_file_size_mb=32,
         run_timeout_s=1.0,
         run_memory_mb=256,
         run_tmpfs_mb=64,
@@ -152,7 +152,7 @@ def test_check_config_limits() -> None:
     assert config.run_limits.file_size_bytes == 1_048_577
     assert config.run_limits.tmpfs_mb == 64
     assert (config.compile_limits.wall_s, config.compile_limits.memory_mb) == (60, 1024)
-    assert config.compile_limits.file_size_bytes == 64 * 1_048_576
+    assert config.compile_limits.file_size_bytes == 32 * 1_048_576
     assert config.compile_limits.tmpfs_mb == 256
     assert config.max_submit_file_bytes == 262_144 and config.job_timeout_s == 600
 

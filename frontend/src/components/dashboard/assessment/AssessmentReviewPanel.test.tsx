@@ -142,6 +142,7 @@ describe("AssessmentReviewPanel saving", () => {
       ),
     );
     renderPanel();
+    const focus = vi.spyOn(screen.getByRole("status"), "focus");
     const comment = "Dòng một\n  <b>dòng hai</b>";
     fireEvent.change(screen.getByLabelText("Nhận xét của S1"), { target: { value: comment } });
     fireEvent.change(screen.getByLabelText("Sửa gợi ý 1"), { target: { value: "Gợi ý của tôi" } });
@@ -152,6 +153,8 @@ describe("AssessmentReviewPanel saving", () => {
     expect(dropped()).toEqual([comment, "Gợi ý của tôi"]);
     // "Lưu" is far below the notice: the focus scrolls there.
     expect(screen.getByRole("status")).toHaveFocus();
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(focus.mock.calls[0][0]?.preventScroll).toBeFalsy();
     expect(screen.getByLabelText("Nhận xét của S1")).toHaveValue("Của đồng nghiệp");
 
     // Saving the rest must not take it away before it is copied.

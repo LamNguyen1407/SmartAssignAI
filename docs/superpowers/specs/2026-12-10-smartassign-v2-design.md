@@ -309,7 +309,7 @@ Collection, field, index, route và biến dưới đây có trong code M4 nhưn
 
 ### 6.8 Bổ sung đã duyệt ở M5 (người điều phối duyệt 2026-12-23 theo uỷ quyền "auto approve" của chủ repo)
 
-Field, index, route và biến dưới đây có trong code M5 nhưng không nằm trong bảng 6.1, 6.2, hoặc có trong bảng mà nay mới có hình dạng cụ thể (hợp đồng H1–H7 của [M5](../plans/2026-12-11-m5-contracts.md), quyết định D1–D57 của [chỉ mục M5](../plans/2026-12-11-m5-index.md)). Mọi bổ sung chỉ thêm, không đổi tên và không bỏ field cũ. Số dòng đo ngày 2026-12-24 tại `62674c0`.
+Field, index, route và biến dưới đây có trong code M5 nhưng không nằm trong bảng 6.1, 6.2, hoặc có trong bảng mà nay mới có hình dạng cụ thể (hợp đồng H1–H7 của [M5](../plans/2026-12-11-m5-contracts.md), quyết định D1–D57 của [chỉ mục M5](../plans/2026-12-11-m5-index.md)). Mọi bổ sung chỉ thêm, không đổi tên và không bỏ field cũ. Số dòng đo ngày 2026-12-24 tại `7d93633`.
 
 | Bổ sung | Nội dung | Định nghĩa |
 |---|---|---|
@@ -348,38 +348,61 @@ Field, index, route và biến dưới đây có trong code M5 nhưng không n�
 
 Giới hạn đã biết và các bước vận hành: [runbook M5](../../eval/runbook-m5.md).
 
-### 6.9 Bổ sung dự kiến ở M6 (người điều phối duyệt 2026-12-24 theo uỷ quyền "auto approve" của chủ repo)
+### 6.9 Bổ sung đã xây ở M6 (người điều phối duyệt 2026-12-24 theo uỷ quyền "auto approve" của chủ repo)
 
-**Dự kiến, chưa xây.** Bảng này ghi thứ M6 sẽ thêm ngoài bảng 6.1, 6.2, theo hợp đồng C1–C20 của [M6](../plans/2026-12-11-m6-contracts.md) và quyết định P1–P54 của [chỉ mục M6](../plans/2026-12-11-m6-index.md). Mọi bổ sung chỉ thêm, không đổi tên, không bỏ và không đổi kiểu field cũ. Task cuối của M6 (M6g Task 7) sửa mục này thành thứ đã xây, kèm `path:line`; phần bị cắt thì xoá.
+Collection, field, index, route, mã lỗi và biến dưới đây có trong code M6 nhưng không nằm trong bảng 6.1, 6.2 (hợp đồng C1–C20 của [M6](../plans/2026-12-11-m6-contracts.md), quyết định P1–P54 của [chỉ mục M6](../plans/2026-12-11-m6-index.md)). Mọi bổ sung chỉ thêm, không đổi tên, không bỏ và không đổi kiểu field cũ. C4 và C7 bỏ từ lúc lập kế hoạch; nháp gợi ý, phần sẽ bị cắt đầu tiên nếu thiếu thời gian, vẫn được xây. Số dòng đo ngày 2026-12-25 tại `45cddaf`.
 
-| Bổ sung | Nội dung | Hợp đồng, task |
+| Bổ sung | Nội dung | Định nghĩa |
 |---|---|---|
-| Route báo cáo (NestJS, dưới `/assignments/:id/reports`) | `GET outcomes`, `GET bridge`, cả hai nhận `?include=draft` | C1, C2; M6c |
-| Route nháp gợi ý (NestJS, cùng chỗ) | `POST`, `GET improvement-drafts`; `PATCH improvement-drafts/:draftId`. Là phần bị cắt đầu tiên nếu thiếu thời gian | C3; M6d T2 |
-| Collection `improvementdrafts` (NestJS ghi) | Nháp do AI viết: `aiText` không bao giờ bị ghi đè, `editedText` là bản giảng viên sửa, `status` (`ai_draft`, `edited`), `model`, `promptVersion`, `traceId` | C3; M6d T2 |
-| Route `ai-api` | `POST /v1/reports/improvement-draft` (đồng bộ, không ghi MongoDB); `DELETE /v1/assessments/{submissionId}`; `POST /v1/documents/{documentId}/reembed` | C6, C18, C19; M6b, m6h T2, T4 |
-| Route `DELETE /me/data` (NestJS) | Sinh viên tự xoá tài khoản và dữ liệu của mình; đáp số bản ghi đã xoá của từng loại và `gradingJobs` (`erased`, `pending`) | C8; M6d T4 |
-| Collection `pendingerasures` (NestJS ghi) | Dấu `{submissionId, createdAt}` của bài đã xoá mà job ở `ai-api` chưa xoá được; không có id hay tên người | C8; M6d T3 |
-| Route `POST /assignments/:id/spec-versions/:documentId/reembed` (NestJS) | Nhúng lại đề nạp trước M6; mặc định chỉ chạy thử | C19; m6i T12 |
-| Route `GET /health` | NestJS (200 khi nối được MongoDB, ngược lại 503) và Next.js | C5; M6d T1, M6e T5 |
-| `kbchunks.embeddingRecipe` | Phiên bản công thức nhúng; khác hiện hành thì truy hồi báo không dùng được cho tới khi nhúng lại | m6h T3 |
-| `Assignment.lastOpenSpecId`, `checkConfigRevision` | Đề sinh viên thấy lần mở trước; khoá lạc quan của cấu hình chấm | C12, C15; m6i T3, T11 |
-| `FaqEntry.clientKey` | Khoá chống tạo trùng, unique partial `{assignmentId, clientKey}` | C16; m6i T9 |
-| Field request tuỳ chọn | `withdrawChangeSummary` (xác nhận đề), `acknowledgedKinds` (dữ liệu cá nhân), `clientKey` (FAQ), `revision` (cấu hình chấm) | C11, C14–C16; m6i |
-| Field response tuỳ chọn | `CheckConfigView.revision`; `VersionDiffSection.truncated` | C15, C20; m6i T11, m6h T5 |
-| Mã lỗi NestJS | 409 `bridge_empty`, `class_too_small`; 403 `role_not_supported`; 429 `user_rate_limited`, `auth_rate_limited` | C3, C8, C13; M6d, m6i |
-| Biến mới | backend: `AI_DRAFT_TIMEOUT_MS`, `COOKIE_SECURE`, `CHAT_USER_LIMIT_PER_MINUTE`, `AUTH_IP_LIMIT_PER_MINUTE`, `AUTH_ACCOUNT_LIMIT_PER_MINUTE`, `SIGNUP_IP_LIMIT_PER_HOUR`; `ai-api`: `IMPROVEMENT_DRAFT_DEADLINE_S`, `IMPROVEMENT_DRAFT_MAX_TOKENS`; `runner`: `SANDBOX_STAGED_MAX_BYTES`; biến của stack triển khai ở C9 | C9, C13; M6b, M6d, m6h, m6i, M6f |
+| Route báo cáo (NestJS, dưới `/assignments/:id/reports`) | `GET outcomes`, `GET bridge`, cả hai nhận `?include=draft`. `GET questions` có từ M3 | `backend/src/modules/report/report.controller.ts:20`, `:29`; `backend/src/model/dtos/report/reportQuery.dto.ts:6` |
+| Route nháp gợi ý (NestJS, cùng chỗ) | `POST`, `GET improvement-drafts` (20 nháp mới nhất); `PATCH improvement-drafts/:draftId` với `editedText` 1–20.000 ký tự. Mỗi lần `POST` là một nháp mới, luôn dựng từ bài đã duyệt hoặc đã công bố | `backend/src/modules/report/improvement-draft.controller.ts:29`, `:34`, `:40`; `backend/src/modules/report/improvement-draft.service.ts:25`, `:104`; `backend/src/model/dtos/report/updateDraft.dto.ts:6` |
+| Collection `improvementdrafts` (NestJS ghi) | `aiText` không bao giờ bị ghi đè, `editedText` là bản giảng viên sửa, `status` (`ai_draft`/`edited`), `model`, `promptVersion`, `traceId`, `createdBy`, `sourceSnapshot {rows, generatedAt}`. Index `{assignmentId, createdAt: -1}` | `backend/src/model/schemas/improvementDraft.schema.ts:16-55`, `:59` |
+| Route `DELETE /me/data` (NestJS) | Sinh viên tự xoá tài khoản và dữ liệu của mình. Trả số bản ghi đã xoá của từng loại và `gradingJobs` (`erased`/`pending`). Cookie bị xoá cả khi tài khoản đã mất từ lần gọi trước | `backend/src/modules/me/me-data.controller.ts:39`, `:44`, `:50-55`; `backend/src/modules/me/user-data.service.ts:75-97` |
+| Collection `pendingerasures` (NestJS ghi) | Dấu `{submissionId, createdAt}` của bài đã xoá mà job ở `ai-api` chưa xoá; unique `submissionId`; không có id hay tên người. Xử lý ngay sau khi xoá, lúc khởi động và mỗi 10 phút, mỗi lượt 100 dấu | `backend/src/model/schemas/pendingErasure.schema.ts:5-11`; `backend/src/modules/me/ai-erasure.service.ts:19-20`, `:38-44`, `:71-100` |
+| `Escalation.askerRef` | Mã giả danh của người hỏi, có index. Chỉ dùng để xoá câu đã chuyển khi phiên chat của nó không còn; không ra response hay log | `backend/src/model/schemas/escalation.schema.ts:46`, `:87`; `backend/src/modules/me/user-data.service.ts:173-176` |
+| `User.eraseStartedAt`, index `{subjectId}` của `notifications` (thêm sau `45cddaf`, đo tại `0cdb513`) | Một lần xoá dữ liệu đã bắt đầu mà chưa xong: gọi lại thì `gradingJobs` là `pending` khi còn bất kỳ dấu nào. Index để rút tóm tắt khỏi thông báo đã gửi | `backend/src/model/schemas/user.schema.ts:60`; `backend/src/model/schemas/notification.schema.ts:46` |
+| `Submission.sendFailedAt` | Lần gửi `ai-api` hỏng gần nhất: bài đó được gửi lại sau các bài khác | `backend/src/model/schemas/submission.schema.ts:104` |
+| `Assignment.lastOpenSpecId` | Đề hiện hành lúc bài rời `open`; mở lại trên đúng đề đó thì không báo sinh viên | `backend/src/model/schemas/assignment.schema.ts:60` |
+| `Assignment.checkConfigRevision` | Khoá lạc quan của cấu hình tự kiểm tra; response `check-config` có thêm `revision` | `backend/src/model/schemas/assignment.schema.ts:88`; `backend/src/modules/check-config/check-config.service.ts:67`, `:81` |
+| `FaqEntry.clientKey` | Khoá chống tạo trùng do trình duyệt gửi, unique partial `{assignmentId, clientKey}` | `backend/src/model/schemas/faqEntry.schema.ts:56`, `:102-108` |
+| Route `POST /assignments/:id/spec-versions/:documentId/reembed` (NestJS) | Nhúng lại đề nạp trước M6. `dryRun` mặc định `true`; mỗi lần gọi tối đa 200 chunk. Người gọi phải đã đồng ý gửi dữ liệu cho nhà cung cấp LLM, như lúc tải đề lên | `backend/src/modules/assignment/assignment.controller.ts:154-157`; `backend/src/modules/assignment/spec-version.service.ts:542-580` |
+| Route `ai-api` | `POST /v1/reports/improvement-draft` (đồng bộ, không ghi MongoDB); `DELETE /v1/assessments/{submissionId}` (xoá hẳn mọi job của bài, luôn `204`); `POST /v1/documents/{documentId}/reembed` (tự dừng sau 60 giây, trả phần đã làm) | `ai/app/routes/reports.py:31`; `ai/app/routes/assessments.py:37`; `ai/app/routes/documents.py:30`, `:15` |
+| `kbchunks.embeddingRecipe` | Phiên bản công thức nhúng, hiện là 2; bản ghi cũ không có thì tính là 0. Khác hiện hành thì chế độ `retrieval` từ chối trả lời cho tới khi nhúng lại; đổi model nhúng cũng vậy | `ai/pipelines/retrieval/embedding_text.py:6`; `ai/pipelines/kb/store.py:185`; `ai/pipelines/retrieval/retrieve.py:78-79` |
+| Index `jobs` | Hai index partial: `jobs_document_status` `{documentId, status}` và `jobs_submission` `{submissionId}` | `ai/jobs/queue.py:128-137` |
+| Route `GET /health` | NestJS: 200 khi nối được MongoDB, ngược lại 503. Next.js: luôn 200 | `backend/src/modules/health/health.controller.ts:9-15`; `frontend/src/app/health/route.ts:2` |
+| Field request tuỳ chọn | `withdrawChangeSummary` (xác nhận đề), `acknowledgedKinds` và `clientKey` (FAQ), `revision` (cấu hình tự kiểm tra) | `backend/src/model/dtos/assignment/confirmSpec.dto.ts:30`; `backend/src/model/dtos/faq/createFaq.dto.ts:45`, `:50`; `backend/src/model/dtos/check-config/updateCheckConfig.dto.ts:46` |
+| `versionDiff.sections[].truncated` | Chính mục đó bị cắt bớt chữ; job cũ không có thì dùng cờ chung | `ai/app/schemas.py:122`; `ai/pipelines/kb/version_diff.py:75` |
+| Mã lỗi NestJS | 409 `bridge_empty`, `class_too_small`; 403 `role_not_supported`; 429 `user_rate_limited`, `auth_rate_limited`; 401 `account_gone` | `backend/src/common/api-error.ts:74-79` |
+| Biến của backend | `AI_DRAFT_TIMEOUT_MS` (75000), `COOKIE_SECURE` (trống thì theo `NODE_ENV`), `CHAT_USER_LIMIT_PER_MINUTE` (20), `AUTH_IP_LIMIT_PER_MINUTE` (120), `AUTH_ACCOUNT_LIMIT_PER_MINUTE` (10), `SIGNUP_IP_LIMIT_PER_HOUR` (200) | `backend/src/config/ai-service.ts:44`; `backend/src/config/cookie.ts:3-10`; `backend/src/config/chat-limits.ts:37`; `backend/src/config/auth-limits.ts:17-24` |
+| Biến của `ai/` | `ai-api`: `IMPROVEMENT_DRAFT_DEADLINE_S` (60), `IMPROVEMENT_DRAFT_MAX_TOKENS` (2048). `runner`: `SANDBOX_STAGED_MAX_BYTES` (64 MiB) | `ai/app/settings.py:228-229`; `ai/runner/settings.py:43`, `:112` |
+| Triển khai | `compose.base.yml`, `compose.prod.yml` và profile `stack` của `compose.dev.yml`: Caddy, `web`, `api` và các service của `ai/` sau một địa chỉ. CD tắt cho tới khi chủ repo đặt `PUBLISH_IMAGES`, rồi `DEPLOY_ENABLED`. `runner` mặc định không chạy trên VM | `deploy/compose.prod.yml`; `.github/workflows/cd.yml:16`, `:68`; [vm.md](../../deploy/vm.md), bước 9 |
 
 **Bốn chỗ khác các mục khác của spec.**
 
-- **Admin đọc được báo cáo lớp** (Q6), dù mục 7.2 ghi "Giảng viên": cùng luật quyền với trang câu hỏi của M3.
-- **Thêm giới hạn theo phút** ngoài hạn mức ngày và giới hạn theo IP (Q4, P49): hỏi đáp 20 lần mỗi phút theo tài khoản, trần theo IP nâng từ 60 lên 600 để một phòng lab chung một địa chỉ dùng được; đăng nhập, đăng ký, quên và đặt lại mật khẩu có giới hạn riêng. VM công khai dùng bộ số chặt hơn.
-- **Mức của AI có thể bị giữ lại.** AI đọc trọn chưa tới một nửa số dòng của bài thì tiêu chí `review` không có `aiLevel`, chỉ có nhận xét; tiêu chí đó đứng ngoài phép tổng hợp cho tới khi giảng viên chọn mức (m6h T11).
-- **Nhóm dưới 5 sinh viên không vào nháp gợi ý** (P51, mục 12.4): lớp dưới 5 bài được tính thì không tạo nháp; số của nhóm từ 1 đến 4 người gửi cho LLM là `null`.
+- **Admin đọc được báo cáo lớp** (Q6), cùng luật quyền với trang câu hỏi của M3: giảng viên phụ trách bài đó, hoặc admin (`backend/src/modules/report/report.service.ts:56`, `:116`, `:148`).
+- **Thêm giới hạn theo phút và theo giờ**, ngoài hạn mức ngày và giới hạn theo IP (Q4, P49). Bảng ở mục 7.2. VM công khai đặt trần đăng nhập theo IP là 30 thay cho 120; các số khác giữ nguyên (`deploy/compose.prod.yml:38-42`).
+- **Mức của AI có thể bị giữ lại.** AI đọc trọn chưa tới một nửa số dòng của bài thì tiêu chí `review` không có `aiLevel`, chỉ có nhận xét (`ai/pipelines/review/run.py:32`, `:100-102`). Tiêu chí đó đứng ngoài phép tổng hợp cho tới khi giảng viên chọn mức.
+- **Nhóm dưới 5 sinh viên không vào nháp gợi ý** (P51, mục 12.4). Lớp dưới 5 bài được tính thì không tạo nháp (`backend/src/modules/report/improvement-draft.service.ts:106`). Số của nhóm từ 1 đến 4 người gửi cho LLM là `null` (`backend/src/modules/report/report-math.ts:349-399`). Trên trang báo cáo, giảng viên vẫn thấy số của nhóm nhỏ; chỉ số lần xin code của 1–4 người bị che ở bảng nối (`backend/src/modules/report/report-math.ts:321-322`, `:344`).
 
-**Báo cáo lớp đếm gì.** Mỗi sinh viên một bài đánh giá mới nhất; mặc định chỉ tính bài đã duyệt hoặc đã công bố. Đạt hay không theo ngưỡng **lúc chấm**, lưu trong bản đánh giá: đổi ngưỡng sau đó không đổi báo cáo của bài đã chấm.
+**Báo cáo lớp đếm gì.** Mỗi sinh viên một bài đánh giá mới nhất, dù bài đó chưa chấm xong; mặc định chỉ tính bài đã duyệt hoặc đã công bố (`backend/src/modules/report/report-math.ts:46-54`, `backend/src/modules/report/report.service.ts:36-37`). Đạt hay không theo ngưỡng **lúc chấm**, lưu trong bản đánh giá (`backend/src/modules/report/report-math.ts:82-84`, `:145`): đổi ngưỡng sau đó không đổi báo cáo của bài đã chấm. Bảng nối gộp mục con vào mục cấp hai (3.2.1 vào 3.2; `:22`). Câu hỏi của giảng viên và admin vẫn nằm trong số câu hỏi, nhưng không được tính là người hỏi khi xét nhóm nhỏ (`backend/src/modules/report/report.service.ts:161-166`).
 
-**Xoá dữ liệu và thời hạn lưu.** M6 không tự xoá gì theo thời gian (Q8 chờ chủ repo), nên câu "Quy tắc lưu giữ dự kiến làm ở M6" của mục 6.7 chỉ được làm một phần: sinh viên tự xoá bằng `DELETE /me/data`, và tài liệu triển khai có bước theo dõi dung lượng Atlas (512 MB) với mức báo. Sau khi xoá vẫn còn, và hộp thoại phải nói đủ: bài giảng viên tải cả lớp, mục FAQ, nháp gợi ý, trace Langfuse (không có chữ câu hỏi), bản sao lưu cũ, chữ đã gửi nhà cung cấp LLM. Câu chữ chờ chủ repo duyệt (O8).
+**Nháp gợi ý bị từ chối khi nào.** Theo thứ tự: 409 `class_too_small`; 409 `bridge_empty` (bảng nối trống); 409 `spec_not_confirmed` (bài chưa có đề hiện hành). `ai-api` từ chối thì 502 `upstream_rejected`; không dùng được, hết giờ, hoặc nháp chỉ còn chữ thay thế thì 503 `ai_unavailable` (`backend/src/modules/report/improvement-draft.service.ts:106-136`, `:230-235`). Đề có hơn 200 mục thì chỉ gửi 200 hàng được hỏi nhiều nhất (`:29`, `:64-79`).
+
+**Xoá dữ liệu.** Chỉ vai trò sinh viên tự xoá được; vai trò khác nhận 403 `role_not_supported` (`backend/src/modules/me/me-data.controller.ts:45`). Bị xoá: phiên chat, tin nhắn, câu đã chuyển giảng viên, thông báo, bộ đếm quota, bài tự nộp cùng file và bản đánh giá, token, rồi tài khoản (`backend/src/modules/me/user-data.service.ts:99-188`). Lỗi giữa chừng thì gọi lại xoá nốt. Request đang bay kiểm lại tài khoản ngay sau khi ghi; tài khoản đã mất thì gỡ thứ vừa ghi và trả 401 `account_gone` (`backend/src/modules/me/account.service.ts:21-28`). `ai-api` xoá hẳn job đánh giá của bài, kể cả job đang chạy (`ai/jobs/queue.py:380-386`).
+
+Sau khi xoá vẫn còn, và hộp thoại xác nhận liệt kê đủ sáu thứ: bài giảng viên tải cả lớp, mục FAQ, nháp gợi ý, trace Langfuse (không có chữ câu hỏi), bản sao lưu đã xuất, chữ đã gửi nhà cung cấp LLM (`frontend/src/const/erasure-notice.ts:15-22`). Câu chữ chờ chủ repo duyệt (O8). Ba điều hộp thoại **chưa** nói:
+
+- Câu chuyển giảng viên tạo trước M6 không có `askerRef`. Phiên chat của nó đã bị xoá từ trước thì không tìm ra người hỏi, và câu đó ở lại. Đổi `USER_REF_SECRET` cũng làm mất đường tìm này.
+- Log cũ của `api` có `userId`, vai trò, tên và email: trước M6, `GET /auth/profile` in chúng mỗi lần mở trang, trái với mục 2 ("tên hoặc mã số sinh viên rời khỏi hệ thống (vào prompt, log, trace, file xuất)"). Dòng in đó đã gỡ ở `482b008`; log ghi trước đó thì không tự mất.
+- Khôi phục từ bản sao lưu thì dữ liệu đã xoá sống lại, và hệ thống không nhớ phải xoá lại của ai ([backup.md](../../deploy/backup.md)).
+
+**Thời hạn lưu.** M6 không tự xoá dữ liệu người dùng theo thời gian (Q8 chờ chủ repo). Câu "Quy tắc lưu giữ dự kiến làm ở M6" của mục 6.7 vì vậy chỉ làm được một phần: sinh viên tự xoá bằng `DELETE /me/data`; tài liệu triển khai có bước theo dõi dung lượng Atlas (512 MB) và mức báo ([vm.md](../../deploy/vm.md), bước 12).
+
+**Giới hạn cũ đã đóng, và còn lại.**
+
+- Đóng, mục 6.5 dòng cuối: câu lệnh trong dấu nháy ngược, trong ô bảng, trong dòng có thẻ `<code>` hay có chữ giải thích theo sau nay được cộng vào tổng (`ai/pipelines/answer/code_guard.py:102`, `:165`, `:188`); phần đuôi ngắn sau một khối bị thay phải qua lời xét chung (`:574-590`); danh sách tiếng Việt kết thúc bằng `;` không còn bị coi là C++ (`:203`). Còn lọt: lời giải viết bằng câu chữ hay mã giả, và mọi mảnh ngắn khi `GRAY_REVIEW_ENABLED=false`.
+- Đóng, mục 6.7: chương trình in ra `12:3:4: runtime error: …` không còn bị ghi nhầm là báo cáo UBSan (`ai/runner/sanitizer.py:29`). Dòng có dạng tên file thật thì vẫn bị nhầm.
+- Còn nguyên, mục 6.6: bot vẫn ẩn code giảng viên viết trong FAQ, và nạp FAQ vẫn cần nhà cung cấp embedding.
 
 ## 7. Hợp đồng
 
@@ -431,13 +454,27 @@ Frontend là client duy nhất của API và được deploy cùng lúc với ba
 | `POST /chat/sessions/:id/messages/stream` (SSE), `POST /messages/:id/feedback`, `POST /messages/:id/escalate` | Chủ phiên chat |
 | `/assignments` (đọc) | Người đã đăng nhập |
 | `/assignments` (ghi), `/assignments/:id/spec-versions`, `/faq`, `/criteria`, `/test-groups` | Giảng viên của bài tập lớn đó, admin |
-| `/escalations` | Giảng viên của bài tập lớn đó |
+| `/escalations` | Giảng viên của bài tập lớn đó, admin |
 | `POST /assignments/:id/submissions` (tự kiểm tra hoặc nộp để đánh giá), `GET /submissions/:id` | Sinh viên với bài của chính mình; giảng viên |
-| `/assessments/:id` (sửa, duyệt, công bố) | Giảng viên |
-| `/assignments/:id/reports/outcomes`, `/reports/questions` | Giảng viên |
-| `DELETE /me/data` | Chính người dùng |
+| `/assessments/:id` (sửa, duyệt, công bố) | Giảng viên của bài tập lớn đó, admin |
+| `/assignments/:id/reports/questions`, `/reports/outcomes`, `/reports/bridge`, `/reports/improvement-drafts` | Giảng viên của bài tập lớn đó, admin |
+| `DELETE /me/data` | Sinh viên, với tài khoản của chính mình; vai trò khác nhận 403 |
+| `GET /health` | Không cần đăng nhập |
 
 DTO chi tiết để người lập kế hoạch viết.
+
+**Giới hạn số request.** Vượt thì nhận 429; bộ đếm nằm trong bộ nhớ của tiến trình. Hạn mức ngày (`CHAT_DAILY_QUOTA`) nằm trong MongoDB và không đổi.
+
+| Route | Tính theo | Mặc định | Mã lỗi |
+|---|---|---|---|
+| Hỏi đáp (stream) | IP | 600 mỗi phút | `ip_rate_limited` |
+| Hỏi đáp (stream) | tài khoản | 20 mỗi phút | `user_rate_limited` |
+| Đăng nhập, quên mật khẩu, đặt lại mật khẩu (mỗi route đếm riêng) | IP | 120 mỗi phút; VM công khai 30 | `auth_rate_limited` |
+| Đăng nhập | tên đăng nhập hoặc email, đếm riêng từng loại | 10 mỗi phút | `auth_rate_limited` |
+| Quên mật khẩu | email | 5 mỗi giờ, không đổi được bằng biến | `auth_rate_limited` |
+| Đăng ký | IP | 200 mỗi giờ | `auth_rate_limited` |
+
+Định nghĩa: `backend/src/config/chat-limits.ts:35-37`, `:50-51`; `backend/src/config/auth-limits.ts:17-24`, `:35`, `:39-60`; `backend/src/modules/auth/auth.controller.ts:32`, `:38`, `:119`, `:125` (đo tại `45cddaf`).
 
 ## 8. Luồng nạp tài liệu
 
@@ -450,9 +487,14 @@ DTO chi tiết để người lập kế hoạch viết.
 3. Giảng viên xem trước kết quả nạp (dàn ý các đơn vị, số token, cảnh báo của bộ đọc) cùng các gợi ý, sửa, xác nhận. Chỉ dữ liệu đã xác nhận mới vào `Assignment`. Từ đó NestJS gửi `protectedIdentifiers` kèm mỗi request trả lời.
    - Mỗi phiên bản đề có **một file chính** được index (mặc định bản tiếng Việt). Trích dẫn và số trang trong bộ câu hỏi chuẩn đều theo file chính. Bot trả lời theo ngôn ngữ của câu hỏi.
 4. **Phiên bản mới của đề:** tải lên bản mới → nạp → so khác biệt theo mục với bản trước (nên vẫn so được khi hai bản khác định dạng) → LLM tóm tắt khác biệt → giảng viên xác nhận → bản mới thành `currentSpecId`. Sinh viên thấy thông báo đề đã cập nhật. Mỗi trích dẫn mang số phiên bản.
+   - Đổi đề lúc bài không mở thì chưa báo ai. Lúc mở lại, hệ thống gửi thông báo còn nợ; đề hiện hành vẫn là đề của lần mở trước thì không gửi (M6; `backend/src/modules/assignment/spec-version.service.ts:368-398`).
+   - Giảng viên rút được tóm tắt đã xác nhận: tóm tắt về nháp, giữ chữ, và biến mất khỏi thông báo đã gửi (M6; `:423-437`).
+   - Mỗi mục trong phần so khác biệt ghi rõ chính nó có bị cắt bớt chữ không (M6; `ai/app/schemas.py:122`).
 5. Tài liệu không có trang (DOCX, MD, TXT) được trích dẫn tới mục thay vì tới trang.
 
-Job nạp idempotent theo `documentId`, có giới hạn số lần thử, và ghi lỗi vào `ingestError` để dashboard hiển thị.
+6. **Đổi công thức hoặc model nhúng** thì không nạp lại file: nhúng lại từ chữ đã lưu, theo từng đề hoặc cả kho (`python -m app.reembed`). Chữ, `ref`, lượt nạp và đề hiện hành giữ nguyên (M6; `ai/pipelines/kb/reembed.py:25-40`, `ai/app/reembed.py`). Trong lúc chưa nhúng lại, đề ở chế độ `retrieval` không trả lời được; `full_context` không bị ảnh hưởng.
+
+Job nạp idempotent theo `documentId`, có giới hạn số lần thử, và ghi lỗi vào `ingestError` để dashboard hiển thị. Trang và chunk của lượt nạp dở quá 7 ngày được `ai-worker` dọn lúc khởi động (M6; `ai/jobs/worker.py:19`, `:56-66`).
 
 ### 8.1 Định dạng tài liệu
 

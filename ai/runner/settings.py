@@ -26,7 +26,9 @@ class SandboxSettings:
     compile_timeout_s: float = 60
     compile_memory_mb: int = 1024
     compile_tmpfs_mb: int = 256
-    compile_file_size_mb: int = 64
+    # mỗi bản dựng giữ hai chương trình trong volume tới hết lượt; file lớn nhất đo được: bài mẫu
+    # 0,5 MiB, bài dùng rất nhiều STL với `-g` và ASan 17 MiB (file `.s` tạm)
+    compile_file_size_mb: int = 32
     run_timeout_s: float = 1.0
     run_memory_mb: int = 256
     run_tmpfs_mb: int = 64

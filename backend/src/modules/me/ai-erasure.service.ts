@@ -55,7 +55,8 @@ export class AiErasureService
         submissionIds.map((submissionId) => ({
           updateOne: {
             filter: { submissionId },
-            update: { $setOnInsert: { createdAt } },
+            // Đánh dấu lại thì đổi `createdAt`, để lượt dọn đang chạy không gỡ mất dấu mới.
+            update: { $set: { createdAt } },
             upsert: true,
           },
         })),
@@ -82,10 +83,10 @@ export class AiErasureService
     if (marks.length === 0) return { done: 0, left: 0 };
 
     let done = 0;
-    for (const { submissionId } of marks) {
+    for (const { submissionId, createdAt } of marks) {
       try {
         await this.ai.deleteAssessment(submissionId, requestId);
-        await this.markModel.deleteMany({ submissionId }).exec();
+        await this.markModel.deleteMany({ submissionId, createdAt }).exec();
         done += 1;
       } catch (error) {
         this.logFailure(error, requestId);
@@ -97,6 +98,11 @@ export class AiErasureService
       `ai_erasure done=${done} left=${left} requestId=${requestId}`,
     );
     return { done, left };
+  }
+
+  // Của bất kỳ ai: dấu không cho biết nó là của người nào.
+  async hasMarks(): Promise<boolean> {
+    return !!(await this.markModel.exists({}).exec());
   }
 
   private async drainOnSchedule(): Promise<void> {

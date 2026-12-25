@@ -15,7 +15,7 @@ Hai tầng:
 """
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -51,26 +51,31 @@ _CODE_START = re.compile(
     r"^\s*(for|while|if|switch|return|else|do|class|struct|template|using|namespace|const|static"
     r"|int|long|double|float|char|bool|void|auto|std)\b"
 )
-_DECLARATION = re.compile(r"^\s*[A-Za-z_À-ỹ][\w:<>,*&\sÀ-ỹ]*\s+[A-Za-z_À-ỹ][\wÀ-ỹ]*\s*[(=;\[{]")
+_DECLARATION = re.compile(r"^\s*[A-Za-z_À-ỹ][\w:<>,*&\sÀ-ỹ]*\s[A-Za-z_À-ỹ][\wÀ-ỹ]*\s*[(=;\[{]")
 _VIETNAMESE = re.compile(
     "[àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ]", re.IGNORECASE
 )
 _CODE_TOKEN = re.compile(r"[-+*/%&|^]?=|\+\+|--|->|::|\[|<<|>>")
 _FENCE_OPEN = re.compile(r"^\s*(`{3,}|~{3,})\s*([^\s`]*)")
 _FENCE_CLOSE = re.compile(r"^\s*(`{3,}|~{3,})\s*$")
-_SPAN_IN_LINE = re.compile(r"(`+).+?(?<!`)\1(?!`)")
+_BACKTICKS = re.compile(r"`+")
 _BLANK_LINE = re.compile(r"\n[ \t]*\n")
 # `;` hoặc `{` mở thân lệnh; `{…}` không có `;` bên trong là danh sách khởi tạo hoặc thân rỗng
 _STATEMENT = re.compile(r";|\{(?![^{};]*\})")
 _FOR_HEADER = re.compile(r"\bfor\s*\([^;{}]*;[^;{}]*;")
 _CALL_OR_MEMBER = re.compile(r"\w\(|[^\W\d]\.[^\W\d]")
 _RAW_STRING = re.compile(r'R"([^()\\\s]{0,16})\(')
-_FULL_WIDTH = str.maketrans("；｛｝", ";{}")
+_FULL_WIDTH = str.maketrans("；｛｝\u037e", ";{};")  # \u037e: dấu hỏi Hy Lạp, nhìn như `;`
 _HTML_CODE = re.compile(r"</?code\b[^<>]*>|<br\s*/?>", re.IGNORECASE)
 _HTML_CODE_START = re.compile(r"<code\b", re.IGNORECASE)
 _TABLE_CELL = re.compile(r"(?<!\|)\|(?!\|)")
 # trích dẫn và tên file có `[` hoặc `.` như code nhưng là chữ thường của câu trả lời
-_REFERENCE = re.compile(r"\[s\d+\]|\b[\w-]+\.(?:h|hpp|c|cc|cpp|cxx|txt|md|pdf|docx|zip)\b")
+# neo ở đầu từ: thử lại ở từng dấu `-` thì chữ `a-a-a-…` tốn O(n²) mỗi lần nhận thêm chữ
+_REFERENCE = re.compile(r"\[s\d+\]|(?<![\w-])[\w-]+\.(?:h|hpp|c|cc|cpp|cxx|txt|md|pdf|docx|zip)\b")
+_WORD_REST = re.compile(r"^\w+")
+_LINE_COMMENT = re.compile(r"\s*//+")
+# nhãn và dấu bao trước câu lệnh: `1: `, `**`, `“`, `<kbd>`
+_LABEL = re.compile(r"^(?:\d+\s*[:.)]|</?\w+>|[\s:,*“”\"'(>–—])*")
 _COMPARISON = re.compile(r"[=!<>]=")
 _KEYWORDS = (
     r"(?:for|while|if|switch|case|return|else|do|class|struct|enum|template|using|namespace|const"
@@ -79,7 +84,7 @@ _KEYWORDS = (
 # chữ ký hàm không thân, như đề vẫn ghi; `return f(x);` không phải chữ ký, `double e(a * b);` cũng không
 _SIGNATURE = re.compile(
     r"(?!(?:return|throw|else|delete|new)\b)[^\W\d][\w:<>,*&\s]*[\s*&][\w:]+"
-    r"\(([^(){};]*)\)\s*(?:const)?\s*;?"
+    r"\(([^(){};]*)\)\s*(?:const\s*)?;?"
 )
 _EXPRESSION = re.compile(r"\s[*&]\s|[-+/%]|(?:^|,)\s*\d")
 # span chỉ nêu tên: không có chữ nào (`==`, `[0, 60)`), dãy từ khoá, tên (có thể kèm `<…>`, `[i]`,
@@ -94,13 +99,16 @@ _NAME_ONLY = re.compile(
     r"|#\s*include\b[^;{}]*"
     r"|(?:g|c|clang)\+\+\d*(?:\s[^;{}]*)?"
     r"|gcc\s[^;{}]*"
-    r"|--?[a-z][\w-]*",
+    r"|--?[a-z][\w=+-]*(?:\s+--?[a-z][\w=+-]*)*"
+    # khai báo không có giá trị, như tham số `const std::string& name`
+    r"|(?!(?:return|throw|else|delete|new|do|case|goto|using)\b)"
+    r"[^\W\d][\w:]*(?:<[\w\s:,*&]*>)?(?:[\s*&]+[^\W\d][\w:]*(?:<[\w\s:,*&]*>)?)*",
     re.IGNORECASE,
 )
 
 
 def _plain(text: str) -> str:
-    """Bản chỉ dùng để phân loại: dấu `；｛｝` toàn khổ thành ASCII, bỏ thẻ `<code>` và `<br>`."""
+    """Bản chỉ dùng để phân loại: dấu giống `;{}` thành ASCII, bỏ thẻ `<code>` và `<br>`."""
     return _HTML_CODE.sub("", text.translate(_FULL_WIDTH))
 
 
@@ -109,6 +117,7 @@ def strip_code_literals(line: str, *, in_block_comment: bool = False) -> tuple[s
     line = _plain(line)
     out: list[str] = []
     i, n = 0, len(line)
+    unclosed = ""
     if in_block_comment:
         end = line.find("*/")
         if end < 0:
@@ -133,17 +142,61 @@ def strip_code_literals(line: str, *, in_block_comment: bool = False) -> tuple[s
                     break
                 i = end + len(closer)
                 continue
-        if char in "\"'":
+        if char in "\"'" and char not in unclosed:
             j = i + 1
             while j < n and line[j] != char:
                 j += 2 if line[j] == "\\" else 1
-            if j >= n:
-                break
-            i = j + 1
-            continue
+            if j < n:
+                i = j + 1
+                continue
+            unclosed += char  # dấu lẻ, như `'` đứng đầu dòng, không giấu phần sau nó
         out.append(char)
         i += 1
     return "".join(out), False
+
+
+def _code_text(line: str, *, in_block_comment: bool = False) -> tuple[str, bool]:
+    """Như `strip_code_literals`, nhưng câu lệnh viết sau `//` ở đầu dòng vẫn là code."""
+    rest, in_comment = strip_code_literals(line, in_block_comment=in_block_comment)
+    comment = None if rest.strip() or in_block_comment else _LINE_COMMENT.match(line)
+    if comment is not None:
+        hidden, _ = strip_code_literals(line[comment.end() :])
+        if _is_code(hidden):
+            return hidden, in_comment
+    return rest, in_comment
+
+
+def _backtick_spans(line: str) -> list[tuple[int, int]]:
+    """Vị trí các span đã đóng trong dòng: dãy dấu ` đóng ở dãy cùng độ dài gần nhất, như Markdown.
+
+    Không dùng regex tham chiếu ngược: dòng có nhiều dãy dấu ` không khớp nhau tốn O(n³).
+    """
+    runs = [(found.start(), found.end()) for found in _BACKTICKS.finditer(line)]
+    closer: list[int | None] = [None] * len(runs)
+    latest: dict[int, int] = {}
+    for index in range(len(runs) - 1, -1, -1):
+        size = runs[index][1] - runs[index][0]
+        closer[index] = latest.get(size)
+        latest[size] = index
+    spans: list[tuple[int, int]] = []
+    index = 0
+    while index < len(runs):
+        end = closer[index]
+        if end is None:
+            index += 1
+            continue
+        spans.append((runs[index][0], runs[end][1]))
+        index = end + 1
+    return spans
+
+
+def _mask_spans(line: str) -> str:
+    out: list[str] = []
+    pos = 0
+    for start, end in _backtick_spans(line):
+        out += (line[pos:start], " ")
+        pos = end
+    return "".join(out) + line[pos:]
 
 
 def logical_lines(lines: Sequence[str]) -> int:
@@ -162,16 +215,24 @@ def logical_lines(lines: Sequence[str]) -> int:
     return max(sum(1 for line in lines if line.strip()), statements)
 
 
+def _after_label(text: str) -> str:
+    """Phần sau từ tiếng Việt cuối cùng, bỏ số thứ tự và dấu bao: `Bước 1: x = 0` còn `x = 0`."""
+    words = list(_VIETNAMESE.finditer(text))
+    tail = _WORD_REST.sub("", text[words[-1].end() :], count=1) if words else text
+    return _LABEL.sub("", tail, count=1)
+
+
 def _statement_then_text(rest: str) -> bool:
-    """Câu lệnh đứng trước chữ giải thích, như `total += rate;  ← cộng dồn` hay trong một ô bảng."""
-    cells = _TABLE_CELL.split(rest) if rest.lstrip().startswith("|") else [rest]
-    for cell in cells:
+    """Câu lệnh đứng cạnh chữ giải thích, trước (`Bước 1: total = 0; (…)`), sau hay trong ô bảng."""
+    for cell in _TABLE_CELL.split(rest):
         head, semicolon, _ = _REFERENCE.sub("", cell).partition(";")
         if (
             semicolon
             and not _VIETNAMESE.search(head)
             and (_CODE_TOKEN.search(head) or _CALL_OR_MEMBER.search(head))
         ):
+            return True
+        if semicolon and _is_inline_statement(_after_label(head)):
             return True
     return False
 
@@ -187,7 +248,7 @@ def _is_signature(rest: str) -> bool:
 
 def _is_inline_statement(body: str) -> bool:
     """Span trong câu văn viết một câu lệnh, không chỉ nêu tên, chữ ký hàm hay phép so sánh."""
-    rest = _REFERENCE.sub("", strip_code_literals(body)[0]).strip()
+    rest = _REFERENCE.sub("", _code_text(body)[0]).strip()
     if _NAME_ONLY.fullmatch(rest) or _is_signature(rest):
         return False
     if any(signal.search(rest) for signal in CPP_SIGNALS):
@@ -245,8 +306,7 @@ def _cpp_line_ratio(lines: tuple[str, ...]) -> float:
     counted = cpp = 0
     in_comment = False
     for line in lines:
-        rest, in_comment_after = strip_code_literals(line, in_block_comment=in_comment)
-        in_comment = in_comment_after
+        rest, in_comment = _code_text(line, in_block_comment=in_comment)
         if not rest.strip():
             continue
         counted += 1
@@ -280,11 +340,11 @@ def _has_protected(text: str, policy: AnswerPolicy) -> bool:
 def _lone_backtick(line: str) -> int:
     """Vị trí dấu ` đầu tiên không thuộc span đã đóng trong dòng; không có thì `len(line)`."""
     pos = 0
-    for span in _SPAN_IN_LINE.finditer(line):
-        at = line.find("`", pos, span.start())
+    for start, end in _backtick_spans(line):
+        at = line.find("`", pos, start)
         if at >= 0:
             return at
-        pos = span.end()
+        pos = end
     at = line.find("`", pos)
     return at if at >= 0 else len(line)
 
@@ -318,10 +378,17 @@ def classify_block(
 class _SpanFilter:
     """Lọc span code trong câu văn; giữ span chưa đóng tới dấu đóng hoặc dòng trống (C6, C7)."""
 
-    def __init__(self, policy: AnswerPolicy, cpp_ratio: float, sink: list[Replacement]) -> None:
+    def __init__(
+        self,
+        policy: AnswerPolicy,
+        cpp_ratio: float,
+        sink: list[Replacement],
+        is_known: Callable[[str], bool] | None,
+    ) -> None:
         self._policy = policy
         self._ratio = cpp_ratio
         self._sink = sink
+        self._is_known = is_known
         self._buf = ""
 
     def feed(self, text: str) -> list["str | _Fragment"]:
@@ -333,6 +400,8 @@ class _SpanFilter:
 
     def _judge(self, raw: str, shown: str) -> "str | _Fragment":
         """`shown` là span kèm dấu `; trả nguyên khi không phải code, hoặc một mảnh để cộng dồn."""
+        if self._is_known is not None and self._is_known(raw):
+            return shown
         body = _plain(raw)
         if self._violates(body):
             return INLINE_CODE_REPLACEMENT_VI
@@ -465,6 +534,7 @@ class CodeGuard:
         run_min_lines: int = 3,
         cpp_ratio: float = 0.5,
         gray_min_lines: int | None = None,
+        is_known: Callable[[str], bool] | None = None,
     ) -> None:
         self._policy = policy
         self._run_min = run_min_lines
@@ -472,7 +542,7 @@ class CodeGuard:
         self._gray_min = gray_min_lines
         self.replacements: list[Replacement] = []
         self.reviewed = 0
-        self._spans = _SpanFilter(policy, cpp_ratio, self.replacements)
+        self._spans = _SpanFilter(policy, cpp_ratio, self.replacements, is_known)
         self._buf = ""
         self._released = 0
         self._in_comment = False
@@ -676,9 +746,7 @@ class CodeGuard:
             lang = opened.group(2).lower() or None
             self._fence = _Fence(text, opened.group(1)[0], len(opened.group(1)), lang, [])
             return out
-        rest, in_comment = strip_code_literals(
-            _SPAN_IN_LINE.sub(" ", line), in_block_comment=self._in_comment
-        )
+        rest, in_comment = _code_text(_mask_spans(line), in_block_comment=self._in_comment)
         self._in_comment = in_comment
         blank = not line.strip()
         if blank and not self._run:
@@ -748,7 +816,7 @@ class CodeGuard:
         html = _HTML_CODE_START.search(head)
         if html is not None:
             head = head[: html.start()]
-        masked = _SPAN_IN_LINE.sub(" ", head)
+        masked = _mask_spans(head)
         rest, in_comment = strip_code_literals(masked, in_block_comment=self._in_comment)
         if (
             in_comment
@@ -756,6 +824,7 @@ class CodeGuard:
             or _has_protected(rest, self._policy)
             or _is_code(rest)
             or _CODE_START.match(rest)
+            or _CODE_START.match(_after_label(rest))
             or _DECLARATION.match(rest)
             or not _VIETNAMESE.search(rest)
         ):
@@ -779,25 +848,32 @@ def guard_text(
 
 
 def guard_texts(
-    texts: Sequence[str], policy: AnswerPolicy, *, gray_min_lines: int
+    texts: Sequence[str],
+    policy: AnswerPolicy,
+    *,
+    gray_min_lines: int,
+    is_known: Callable[[str], bool] | None = None,
 ) -> tuple[list[str], list[Replacement]]:
     """Lọc các đoạn chữ của cùng một kết quả khi không có model phụ để xét: vùng xám bị thay luôn.
 
-    Code còn hiện được cộng dồn trên mọi đoạn; quá ngưỡng thì mọi đoạn có code bị thay.
+    Code còn hiện được cộng dồn trên mọi đoạn; quá ngưỡng thì mọi đoạn có code bị thay. Span mà
+    `is_known` nhận là chữ người đọc đã có (code của chính họ) thì không tính và không bị thay.
     """
-    results = [_refuse_gray(text, policy, gray_min_lines) for text in texts]
+    results = [_refuse_gray(text, policy, gray_min_lines, is_known) for text in texts]
     shown = sum(guard.shown_code_lines for _, guard in results)
     if shown > min(gray_min_lines, policy.max_code_lines):
         results = [
-            _refuse_gray(text, policy, 0) if guard.shown_code_lines else (guarded, guard)
+            _refuse_gray(text, policy, 0, is_known) if guard.shown_code_lines else (guarded, guard)
             for text, (guarded, guard) in zip(texts, results, strict=True)
         ]
     replacements = [item for _, guard in results for item in guard.replacements]
     return [guarded for guarded, _ in results], replacements
 
 
-def _refuse_gray(text: str, policy: AnswerPolicy, gray_min_lines: int) -> tuple[str, CodeGuard]:
-    guard = CodeGuard(policy, gray_min_lines=gray_min_lines)
+def _refuse_gray(
+    text: str, policy: AnswerPolicy, gray_min_lines: int, is_known: Callable[[str], bool] | None
+) -> tuple[str, CodeGuard]:
+    guard = CodeGuard(policy, gray_min_lines=gray_min_lines, is_known=is_known)
     out = guard.feed(text)
     while guard.pending is not None:
         out += guard.resolve(False)

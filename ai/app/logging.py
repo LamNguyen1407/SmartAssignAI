@@ -2,24 +2,65 @@
 
 import json
 import logging
+import traceback
 from contextvars import ContextVar
 from datetime import UTC, datetime
 
 request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
+# Đệ quy quá sâu có cả nghìn khung; các khung cuối là chỗ ném lỗi.
+MAX_FRAMES = 30
+
+
+def error_fields(err: BaseException) -> dict[str, object]:
+    """Kiểu lỗi và vị trí, kèm các lỗi gây ra nó.
+
+    Không có thông báo của ngoại lệ: nó có thể chứa câu hỏi, bài nộp hay chữ của đề.
+    """
+    fields = _type_and_frames(err)
+    causes = []
+    seen = {id(err)}
+    pending = _direct_causes(err)
+    while pending:
+        cause = pending.pop(0)
+        if id(cause) in seen:
+            continue
+        seen.add(id(cause))
+        causes.append(_type_and_frames(cause))
+        pending += _direct_causes(cause)
+    if causes:
+        fields["causes"] = causes
+    return fields
+
+
+def _type_and_frames(err: BaseException) -> dict[str, object]:
+    frames = traceback.extract_tb(err.__traceback__, limit=-MAX_FRAMES)
+    return {
+        "error": type(err).__name__,
+        "frames": [f"{f.filename}:{f.lineno} {f.name}" for f in frames],
+    }
+
+
+def _direct_causes(err: BaseException) -> list[BaseException]:
+    members = list(err.exceptions) if isinstance(err, BaseExceptionGroup) else []
+    return members + ([err.__cause__] if err.__cause__ is not None else [])
 
 
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         fields = getattr(record, "fields", {})
+        event = record.getMessage()
+        if record.name == "asyncio":
+            event = event.split("\n", 1)[0]  # các dòng sau là repr của task, có thông báo của lỗi
         payload = {
             "ts": datetime.fromtimestamp(record.created, UTC).isoformat(timespec="milliseconds"),
             "level": record.levelname,
-            "event": record.getMessage(),
+            "event": event,
             "requestId": request_id_var.get(),
             **fields,
         }
-        if record.exc_info:
-            payload["exc"] = self.formatException(record.exc_info)
+        if record.exc_info and record.exc_info[1] is not None:
+            # log của thư viện (uvicorn, asyncio); code của repo tự gọi `error_fields`
+            payload.update(error_fields(record.exc_info[1]))
         return json.dumps(payload, ensure_ascii=False, default=str)
 
 
@@ -36,6 +77,10 @@ def configure_logging(level: str) -> None:
             root.removeHandler(existing)
     root.addHandler(handler)
     root.setLevel(level)
+    # uvicorn có handler riêng, in nguyên traceback kèm thông báo của lỗi: cho nó đi qua handler trên
+    uvicorn_logger = logging.getLogger("uvicorn")
+    uvicorn_logger.handlers.clear()
+    uvicorn_logger.propagate = True
 
 
 def log_event(logger: logging.Logger, event: str, **fields: object) -> None:

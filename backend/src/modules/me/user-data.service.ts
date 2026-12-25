@@ -71,14 +71,27 @@ export class UserDataService {
   ) {}
 
   // Job ở ai-api chỉ được đánh dấu ở đây; người gọi chạy `AiErasureService.drain` sau đó.
-  // `submissionIds` chỉ để hỏi dấu còn lại, không đưa ra response hay log.
-  async erase(
-    userId: string,
-  ): Promise<{ deleted: DeletedCounts; submissionIds: string[] }> {
-    const user = await this.userModel.findById(userId).select('role').exec();
+  // `submissionIds` chỉ để hỏi dấu còn lại, không đưa ra response hay log. `retried`: lần trước bỏ dở,
+  // có thể đã xoá bài nên `submissionIds` thiếu.
+  async erase(userId: string): Promise<{
+    deleted: DeletedCounts;
+    submissionIds: string[];
+    retried: boolean;
+  }> {
+    const user = await this.userModel
+      .findById(userId)
+      .select('role eraseStartedAt')
+      .exec();
     if (!user) throw accountGone();
     // Vai trong token có thể đã cũ.
     if (user.role !== Role.USER) throw roleNotSupported();
+
+    const retried = !!user.eraseStartedAt;
+    if (!retried) {
+      await this.userModel
+        .updateOne({ _id: userId }, { $set: { eraseStartedAt: new Date() } })
+        .exec();
+    }
 
     const first = await this.eraseOwned(userId);
     const account = (await this.userModel.deleteMany({ _id: userId }).exec())
@@ -93,6 +106,7 @@ export class UserDataService {
     return {
       deleted,
       submissionIds: [...first.submissionIds, ...late.submissionIds],
+      retried,
     };
   }
 

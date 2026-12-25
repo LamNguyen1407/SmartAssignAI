@@ -43,11 +43,11 @@ export default function LoginForm() {
     mutationFn: async (data: LoginSchema) => {
       return await LoginUser(data);
     },
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
       // An expired session never went through the logout, which also does this (D57).
       queryClient.clear();
       const role = data.data.data.role;
-      checkAuth();
+      await checkAuth(); // the next page needs the name and the role
       toast.success("Login successfully!");
       if (role === 'admin') {
         router.push('/dashboard');

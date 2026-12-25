@@ -29,6 +29,10 @@ const reviewCard = (page: Page) => page.getByRole('region', { name: /^R1 · / })
 const reportCard = (page: Page, title: string) =>
   page.locator('[data-slot="card"]').filter({ has: page.getByRole('heading', { name: title }) });
 
+// Nhãn trạng thái: dòng thông báo sau mỗi thao tác hiện cùng chữ.
+const statusTag = (page: Page, label: string) =>
+  page.locator('.ant-tag').getByText(label, { exact: true });
+
 const outcomeRow = (scope: Page | Locator, code: string) =>
   scope.getByRole('row', { name: code });
 
@@ -52,11 +56,11 @@ async function gradeAndRelease(
   await expect(outcomeRow(page, 'CĐR1')).toContainText(cdr1);
   await stillReceived();
   await page.getByRole('button', { name: 'Đánh dấu đã duyệt' }).click();
-  await expect(page.getByText('Đã duyệt', { exact: true })).toBeVisible();
+  await expect(statusTag(page, 'Đã duyệt')).toBeVisible();
   await stillReceived();
   await page.getByRole('button', { name: 'Công bố', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Công bố báo cáo' }).click();
-  await expect(page.getByText('Đã công bố', { exact: true })).toBeVisible();
+  await expect(statusTag(page, 'Đã công bố')).toBeVisible();
 }
 
 test('student submission reaches a released report', async ({ page, browser }) => {
@@ -186,7 +190,7 @@ test('student submission reaches a released report', async ({ page, browser }) =
       .getByRole('dialog')
       .getByRole('button', { name: 'Rút lại', exact: true })
       .click();
-    await expect(lecturerPage.getByText('Đã duyệt', { exact: true })).toBeVisible();
+    await expect(statusTag(lecturerPage, 'Đã duyệt')).toBeVisible();
     await page.reload();
     await expect(page.getByRole('button', { name: 'Làm mới' })).toBeVisible();
     await expect(outcomes).toHaveCount(0);
