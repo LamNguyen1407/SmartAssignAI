@@ -363,6 +363,17 @@ describe('Spec versions (HTTP)', () => {
       await upload(lecturerA, 'a'.repeat(2048)).expect(201);
     });
 
+    // `name[4000000000]` cũng bị chặn ở đây; không gửi nó trong test vì lỡ lọt thì treo cả jest.
+    it('refuses a field name that is a path', async () => {
+      const { body } = await http()
+        .post(base())
+        .set('Cookie', as(lecturerA))
+        .field('language[a]', 'vi')
+        .attach('file', Buffer.from('# Đề'), 'a.md')
+        .expect(400);
+      expect(body.message).toBe('Field name too long');
+    });
+
     it('answers 400 when the file part is missing', async () => {
       await http()
         .post(base())
