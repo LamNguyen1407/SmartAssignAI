@@ -14,14 +14,18 @@ Không chạy `docker compose … config` hay `docker inspect` mà không lọc:
 
 ## 1. Cỡ máy
 
-> **CHỜ SỐ ĐO (M6f Task 5).** Cỡ máy chốt từ RAM đo thật cộng 30% dư. Chưa có số thì chưa tạo VM.
+RAM đo trên laptop ngày 2026-12-25 với model giả; cách đo và từng service: `laptop.md`, mục "RAM". VM chạy x86-64 thì chưa đo.
 
-| | Lúc rảnh | Lúc một bài đang chấm |
+| Tổng `caddy`, `web`, `api`, `ai-api`, `ai-worker` | MiB | Cộng 30% |
 | --- | --- | --- |
-| Tổng `caddy`, `web`, `api`, `ai-api`, `ai-worker` | CHỜ SỐ ĐO | CHỜ SỐ ĐO |
-| Cộng 30% | CHỜ SỐ ĐO | CHỜ SỐ ĐO |
+| Lúc rảnh | 500 | 650 |
+| Đang chấm | 518 | 673 |
+| Tải nặng | 999 | 1.299 |
+| Tổng `mem_limit` | 3.840 | |
 
-- Đề xuất để đối chiếu với số đo: `B2als_v2`, 2 vCPU, 4 GiB ([trang của Azure](https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/basv2-series)). Máy phải là x86-64: CD chỉ build image cho kiến trúc đó.
+Tiến trình con đọc PDF/DOCX của `ai-worker` được dùng thêm tới 1.024 MiB và lần đo này không bắt được đỉnh của nó, nên máy 2 GiB là quá sát.
+
+- Đề xuất: `B2als_v2`, 2 vCPU, 4 GiB ([trang của Azure](https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/basv2-series)). Máy phải là x86-64: CD chỉ build image cho kiến trúc đó.
 - Cỡ này **không** nằm trong 750 giờ miễn phí, nó trừ vào 100 USD của [Azure for Students](https://azure.microsoft.com/en-us/free/students) (giá theo giờ: chưa kiểm chứng, xem lúc tạo). Không dùng thì chọn "Stop (deallocate)"; tắt từ bên trong máy vẫn bị tính tiền.
 
 ## 2. Tường lửa (Network Security Group)

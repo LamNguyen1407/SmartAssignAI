@@ -247,6 +247,15 @@ def test_the_dev_template_lists_every_backend_name() -> None:
     assert "STACK_HTTP_PORT" in listed
 
 
+def test_the_public_services_are_bounded() -> None:
+    base = yaml.safe_load((DEPLOY / "compose.base.yml").read_text("utf-8"))["services"]
+    assert set(base) == {"caddy", "api", "web"}
+    assert all("mem_limit" in service for service in base.values())
+    # Caddy là service duy nhất nhận kết nối từ ngoài và chạy bằng root.
+    assert base["caddy"]["cap_drop"] == ["ALL"]
+    assert base["caddy"]["cap_add"] == ["NET_BIND_SERVICE"]
+
+
 def test_the_api_runs_behind_an_init_process() -> None:
     base = yaml.safe_load((DEPLOY / "compose.base.yml").read_text("utf-8"))["services"]
     # Node là PID 1 thì SIGTERM không có tác dụng mặc định: container chờ tới SIGKILL.

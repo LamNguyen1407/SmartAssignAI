@@ -134,17 +134,19 @@ Với `LLM_PROVIDER=real` lệnh thứ hai gọi API nhúng thật và tính và
 
 ## RAM
 
-> **CHỜ SỐ ĐO (M6f Task 5).** Chưa đo cả stack trên máy thật. Điền từ `docker stats --no-stream`, không điền số ước lượng.
+Đo ngày 2026-12-25 bằng `docker stats --no-stream` lặp liên tục, Colima arm64, model giả, đơn vị MiB. "Đang chấm" là đỉnh trong lúc `seed_demo.py` chạy (bảy bài nối tiếp). "Tải nặng" là đỉnh khi 40 luồng mở 6.000 trang, 8 zip 20 MB được tải lên cùng lúc, 15 câu trả lời chạy cùng lúc.
 
-| Service | Lúc rảnh | Lúc một bài đang chấm | Giới hạn |
-| --- | --- | --- | --- |
-| `caddy` | CHỜ SỐ ĐO | CHỜ SỐ ĐO | không đặt |
-| `web` | CHỜ SỐ ĐO | CHỜ SỐ ĐO | không đặt |
-| `api` | CHỜ SỐ ĐO | CHỜ SỐ ĐO | không đặt |
-| `ai-api` | CHỜ SỐ ĐO | CHỜ SỐ ĐO | 768 MiB |
-| `ai-worker` | CHỜ SỐ ĐO | CHỜ SỐ ĐO | 1.536 MiB |
-| `runner` | CHỜ SỐ ĐO | CHỜ SỐ ĐO | 768 MiB |
-| `mongo` | CHỜ SỐ ĐO | CHỜ SỐ ĐO | không đặt |
-| container sandbox | không chạy | CHỜ SỐ ĐO | 1.024 MiB mỗi container biên dịch |
+| Service | Lúc rảnh | Đang chấm | Tải nặng | Giới hạn (`mem_limit`) |
+| --- | --- | --- | --- | --- |
+| `caddy` | 51 | 54 | 64 | 256 |
+| `web` | 119 | 119 | 298 | 512 |
+| `api` | 95 | 101 | 399 | 768 |
+| `ai-api` | 139 | 139 | 133 | 768 |
+| `ai-worker` | 96 | 105 | 105 | 1.536 |
+| `runner` | 69 | 138 | 143 | 768 |
+| container sandbox | không chạy | 86 | không đo | 1.024 mỗi container biên dịch |
+| `mongo` | 3.800 | 3.900 | 3.900 | không đặt |
 
-VM Colima phải đủ cho tổng cột giữa cộng các project khác đang chạy trong đó (`docker stats --no-stream` cho thấy cả hai). Đổi CPU hay RAM của VM là việc của **chủ repo**, vì nó dừng mọi container của mọi project.
+`mongo` lúc đo đã chạy 45 giờ và giữ cache của nhiều lượt test; mới khởi động nó cần ít hơn nhiều (`deploy/README.md`). Chạy lại phần tải nặng với giới hạn ở cột cuối: không service nào bị giết hay khởi động lại. Mẫu cách nhau khoảng hai giây nên có thể sót một đỉnh rất ngắn.
+
+VM Colima phải đủ cho tổng cột "Đang chấm" cộng các project khác đang chạy trong đó (`docker stats --no-stream` cho thấy cả hai). Đổi CPU hay RAM của VM là việc của **chủ repo**, vì nó dừng mọi container của mọi project.
