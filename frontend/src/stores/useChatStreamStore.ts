@@ -55,6 +55,7 @@ interface ChatStreamStore {
   ask: (sessionId: string, question: string, onSettled: () => void) => void;
   stop: (sessionId: string) => void;
   clear: (sessionId: string) => void;
+  reset: () => void;
 }
 
 export const useChatStreamStore = create<ChatStreamStore>((set) => {
@@ -158,6 +159,15 @@ export const useChatStreamStore = create<ChatStreamStore>((set) => {
         const { [sessionId]: _removed, ...rest } = st.streams;
         return { streams: rest };
       });
+    },
+
+    // Forgets every question, for the next account in this tab.
+    reset() {
+      for (const run of [...runs.values()]) {
+        run.controller.abort();
+        run.settle();
+      }
+      set({ streams: {}, inFlight: {} });
     },
   };
 });

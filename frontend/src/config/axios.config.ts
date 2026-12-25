@@ -23,7 +23,8 @@ axiosClient.interceptors.response.use(
 
     const isAuthRequest =
       originalRequest.url.includes("/auth/refresh") ||
-      originalRequest.url.includes("/auth/profile");
+      originalRequest.url.includes("/auth/profile") ||
+      originalRequest.url.includes("/me/data"); // deleteMyData renews the session itself
 
     if (
       error.response?.status === 401 &&

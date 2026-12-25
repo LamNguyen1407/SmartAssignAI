@@ -16,9 +16,19 @@ export const ERASURE_NOTICE = {
     "Bài do giảng viên tải lên cho cả lớp",
     "Mục FAQ giảng viên đã soạn, có thể chứa câu chữ của bạn",
     "Nháp gợi ý cải tiến đề, chỉ dựa trên số tổng hợp của lớp",
-    "Nhật ký kỹ thuật ở Langfuse: mã giả danh, thời điểm, model, số token; không có chữ câu hỏi",
+    "Nhật ký kỹ thuật ở Langfuse: mã giả danh, mã yêu cầu, thời điểm, tên bước, model, số token và đánh giá Đúng/Sai của bạn cho câu trả lời; không có chữ câu hỏi",
     "Bản sao lưu đã xuất trước lúc xoá",
     "Chữ đã gửi nhà cung cấp LLM",
   ],
   retention: "Hiện chưa có thời hạn lưu cho phần còn giữ.",
+} as const;
+
+export const DELETION_RESULTS = {
+  erased: "Đã xoá tài khoản.",
+  pending: "Đã xoá tài khoản. Kết quả chấm còn lại sẽ được hệ thống tự xoá sau.",
+  // A server error or a lost answer: calling again deletes what is left (C8).
+  unfinished:
+    "Một phần dữ liệu có thể đã bị xoá. Hãy chọn “Xoá tài khoản và dữ liệu của tôi” lần nữa để xoá nốt.",
+  session_ended:
+    "Phiên đăng nhập đã kết thúc nên yêu cầu xoá chưa được thực hiện. Nếu tài khoản còn, hãy đăng nhập rồi xoá lại.",
 } as const;

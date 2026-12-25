@@ -149,6 +149,12 @@ function describe(status: number | undefined, code: string | undefined): string 
   return STATUS_MESSAGES[status] ?? GENERIC_MESSAGE;
 }
 
+// undefined when there was no answer.
+export function getErrorStatus(err: unknown): number | undefined {
+  if (err instanceof ApiError) return err.status;
+  return isAxiosError(err) ? err.response?.status : undefined;
+}
+
 // The code of the server's answer, for a caller that does more than show the message.
 export function getErrorCode(err: unknown): string | undefined {
   if (err instanceof ApiError) return err.code;

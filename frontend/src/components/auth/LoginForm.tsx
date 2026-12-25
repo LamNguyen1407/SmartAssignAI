@@ -1,6 +1,8 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
+import { Alert, AlertDescription } from "../ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
@@ -11,12 +13,27 @@ import { LoginUser } from "@/services/auth.service";
 import { useRouter } from "next/navigation";
 import { toast } from "react-toastify";
 import Link from "next/link";
+import { DELETION_RESULTS } from "@/const/erasure-notice";
+import { forgetDeletion, readDeletion } from "@/lib/account-deletion";
 import { useAuthStore } from "@/stores/useAuthStore";
+import { useChatDraftStore } from "@/stores/useChatDraftStore";
+import { useChatStreamStore } from "@/stores/useChatStreamStore";
 
 export default function LoginForm() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const checkAuth = useAuthStore((state) => state.checkAuth);
+  const [deletion] = useState(readDeletion);
+
+  // The account before is gone from this tab only once its pages are: wiping under a mounted
+  // page makes it load its data again.
+  useEffect(() => {
+    useChatStreamStore.getState().reset();
+    useChatDraftStore.getState().clearDraft();
+    useAuthStore.getState().logout();
+    queryClient.clear();
+    return forgetDeletion;
+  }, [queryClient]);
 
   const { mutate: loginMutation, isPending: isLoginPending } = useMutation({
     mutationFn: async (data: LoginSchema) => {
@@ -55,6 +72,11 @@ export default function LoginForm() {
         </CardDescription>
       </CardHeader>
       <CardContent>
+        {deletion && (
+          <Alert role="status" className="mb-5">
+            <AlertDescription>{DELETION_RESULTS[deletion]}</AlertDescription>
+          </Alert>
+        )}
         <form className="space-y-5" onSubmit={handleSubmit(onSubmit)}>
           <div className="space-y-1">
             <Label htmlFor="identifier">Username or Email</Label>

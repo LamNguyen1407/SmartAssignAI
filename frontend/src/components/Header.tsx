@@ -4,8 +4,9 @@ import React, { useRef, useState } from "react";
 import { Dropdown, Avatar, Modal } from "antd";
 import { MenuOutlined, UserOutlined, LogoutOutlined, MessageOutlined, FileDoneOutlined, DeleteOutlined } from "@ant-design/icons";
 import { useAuthStore } from "@/stores/useAuthStore";
-import { ERASURE_NOTICE } from "@/const/erasure-notice";
-import { getErrorMessage } from "@/lib/api-error";
+import { DELETION_RESULTS, ERASURE_NOTICE } from "@/const/erasure-notice";
+import { noteDeletion, readDeletion, type DeletionResult } from "@/lib/account-deletion";
+import { getErrorMessage, getErrorStatus } from "@/lib/api-error";
 import { LogoutUser } from "@/services/auth.service";
 import { deleteMyData } from "@/services/me-data.service";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -34,7 +35,7 @@ const erasureContent = (
 );
 
 const Header = () => {
-    const { name, role, logout } = useAuthStore();
+    const { name, role } = useAuthStore();
     const [userMenu, setUserMenu] = useState<"closed" | "hover" | "keyboard">("closed");
     const userMenuTrigger = useRef<HTMLButtonElement>(null);
     const router = useRouter();
@@ -54,32 +55,50 @@ const Header = () => {
         },
     })
 
+    // The login page tells the result and wipes what this tab keeps of the account.
+    const leaveAfterDeletion = (result: DeletionResult) => {
+        noteDeletion(result);
+        router.push("/login");
+    };
+
     // The server has already cleared the cookies, so there is no logout request.
-    const { mutate: deleteData, isPending: isDeletePending } = useMutation({
+    const { mutateAsync: deleteData, isPending: isDeletePending } = useMutation({
         mutationFn: deleteMyData,
-        onSuccess: ({ gradingJobs }) => {
-            queryClient.clear(); // the next account in this tab must not see this data
-            logout();
-            toast.success(
-                gradingJobs === "pending"
-                    ? "Đã xoá tài khoản. Kết quả chấm còn lại sẽ được xoá trong ít phút."
-                    : "Đã xoá tài khoản."
-            );
-            router.push("/login");
+        onSuccess: ({ gradingJobs }) => leaveAfterDeletion(gradingJobs),
+        onError: (err) => {
+            const status = getErrorStatus(err) ?? 0;
+            if (status === 401) {
+                // No account any more, if an attempt before this one ended without an answer.
+                leaveAfterDeletion(readDeletion() === "unfinished" ? "erased" : "session_ended");
+            } else if (status === 0 || status >= 500) {
+                noteDeletion("unfinished");
+                void queryClient.invalidateQueries();
+                Modal.error({
+                    title: "Chưa xoá xong",
+                    content: DELETION_RESULTS.unfinished,
+                    okText: "Đã hiểu",
+                });
+            } else {
+                toast.error(getErrorMessage(err));
+            }
         },
-        onError: (err) => toast.error(getErrorMessage(err)),
     });
 
-    const confirmDeleteData = () =>
-        Modal.confirm({
+    const confirmDeleteData = () => {
+        const dialog = Modal.confirm({
             title: ERASURE_NOTICE.title,
             content: erasureContent,
             okText: "Xoá tài khoản",
             okButtonProps: { danger: true },
             cancelText: "Huỷ",
             focusable: { autoFocusButton: "cancel" }, // a second Enter must not answer the question
-            onOk: () => deleteData(),
+            // The dialog shows the progress until the answer comes; onError tells a failure.
+            onOk: () => {
+                dialog.update({ cancelButtonProps: { disabled: true }, keyboard: false });
+                return deleteData().catch(() => undefined);
+            },
         });
+    };
 
     const userMenuItems: MenuProps['items'] = [
         {

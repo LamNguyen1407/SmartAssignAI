@@ -24,5 +24,5 @@ export const useAuthStore = create<AuthState>((set) => ({
         }
     }
     ,
-    logout: () => set({ user: null }),
+    logout: () => set({ user: null, role: "", name: "" }),
 }))
