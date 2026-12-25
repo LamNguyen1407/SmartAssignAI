@@ -25,4 +25,9 @@ export class ReportController {
   ) {
     return this.reports.outcomes(req.user, id, query.include === 'draft');
   }
+
+  @Get('bridge')
+  bridge(@Req() req, @Param('id') id: string, @Query() query: ReportQueryDto) {
+    return this.reports.bridge(req.user, id, query.include === 'draft');
+  }
 }

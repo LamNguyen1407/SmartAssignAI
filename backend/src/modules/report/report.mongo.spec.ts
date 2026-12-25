@@ -3,6 +3,7 @@ import { Assignment } from 'src/model/schemas/assignment.schema';
 import { ChatSession } from 'src/model/schemas/chatSession.schema';
 import { Course } from 'src/model/schemas/course.schema';
 import { Criterion } from 'src/model/schemas/criterion.schema';
+import { DocumentFile } from 'src/model/schemas/document.schema';
 import { Escalation } from 'src/model/schemas/escalation.schema';
 import { Message } from 'src/model/schemas/message.schema';
 import { Submission } from 'src/model/schemas/submission.schema';
@@ -197,6 +198,67 @@ describeMongo('GET /assignments/:id/reports (MongoDB)', (uri) => {
           topIssues: [{ code: 'static_rule:r', label: 'Luật: r', count: 1 }],
         },
       ],
+    });
+  });
+
+  it('bridge reads askers and the outline from real documents', async () => {
+    const assignmentId = seed.assignmentB;
+    await loop.model(DocumentFile).updateOne(
+      { _id: seed.specB },
+      {
+        $set: {
+          ingestSummary: {
+            outline: [
+              { ref: 'p1', sectionPath: ['3.2. Nhiệm vụ 2'], sectionNo: '3.2' },
+            ],
+          },
+        },
+      },
+    );
+    await loop.model(Criterion).insertMany([
+      {
+        assignmentId,
+        code: 'C1',
+        title: 'Tiêu chí',
+        evidence: 'review',
+        config: {},
+        specSections: ['3.2.1'],
+      },
+    ]);
+    const sessions = Array.from({ length: 5 }, () => ({
+      _id: newId(),
+      userId: newId(),
+      courseId: seed.courseId,
+      title: 'Phiên',
+      assignmentId,
+    }));
+    await loop.model(ChatSession).insertMany(sessions);
+    await loop.model(Message).insertMany(
+      sessions.map(({ _id }) => ({
+        sessionId: _id,
+        type: 'assistant',
+        content: 'Trả lời',
+        status: 'declined_code',
+      })),
+    );
+
+    const r = await loop.call(
+      seed.outsider,
+      'GET',
+      `/assignments/${assignmentId}/reports/bridge`,
+    );
+    expect(r.status).toBe(200);
+    expect(r.json).toMatchObject({
+      rows: [
+        {
+          section: '3.2',
+          title: '3.2. Nhiệm vụ 2',
+          questionCount: 0,
+          criteria: [{ code: 'C1', failRate: null }],
+        },
+      ],
+      unmapped: { questionCount: 5, escalationCount: 0 },
+      codeRequestCount: 5,
     });
   });
 });

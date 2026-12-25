@@ -12,10 +12,26 @@ import {
 } from 'src/model/schemas/escalation.schema';
 import { Message, MessageDocument } from 'src/model/schemas/message.schema';
 import { AssignmentAccess, AuthUser } from '../assignment/assignment-access';
-import { buildQuestionReport, QuestionReport } from './question-report';
-import { buildOutcomeReport } from './report-math';
+import {
+  buildQuestionReport,
+  QuestionReport,
+  ReportMessage,
+} from './question-report';
+import {
+  buildBridgeReport,
+  buildOutcomeReport,
+  countedOf,
+  groupSizes,
+  rollUpCitations,
+  SECTION_DEPTH,
+  selectLatest,
+} from './report-math';
 import { ReportSourceService } from './report-source.service';
-import { OutcomeReportView, ReportAssessment } from './report.types';
+import {
+  BridgeReportView,
+  OutcomeReportView,
+  ReportAssessment,
+} from './report.types';
 
 const countedStatuses = (includeDraft: boolean): ReportAssessment['status'][] =>
   ASSESSMENT_STATUSES.filter((status) => includeDraft || status !== 'draft');
@@ -33,16 +49,31 @@ export class ReportService {
     private readonly source: ReportSourceService,
   ) {}
 
-  // Chỉ đọc field cần đếm: báo cáo không mang nội dung hay danh tính (spec mục 12.4).
   async questions(
     user: AuthUser,
     assignmentId: string,
   ): Promise<QuestionReport> {
     const assignment = await this.access.findManageable(user, assignmentId);
     const id = String(assignment._id);
+    const { messages, escalatedMessageIds } = await this.loadQuestionInput(id);
+    return buildQuestionReport({
+      assignmentId: id,
+      messages,
+      escalatedMessageIds,
+      now: new Date(),
+    });
+  }
+
+  // Không kiểm quyền: người gọi đã qua `findManageable`. Chỉ đọc field cần đếm: báo cáo không
+  // mang nội dung hay danh tính (spec mục 12.4); `askerOf` chỉ để đếm số người trong server.
+  async loadQuestionInput(assignmentId: string): Promise<{
+    messages: ReportMessage[];
+    escalatedMessageIds: Set<string>;
+    askerOf: Map<string, string>;
+  }> {
     const sessions = await this.sessionModel
-      .find({ assignmentId: id })
-      .select('_id')
+      .find({ assignmentId })
+      .select('_id userId')
       .exec();
     const messages = await this.messageModel
       .find({
@@ -51,16 +82,16 @@ export class ReportService {
         status: { $exists: true },
       })
       .select(
-        'status citations.kind citations.section citations.sectionNo feedback.rating',
+        'sessionId status citations.kind citations.section citations.sectionNo feedback.rating',
       )
       .lean()
       .exec();
     const escalations = await this.escalationModel
-      .find({ assignmentId: id })
+      .find({ assignmentId })
       .select('messageId')
       .exec();
-    return buildQuestionReport({
-      assignmentId: id,
+    const userOf = new Map(sessions.map((s) => [String(s._id), s.userId]));
+    return {
       messages: messages.map((m) => ({
         id: String(m._id),
         status: m.status,
@@ -68,8 +99,13 @@ export class ReportService {
         feedback: m.feedback,
       })),
       escalatedMessageIds: new Set(escalations.map((e) => String(e.messageId))),
-      now: new Date(),
-    });
+      askerOf: new Map(
+        messages.map((m) => [
+          String(m._id),
+          String(userOf.get(String(m.sessionId))),
+        ]),
+      ),
+    };
   }
 
   async outcomes(
@@ -85,5 +121,60 @@ export class ReportService {
         new Date(),
       ),
     );
+  }
+
+  async bridge(
+    user: AuthUser,
+    assignmentId: string,
+    includeDraft: boolean,
+  ): Promise<BridgeReportView> {
+    const { view } = await this.bridgeWithGroups(
+      user,
+      assignmentId,
+      includeDraft,
+    );
+    return view;
+  }
+
+  // `groups` là số người của mỗi nhóm, để che nhóm nhỏ trước khi gửi đi nơi khác; không trả ra trình duyệt.
+  async bridgeWithGroups(
+    user: AuthUser,
+    assignmentId: string,
+    includeDraft: boolean,
+  ): Promise<{
+    view: BridgeReportView;
+    groups: ReturnType<typeof groupSizes>;
+  }> {
+    const assignment = await this.access.findManageable(user, assignmentId);
+    const id = String(assignment._id);
+    const now = new Date();
+    const [asked, graded, titles] = await Promise.all([
+      this.loadQuestionInput(id),
+      this.source.loadOutcomeInput(
+        assignment,
+        countedStatuses(includeDraft),
+        now,
+      ),
+      this.source.loadTitles(assignment),
+    ]);
+    const { escalatedMessageIds, askerOf } = asked;
+    const messages = rollUpCitations(asked.messages, SECTION_DEPTH);
+    const groups = groupSizes(messages, escalatedMessageIds, askerOf);
+    const view = buildBridgeReport({
+      assignmentId: id,
+      now,
+      depth: SECTION_DEPTH,
+      titles,
+      questions: buildQuestionReport({
+        assignmentId: id,
+        messages,
+        escalatedMessageIds,
+        now,
+      }),
+      codeAskers: groups.codeAskers,
+      criteria: graded.criteria,
+      counted: countedOf(selectLatest(graded.submissions), graded.statuses),
+    });
+    return { view, groups };
   }
 }

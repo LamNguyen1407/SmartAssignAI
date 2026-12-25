@@ -1,8 +1,18 @@
 import { readContractJson } from '../../../test/helpers/contract-fixtures';
 import {
+  buildQuestionReport,
+  QuestionReport,
+  ReportMessage,
+} from './question-report';
+import {
   binIndex,
+  buildBridgeReport,
   buildOutcomeReport,
   criterionStats,
+  groupSizes,
+  outlineTitles,
+  rollUpCitations,
+  sectionKey,
   selectLatest,
   topIssues,
 } from './report-math';
@@ -391,6 +401,210 @@ describe('topIssues', () => {
     ]);
     expect(r.criteria[0].topIssues.map(({ code }) => code)).toEqual([
       'test_group:b',
+    ]);
+  });
+});
+
+const NOW = new Date('2026-12-11T09:00:00.000Z');
+const cite = (section: string, sectionNo: string | null = null) => ({
+  kind: 'spec',
+  section,
+  sectionNo,
+});
+const faq = { kind: 'faq', section: 'FAQ 1', sectionNo: null };
+const answer = (
+  citations: ReportMessage['citations'],
+  extra: Partial<ReportMessage> = {},
+): ReportMessage => ({
+  id: String(++nextId).padStart(24, '0'),
+  status: 'answered',
+  citations,
+  ...extra,
+});
+const questionsOf = (messages: ReportMessage[]) =>
+  buildQuestionReport({
+    assignmentId: 'a1',
+    messages: rollUpCitations(messages, 2),
+    escalatedMessageIds: new Set(),
+    now: NOW,
+  });
+const bridge = (extra: Partial<Parameters<typeof buildBridgeReport>[0]> = {}) =>
+  buildBridgeReport({
+    assignmentId: 'a1',
+    now: NOW,
+    depth: 2,
+    titles: new Map(),
+    questions: questionsOf([]),
+    codeAskers: 0,
+    criteria: [],
+    counted: [],
+    ...extra,
+  });
+
+describe('section keys', () => {
+  it('section keys roll up to depth 2', () => {
+    expect(sectionKey('3.2.1')).toBe('3.2');
+    expect(sectionKey('3.2')).toBe('3.2');
+    expect(sectionKey('3')).toBe('3');
+    expect(sectionKey('Phụ lục A')).toBeNull();
+  });
+
+  it('takes titles from every numbered heading of the outline', () => {
+    const titles = outlineTitles([
+      { sectionPath: [] },
+      { sectionPath: ['3. Nhiệm vụ', '3.2. Nhiệm vụ 2', 'Ví dụ'] },
+      { sectionPath: ['3. Nhiệm vụ', '3.10 Nhiệm vụ 10'] },
+    ]);
+    expect([...titles]).toEqual([
+      ['3', '3. Nhiệm vụ'],
+      ['3.2', '3.2. Nhiệm vụ 2'],
+      ['3.10', '3.10 Nhiệm vụ 10'],
+    ]);
+  });
+});
+
+describe('rollUpCitations', () => {
+  it('rolled-up citations count each message once', () => {
+    const report = questionsOf([
+      answer([cite('3.2. Nhiệm vụ 2', '3.2'), cite('3.2.1. Ví dụ')]),
+      answer([cite('Phụ lục')]),
+      answer([faq]),
+    ]);
+    expect(
+      report.sections.map(({ key, questions }) => [key, questions]),
+    ).toEqual([['3.2', 1]]);
+    expect(report.unsectioned.questions).toBe(2);
+    expect(report.totals.answeredByFaq).toBe(1);
+  });
+});
+
+describe('groupSizes', () => {
+  it('group sizes count people, not messages', () => {
+    const inSection = [1, 2, 3].map(() => answer([cite('', '3.2')]));
+    const rated = answer([cite('', '3.2')], { feedback: { rating: 'wrong' } });
+    const declined = [1, 2].map(() => answer([], { status: 'declined_code' }));
+    const messages = [...inSection, rated, ...declined];
+    const askerOf = new Map(messages.map(({ id }) => [id, 'u1']));
+    askerOf.set(rated.id, 'u2');
+    const sizes = groupSizes(
+      messages,
+      new Set([inSection[0].id, inSection[1].id]),
+      askerOf,
+    );
+    expect([...sizes.sections]).toEqual([
+      ['3.2', { askers: 2, escalators: 1, raters: 1 }],
+    ]);
+    expect(sizes.unmapped).toEqual({ askers: 1, escalators: 0, raters: 0 });
+    expect(sizes.codeAskers).toBe(1);
+  });
+});
+
+describe('buildBridgeReport', () => {
+  const stats = {
+    questions: 10,
+    escalations: 1,
+    rated: 6,
+    wrong: 1,
+    wrongRate: 1 / 6,
+  };
+  const questions = (
+    section: Partial<typeof stats> = {},
+    declinedCode = 7,
+  ): QuestionReport => {
+    const empty = questionsOf([]);
+    return {
+      ...empty,
+      totals: { ...empty.totals, declinedCode },
+      sections: [{ key: '3.2', label: '3.2', ...stats, ...section }],
+      unsectioned: { ...stats, questions: 4, escalations: 2 },
+    };
+  };
+
+  it('sorts sections numerically', () => {
+    const r = bridge({
+      questions: questionsOf([answer([cite('', '3.10'), cite('', '4')])]),
+      criteria: [{ ...c2, specSections: ['3.9', '3.2.1'] }],
+    });
+    expect(r.rows.map(({ section }) => section)).toEqual([
+      '3.2',
+      '3.9',
+      '3.10',
+      '4',
+    ]);
+  });
+
+  it('maps question stats onto rows', () => {
+    const r = bridge({ questions: questions(), codeAskers: 5 });
+    expect(r).toEqual({
+      assignmentId: 'a1',
+      generatedAt: '2026-12-11T09:00:00.000Z',
+      sectionDepth: 2,
+      rows: [
+        {
+          section: '3.2',
+          title: null,
+          questionCount: 10,
+          escalationCount: 1,
+          wrongFeedbackRate: 0.166667,
+          criteria: [],
+        },
+      ],
+      unmapped: { questionCount: 4, escalationCount: 2 },
+      codeRequestCount: 7,
+    });
+    expect(
+      bridge({ questions: questions({ wrongRate: null }) }).rows[0]
+        .wrongFeedbackRate,
+    ).toBeNull();
+  });
+
+  it('code request count is hidden below five students', () => {
+    const count = (declinedCode: number, codeAskers: number) =>
+      bridge({ questions: questions({}, declinedCode), codeAskers })
+        .codeRequestCount;
+    expect(count(9, 1)).toBeNull();
+    expect(count(9, 4)).toBeNull();
+    expect(count(9, 5)).toBe(9);
+    expect(count(0, 0)).toBe(0);
+  });
+
+  it('criteria join rows through specSections once', () => {
+    const counted = classOfFour().slice(0, 3);
+    const r = bridge({
+      criteria: [{ ...c2, specSections: ['3.2', '3.2.1'] }],
+      counted,
+    });
+    const { failRate, meanScore } = criterionStats(c2, counted);
+    expect(r.rows).toHaveLength(1);
+    expect(r.rows[0].criteria).toEqual([
+      { code: 'C2', title: c2.title, failRate, meanScore },
+    ]);
+    expect(failRate).toBe(0.333333);
+  });
+
+  it('rows exist with only questions or only criteria', () => {
+    const r = bridge({
+      titles: outlineTitles([{ sectionPath: ['2. Dữ liệu', '2.2. Đầu vào'] }]),
+      questions: questionsOf([answer([cite('', '2.2')])]),
+      criteria: [{ ...c2, specSections: ['3.4'] }],
+    });
+    expect(r.rows).toEqual([
+      expect.objectContaining({
+        section: '2.2',
+        title: '2.2. Đầu vào',
+        questionCount: 1,
+        criteria: [],
+      }),
+      {
+        section: '3.4',
+        title: null,
+        questionCount: 0,
+        escalationCount: 0,
+        wrongFeedbackRate: null,
+        criteria: [
+          { code: 'C2', title: c2.title, failRate: null, meanScore: null },
+        ],
+      },
     ]);
   });
 });

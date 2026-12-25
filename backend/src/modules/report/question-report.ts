@@ -48,7 +48,7 @@ export function sectionKeyOf(c: {
 }
 
 // So từng phần số: 3.9 < 3.10 < 10; nhãn không số xếp sau cùng.
-function compareKeys(a: string, b: string): number {
+export function compareKeys(a: string, b: string): number {
   const aLabel = a.startsWith(LABEL_PREFIX);
   const bLabel = b.startsWith(LABEL_PREFIX);
   if (aLabel || bLabel) {

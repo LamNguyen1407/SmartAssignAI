@@ -11,6 +11,10 @@ import {
 import { Course, CourseSchema } from 'src/model/schemas/course.schema';
 import { Criterion, CriterionSchema } from 'src/model/schemas/criterion.schema';
 import {
+  DocumentFile,
+  DocumentFileSchema,
+} from 'src/model/schemas/document.schema';
+import {
   Escalation,
   EscalationSchema,
 } from 'src/model/schemas/escalation.schema';
@@ -34,6 +38,7 @@ import { ReportService } from './report.service';
       { name: Criterion.name, schema: CriterionSchema },
       { name: Submission.name, schema: SubmissionSchema },
       { name: Assessment.name, schema: AssessmentSchema },
+      { name: DocumentFile.name, schema: DocumentFileSchema },
     ]),
     AssignmentModule,
   ],

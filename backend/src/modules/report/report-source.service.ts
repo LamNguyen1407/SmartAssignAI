@@ -8,7 +8,9 @@ import {
 } from 'src/model/schemas/assignment.schema';
 import { Course, CourseDocument } from 'src/model/schemas/course.schema';
 import { Criterion } from 'src/model/schemas/criterion.schema';
+import { DocumentFile } from 'src/model/schemas/document.schema';
 import { Submission } from 'src/model/schemas/submission.schema';
+import { outlineTitles } from './report-math';
 import { OutcomeReportInput, ReportAssessment } from './report.types';
 
 // Đọc dữ liệu chấm của cả lớp cho các báo cáo; chỗ duy nhất của module biết tên field của M5.
@@ -23,6 +25,8 @@ export class ReportSourceService {
     private readonly submissionModel: Model<Submission>,
     @InjectModel(Assessment.name)
     private readonly assessmentModel: Model<Assessment>,
+    @InjectModel(DocumentFile.name)
+    private readonly documentModel: Model<DocumentFile>,
   ) {}
 
   // Luôn `select`: bản chụp, bằng chứng và các lần công bố của cả lớp có thể tới hàng chục MB.
@@ -80,5 +84,19 @@ export class ReportSourceService {
         assessment: bySubmission.get(String(s._id)) ?? null,
       })),
     };
+  }
+
+  // Tiêu đề mục theo dàn ý của đề hiện hành; bài chưa có đề thì rỗng.
+  async loadTitles(
+    assignment: AssignmentDocument,
+  ): Promise<Map<string, string>> {
+    const spec = assignment.currentSpecId
+      ? await this.documentModel
+          .findById(assignment.currentSpecId)
+          .select('ingestSummary.outline')
+          .lean()
+          .exec()
+      : null;
+    return outlineTitles(spec?.ingestSummary?.outline ?? []);
   }
 }

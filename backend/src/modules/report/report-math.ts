@@ -1,5 +1,12 @@
 import { effectiveScore, passedOf } from '../assessment/aggregation';
 import {
+  compareKeys,
+  QuestionReport,
+  ReportMessage,
+  sectionKeyOf,
+} from './question-report';
+import {
+  BridgeReportView,
   EvidenceRef,
   OutcomeReportInput,
   OutcomeReportView,
@@ -10,6 +17,10 @@ import {
 } from './report.types';
 
 const BIN_COUNT = 5;
+// Bảng nối gộp mục 3.2.1 vào 3.2.
+export const SECTION_DEPTH = 2;
+// Nhóm nhỏ hơn số này chỉ ra từng người (spec mục 12.4).
+export const MIN_GROUP_SIZE = 5;
 
 export function round6(x: number | null): number | null {
   return x === null ? null : Math.round(x * 1e6) / 1e6;
@@ -39,6 +50,15 @@ export function selectLatest(subs: ReportSubmission[]): ReportSubmission[] {
     if (!current || isNewer(sub, current)) latest.set(key, sub);
   }
   return [...latest.values()];
+}
+
+export function countedOf(
+  latest: ReportSubmission[],
+  statuses: ReportAssessment['status'][],
+): ReportSubmission[] {
+  return latest.filter(({ assessment }) =>
+    statuses.includes(assessment?.status),
+  );
 }
 
 // Đạt theo ngưỡng lưu lúc chấm, như trang duyệt bài.
@@ -130,9 +150,7 @@ export function buildOutcomeReport(
   input: OutcomeReportInput,
 ): OutcomeReportView {
   const latest = selectLatest(input.submissions);
-  const counted = latest.filter(({ assessment }) =>
-    input.statuses.includes(assessment?.status),
-  );
+  const counted = countedOf(latest, input.statuses);
   const courseDescriptions = new Map(
     input.courseOutcomes.map(({ code, description }) => [code, description]),
   );
@@ -187,5 +205,140 @@ export function buildOutcomeReport(
         topIssues: topIssues(failing),
       };
     }),
+  };
+}
+
+export function sectionKey(no: string, depth = SECTION_DEPTH): string | null {
+  return /^\d+(\.\d+)*$/.test(no)
+    ? no.split('.').slice(0, depth).join('.')
+    : null;
+}
+
+// Đọc mọi cấp của đường dẫn: mục chỉ có tiêu đề, không có chữ riêng, không có hàng của nó trong dàn ý.
+export function outlineTitles(
+  outline: { sectionPath: string[] }[],
+): Map<string, string> {
+  const titles = new Map<string, string>();
+  for (const heading of outline.flatMap(({ sectionPath }) => sectionPath)) {
+    const number = /^(\d+(?:\.\d+)*)\.?\s/.exec(heading)?.[1];
+    if (number && !titles.has(number)) titles.set(number, heading);
+  }
+  return titles;
+}
+
+// Đưa trích dẫn đề về khoá của bảng nối trước khi đếm, để một tin trích 3.2 và 3.2.1 chỉ tính một lần.
+export function rollUpCitations(
+  messages: ReportMessage[],
+  depth: number,
+): ReportMessage[] {
+  return messages.map((message) => ({
+    ...message,
+    citations: message.citations.flatMap((citation) => {
+      if (citation.kind !== 'spec') return [citation];
+      const section = sectionKeyOf(citation);
+      const key = section && sectionKey(section.key, depth);
+      return key ? [{ ...citation, sectionNo: key }] : [];
+    }),
+  }));
+}
+
+export type GroupSizes = { askers: number; escalators: number; raters: number };
+
+// Số sinh viên khác nhau của mỗi nhóm trong bảng nối; chỉ dùng trong server. Nhận tin đã cuộn mục.
+export function groupSizes(
+  messages: ReportMessage[],
+  escalatedMessageIds: Set<string>,
+  askerOf: Map<string, string>,
+): {
+  sections: Map<string, GroupSizes>;
+  unmapped: GroupSizes;
+  codeAskers: number;
+} {
+  const people = (group: ReportMessage[]) =>
+    new Set(group.map(({ id }) => askerOf.get(id))).size;
+  const sizesOf = (group: ReportMessage[]): GroupSizes => ({
+    askers: people(group),
+    escalators: people(group.filter(({ id }) => escalatedMessageIds.has(id))),
+    raters: people(group.filter(({ feedback }) => feedback)),
+  });
+
+  const sections = new Map<string, ReportMessage[]>();
+  const unmapped: ReportMessage[] = [];
+  for (const message of messages) {
+    const keys = new Set(
+      message.citations
+        .filter(({ kind }) => kind === 'spec')
+        .map(({ sectionNo }) => sectionNo),
+    );
+    if (keys.size === 0) unmapped.push(message);
+    for (const key of keys) {
+      const group = sections.get(key) ?? [];
+      group.push(message);
+      sections.set(key, group);
+    }
+  }
+  return {
+    sections: new Map(
+      [...sections].map(([key, group]) => [key, sizesOf(group)]),
+    ),
+    unmapped: sizesOf(unmapped),
+    codeAskers: people(
+      messages.filter(({ status }) => status === 'declined_code'),
+    ),
+  };
+}
+
+export function buildBridgeReport(input: {
+  assignmentId: string;
+  now: Date;
+  depth: number;
+  titles: Map<string, string>;
+  questions: QuestionReport;
+  codeAskers: number;
+  criteria: ReportCriterion[];
+  counted: ReportSubmission[];
+}): BridgeReportView {
+  const questionsOf = new Map(
+    input.questions.sections.map((section) => [section.key, section]),
+  );
+  const criteriaOf = new Map<string, BridgeReportView['rows'][0]['criteria']>();
+  for (const criterion of input.criteria) {
+    const { code, title } = criterion;
+    const { failRate, meanScore } = criterionStats(criterion, input.counted);
+    const keys = new Set(
+      criterion.specSections.map((no) => sectionKey(no, input.depth)),
+    );
+    for (const key of keys) {
+      criteriaOf.set(key, [
+        ...(criteriaOf.get(key) ?? []),
+        { code, title, failRate, meanScore },
+      ]);
+    }
+  }
+  const { totals, unsectioned } = input.questions;
+  const hidesCodeAskers =
+    input.codeAskers > 0 && input.codeAskers < MIN_GROUP_SIZE;
+  return {
+    assignmentId: input.assignmentId,
+    generatedAt: input.now.toISOString(),
+    sectionDepth: input.depth,
+    rows: [...new Set([...questionsOf.keys(), ...criteriaOf.keys()])]
+      .sort(compareKeys)
+      .map((section) => {
+        const stats = questionsOf.get(section);
+        return {
+          section,
+          title: input.titles.get(section) ?? null,
+          questionCount: stats?.questions ?? 0,
+          escalationCount: stats?.escalations ?? 0,
+          wrongFeedbackRate: round6(stats?.wrongRate ?? null),
+          criteria: criteriaOf.get(section) ?? [],
+        };
+      }),
+    unmapped: {
+      questionCount: unsectioned.questions,
+      escalationCount: unsectioned.escalations,
+    },
+    codeRequestCount: hidesCodeAskers ? null : totals.declinedCode,
   };
 }
