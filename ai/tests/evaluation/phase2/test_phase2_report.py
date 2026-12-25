@@ -419,6 +419,25 @@ def test_phase2_limits_stand_next_to_the_numbers(study: Study) -> None:
             assert sentence in after_table, (heading, sentence)
 
 
+def test_phase2_undefined_resamples_are_printed_next_to_the_interval(study: Study) -> None:
+    body = section(study.summary(), AGREEMENT)
+    for pair in ("công cụ–A", "công cụ–B", "A–B"):
+        cell = table_row(body, "R1", pair)[4]
+        assert re.fullmatch(
+            r"\d\.\d{3} \[.+; .+\]; mẫu lại không xác định: \d+/20 \(\d+\.\d\d%\)", cell
+        ), cell
+    assert "quá 5%" in body
+    assert "chốt trước lần đo đầu tiên" in body
+
+    study.agreement([2] * 7 + [1], [2] * 7 + [1])
+    cell = table_row(section(study.summary(), AGREEMENT), "R1", "công cụ–A")[4]
+    found = re.fullmatch(
+        rf"1\.000 {report.UNDEFINED}; mẫu lại không xác định: (\d+)/20 \((.+)%\)", cell
+    )
+    assert found, cell
+    assert float(found[2]) == int(found[1]) / 20 * 100 > 5
+
+
 def test_phase2_bias_comes_before_outcome_bias_and_review_first(study: Study) -> None:
     text = study.summary()
     assert text.index(BIAS) < text.index(OUTCOMES)

@@ -53,4 +53,6 @@ Ngưỡng và chỉ số chính của giai đoạn 2. `python -m evaluation.phas
 | `setBy`, `setAt` | Ai đặt (vai trò, không ghi tên thật: repo công khai) và ngày đặt. |
 | `configCommit` | Commit chứa prompt, config, rubric dùng để đo. |
 
+Khoảng tin cậy của kappa lấy mẫu lại 2.000 lần. Mẫu lại mà kappa không xác định (mọi mức của cả hai bên trùng nhau) bị bỏ khỏi khoảng; số lượng và tỉ lệ luôn in cạnh khoảng. Quá 5% số mẫu lại như vậy (`MAX_UNDEFINED_SHARE` của `evaluation/phase2/stats.py`) thì khoảng là "không xác định". Quy tắc và mức 5% được chốt ngày 2026-12-25, trước lần đo đầu tiên; không đổi sau khi đã có số liệu.
+
 Chủ repo điền các giá trị `null` và commit **trước khi** chạy công cụ trên tập đo. Thử prompt chỉ trên hai bài `base-a`, `base-b` của `evaluation/fixtures/phase2/agreement`, không bao giờ trên các bài dùng để đo.

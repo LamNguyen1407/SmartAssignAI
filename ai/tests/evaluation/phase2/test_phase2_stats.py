@@ -8,7 +8,14 @@ from fractions import Fraction
 
 import pytest
 
-from evaluation.phase2.stats import LEVELS, paired_bootstrap_ci, rate_ci, weighted_kappa
+from evaluation.phase2.stats import (
+    LEVELS,
+    MAX_UNDEFINED_SHARE,
+    BootstrapInterval,
+    paired_bootstrap_ci,
+    rate_ci,
+    weighted_kappa,
+)
 
 A = [0, 1, 2, 3, 3, 2, 1, 0]
 B = [0, 1, 2, 3, 2, 2, 0, 0]
@@ -92,11 +99,11 @@ def mean_difference(x: Sequence[float], y: Sequence[float]) -> float:
 def test_paired_bootstrap_is_deterministic_and_covers_estimate() -> None:
     x = [0.1, 0.9, 0.4, 0.7, 0.3, 0.8, 0.2, 0.6, 0.5, 1.0] * 2
     y = [0.2, 0.7, 0.4, 0.5, 0.3, 0.9, 0.1, 0.3, 0.5, 0.6] * 2
-    ci = paired_bootstrap_ci([x, y], mean_difference)
+    ci = paired_bootstrap_ci([x, y], mean_difference).ci
     assert ci is not None
-    assert paired_bootstrap_ci([x, y], mean_difference) == ci
+    assert paired_bootstrap_ci([x, y], mean_difference).ci == ci
     assert ci[0] < mean_difference(x, y) < ci[1]
-    assert paired_bootstrap_ci([[0.5], [0.4]], mean_difference) is None
+    assert paired_bootstrap_ci([[0.5], [0.4]], mean_difference) == BootstrapInterval(None, 0, 0)
 
 
 def test_paired_bootstrap_matches_every_possible_resample() -> None:
@@ -104,19 +111,65 @@ def test_paired_bootstrap_matches_every_possible_resample() -> None:
     values = [0.0, 1.0, 1.0, 2.0, 6.0]
     exact = sorted(mean(sample) for sample in itertools.product(values, repeat=5))
     low, high = exact[round(0.025 * len(exact))], exact[round(0.975 * len(exact))]
-    ci = paired_bootstrap_ci([values], mean, n_resamples=20_000)
+    ci = paired_bootstrap_ci([values], mean, n_resamples=20_000).ci
     assert ci == pytest.approx((low, high), abs=0.21)  # một nấc của trung bình là 0,2
 
 
 def test_paired_bootstrap_keeps_pairs_together() -> None:
     # Hiệu của mọi cặp là 0,5 nên khoảng co về một điểm; lấy mẫu rời hai cột thì không.
     x = [0.0, 1.0, 2.0, 3.0]
-    assert paired_bootstrap_ci([[v + 0.5 for v in x], x], mean_difference) == (0.5, 0.5)
+    found = paired_bootstrap_ci([[v + 0.5 for v in x], x], mean_difference)
+    assert found == BootstrapInterval((0.5, 0.5), 0, 2000)
+
+
+def quadratic(a: Sequence[int], b: Sequence[int]) -> float | None:
+    return weighted_kappa(a, b, weights="quadratic")
 
 
 @pytest.mark.filterwarnings("error")
-def test_paired_bootstrap_with_undefined_resamples_is_none() -> None:
-    def kappa(a: Sequence[int], b: Sequence[int]) -> float | None:
-        return weighted_kappa(a, b, weights="quadratic")
+def test_paired_bootstrap_with_many_undefined_resamples_has_no_interval() -> None:
+    # Hai bài: một nửa số mẫu lại lấy trùng một bài, kappa không xác định.
+    found = paired_bootstrap_ci([[1, 2], [1, 2]], quadratic)
+    assert found.ci is None
+    assert found.n_resamples == 2000
+    assert found.undefined == pytest.approx(1000, abs=100)
 
-    assert paired_bootstrap_ci([[1, 2], [1, 2]], kappa) is None
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize(
+    ("undefined", "has_interval"), [(0, True), (1, True), (100, True), (101, False)]
+)
+def test_paired_bootstrap_undefined_share_limit(undefined: int, has_interval: bool) -> None:
+    assert MAX_UNDEFINED_SHARE == 0.05
+    calls = itertools.count()
+    defined: list[float] = []
+
+    def statistic(values: Sequence[float]) -> float | None:
+        if next(calls) < undefined:
+            return None
+        defined.append(mean(values))
+        return defined[-1]
+
+    found = paired_bootstrap_ci([[0.0, 1.0, 2.0, 5.0, 9.0]], statistic)
+    assert (found.undefined, found.n_resamples) == (undefined, 2000)
+    assert len(defined) == 2000 - undefined
+    if not has_interval:
+        assert found.ci is None
+        return
+    # Phân vị của đúng các mẫu lại tính được, nội suy tuyến tính viết tay.
+    defined.sort()
+
+    def quantile(q: float) -> float:
+        at = q * (len(defined) - 1)
+        low = math.floor(at)
+        return defined[low] + (at - low) * (defined[low + 1] - defined[low])
+
+    assert found.ci == pytest.approx((quantile(0.025), quantile(0.975)))
+
+
+@pytest.mark.filterwarnings("error")
+def test_one_undefined_resample_keeps_the_kappa_interval() -> None:
+    found = paired_bootstrap_ci([A, B], quadratic)
+    assert (found.undefined, found.n_resamples) == (1, 2000)
+    assert found.ci is not None
+    assert found.ci[0] < 0.9 < found.ci[1]

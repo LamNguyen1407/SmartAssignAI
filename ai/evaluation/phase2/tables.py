@@ -45,6 +45,8 @@ class AgreementRow:
     not_measured: int
     kappa_quadratic: float | None
     ci: Interval
+    undefined_resamples: int
+    n_resamples: int
     kappa_linear: float | None
     raw_agreement: float | None
     confusion: tuple[tuple[int, ...], ...]
@@ -204,14 +206,16 @@ def _agreement_row(
     a, b = [first[key] for key in measured], [second[key] for key in measured]
     n = len(measured)
     seen = list(zip(a, b, strict=True))
-    kappa = _quadratic(a, b)
+    interval = paired_bootstrap_ci([a, b], _quadratic)
     return AgreementRow(
         criterion=code,
         pair=pair,
         n=n,
         not_measured=len(keys) - n,
-        kappa_quadratic=kappa,
-        ci=None if kappa is None else paired_bootstrap_ci([a, b], _quadratic),
+        kappa_quadratic=_quadratic(a, b),
+        ci=interval.ci,
+        undefined_resamples=interval.undefined,
+        n_resamples=interval.n_resamples,
         kappa_linear=weighted_kappa(a, b, weights="linear"),
         raw_agreement=sum(x == y for x, y in seen) / n if n else None,
         confusion=tuple(tuple(seen.count((row, col)) for col in LEVELS) for row in LEVELS),
@@ -234,7 +238,7 @@ def _bias_row(code: str, differences: Sequence[float], total: int) -> BiasRow:
         n=n,
         not_measured=total - n,
         mean_bias=statistics.fmean(differences) if n else None,
-        ci=paired_bootstrap_ci([differences], statistics.fmean),
+        ci=paired_bootstrap_ci([differences], statistics.fmean).ci,
     )
 
 

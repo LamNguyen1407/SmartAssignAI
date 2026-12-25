@@ -3,6 +3,7 @@
 import math
 import warnings
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from typing import Literal
 
 import numpy as np
@@ -12,6 +13,17 @@ from sklearn.metrics import cohen_kappa_score
 from evaluation.metrics import wilson_ci
 
 LEVELS = (0, 1, 2, 3)
+# Chốt trước lần đo đầu tiên (`evaluation/thresholds/README.md`); không đổi sau khi đã có số liệu.
+MAX_UNDEFINED_SHARE = 0.05
+
+
+@dataclass(frozen=True)
+class BootstrapInterval:
+    """`undefined` trong `n_resamples` mẫu lại không tính được và không vào phân vị."""
+
+    ci: tuple[float, float] | None
+    undefined: int
+    n_resamples: int
 
 
 def weighted_kappa(
@@ -36,33 +48,38 @@ def paired_bootstrap_ci(
     n_resamples: int = 2000,
     seed: int = 42,
     confidence: float = 0.95,
-) -> tuple[float, float] | None:
+) -> BootstrapInterval:
     """Khoảng percentile, lấy mẫu lại theo bài: các cột đi cùng nhau.
 
-    `None` khi dưới hai bài, hoặc có mẫu lại mà `statistic` không xác định.
+    Mẫu lại mà `statistic` không xác định bị bỏ ra và được đếm. `ci` là `None` khi dưới hai bài,
+    hoặc khi phần bị bỏ ra quá `MAX_UNDEFINED_SHARE`.
     """
     if len(columns[0]) < 2:
-        return None
+        return BootstrapInterval(None, 0, 0)
 
     def wrapped(*sample: Sequence[float]) -> float:
         value = statistic(*sample)
         return math.nan if value is None else value
 
     with warnings.catch_warnings():
-        # biên `nan` được trả thành `None` ở dưới
+        # scipy cảnh báo khi có `nan`; chúng được bỏ ra và đếm ở dưới
         warnings.simplefilter("ignore", stats.DegenerateDataWarning)
-        interval = stats.bootstrap(
+        values = stats.bootstrap(
             tuple(columns),
             wrapped,
             paired=True,
             vectorized=False,
             method="percentile",
             n_resamples=n_resamples,
-            confidence_level=confidence,
             rng=np.random.default_rng(seed),
-        ).confidence_interval
-    low, high = float(interval.low), float(interval.high)
-    return (low, high) if math.isfinite(low) and math.isfinite(high) else None
+        ).bootstrap_distribution
+    defined = values[~np.isnan(values)]
+    undefined = n_resamples - len(defined)
+    if undefined / n_resamples > MAX_UNDEFINED_SHARE:
+        return BootstrapInterval(None, undefined, n_resamples)
+    tail = (1 - confidence) / 2
+    low, high = np.quantile(defined, [tail, 1 - tail])
+    return BootstrapInterval((float(low), float(high)), undefined, n_resamples)
 
 
 def rate_ci(successes: int, n: int) -> tuple[float, float] | None:
