@@ -1,9 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { toast } from "react-toastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatSession } from "@/interface/chat.interface";
 import * as chat from "@/services/chat.service";
 import { useAuthStore } from "@/stores/useAuthStore";
+import { axiosError } from "@/test/axios-error";
 import ChatSidebar from "./ChatSidebar";
 
 vi.mock("next/navigation", () => ({
@@ -42,6 +45,24 @@ describe("ChatSidebar", () => {
     ]);
     expect(await screen.findByText("Trạm sạc xe điện")).toBeInTheDocument();
     expect(screen.queryByText("Chỉ xem")).not.toBeInTheDocument();
+  });
+
+  it("tells in Vietnamese that a deletion failed", async () => {
+    vi.spyOn(chat, "deleteChatSession").mockRejectedValue(axiosError(500, {}));
+    const error = vi.spyOn(toast, "error").mockReturnValue("t");
+    renderWith([{ ...base, _id: "s1", title: "Hỏi về đề" }]);
+    await userEvent.click(await screen.findByRole("button", { name: "Xoá Hỏi về đề" }));
+    const dialog = await screen.findByRole("dialog", { name: "Xoá cuộc hội thoại?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Xoá" }));
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledExactlyOnceWith("Hệ thống đang bận, vui lòng thử lại"),
+    );
+  });
+
+  it("starts a conversation with one stop of the Tab key", async () => {
+    renderWith([]);
+    const link = screen.getByRole("link", { name: "Cuộc hội thoại mới" });
+    expect(link.querySelector("button")).toBeNull();
   });
 
   it("shows the date and the role in Vietnamese", async () => {

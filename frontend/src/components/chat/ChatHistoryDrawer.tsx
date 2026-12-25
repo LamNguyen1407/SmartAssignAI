@@ -2,7 +2,7 @@
 
 import { Drawer } from "antd";
 import { HistoryIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import ChatSidebar from "./ChatSidebar";
 
@@ -10,6 +10,17 @@ import ChatSidebar from "./ChatSidebar";
 // that asks before a deletion must open above it and take the focus.
 export function ChatHistoryDrawer() {
   const [open, setOpen] = useState(false);
+
+  // From lg on the sidebar shows the same list, and the button that opened this is hidden.
+  useEffect(() => {
+    const wide = window.matchMedia("(min-width: 1024px)");
+    const close = (event: MediaQueryListEvent) => {
+      if (event.matches) setOpen(false);
+    };
+    wide.addEventListener("change", close);
+    return () => wide.removeEventListener("change", close);
+  }, []);
+
   return (
     <>
       <Button
