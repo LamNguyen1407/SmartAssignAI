@@ -106,6 +106,21 @@ jobs:
         shell: bash  # có pipefail: script hỏng thì bước này đỏ
         run: PYTHONPATH=. python ../.github/scripts/sandbox_timings.py | tee -a "$GITHUB_STEP_SUMMARY"
 
+  # Kiểm tĩnh hai file compose. Không cần stack nên là job riêng: báo trong vài chục giây và không chặn demo.
+  compose:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check compose files
+        # Log của job cần đăng nhập mới xem được. Lỗi của script chỉ nêu tên service và tên khoá,
+        # nên in thêm thành chú thích công khai.
+        run: |
+          docker compose version --short
+          bash deploy/scripts/check-compose.sh 2> check-compose.err || status=$?
+          cat check-compose.err >&2
+          sed 's/^/::error title=check-compose::/' check-compose.err
+          exit "${status:-0}"
+
   # Mọi spec của e2e/tests trên stack thật với model giả (spec mục 15): compose chạy mongo, ai-api, ai-worker, runner;
   # Playwright khởi động backend và frontend đã build. Không đọc secret của repo: token sinh tại chỗ và được mask.
   integration:
@@ -163,8 +178,6 @@ jobs:
           FRONTEND_URL: http://localhost:3000
           PORT: "3001"
         run: npx playwright test
-      - name: Check compose files
-        run: bash deploy/scripts/check-compose.sh
       # Demo (M6g): cả hệ thống sau Caddy. Không chạy ở pull request để giữ thời gian của PR.
       - uses: actions/setup-python@v7
         if: github.event_name != 'pull_request'
