@@ -59,8 +59,11 @@ export function reviewProblemText({
   if (reason === "no_room_for_code" && linesTotal === null) {
     return "AI không đọc code: mọi tệp nộp đều quá lớn.";
   }
-  if (status === "skipped" && reason === null && linesSent === 0) {
-    return "AI không đọc code: mọi dòng đều trống hoặc bị che vì có thể chứa danh tính.";
+  // Nothing was left to cite. Blank lines count as sent, hidden ones do not.
+  if (status === "skipped" && reason === null && linesSent !== null) {
+    return linesSent === linesTotal
+      ? "AI không đọc code: mọi dòng đều trống."
+      : "AI không đọc code: mọi dòng đều trống hoặc bị che vì có thể chứa danh tính.";
   }
   const sentence = reason !== null && REVIEW_SENTENCES.get(reason);
   if (sentence) return sentence;

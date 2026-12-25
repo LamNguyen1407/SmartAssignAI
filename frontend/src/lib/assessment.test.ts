@@ -102,7 +102,12 @@ it("reviewProblemText says that every line was empty or hidden", () => {
   expect(reviewProblemText({ ...skipped, linesSent: 0 })).toBe(
     "AI không đọc code: mọi dòng đều trống hoặc bị che vì có thể chứa danh tính.",
   );
-  expect(reviewProblemText({ ...skipped, linesSent: 1 })).toContain("Không rõ lý do");
+  // Blank lines count as sent; the rest was hidden.
+  expect(reviewProblemText({ ...skipped, linesSent: 1 })).toContain("trống hoặc bị che");
+  expect(reviewProblemText({ ...skipped, linesSent: 12 })).toBe(
+    "AI không đọc code: mọi dòng đều trống.",
+  );
+  expect(reviewProblemText({ ...skipped, linesSent: null })).toContain("Không rõ lý do");
 });
 
 describe("reviewProblemText without code in the prompt", () => {

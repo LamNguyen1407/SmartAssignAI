@@ -104,13 +104,17 @@ export function AssessmentReviewPanel({ view: opened }: { view: AssessmentView }
     if (notice) statusRef.current?.focus({ preventScroll: notice.done });
   }, [notice]);
 
-  const hasUnsaved = patch !== null;
+  // The box of dropped texts holds their only copy.
+  const hasUnsaved = patch !== null || dropped.length > 0;
   useEffect(() => {
     if (!hasUnsaved) return;
     const ask = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", ask);
     return () => window.removeEventListener("beforeunload", ask);
   }, [hasUnsaved]);
+
+  // "Đã lưu" is no longer true once something else is edited.
+  const shownNotice = notice?.done && patch ? null : notice;
 
   const show = (next: AssessmentView) => {
     setView(next);
@@ -290,12 +294,12 @@ export function AssessmentReviewPanel({ view: opened }: { view: AssessmentView }
         tabIndex={-1}
         className="rounded-lg outline-none empty:hidden scroll-mt-24 focus-visible:ring-2 focus-visible:ring-blue-500"
       >
-        {notice && (
+        {shownNotice && (
           <Alert
-            type={notice.done && !notice.description ? "success" : "warning"}
+            type={shownNotice.done && !shownNotice.description ? "success" : "warning"}
             showIcon
-            title={notice.title}
-            description={notice.description}
+            title={shownNotice.title}
+            description={shownNotice.description}
           />
         )}
       </div>

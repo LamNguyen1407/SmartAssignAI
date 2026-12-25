@@ -53,6 +53,13 @@ function renderPanel(v = view) {
 const button = (name: string) => screen.getByRole("button", { name });
 const card = (code: string) => screen.getByRole("region", { name: new RegExp(`^${code} `) });
 
+// Whether the browser would ask before the page is left.
+const leave = () => {
+  const event = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+};
+
 async function chooseLevel3() {
   fireEvent.mouseDown(screen.getByLabelText("Mức của R1"));
   fireEvent.click(await screen.findByTitle(/^Mức 3: /));
@@ -152,8 +159,10 @@ describe("AssessmentReviewPanel saving", () => {
     await userEvent.click(button("Lưu"));
     await screen.findByText("Đã lưu");
     expect(dropped()).toEqual([comment, "Gợi ý của tôi"]);
+    expect(leave()).toBe(true); // nothing to save, but the box holds the only copy
     await userEvent.click(button("Bỏ chữ này"));
     expect(dropped()).toEqual([]);
+    expect(leave()).toBe(false);
   });
 
   it("a dropped level names the criterion only", async () => {
@@ -346,13 +355,17 @@ describe("AssessmentReviewPanel after an action", () => {
   });
 });
 
-describe("AssessmentReviewPanel leaving the page", () => {
-  const leave = () => {
-    const event = new Event("beforeunload", { cancelable: true });
-    window.dispatchEvent(event);
-    return event.defaultPrevented;
-  };
+it("does not say that everything is saved beside new edits", async () => {
+  vi.mocked(assessments.patchAssessment).mockResolvedValue({ ...view, revision: 1 });
+  renderPanel();
+  await userEvent.type(screen.getByLabelText("Nhận xét của S1"), "Gõ");
+  await userEvent.click(button("Lưu"));
+  await screen.findByText("Đã lưu");
+  await userEvent.type(screen.getByLabelText("Nhận xét của T1"), "Gõ tiếp");
+  expect(screen.queryByText("Đã lưu")).not.toBeInTheDocument();
+});
 
+describe("AssessmentReviewPanel leaving the page", () => {
   it("leaving with unsaved edits asks", async () => {
     vi.mocked(assessments.patchAssessment).mockResolvedValue({ ...view, revision: 1 });
     renderPanel();
@@ -537,6 +550,12 @@ describe("AssessmentReviewPanel missing evidence", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/AI chỉ đọc/)).not.toBeInTheDocument();
+  });
+
+  // One very long line: the model graded its beginning, and no line was read whole.
+  it("says that no line was read whole although the model graded", () => {
+    renderPanel({ ...view, review: { ...view.review, linesSent: 0, linesTotal: 1 } });
+    expect(screen.getByText(/AI chỉ đọc trọn 0\/1 dòng code/)).toBeInTheDocument();
   });
 
   it("a fully hidden submission has one notice", () => {
