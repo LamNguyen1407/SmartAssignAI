@@ -203,6 +203,73 @@ describeMongo('Confirming a new spec version (MongoDB)', (uri) => {
     expect(spec.noticeDueSince).toBeNull();
   });
 
+  it('remembers the spec students were told about when a confirm races the closing', async () => {
+    const service = loop.get(AssignmentService);
+    const stale = await loop.model(Assignment).findById(seed.assignmentA);
+    await confirm();
+    expect(await told()).toHaveLength(classmates.length);
+    await service.update(seed.lecturer, stale, { status: 'archived' });
+    const back = await loop.call(
+      seed.lecturer,
+      'POST',
+      `${specs()}/${seed.specA}/confirm`,
+      { protectedIdentifiers: [] },
+    );
+    expect(back.status).toBe(200);
+    const reopened = await loop.call(
+      seed.lecturer,
+      'PATCH',
+      `/assignments/${seed.assignmentA}`,
+      { status: 'open' },
+    );
+    expect(reopened.status).toBe(200);
+    expect(
+      await loop.model(Notification).countDocuments({ subjectId: seed.specA }),
+    ).toBe(classmates.length);
+  });
+
+  // Chạy `during` ngay trước khi thông báo được chèn.
+  const beforeNotices = (during: () => Promise<unknown>) => {
+    const service = loop.get(NotificationService);
+    const notifyMany = service.notifyMany.bind(service);
+    jest
+      .spyOn(service, 'notifyMany')
+      .mockImplementationOnce(async (...args) => {
+        await during();
+        return notifyMany(...args);
+      });
+  };
+
+  it('a summary withdrawn while the notices go out does not stay in them', async () => {
+    beforeNotices(async () => {
+      const r = await loop.call(
+        seed.colleague,
+        'POST',
+        `${specs()}/${next}/confirm`,
+        { withdrawChangeSummary: true },
+      );
+      expect(r.status).toBe(200);
+    });
+    await confirm('Đổi ví dụ 2.');
+    const notices = await loop.model(Notification).find().lean();
+    expect(notices).toHaveLength(classmates.length);
+    for (const { payload } of notices) {
+      expect(payload.changeSummary).toBeNull();
+    }
+  });
+
+  it('sending the notices keeps a mark set meanwhile', async () => {
+    const newer = new Date(Date.now() + 1000);
+    const setMark = () =>
+      loop
+        .model(DocumentFile)
+        .updateOne({ _id: next }, { $set: { noticeDueSince: newer } });
+    beforeNotices(setMark);
+    await confirm();
+    const spec = await loop.model(DocumentFile).findById(next);
+    expect(spec.noticeDueSince).toEqual(newer);
+  });
+
   it('withdraws a confirmed summary from the version and every notice', async () => {
     await confirm('Đổi ví dụ 2.');
     const r = await loop.call(

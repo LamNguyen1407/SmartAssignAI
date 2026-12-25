@@ -465,6 +465,14 @@ export class SpecVersionService {
           },
         },
       );
+      // Tóm tắt bị rút ngay trước khi chèn thì `withdrawSummary` chưa thấy các thông báo này.
+      const now = await this.fileModel
+        .findById(doc._id)
+        .select('changeSummary')
+        .exec();
+      if (now?.changeSummary?.status !== 'confirmed') {
+        await this.notifications.clearSummary(documentId);
+      }
       await this.clearNoticeDue(doc);
     } catch (error) {
       this.logger.error(
