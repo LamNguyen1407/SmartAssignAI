@@ -10,7 +10,7 @@ import {
   COMPILE_COMMAND_TOO_LONG,
 } from "@/const/compile-command";
 import type { CheckConfigView, CheckRules } from "@/interface/checkConfig.interface";
-import { getErrorMessage } from "@/lib/api-error";
+import { getErrorCode, getErrorMessage } from "@/lib/api-error";
 import { checkConfigKeys } from "@/services/checkConfig.keys";
 import { updateCheckConfig } from "@/services/checkConfig.service";
 import { testGroupKeys } from "@/services/testGroup.keys";
@@ -85,7 +85,11 @@ export function CheckConfigForm({
   }
 
   const save = useMutation({
-    mutationFn: (values: FormValues) => updateCheckConfig(assignmentId, typedBlock(values)),
+    mutationFn: (values: FormValues) =>
+      updateCheckConfig(assignmentId, {
+        ...typedBlock(values),
+        ...(config.revision !== undefined && { revision: config.revision }),
+      }),
     onSuccess: async (view) => {
       // A read that started earlier must not replace the saved view.
       await queryClient.cancelQueries({ queryKey });
@@ -97,7 +101,13 @@ export function CheckConfigForm({
       void queryClient.invalidateQueries({ queryKey: testGroupKeys.list(assignmentId) });
       toast.success("Đã lưu cấu hình tự kiểm tra");
     },
+    // The newer configuration brings up the choice between it and what is typed.
+    onError: (err) =>
+      getErrorCode(err) === "edit_conflict"
+        ? queryClient.invalidateQueries({ queryKey })
+        : undefined,
   });
+  const conflict = getErrorCode(save.error) === "edit_conflict";
 
   return (
     <Form<FormValues>
@@ -170,8 +180,16 @@ export function CheckConfigForm({
           placeholder="Chọn hoặc nhập rồi Enter"
         />
       </Form.Item>
-      {save.isError && (
+      {save.isError && !conflict && (
         <Alert className="!mb-4" type="error" showIcon title={getErrorMessage(save.error)} />
+      )}
+      {conflict && !changedElsewhere && !same(typed, base) && (
+        <Alert
+          className="!mb-4"
+          type="warning"
+          showIcon
+          title="Người khác vừa lưu cấu hình với cùng nội dung như lúc bạn mở. Bấm Lưu lần nữa để lưu bản của bạn."
+        />
       )}
       {changedElsewhere && (
         <Alert
@@ -196,6 +214,7 @@ export function CheckConfigForm({
                 size="small"
                 disabled={save.isPending}
                 onClick={() => {
+                  save.reset();
                   setBase(incoming);
                   setSeen(incoming);
                 }}

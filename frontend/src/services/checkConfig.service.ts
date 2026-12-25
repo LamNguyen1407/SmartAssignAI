@@ -10,7 +10,13 @@ export const fetchCheckConfig = async (
 
 export const updateCheckConfig = async (
   assignmentId: string,
-  body: { compileCommand: string | null; submitFiles: string[]; rules: CheckRules },
+  // C15: with `revision` the server refuses to overwrite a newer configuration.
+  body: {
+    compileCommand: string | null;
+    submitFiles: string[];
+    rules: CheckRules;
+    revision?: number;
+  },
 ): Promise<CheckConfigView> => {
   const res = await axiosClient.put(`/assignments/${assignmentId}/check-config`, body);
   return res.data;

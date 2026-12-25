@@ -20,4 +20,5 @@ export interface CheckConfigView {
   rules: CheckRules;
   starter: StarterView | null;
   ready: boolean;
+  revision?: number; // C15 (M6)
 }

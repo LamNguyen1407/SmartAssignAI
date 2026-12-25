@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -111,6 +111,64 @@ describe("CheckConfigForm", () => {
     await act(async () => answerGet(f5));
     await refetch;
     expect(client.getQueryData(checkConfigKeys.detail("a1"))).toEqual(saved);
+  });
+
+  // The page reads the configuration and hands it to the form.
+  function Page() {
+    const query = useQuery(checkConfigQueryOptions("a1"));
+    return query.data ? <CheckConfigForm assignmentId="a1" config={query.data} /> : null;
+  }
+  async function renderPage(first: CheckConfigView) {
+    const fetch = vi.spyOn(checkConfig, "fetchCheckConfig").mockResolvedValue(first);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Page />
+      </QueryClientProvider>,
+    );
+    await screen.findByLabelText("Lệnh biên dịch");
+    return fetch;
+  }
+  const MINE = "g++ -o mine charging.cpp";
+  const revised: CheckConfigView = { ...f5, revision: 4 };
+  const conflict = new ApiError(409, "edit_conflict");
+  const typeMine = () => fireEvent.change(command(), { target: { value: MINE } });
+
+  it("edit conflict keeps the form", async () => {
+    const theirs = { ...revised, revision: 5, compileCommand: "g++ -o theirs charging.cpp" };
+    const update = vi.spyOn(checkConfig, "updateCheckConfig").mockRejectedValueOnce(conflict);
+    const fetch = await renderPage(revised);
+    typeMine();
+    fetch.mockResolvedValue(theirs);
+    await save();
+    await userEvent.click(await screen.findByRole("button", { name: "Giữ bản của tôi" }));
+    expect(update.mock.calls[0][1]).toHaveProperty("revision", 4);
+    expect(command()).toHaveValue(MINE);
+    expect(screen.queryByText(API_ERROR_MESSAGES.edit_conflict)).not.toBeInTheDocument();
+    update.mockResolvedValue({ ...theirs, compileCommand: MINE, revision: 6 });
+    await save();
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+    expect(update.mock.calls[1][1]).toMatchObject({ compileCommand: MINE, revision: 5 });
+  });
+
+  it("explains a conflict that brought nothing new to choose from", async () => {
+    vi.spyOn(checkConfig, "updateCheckConfig").mockRejectedValueOnce(conflict);
+    const fetch = await renderPage(revised);
+    typeMine();
+    fetch.mockResolvedValue({ ...revised, revision: 5 });
+    await save();
+    expect(await screen.findByText(/cùng nội dung như lúc bạn mở/)).toBeInTheDocument();
+    expect(command()).toHaveValue(MINE);
+    expect(screen.queryByRole("button", { name: "Nạp lại" })).not.toBeInTheDocument();
+  });
+
+  it("a view without revision saves without it", async () => {
+    const { revision: _, ...old } = revised;
+    const update = vi.spyOn(checkConfig, "updateCheckConfig").mockResolvedValue(old);
+    await renderPage(old);
+    typeMine();
+    await save();
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(update.mock.calls[0][1]).not.toHaveProperty("revision");
   });
 
   it("refuses a command over 2,000 characters instead of cutting it", async () => {
