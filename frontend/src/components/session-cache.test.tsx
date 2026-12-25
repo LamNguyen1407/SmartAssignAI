@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "react-toastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import ClientAuthWrapper from "@/app/AuthWrapper";
 import * as auth from "@/services/auth.service";
 import { submissionKeys } from "@/services/submission.keys";
 import { useAuthStore } from "@/stores/useAuthStore";
@@ -17,6 +18,7 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/",
 }));
 vi.mock("@/services/auth.service");
+vi.mock("@/components/loading/Loading", () => ({ default: () => null })); // its CSS needs PostCSS
 
 const DETAIL = submissionKeys.detail("x");
 const LIST = submissionKeys.assessmentList("a", {});
@@ -100,5 +102,30 @@ describe("the query cache when the user changes (D57)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Login" }));
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith("/chat"));
     expect(atPush).toEqual([EMPTY]);
+  });
+});
+
+describe("the account after a login", () => {
+  it("is kept while the login page waits for the next page", async () => {
+    const account = { userId: "u2", role: "user", name: "Sinh Viên Mẫu" };
+    vi.mocked(auth.checkAuth).mockRejectedValueOnce(new Error("401"));
+    vi.mocked(auth.checkAuth).mockResolvedValue({ data: { user: account } } as never);
+    vi.mocked(auth.LoginUser).mockResolvedValue({ data: { data: { role: "user" } } } as never);
+    useAuthStore.setState({ loading: true });
+    render(
+      <ClientAuthWrapper>
+        <LoginForm />
+      </ClientAuthWrapper>,
+    );
+    await userEvent.type(await screen.findByPlaceholderText("Enter username or email"), "mau");
+    await userEvent.type(screen.getByPlaceholderText("Enter password"), "not-a-password-1");
+    await userEvent.click(screen.getByRole("button", { name: "Login" }));
+    await waitFor(() => expect(nav.push).toHaveBeenCalledWith("/chat"));
+    await screen.findByPlaceholderText("Enter username or email");
+    expect(useAuthStore.getState()).toMatchObject({
+      user: "u2",
+      role: "user",
+      name: "Sinh Viên Mẫu",
+    });
   });
 });

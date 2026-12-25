@@ -14,8 +14,9 @@ export const useAuthStore = create<AuthState>((set) => ({
     loading: true,
     role: "",
     name: "",
+    // `loading` stays for the first check only: it unmounts the whole app, and a login page
+    // mounted again would wipe the account that has just logged in.
     checkAuth: async () => {
-        set({ loading: true });
         try {
             const res = await checkAuth();
             set({ user: res.data.user.userId, role: res.data.user.role, name: res.data.user.name, loading: false })
