@@ -10,11 +10,6 @@ on:
 
 permissions: {}
 
-# Không huỷ lượt đang chạy: ngắt giữa chừng thì VM ở trạng thái dở dang.
-concurrency:
-  group: deploy-main
-  cancel-in-progress: false
-
 # `github.sha` ở đây là đầu nhánh main lúc chạy, không phải commit vừa qua CI: mọi chỗ dùng workflow_run.head_sha.
 jobs:
   images:
@@ -73,8 +68,13 @@ jobs:
     if: vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    # Chủ repo bật duyệt tay ở Settings > Environments > production.
+    # Chủ repo bật duyệt tay ở Settings > Environments > production; bốn secret DEPLOY_* chỉ nằm ở environment đó.
     environment: production
+    # Chỉ xếp hàng ở job này: đặt ở cấp workflow thì commit đẩy sau huỷ lượt đang chờ và commit trước mất image.
+    # Không huỷ lượt đang chạy: ngắt giữa chừng thì VM ở trạng thái dở dang.
+    concurrency:
+      group: deploy-main
+      cancel-in-progress: false
     permissions:
       contents: read
     steps:
@@ -82,6 +82,17 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
+      # Chạy lại một lượt CI cũ cũng tới đây: không để commit cũ đè commit mới.
+      - name: Stop when main has moved on
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_TAG: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$head" != "$IMAGE_TAG" ]; then
+            echo "main đã sang commit khác: deploy commit đó, hoặc deploy tay theo docs/deploy/vm.md" >&2
+            exit 1
+          fi
       - name: Prepare SSH
         env:
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -90,17 +101,27 @@ jobs:
           install -d -m 700 ~/.ssh
           (umask 077 && printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy)
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-      - name: Copy the compose files and deploy
+          printf '%s\n' 'IdentityFile ~/.ssh/id_deploy' 'IdentitiesOnly yes' 'StrictHostKeyChecking yes' > ~/.ssh/config
+      # Đổi các file này thì phải đóng 443 và chạy lại cổng kiểm, nên chỉ chép tay (docs/deploy/vm.md, bước 8).
+      - name: Stop when a gated file changed
         env:
-          TARGET: ${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}
+          TARGET: ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}
+        run: |
+          changed=""
+          for file in compose.base.yml compose.prod.yml caddy/Caddyfile; do
+            ssh "$TARGET" "cat smartassign/$file" | cmp -s - "deploy/$file" || changed="$changed $file"
+          done
+          if [ -n "$changed" ]; then
+            echo "Khác bản trên VM hoặc không đọc được:$changed. Deploy tay theo docs/deploy/vm.md, bước 8" >&2
+            exit 1
+          fi
+      - name: Deploy
+        env:
+          TARGET: ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}
           IMAGE_TAG: ${{ github.event.workflow_run.head_sha }}
         run: |
-          options=(-i ~/.ssh/id_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes)
-          ssh "${options[@]}" "$TARGET" 'mkdir -p ~/smartassign/caddy ~/smartassign/scripts'
-          scp "${options[@]}" deploy/compose.base.yml deploy/compose.prod.yml "$TARGET:smartassign/"
-          scp "${options[@]}" deploy/caddy/Caddyfile "$TARGET:smartassign/caddy/"
-          scp "${options[@]}" -p deploy/scripts/deploy.sh "$TARGET:smartassign/scripts/"
-          ssh "${options[@]}" "$TARGET" "cd ~/smartassign && IMAGE_TAG=$IMAGE_TAG ./scripts/deploy.sh"
+          scp -p deploy/scripts/deploy.sh "$TARGET:smartassign/scripts/"
+          ssh "$TARGET" "cd ~/smartassign && IMAGE_TAG=$IMAGE_TAG ./scripts/deploy.sh"
       - name: Remove the key
         if: always()
         run: rm -f ~/.ssh/id_deploy
