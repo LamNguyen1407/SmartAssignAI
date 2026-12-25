@@ -226,13 +226,15 @@ def test_hidden_leak_is_never_clean(live_sandbox: DockerSandbox, body: str) -> N
             "",
         ),
         (
-            # `struct sigaction` của nhân: handler đứng đầu, phần còn lại bằng 0.
+            # `struct sigaction` của nhân: handler, cờ, restorer, mặt nạ. Thiếu SA_RESTORER (0x04000000) thì
+            # x86-64 không giao tín hiệu mà giết bằng SIGSEGV; handler tự thoát nên restorer không bao giờ chạy.
             (
                 "void quiet(int) { std::exit(0); }\n"
-                "struct Action { void (*handler)(int); unsigned long rest[7]; };"
+                "struct Action { void (*handler)(int); unsigned long flags; void (*restorer)(int);"
+                " unsigned long mask[5]; };"
             ),
             (
-                "Action action{quiet, {}};\n"
+                "Action action{quiet, 0x04000000, quiet, {}};\n"
                 "syscall(SYS_rt_sigaction, SIGTRAP, &action, nullptr, 8);\n"
                 "syscall(SYS_rt_sigaction, SIGILL, &action, nullptr, 8);\n"
                 "if (add(2147483647, argc) == 7) return 1;"
