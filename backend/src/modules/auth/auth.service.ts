@@ -12,8 +12,9 @@ import { RefreshToken } from 'src/model/schemas/refreshToken.schema';
 import { RefreshTokenDto } from 'src/model/dtos/user/refreshToken.dto';
 import { ChangePasswordDto } from 'src/model/dtos/user/changePassword.dto';
 import { ResetToken } from 'src/model/schemas/resetToken.schema';
+import { isDuplicateKeyError } from 'src/common/mongo-errors';
 import { EmailService } from '../email/email.service';
-import { AccountService } from '../me/account.service';
+import { AccountService, accountGone } from '../me/account.service';
 import { ResetPasswordDto } from 'src/model/dtos/user/resetPassword.dto';
 
 // Tài khoản không tồn tại vẫn phải so mật khẩu, để thời gian trả lời không cho biết điều đó.
@@ -57,16 +58,22 @@ export class AuthService {
     const hashPassword = await bcrypt.hash(password, 10);
     // Chỉ nhận field người dùng tự khai; role, isActive, isEmailVerified để schema đặt mặc định.
     const { name, gender, phoneNumber, avatarUrl, dateOfBirth } = userSignUpDto;
-    const user = await this.userModel.create({
-      name,
-      username,
-      email,
-      password: hashPassword,
-      gender,
-      phoneNumber,
-      avatarUrl,
-      dateOfBirth,
-    });
+    const user = await this.userModel
+      .create({
+        name,
+        username,
+        email,
+        password: hashPassword,
+        gender,
+        phoneNumber,
+        avatarUrl,
+        dateOfBirth,
+      })
+      .catch((error) => {
+        // Hai lần đăng ký cùng lúc. Lỗi của MongoDB chứa email nên không để nó vào log.
+        if (!isDuplicateKeyError(error)) throw error;
+        throw new BadRequestException('Username or email already exists');
+      });
     const { password: _, ...userWithoutPassword } = user.toObject();
     return userWithoutPassword;
   }
@@ -74,10 +81,12 @@ export class AuthService {
   async login(userLoginDto: UserLoginDto) {
     const { identifier, password } = userLoginDto;
 
-    //find user by username or email
-    const user = await this.userModel.findOne({
-      $or: [{ username: identifier }, { email: identifier }],
-    });
+    // Có `@` thì chỉ là email: tên đăng nhập trùng email của người khác không được chặn người đó.
+    const user = await this.userModel.findOne(
+      identifier.includes('@')
+        ? { email: identifier }
+        : { username: identifier },
+    );
 
     //compare password
     const isPasswordValid = await bcrypt.compare(
@@ -160,8 +169,15 @@ export class AuthService {
       throw new BadRequestException('Old password is incorrect');
     }
     const hashPassword = await bcrypt.hash(newPassword, 10);
-    user.password = hashPassword;
-    return await user.save();
+    const changed = await this.userModel
+      .findByIdAndUpdate(
+        userid,
+        { password: hashPassword },
+        { new: true, projection: { password: 0 } },
+      )
+      .exec();
+    if (!changed) throw accountGone();
+    return changed;
   }
 
   // Trả lời trước khi tra cứu: cả nội dung lẫn thời gian đều không cho biết email có tài khoản.
@@ -229,13 +245,13 @@ export class AuthService {
     if (!resetToken) {
       throw new BadRequestException('Invalid or expired reset token');
     }
-    const user = await this.userModel.findById(resetToken.userId);
-    if (!user) {
+    const hashPassword = await bcrypt.hash(password, 10);
+    const { matchedCount } = await this.userModel
+      .updateOne({ _id: resetToken.userId }, { password: hashPassword })
+      .exec();
+    if (matchedCount === 0) {
       throw new BadRequestException('User not found');
     }
-    const hashPassword = await bcrypt.hash(password, 10);
-    user.password = hashPassword;
-    await user.save();
     return { message: 'Password has been reset successfully' };
   }
 }

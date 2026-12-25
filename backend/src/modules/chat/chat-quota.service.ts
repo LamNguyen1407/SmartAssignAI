@@ -50,6 +50,10 @@ export class ChatQuotaService {
         { new: true },
       )
       .exec();
+    // Kiểm cả khi không tự tạo bộ đếm: tài khoản đã xoá thì câu hỏi không được sang ai-api.
+    await this.accounts.confirmWrite(user.userId, () =>
+      this.quotaModel.deleteMany({ ...ticket }).exec(),
+    );
     if (!updated) {
       throw apiError(
         'daily_quota_exceeded',
@@ -80,26 +84,19 @@ export class ChatQuotaService {
   }
 
   private async ensureCounter(ticket: QuotaTicket, now: Date): Promise<void> {
-    let created = false;
     try {
-      const { upsertedCount } = await this.quotaModel
+      await this.quotaModel
         .updateOne(
           { ...ticket },
           { $setOnInsert: { count: 0, createdAt: now } },
           { upsert: true },
         )
         .exec();
-      created = upsertedCount > 0;
     } catch (error) {
       // Request song song vừa tạo cùng bản ghi.
       if ((error as { code?: number }).code !== MONGO_DUPLICATE_KEY) {
         throw error;
       }
-    }
-    if (created) {
-      await this.accounts.confirmWrite(ticket.userId, () =>
-        this.quotaModel.deleteMany({ ...ticket }).exec(),
-      );
     }
   }
 }

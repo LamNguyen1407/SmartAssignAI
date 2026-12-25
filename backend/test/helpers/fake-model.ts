@@ -69,8 +69,11 @@ const rejected = (id: any) => {
   };
 };
 
-// Như MongoDB: `null` khớp cả field thiếu.
-const sameId = (a: any, b: any) => String(a ?? null) === String(b ?? null);
+// Như MongoDB: `null` khớp cả field thiếu, ngày so tới mili giây.
+const sameId = (a: any, b: any) =>
+  a instanceof Date && b instanceof Date
+    ? a.getTime() === b.getTime()
+    : String(a ?? null) === String(b ?? null);
 
 const isOperator = (value: any) =>
   value?.constructor === Object &&

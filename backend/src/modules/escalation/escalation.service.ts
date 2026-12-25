@@ -198,14 +198,20 @@ export class EscalationService {
     escalation: EscalationDocument;
     assignment: AssignmentDocument;
   }> {
-    const find = () => this.escalationModel.findById(id).exec();
-    let escalation = isObjectIdOrHexString(id) ? await find() : null;
-    if (!escalation) {
-      throw apiError(
-        'escalation_not_found',
-        'Không tìm thấy câu hỏi đã chuyển',
-      );
-    }
+    // Gọi lại sau mỗi bước ghi: sinh viên có thể vừa xoá dữ liệu của mình.
+    const find = async () => {
+      const found = isObjectIdOrHexString(id)
+        ? await this.escalationModel.findById(id).exec()
+        : null;
+      if (!found) {
+        throw apiError(
+          'escalation_not_found',
+          'Không tìm thấy câu hỏi đã chuyển',
+        );
+      }
+      return found;
+    };
+    let escalation = await find();
     const assignment = await this.access.findManageable(
       user,
       String(escalation.assignmentId),

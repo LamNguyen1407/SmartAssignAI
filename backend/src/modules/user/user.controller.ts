@@ -3,6 +3,11 @@ import { UserService } from './user.service';
 import { Get, Patch, Post, Delete, Req, UseGuards } from '@nestjs/common';
 import { AuthJwtGuard } from '../guards/jwt.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
+import {
+  CreateUserDto,
+  DeleteUserDto,
+  EditUserDto,
+} from 'src/model/dtos/user/adminUser.dto';
 import { Role } from 'src/model/schemas/user.schema';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 
@@ -21,21 +26,21 @@ export class UserController {
   @UseGuards(AuthJwtGuard, RolesGuard)
   @Post('/')
   @Roles(Role.ADMIN)
-  async updateUser(@Body() userSignUpDto: any) {
+  async updateUser(@Body() userSignUpDto: CreateUserDto) {
     return await this.userService.createUser(userSignUpDto);
   }
 
   @UseGuards(AuthJwtGuard, RolesGuard)
   @Patch('/')
   @Roles(Role.ADMIN)
-  async editUser(@Body() userEditDto: any) {
+  async editUser(@Body() userEditDto: EditUserDto) {
     return await this.userService.editUser(userEditDto);
   }
 
   @UseGuards(AuthJwtGuard, RolesGuard)
   @Delete('/')
   @Roles(Role.ADMIN)
-  async deleteUser(@Body() userData: any) {
+  async deleteUser(@Body() userData: DeleteUserDto) {
     return await this.userService.deleteUser(userData);
   }
 }
