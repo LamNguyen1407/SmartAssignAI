@@ -1009,6 +1009,31 @@ def test_phase2_every_verdict_carries_the_warning(evidence: Evidence) -> None:
     assert verdicts(text) == ["đạt (có cảnh báo)"] * 3
 
 
+@pytest.mark.parametrize(
+    "name",
+    ["seeded", "injection", "injection/run-2", "attacks/results.jsonl", "comments.csv"],
+)
+def test_phase2_missing_part_of_a_measurement_is_a_warning(evidence: Evidence, name: str) -> None:
+    evidence.commit_thresholds(kappaQuadraticMin=0.6)
+    assert evidence.warnings() == ""
+    (evidence.study.results / name).rename(evidence.root / "gone")
+    [line] = evidence.warnings().splitlines()
+    assert "thiếu" in line and name in line
+
+
+def test_phase2_missing_agreement_is_a_warning(study: Study, tmp_path: Path) -> None:
+    (study.results / "agreement").rename(tmp_path / "agreement")
+    assert "**Cảnh báo:** lần đo thiếu agreement.\n" in study.summary()
+
+
+def test_phase2_measurement_without_reviews_needs_no_repeat_or_labels(study: Study) -> None:
+    (study.results / "comments.csv").unlink()
+    (study.results / "injection" / "run-2").rename(study.results.parent / "gone")
+    for run in study.results.glob("*/run-1"):
+        edit_run(run, review="off", models=None, promptVersion=None)
+    assert "lần đo thiếu" not in study.summary()
+
+
 def test_phase2_code_of_every_set_is_compared(evidence: Evidence) -> None:
     evidence.commit_thresholds(kappaQuadraticMin=0.6)
     evidence.code.write_text("prompt-2", encoding="utf-8")

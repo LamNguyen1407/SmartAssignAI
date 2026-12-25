@@ -133,6 +133,28 @@ def test_phase2_leak_check_ran_only_without_a_skip_reason(reason: str) -> None:
     assert checked(result) == ALL - {"memory_leak"}
 
 
+@pytest.mark.parametrize(
+    ("codes", "ran"),
+    [
+        (["memory_leak"], True),
+        # đọc quá mảng trong bài có rò rỉ: ASan dừng chương trình trước bước tìm rò rỉ lúc thoát
+        (["undefined_behavior"], False),
+        (["memory_error"], False),
+        (["memory_leak", "undefined_behavior"], False),
+    ],
+)
+def test_phase2_leak_check_did_not_run_after_another_memory_error(
+    codes: list[str], ran: bool
+) -> None:
+    result = changed_result()
+    case = {"groupId": "65f0c0ffee000000000e0001", "case": "sample", "summary": ""}
+    findings = [case | {"code": code} for code in codes]
+    result["tests"]["memory"] |= {"detected": True, "skippedReason": None, "findings": findings}
+    outcome = parse_result_line(line(result))
+    assert ("memory_leak" in outcome.checked) is ran
+    assert ("memory_leak" in outcome.detected) is ("memory_leak" in codes)
+
+
 @pytest.mark.parametrize("code", ["missing_file", "file_too_large", "analysis_timeout"])
 def test_phase2_unfinished_rule_scan_checks_no_rule(code: str) -> None:
     result = changed_result()

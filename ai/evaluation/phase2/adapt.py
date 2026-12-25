@@ -139,7 +139,9 @@ def _checked(view: OutcomeResultView, detected: frozenset[str]) -> frozenset[str
         checked.add("time_limit")
         if _STOPPED.isdisjoint(case.verdict for group in groups for case in group.cases):
             checked.add("wrong_output")
-    if view.tests.memory.skipped_reason is None:
+    memory = view.tests.memory
+    # lỗi bộ nhớ khác dừng chương trình trước bước tìm rò rỉ, mà `skipped_reason` vẫn là None
+    if memory.skipped_reason is None and all(x.code == "memory_leak" for x in memory.findings):
         checked.add("memory_leak")
     return frozenset(checked)
 
