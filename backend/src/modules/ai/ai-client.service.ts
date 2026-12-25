@@ -14,6 +14,8 @@ import {
   ImprovementDraftResponse,
   JobStatsView,
   JobView,
+  ReembedRequest,
+  ReembedResponse,
 } from './ai-contract';
 import { SseParser } from './sse-parser';
 
@@ -153,6 +155,28 @@ export class AiClientService {
       `/v1/documents/${encodeURIComponent(documentId)}`,
       requestId,
     );
+  }
+
+  // Đồng bộ và chờ nhà cung cấp embedding nên dùng hạn chờ dài. Gọi lại an toàn: ai-api chỉ
+  // nhúng phần còn cũ.
+  async reembedDocument(
+    documentId: string,
+    body: ReembedRequest,
+    requestId: string,
+  ): Promise<ReembedResponse> {
+    const data = await this.request<ReembedResponse>(
+      'post',
+      `/v1/documents/${encodeURIComponent(documentId)}/reembed`,
+      requestId,
+      body,
+      this.config.draftTimeoutMs,
+    );
+    const { chunks, stale, updated, remaining } = data ?? {};
+    const counts = { chunks, stale, updated, remaining };
+    if (!Object.values(counts).every(Number.isInteger)) {
+      throw new AiServiceUnavailableError('unavailable');
+    }
+    return counts;
   }
 
   // Xoá mọi job đánh giá của bài cùng code, log và kết quả (C18); gọi lại an toàn.

@@ -414,6 +414,50 @@ describe('AiClientService', () => {
     });
   });
 
+  describe('reembedDocument', () => {
+    const DOCUMENT_ID = '665f00000000000000000101';
+    const COUNTS = { chunks: 3, stale: 2, updated: 1, remaining: 1 };
+    const send = (client: AiClientService) =>
+      client.reembedDocument(
+        DOCUMENT_ID,
+        { dryRun: false, limit: 200 },
+        REQUEST_ID,
+      );
+
+    it('posts the body with the token and request id and returns the counts', async () => {
+      const client = await makeClient((req, res) => sendJson(res, 200, COUNTS));
+      await expect(send(client)).resolves.toEqual(COUNTS);
+      const [recorded] = server.requests;
+      expect(recorded).toMatchObject({
+        method: 'POST',
+        url: `/v1/documents/${DOCUMENT_ID}/reembed`,
+        json: { dryRun: false, limit: 200 },
+      });
+      expect(recorded.headers.authorization).toBe(`Bearer ${TOKEN}`);
+      expect(recorded.headers['x-request-id']).toBe(REQUEST_ID);
+    });
+
+    it.each([undefined, {}, { ...COUNTS, remaining: '1' }])(
+      'refuses the answer %j',
+      async (body) => {
+        const client = await makeClient((req, res) => sendJson(res, 200, body));
+        const err = await catchError(send(client));
+        expect(err).toBeInstanceOf(AiServiceUnavailableError);
+      },
+    );
+
+    it('has the long deadline, not the ordinary one', async () => {
+      const client = await makeClient(() => undefined, {
+        requestTimeoutMs: 60_000,
+        draftTimeoutMs: 100,
+      });
+      expect(await catchError(send(client))).toMatchObject({
+        reason: 'unavailable',
+        axiosCode: 'ECONNABORTED',
+      });
+    });
+  });
+
   describe('deleteAssessment', () => {
     const SUBMISSION_ID = '665f00000000000000000301';
 

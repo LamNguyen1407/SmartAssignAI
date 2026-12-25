@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { Assignment } from 'src/model/schemas/assignment.schema';
 import { FaqEntry } from 'src/model/schemas/faqEntry.schema';
 import { User } from 'src/model/schemas/user.schema';
@@ -190,6 +191,137 @@ describe('FAQ entries (HTTP)', () => {
       expect(accepted.status).toBe(201);
       expect(entries()[0].answer).toBe(answer);
       expect(loop.ingestions()[0].faq.answer).toBe(answer);
+    });
+
+    describe('clientKey', () => {
+      it('repeating a create with the same key returns the first entry', async () => {
+        const clientKey = randomUUID();
+        const first = await create({ clientKey });
+        expect(first.status).toBe(201);
+        expect(first.json).not.toHaveProperty('clientKey');
+        // Lần đầu thắng, kể cả khi lần gửi lại đã sửa chữ hay đề không còn hiện hành.
+        loop.model(Assignment).docs[0].currentSpecId = null;
+        const again = await create({
+          clientKey,
+          answer: 'Gửi về lienhe@example.com',
+        });
+        expect(again.status).toBe(201);
+        expect(again.json).toEqual(first.json);
+        expect(entries()).toHaveLength(1);
+        expect(loop.ingestions()).toHaveLength(1);
+      });
+
+      it('returns the first entry as it is now, also when it was retired', async () => {
+        const clientKey = randomUUID();
+        const { json } = await create({ clientKey });
+        await loop.call(seed.colleague, 'POST', `/faq/${json.id}/retire`);
+        expect((await create({ clientKey })).json).toMatchObject({
+          id: json.id,
+          status: 'retired',
+        });
+        expect(entries()).toHaveLength(1);
+      });
+
+      it('a refused create does not use up the key', async () => {
+        const clientKey = randomUUID();
+        const answer = 'Gửi về lienhe@example.com';
+        expect((await create({ clientKey, answer })).status).toBe(400);
+        const r = await create({
+          clientKey,
+          answer,
+          acknowledgePersonalData: true,
+        });
+        expect(r.status).toBe(201);
+        expect(r.json.answer).toBe(answer);
+      });
+
+      it('the same key in another assignment is separate', async () => {
+        const clientKey = randomUUID();
+        const a = await create({ clientKey });
+        const inB = { clientKey, assignmentId: seed.assignmentB };
+        expect((await create(inB)).status).toBe(403);
+        const b = await create(inB, seed.outsider);
+        expect(b.status).toBe(201);
+        expect(b.json).toMatchObject({ assignmentId: seed.assignmentB });
+        expect(b.json.id).not.toBe(a.json.id);
+      });
+
+      it('creates one entry per request without a key', async () => {
+        for (const clientKey of [undefined, undefined, null, null]) {
+          expect((await create({ clientKey })).status).toBe(201);
+        }
+        expect(entries()).toHaveLength(4);
+      });
+
+      it('must be a UUID', async () => {
+        expect((await create({ clientKey: 'abc' })).status).toBe(400);
+        expect(entries()).toHaveLength(0);
+      });
+    });
+
+    describe('acknowledgedKinds', () => {
+      const answer = 'Gửi về lienhe@example.com hoặc gọi 0912345678';
+      const acknowledged = (acknowledgedKinds: unknown, extra: object = {}) =>
+        create({
+          answer,
+          acknowledgePersonalData: true,
+          acknowledgedKinds,
+          ...extra,
+        });
+
+      it('acknowledging email does not cover a phone number', async () => {
+        for (const kinds of [['email'], []]) {
+          const refused = await acknowledged(kinds);
+          expect(refused.status).toBe(400);
+          expect(refused.json).toEqual({
+            ...err(400, 'personal_data_found'),
+            kinds: ['email', 'phone'],
+          });
+        }
+        expect(entries()).toHaveLength(0);
+        // Loại thừa không sao: chữ đã sửa bớt so với lần hỏi trước.
+        const accepted = await acknowledged(['phone', 'email', 'student_id']);
+        expect(accepted.status).toBe(201);
+      });
+
+      it('old acknowledgement still works', async () => {
+        for (const kinds of [undefined, null]) {
+          expect((await acknowledged(kinds)).status).toBe(201);
+        }
+      });
+
+      it('does not replace the acknowledgement itself', async () => {
+        const r = await acknowledged(['email', 'phone'], {
+          acknowledgePersonalData: undefined,
+        });
+        expect(r.json).toMatchObject({ code: 'personal_data_found' });
+      });
+
+      it('an unknown kind is rejected', async () => {
+        for (const kinds of [['email', 'phone', 'address'], 'email', [null]]) {
+          const r = await acknowledged(kinds);
+          expect(r.status).toBe(400);
+          expect(r.json).not.toHaveProperty('code');
+        }
+        expect(entries()).toHaveLength(0);
+      });
+
+      it('applies to a revision', async () => {
+        const { json } = await create();
+        const revise = (acknowledgedKinds: string[]) =>
+          loop.call(seed.lecturer, 'POST', `/faq/${json.id}/revise`, {
+            question: 'Có được phúc khảo không?',
+            answer,
+            acknowledgePersonalData: true,
+            acknowledgedKinds,
+          });
+        expect((await revise(['email'])).json).toMatchObject({
+          code: 'personal_data_found',
+          kinds: ['email', 'phone'],
+        });
+        expect(entries()[0].status).toBe('published');
+        expect((await revise(['email', 'phone'])).status).toBe(201);
+      });
     });
   });
 

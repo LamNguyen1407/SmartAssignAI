@@ -51,6 +51,10 @@ export class FaqEntry {
   @Prop({ type: mongoose.Schema.Types.ObjectId, ref: 'Escalation' })
   sourceEscalationId?: string;
 
+  // Khoá trình duyệt gửi kèm lúc tạo, để gửi lại không sinh mục thứ hai.
+  @Prop()
+  clientKey?: string;
+
   @Prop()
   ingestJobId?: string;
 
@@ -93,5 +97,12 @@ FaqEntrySchema.index(
   {
     unique: true,
     partialFilterExpression: { revisionOf: { $exists: true } },
+  },
+);
+FaqEntrySchema.index(
+  { assignmentId: 1, clientKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { clientKey: { $type: 'string' } },
   },
 );

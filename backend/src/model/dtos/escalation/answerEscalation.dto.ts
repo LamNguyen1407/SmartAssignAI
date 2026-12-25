@@ -6,6 +6,7 @@ import { CreateFaqDto } from '../faq/createFaq.dto';
 
 export class AnswerEscalationDto extends OmitType(CreateFaqDto, [
   'assignmentId',
+  'clientKey',
   'question',
 ]) {
   // Vắng mặt thì FAQ dùng câu hỏi gốc.
