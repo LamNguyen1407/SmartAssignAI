@@ -66,7 +66,7 @@ export class AuthService {
   async login(userLoginDto: UserLoginDto) {
     const { identifier, password } = userLoginDto;
 
-    // Tên đăng nhập cũ có thể trùng email của người khác, nên có `@` thì chỉ tìm theo email.
+    // Có `@` là email, không có là tên đăng nhập.
     const user = await this.userModel.findOne(
       identifier.includes('@')
         ? { email: identifier }
@@ -94,8 +94,7 @@ export class AuthService {
 
   async refreshTokens(refreshTokenDto: RefreshTokenDto) {
     const { token } = refreshTokenDto;
-    // Token lấy từ cookie, không qua DTO; cookie-parser đổi `j:{"$ne":null}` thành object, và
-    // object đó khớp token của người khác.
+    // Token lấy từ cookie, không qua DTO, nên kiểu phải kiểm ở đây.
     if (typeof token !== 'string') {
       throw new BadRequestException('Invalid refresh token');
     }

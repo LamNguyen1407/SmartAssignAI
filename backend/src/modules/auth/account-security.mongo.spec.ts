@@ -12,7 +12,7 @@ import { listenLocal } from '../../../test/helpers/auth';
 import { describeMongo, randomDbName } from '../../../test/helpers/mongo-test';
 import { EmailService } from '../email/email.service';
 
-// Chạy cả app trên MongoDB thật: toán tử trong body chỉ lộ ra ở truy vấn thật.
+// Chạy cả app trên MongoDB thật, vì model giả không thay được truy vấn thật.
 describeMongo('Account routes against MongoDB (HTTP)', (uri) => {
   const savedEnv = process.env;
   const savedCwd = process.cwd();

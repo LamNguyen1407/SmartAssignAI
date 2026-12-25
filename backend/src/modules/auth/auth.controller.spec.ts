@@ -158,7 +158,7 @@ describe('AuthController (HTTP)', () => {
     });
 
     it.each(['j:{"$ne":null}', 'j:{"$gt":""}', 'j:["refresh-token-1"]'])(
-      'từ chối cookie %s mà cookie-parser đổi thành object',
+      'chỉ nhận refresh token là chuỗi, từ chối %s',
       async (cookie) => {
         userModel.docs.push({ _id: userId, role: 'admin', name: 'A' });
         seedRefreshToken();

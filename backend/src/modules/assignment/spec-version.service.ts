@@ -61,7 +61,7 @@ export function specUploadLimits(
     files: 1,
     fields: 2,
     fieldSize: 1024,
-    // Vừa đủ cho `language`; tên `a[4000000000]` thành mảng làm treo cả tiến trình.
+    // Vừa đủ cho `language`, tên dài nhất của form.
     fieldNameSize: 8,
   };
 }

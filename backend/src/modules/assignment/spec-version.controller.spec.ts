@@ -363,8 +363,7 @@ describe('Spec versions (HTTP)', () => {
       await upload(lecturerA, 'a'.repeat(2048)).expect(201);
     });
 
-    // `name[4000000000]` cũng bị chặn ở đây; không gửi nó trong test vì lỡ lọt thì treo cả jest.
-    it('refuses a field name that is a path', async () => {
+    it('refuses a field name longer than those of the form', async () => {
       const { body } = await http()
         .post(base())
         .set('Cookie', as(lecturerA))
