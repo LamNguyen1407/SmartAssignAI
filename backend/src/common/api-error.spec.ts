@@ -86,6 +86,7 @@ const H6: Record<string, number> = {
 const M6: Record<string, number> = {
   bridge_empty: 409,
   class_too_small: 409,
+  role_not_supported: 403,
 };
 
 describe('api-error', () => {

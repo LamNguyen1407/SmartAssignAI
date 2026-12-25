@@ -13,6 +13,8 @@ import { Role, User } from 'src/model/schemas/user.schema';
 import { ResetToken } from 'src/model/schemas/resetToken.schema';
 import { RefreshToken } from 'src/model/schemas/refreshToken.schema';
 import { ChatSession } from 'src/model/schemas/chatSession.schema';
+import { Message } from 'src/model/schemas/message.schema';
+import { Notification } from 'src/model/schemas/notification.schema';
 import { fakeModel, newId } from '../../../test/helpers/fake-model';
 import {
   authCookie,
@@ -50,6 +52,8 @@ describe('UserController (HTTP)', () => {
         { provide: getModelToken(ResetToken.name), useValue: fakeModel() },
         { provide: getModelToken(RefreshToken.name), useValue: fakeModel() },
         { provide: getModelToken(ChatSession.name), useValue: fakeModel() },
+        { provide: getModelToken(Message.name), useValue: fakeModel() },
+        { provide: getModelToken(Notification.name), useValue: fakeModel() },
       ],
     }).compile();
 

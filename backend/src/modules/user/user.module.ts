@@ -16,6 +16,11 @@ import {
   ChatSession,
   ChatSessionSchema,
 } from 'src/model/schemas/chatSession.schema';
+import { Message, MessageSchema } from 'src/model/schemas/message.schema';
+import {
+  Notification,
+  NotificationSchema,
+} from 'src/model/schemas/notification.schema';
 
 @Module({
   imports: [
@@ -29,6 +34,10 @@ import {
     ]),
     MongooseModule.forFeature([
       { name: ChatSession.name, schema: ChatSessionSchema },
+    ]),
+    MongooseModule.forFeature([
+      { name: Message.name, schema: MessageSchema },
+      { name: Notification.name, schema: NotificationSchema },
     ]),
   ],
   controllers: [UserController],

@@ -5,6 +5,8 @@ import { User } from 'src/model/schemas/user.schema';
 import { ResetToken } from 'src/model/schemas/resetToken.schema';
 import { RefreshToken } from 'src/model/schemas/refreshToken.schema';
 import { ChatSession } from 'src/model/schemas/chatSession.schema';
+import { Message } from 'src/model/schemas/message.schema';
+import { Notification } from 'src/model/schemas/notification.schema';
 import { HttpService } from '@nestjs/axios';
 import * as bcrypt from 'bcrypt';
 
@@ -17,6 +19,9 @@ export class UserService {
     @InjectModel(RefreshToken.name)
     private refreshTokenModel: Model<RefreshToken>,
     @InjectModel(ChatSession.name) private chatSessionModel: Model<ChatSession>,
+    @InjectModel(Message.name) private messageModel: Model<Message>,
+    @InjectModel(Notification.name)
+    private notificationModel: Model<Notification>,
   ) {}
 
   async getAllUser(currentUserId?: string) {
@@ -60,15 +65,25 @@ export class UserService {
     );
   }
 
+  // Xoá tin nhắn trước phiên và tài khoản sau cùng, nên lỗi giữa chừng thì admin xoá lại được.
+  // Bài nộp, bản đánh giá, câu chuyển là dữ liệu lớp học nên ở lại.
   async deleteUser(userData: any) {
     const { id } = userData;
     try {
-      return await Promise.all([
-        this.userModel.findByIdAndDelete(id),
+      const sessions = await this.chatSessionModel
+        .find({ userId: id })
+        .select('_id')
+        .exec();
+      await this.messageModel
+        .deleteMany({ sessionId: { $in: sessions.map(({ _id }) => _id) } })
+        .exec();
+      await this.notificationModel.deleteMany({ userId: id }).exec();
+      const deleted = await Promise.all([
         this.resetTokenModel.deleteMany({ userId: id }),
         this.refreshTokenModel.deleteMany({ userId: id }),
         this.chatSessionModel.deleteMany({ userId: id }),
       ]);
+      return [await this.userModel.findByIdAndDelete(id), ...deleted];
     } catch (error: any) {
       throw new Error(`Lỗi khi xóa người dùng: ${error.message}`);
     }

@@ -1,0 +1,65 @@
+import {
+  Controller,
+  Delete,
+  HttpCode,
+  Logger,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import { Response } from 'express';
+import { apiError } from 'src/common/api-error';
+import { RequestWithId } from 'src/common/request-id.middleware';
+import { Role } from 'src/model/schemas/user.schema';
+import { AuthJwtGuard } from '../guards/jwt.guard';
+import { AiErasureService } from './ai-erasure.service';
+import { DeletedCounts, UserDataService } from './user-data.service';
+
+@Controller('me')
+@UseGuards(AuthJwtGuard)
+export class MeDataController {
+  private readonly logger = new Logger(MeDataController.name);
+
+  constructor(
+    private readonly userData: UserDataService,
+    private readonly erasure: AiErasureService,
+  ) {}
+
+  @Delete('data')
+  @HttpCode(200)
+  async erase(
+    @Req() req: RequestWithId & { user: { userId: string; role: Role } },
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<{ deleted: DeletedCounts; gradingJobs: 'erased' | 'pending' }> {
+    if (req.user.role !== Role.USER) {
+      throw apiError(
+        'role_not_supported',
+        'Chỉ tài khoản sinh viên tự xoá được dữ liệu của mình',
+      );
+    }
+    const deleted = await this.userData.erase(req.user.userId);
+    const gradingJobs = await this.eraseGradingJobs(req.requestId);
+    response.clearCookie('accessToken');
+    response.clearCookie('refreshToken');
+    // Không ghi id người: chỉ số đếm.
+    this.logger.log(
+      `me_data xoá xong requestId=${req.requestId} gradingJobs=${gradingJobs} ${JSON.stringify(deleted)}`,
+    );
+    return { deleted, gradingJobs };
+  }
+
+  // Tài khoản đã mất nên lỗi ở đây không được thành 500: dấu còn đó, lượt sau thử lại.
+  private async eraseGradingJobs(
+    requestId: string,
+  ): Promise<'erased' | 'pending'> {
+    try {
+      const { left } = await this.erasure.drain(requestId);
+      return left === 0 ? 'erased' : 'pending';
+    } catch (error) {
+      this.logger.error(
+        `ai_erasure lỗi requestId=${requestId} ${(error as Error).name}`,
+      );
+      return 'pending';
+    }
+  }
+}
