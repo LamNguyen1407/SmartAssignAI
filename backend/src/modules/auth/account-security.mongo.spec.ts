@@ -1,0 +1,128 @@
+import { randomBytes } from 'crypto';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { getConnectionToken } from '@nestjs/mongoose';
+import { NestExpressApplication } from '@nestjs/platform-express';
+import { Test } from '@nestjs/testing';
+import type { Connection } from 'mongoose';
+import * as request from 'supertest';
+import { configureApp } from 'src/app.setup';
+import { listenLocal } from '../../../test/helpers/auth';
+import { describeMongo, randomDbName } from '../../../test/helpers/mongo-test';
+import { EmailService } from '../email/email.service';
+
+// Chạy cả app trên MongoDB thật: toán tử trong body chỉ lộ ra ở truy vấn thật.
+describeMongo('Account routes against MongoDB (HTTP)', (uri) => {
+  const savedEnv = process.env;
+  const savedCwd = process.cwd();
+  const PASSWORD = 'Abcdef1!';
+  let tmp: string;
+  let app: NestExpressApplication;
+  let connection: Connection;
+
+  beforeAll(async () => {
+    // ConfigModule đọc .env ở process.cwd(); thư mục rỗng để .env của máy dev không lọt vào.
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'account-'));
+    process.chdir(tmp);
+    const url = new URL(uri);
+    url.pathname = `/${randomDbName()}`;
+    const secret = () => randomBytes(32).toString('hex');
+    process.env = {
+      NODE_ENV: 'test',
+      MONGODB_URI: url.toString(),
+      JWT_SECRET: secret(),
+      AI_SERVICE_URL: 'http://127.0.0.1:9',
+      AI_SERVICE_TOKEN: secret(),
+      USER_REF_SECRET: secret(),
+    };
+    // Nạp sau khi chdir: ConfigModule.forRoot chạy lúc import.
+    const { AppModule } = await import('../../app.module');
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      // Boundary SMTP: không gửi mail thật.
+      .overrideProvider(EmailService)
+      .useValue({ sendMail: jest.fn() })
+      .compile();
+    app = moduleRef.createNestApplication<NestExpressApplication>();
+    configureApp(app);
+    await listenLocal(app);
+    connection = moduleRef.get<Connection>(getConnectionToken());
+  }, 120_000);
+
+  afterEach(async () => {
+    for (const name of ['users', 'refreshtokens', 'chatsessions']) {
+      await connection.collection(name).deleteMany({});
+    }
+  });
+
+  afterAll(async () => {
+    try {
+      await connection?.dropDatabase();
+      await app?.close();
+    } finally {
+      process.chdir(savedCwd);
+      process.env = savedEnv;
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  const http = () => request(app.getHttpServer());
+  const users = () => connection.collection('users');
+
+  // Đúng những gì RegisterForm gửi khi chỉ điền ô bắt buộc.
+  const form = (username: string, extra: object = {}) => ({
+    name: 'Người Dùng',
+    username,
+    email: `${username}@example.test`,
+    password: PASSWORD,
+    gender: 'male',
+    phoneNumber: '',
+    ...extra,
+  });
+  const signUp = (body: object) => http().post('/auth/signup').send(body);
+
+  describe('POST /auth/signup', () => {
+    it.each([
+      ['json', 'email', { email: { $regex: '^a' } }],
+      ['json', 'username', { username: { $regex: '^a' } }],
+      ['form', 'email', 'email[$regex]=^a'],
+      ['form', 'username', 'username[$regex]=^a'],
+    ])(
+      'does not tell through a %s operator in %s that an account exists',
+      async (type, _field, body) => {
+        const send = () =>
+          http().post('/auth/signup').type(type).send(body).expect(400);
+        const without = await send();
+        await signUp(form('alice')).expect(201);
+        const withAccount = await send();
+        expect(withAccount.body).toEqual(without.body);
+      },
+    );
+
+    it('accepts what the form sends, with and without the optional fields', async () => {
+      await signUp(form('an_1')).expect(201);
+      await signUp(
+        form('binh', {
+          phoneNumber: '+84123456789',
+          dateOfBirth: '2003-05-01T00:00:00.000Z',
+          avatarUrl: 'blob:http://localhost:3000/0b2c',
+        }),
+      ).expect(201);
+      expect(await users().countDocuments()).toBe(2);
+    });
+
+    it.each<[string, unknown]>([
+      ['name', 'A'],
+      ['username', 'abc'],
+      ['username', 'victim@example.test'],
+      ['email', 'khong-phai-email'],
+      ['password', '1'],
+      ['gender', 'x'],
+      ['phoneNumber', '12345'],
+      ['dateOfBirth', 'hôm qua'],
+    ])('refuses %s = %j', async (field, value) => {
+      await signUp(form('alice', { [field]: value })).expect(400);
+      expect(await users().countDocuments()).toBe(0);
+    });
+  });
+});
