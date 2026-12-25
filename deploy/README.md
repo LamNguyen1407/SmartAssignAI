@@ -216,7 +216,7 @@ docker compose -f deploy/compose.dev.yml config --format json \
 - `SPEC_MAX_BYTES=<số byte>` (phải bằng `SPEC_MAX_BYTES` trong `deploy/.env`)
 - `CHAT_MAX_CODE_LINES=<1–200>`, `CHAT_HISTORY_MAX_MESSAGES=<1–40>`
 - `CHAT_DAILY_QUOTA=<số nguyên ≥ 1>` (mặc định 30): số câu hỏi mỗi người mỗi ngày, ngày tính theo giờ Việt Nam
-- `CHAT_IP_LIMIT_PER_MINUTE=<số nguyên ≥ 1>` (mặc định 60): số request hỏi đáp mỗi phút từ một IP, chỉ áp cho route stream
+- `CHAT_IP_LIMIT_PER_MINUTE=<số nguyên ≥ 1>` (mặc định 600): số request hỏi đáp mỗi phút từ một IP, chỉ áp cho route stream
 - `CHAT_QUOTA_EXEMPT_ROLES=<vai trò cách nhau bởi dấu phẩy: user, lecture, admin>` (không đặt = `lecture,admin`). Khác các biến còn lại, đặt chuỗi rỗng (`CHAT_QUOTA_EXEMPT_ROLES=`) nghĩa là **không ai được miễn**, không phải dùng mặc định
 - `TRUST_PROXY_HOPS=<số nguyên không âm>` (0 khi chạy trên máy)
 
