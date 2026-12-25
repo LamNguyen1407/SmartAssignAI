@@ -69,7 +69,9 @@ export function EvidenceList({
       {criterion.evidenceRefs.some(
         (ref) => ref.kind === "static_rule" && ref.rule === "sanitizer_clean",
       ) &&
-        evidence.tests.memory.skippedReason === "evidence_untrusted" && (
+        evidence.tests.memory.skippedReason === "evidence_untrusted" &&
+        // A finding counts although the rest of the check is not confirmed.
+        evidence.tests.memory.findings.length === 0 && (
           <Alert
             type="warning"
             showIcon

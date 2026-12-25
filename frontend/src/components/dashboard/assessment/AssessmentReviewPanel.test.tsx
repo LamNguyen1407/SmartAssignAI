@@ -515,6 +515,30 @@ describe("AssessmentReviewPanel missing evidence", () => {
 });
 
 describe("AssessmentReviewPanel evidence", () => {
+  it("a finding is not called unconfirmed", () => {
+    const { tests } = view.evidence;
+    const memory = {
+      ...tests.memory,
+      checked: false,
+      skippedReason: "evidence_untrusted" as const,
+      findings: [{ code: "memory_leak" as const, groupId: "g1", case: "mau", summary: "rò 8 byte" }],
+    };
+    renderPanel(
+      withCriteria(
+        {
+          S1: {
+            evidenceRefs: [
+              { kind: "static_rule", rule: "sanitizer_clean", ok: false, detail: "rò bộ nhớ" },
+            ],
+          },
+        },
+        { evidence: { ...view.evidence, tests: { ...tests, memory } } },
+      ),
+    );
+    expect(card("S1")).toHaveTextContent("rò bộ nhớ");
+    expect(screen.queryByText(/Chưa xác nhận được kết quả kiểm bộ nhớ/)).not.toBeInTheDocument();
+  });
+
   it("shows the cases of a hidden group with their verdict only", async () => {
     renderPanel();
     const t1 = within(card("T1"));
