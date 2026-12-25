@@ -155,6 +155,18 @@ export class AiClientService {
     );
   }
 
+  // Xoá mọi job đánh giá của bài cùng code, log và kết quả (C18); gọi lại an toàn.
+  async deleteAssessment(
+    submissionId: string,
+    requestId: string,
+  ): Promise<void> {
+    await this.request(
+      'delete',
+      `/v1/assessments/${encodeURIComponent(submissionId)}`,
+      requestId,
+    );
+  }
+
   // `scored: false` khi ai-api không bật Langfuse.
   async sendFeedback(
     body: FeedbackRequest,

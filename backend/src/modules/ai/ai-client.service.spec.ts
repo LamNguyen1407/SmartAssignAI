@@ -413,4 +413,38 @@ describe('AiClientService', () => {
       expect(server.requests[0].headers.authorization).toBe(`Bearer ${TOKEN}`);
     });
   });
+
+  describe('deleteAssessment', () => {
+    const SUBMISSION_ID = '665f00000000000000000301';
+
+    it('sends the token and request id, resolves on 204', async () => {
+      const client = await makeClient((req, res) => {
+        res.writeHead(204);
+        res.end();
+      });
+      await expect(
+        client.deleteAssessment(SUBMISSION_ID, REQUEST_ID),
+      ).resolves.toBeUndefined();
+      const [recorded] = server.requests;
+      expect(recorded).toMatchObject({
+        method: 'DELETE',
+        url: `/v1/assessments/${SUBMISSION_ID}`,
+      });
+      expect(recorded.headers.authorization).toBe(`Bearer ${TOKEN}`);
+      expect(recorded.headers['x-request-id']).toBe(REQUEST_ID);
+    });
+
+    it.each([
+      [422, AiServiceRejectedError],
+      [401, AiServiceUnavailableError],
+      [503, AiServiceUnavailableError],
+    ])('classifies %i', async (status, type) => {
+      const client = await makeClient((req, res) => sendJson(res, status, {}));
+      const err = await catchError(
+        client.deleteAssessment(SUBMISSION_ID, REQUEST_ID),
+      );
+      expect(err).toBeInstanceOf(type);
+      expectNoSecret(err);
+    });
+  });
 });
