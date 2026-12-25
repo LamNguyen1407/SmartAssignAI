@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -19,11 +20,11 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Start mongo
         working-directory: .
         run: docker compose -f deploy/compose.dev.yml up -d --wait mongo
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -42,8 +43,8 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           # jsdom đòi node ^22.22.2; "22" có thể chọn bản 22.x cũ hơn trong toolcache.
           node-version: '22.22.2'
@@ -60,11 +61,11 @@ jobs:
       run:
         working-directory: ai
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,eval]"
       - run: ruff check .
       - run: ruff format --check .
       - name: Start mongo
@@ -83,11 +84,11 @@ jobs:
       run:
         working-directory: ai
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,eval]"
       # `runner` không tự kéo image; digest trùng DEFAULT_SANDBOX_IMAGE của ai/runner/docker_sandbox.py.
       - run: docker pull gcc:14.4.0@sha256:ae5dd864170e7b0829922d8f25a9bf69443d304ef2b86aef6f86b858a4899779
       # Bước S4 (cppcheck). Thiếu image thì test S4 fail vì REQUIRE_SANDBOX_TESTS=1.
@@ -110,7 +111,7 @@ jobs:
   integration:
     needs: [backend, frontend, ai]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       MONGODB_DB: smartassign_e2e
       LLM_PROVIDER: fake
@@ -118,7 +119,7 @@ jobs:
       FAKE_LLM_MIN_COVERAGE: "0.6"
       FULL_CONTEXT_TOKEN_BUDGET: "10000"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Generate test secrets
         working-directory: .
         run: |
@@ -135,7 +136,7 @@ jobs:
       - name: Start mongo, ai-api, ai-worker and runner
         working-directory: .
         run: docker compose -f deploy/compose.dev.yml --profile runner up -d --build --wait
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22.22.2'
           cache: npm
@@ -161,23 +162,65 @@ jobs:
           AI_SERVICE_URL: http://127.0.0.1:8100
           FRONTEND_URL: http://localhost:3000
           PORT: "3001"
-          PLAYWRIGHT_HTML_OPEN: never
-        run: npx playwright test --reporter=list,html
+        run: npx playwright test
+      - name: Check compose files
+        run: bash deploy/scripts/check-compose.sh
+      # Demo (M6g): cả hệ thống sau Caddy. Không chạy ở pull request để giữ thời gian của PR.
+      - uses: actions/setup-python@v7
+        if: github.event_name != 'pull_request'
+        with:
+          python-version: "3.12"
+      - name: Install the demo seed
+        if: github.event_name != 'pull_request'
+        run: pip install -e ai
+      - name: Generate the demo password
+        if: github.event_name != 'pull_request'
+        run: |
+          s="Dm1!$(openssl rand -hex 6)"
+          echo "::add-mask::$s"
+          echo "DEMO_PASSWORD=$s" >> "$GITHUB_ENV"
+      - name: Start the stack behind Caddy
+        if: github.event_name != 'pull_request'
+        run: |
+          docker compose -f deploy/compose.dev.yml --profile stack --profile runner up -d --build --wait
+          for path in /health /api/health; do
+            curl --retry 20 --retry-connrefused --retry-delay 3 -fsS "http://127.0.0.1:8080$path"
+          done
+          docker compose -f deploy/compose.dev.yml --profile runner exec -T runner python -m runner health
+      # Hai lần: seed chạy lại không được hỏng vì dữ liệu của lần trước.
+      - name: Seed the demo class twice
+        if: github.event_name != 'pull_request'
+        env:
+          MONGODB_URI: mongodb://127.0.0.1:27017/?directConnection=true
+        run: |
+          python ai/scripts/seed_demo.py --base http://127.0.0.1:8080/api
+          python ai/scripts/seed_demo.py --base http://127.0.0.1:8080/api
+      - name: Run the demo twice
+        if: github.event_name != 'pull_request'
+        working-directory: e2e
+        run: |
+          npx playwright test --config playwright.demo.config.ts
+          npx playwright test --config playwright.demo.config.ts
       - name: Upload Playwright report
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report
-          path: e2e/playwright-report
+          path: |
+            e2e/playwright-report
+            e2e/playwright-report-demo
           retention-days: 7
       - name: Collect compose logs
         if: failure()
         working-directory: .
         # Log của ai-* không chứa token (M1b).
         run: docker compose -f deploy/compose.dev.yml --profile runner logs --no-color > compose.log
+      - name: Collect demo stack logs
+        if: failure() && github.event_name != 'pull_request'
+        run: docker compose -f deploy/compose.dev.yml --profile stack logs --no-color caddy api web >> compose.log
       - name: Upload compose logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: compose-log
           path: compose.log

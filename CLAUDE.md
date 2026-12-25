@@ -28,8 +28,9 @@ Chủ repo quyết định ngày 2026-12-10: mọi thay đổi code đi qua chu�
 - MongoDB cho test của backend và ai: `docker compose -f deploy/compose.dev.yml up -d --wait mongo`
 - backend: `cd backend && npx eslint "{src,apps,libs,test}/**/*.ts"` (không dùng `npm run lint` vì script đó có `--fix`), `MONGODB_TEST_URI='mongodb://127.0.0.1:27017/?directConnection=true' REQUIRE_MONGO_TESTS=1 npm test`, `npm run build`
 - frontend: `cd frontend && npx tsc --noEmit`, `npm test`, `npm run build`
-- ai: `cd ai && .venv/bin/ruff check . && .venv/bin/ruff format --check . && MONGODB_TEST_URI='mongodb://127.0.0.1:27017/?directConnection=true' REQUIRE_MONGO_TESTS=1 DOCKER_HOST="unix://$HOME/.colima/default/docker.sock" RUN_SANDBOX_TESTS=1 REQUIRE_SANDBOX_TESTS=1 .venv/bin/pytest` (test sandbox cần image gcc đã kéo và cần image S4 đã build, xem `deploy/README.md`)
-- e2e: `cd e2e && npx playwright test` (cần stack và biến theo `e2e/README.md`)
+- ai: `cd ai && .venv/bin/ruff check . && .venv/bin/ruff format --check . && MONGODB_TEST_URI='mongodb://127.0.0.1:27017/?directConnection=true' REQUIRE_MONGO_TESTS=1 DOCKER_HOST="unix://$HOME/.colima/default/docker.sock" RUN_SANDBOX_TESTS=1 REQUIRE_SANDBOX_TESTS=1 .venv/bin/pytest` (cài bằng `pip install -e ".[dev,eval]"`; test sandbox cần image gcc đã kéo và cần image S4 đã build, xem `deploy/README.md`)
+- e2e: `cd e2e && npx playwright test` (cần stack và biến theo `e2e/README.md`); demo: dựng stack theo `docs/deploy/laptop.md` rồi `cd e2e && npx playwright test --config playwright.demo.config.ts`
+- compose: `bash deploy/scripts/check-compose.sh`
 - Code frontend theo skill `frontend-best-practices`.
 
 ## Luật riêng của repo
