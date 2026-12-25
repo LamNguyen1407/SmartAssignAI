@@ -421,6 +421,20 @@ describe("CloseEscalationModal", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["escalations"] });
   });
 
+  it("counts the note in characters as the server does, not in UTF-16 units", async () => {
+    const close = vi.spyOn(escalations, "closeEscalation").mockResolvedValue(open);
+    renderWith(<CloseEscalationModal escalation={open} onClose={vi.fn()} />);
+    const note = screen.getByRole("textbox", { name: /Ghi chú/ });
+    const submit = screen.getByRole("button", { name: "Đóng câu hỏi" });
+    fireEvent.change(note, { target: { value: "😀".repeat(1001) } });
+    await userEvent.click(submit);
+    expect(await screen.findByText("Ghi chú dài tối đa 1.000 ký tự.")).toBeInTheDocument();
+    expect(close).not.toHaveBeenCalled();
+    fireEvent.change(note, { target: { value: "😀".repeat(1000) } });
+    await userEvent.click(submit);
+    await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+  });
+
   it("keeps a typed note when Esc is pressed, and closes on Esc without one", async () => {
     const onClose = vi.fn();
     renderWith(<CloseEscalationModal escalation={open} onClose={onClose} />);
