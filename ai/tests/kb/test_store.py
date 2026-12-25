@@ -1,8 +1,12 @@
+import uuid
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 import pytest
+from bson import ObjectId
 
 from pipelines.kb.store import KbChunk, KbDocument, KbPage, KbStore
+from pipelines.retrieval.embedding_text import EMBEDDING_RECIPE
 
 DOC = "665f00000000000000000101"
 pytestmark = [pytest.mark.mongo, pytest.mark.anyio]
@@ -36,6 +40,7 @@ def _chunk(run: str, order: int) -> KbChunk:
         context_note="n",
         embedding=[0.1, 0.2],
         embedding_model="m",
+        embedding_recipe=EMBEDDING_RECIPE,
         run_id=run,
     )
 
@@ -103,6 +108,12 @@ async def test_chunk_has_all_spec_keys(db) -> None:
     }  # fmt: skip
     assert expected <= set(raw)
     assert raw["page"] is None and raw["sectionNo"] is None
+
+
+async def test_chunks_carry_the_recipe(db) -> None:
+    await KbStore(db).insert_chunks([_chunk("A", 1)])
+    raw = await db.kbchunks.find_one({"documentId": DOC})
+    assert raw["embeddingRecipe"] == EMBEDDING_RECIPE == 2
 
 
 async def test_delete_document_is_idempotent(db) -> None:
@@ -179,3 +190,66 @@ async def test_deleted_faq_not_loaded(db) -> None:
     document_id = await _seed_faq(kb, 1, 1)
     await kb.delete_document(document_id)
     assert await kb.load_active_faq_units(ASSIGNMENT, 1) == []
+
+
+def _run_id(days_old: float) -> str:
+    """`ObjectId` như của `run_ingestion`, tạo cách đây `days_old` ngày."""
+    created = datetime.now(UTC) - timedelta(days=days_old)
+    return str(ObjectId.from_datetime(created))[:8] + uuid.uuid4().hex[:16]
+
+
+async def _add_run(kb: KbStore, document_id: str, run: str) -> None:
+    await kb.insert_pages([replace(_page(run, 1), document_id=document_id)])
+    await kb.insert_chunks([replace(_chunk(run, 1), document_id=document_id)])
+
+
+async def _stored_runs(db) -> list[set[str]]:
+    return [set(await db[name].distinct("ingestRunId")) for name in ("kbpages", "kbchunks")]
+
+
+WEEK = timedelta(days=7)
+
+
+async def test_orphan_runs_are_removed_and_active_kept(db) -> None:
+    kb = KbStore(db)
+    active, orphan, recent = _run_id(30), _run_id(8), _run_id(1)
+    for run in (active, orphan, recent):
+        await _add_run(kb, DOC, run)
+    assert await kb.activate(_doc(active), expected_run_id=None)
+    busy = "665f00000000000000000102"
+    busy_run = _run_id(8)
+    await _add_run(kb, busy, busy_run)
+
+    assert await kb.delete_orphan_runs({busy}, WEEK) == 1
+    assert await _stored_runs(db) == [{active, recent, busy_run}] * 2
+    assert await kb.delete_orphan_runs({busy}, WEEK) == 0
+
+    # tài liệu không còn trong `kbdocuments` và không có job
+    assert await kb.delete_orphan_runs(set(), WEEK) == 1
+    assert await _stored_runs(db) == [{active, recent}] * 2
+
+
+async def test_run_left_in_one_collection_is_removed(db) -> None:
+    kb = KbStore(db)
+    await kb.insert_pages([_page(_run_id(8), 1)])  # worker chết giữa ghi trang và ghi chunk
+    assert await kb.delete_orphan_runs(set(), WEEK) == 1
+    assert await _stored_runs(db) == [set(), set()]
+
+
+async def test_previous_run_of_a_fresh_activation_is_kept(db) -> None:
+    """Job nạp lại đã đổi con trỏ nhưng chưa xong: hỏng thì `restore_active` cần lượt trước."""
+    kb = KbStore(db)
+    previous, fresh = _run_id(30), _run_id(0)
+    for run in (previous, fresh):
+        await _add_run(kb, DOC, run)
+    assert await kb.activate(_doc(previous), expected_run_id=None)
+    assert await kb.activate(_doc(fresh), expected_run_id=previous)
+    assert await kb.delete_orphan_runs(set(), WEEK) == 0
+    await kb.restore_active(DOC, fresh, _doc(previous))
+    assert len(await kb.load_active_pages(DOC)) == 1
+
+
+async def test_run_without_a_readable_age_is_kept(db) -> None:
+    kb = KbStore(db)
+    await _add_run(kb, DOC, "run-1")
+    assert await kb.delete_orphan_runs(set(), WEEK) == 0

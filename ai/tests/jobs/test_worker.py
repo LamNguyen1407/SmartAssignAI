@@ -1,12 +1,14 @@
 import asyncio
 import json
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from bson import ObjectId
 from conftest import make_settings
+from pymongo.errors import OperationFailure
 
 import jobs.worker
 from jobs.assessment_ai import AssessmentAiDeps
@@ -137,6 +139,74 @@ async def test_main_passes_the_aux_client_as_summarizer(monkeypatch: pytest.Monk
     ((deps, assessment),) = seen
     assert deps.summarizer is aux
     assert (assessment.queue, assessment.files) == (built.queue, built.files)
+
+
+def _run_main_with(monkeypatch: pytest.MonkeyPatch, kb, queue) -> list[str]:
+    """`_main` với kho và hàng đợi cho trước; danh sách trả về ghi lúc vào vòng lặp."""
+    entered: list[str] = []
+
+    async def fake_build(settings, *, create_indexes: bool):
+        llm = SimpleNamespace(aux=object(), review=object())
+        return SimpleNamespace(
+            kb=kb, queue=queue, files=object(), embedder=object(), llm=llm, tracer=object()
+        )
+
+    async def fake_forever(deps, stop, assessment) -> None:
+        entered.append("loop")
+
+    async def fake_close(deps) -> None:
+        return None
+
+    monkeypatch.setattr(jobs.worker, "load_settings", make_settings)
+    monkeypatch.setattr(jobs.worker, "configure_logging", lambda level: None)
+    monkeypatch.setattr(jobs.worker, "build_deps", fake_build)
+    monkeypatch.setattr(jobs.worker, "run_forever", fake_forever)
+    monkeypatch.setattr(jobs.worker, "close_deps", fake_close)
+    return entered
+
+
+async def test_main_removes_orphan_runs_before_the_loop(
+    db, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    queue = JobQueue(db, lease_s=300, max_attempts=3)
+    busy = "665f00000000000000000102"
+    await queue.enqueue_ingestion(busy, {})
+
+    def run_id(days: int) -> str:
+        return str(ObjectId.from_datetime(datetime.now(UTC) - timedelta(days=days)))
+
+    old, recent = run_id(8), run_id(6)
+    await db.kbpages.insert_many(
+        [
+            {"documentId": DOC, "ingestRunId": old},
+            {"documentId": DOC, "ingestRunId": recent},
+            {"documentId": busy, "ingestRunId": old},
+        ]
+    )
+    entered = _run_main_with(monkeypatch, KbStore(db), queue)
+    with caplog.at_level("INFO", logger="ai.worker"):
+        await jobs.worker._main()
+    assert entered == ["loop"]
+    left = [(raw["documentId"], raw["ingestRunId"]) async for raw in db.kbpages.find({})]
+    assert left == [(DOC, recent), (busy, old)]
+    assert [r.fields for r in caplog.records if r.getMessage() == "orphan_runs_deleted"] == [
+        {"runs": 1}
+    ]
+
+
+async def test_failed_cleanup_does_not_stop_the_worker(
+    db, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    class BrokenStore(KbStore):
+        async def delete_orphan_runs(self, busy, older_than) -> int:
+            raise OperationFailure("x")
+
+    entered = _run_main_with(
+        monkeypatch, BrokenStore(db), JobQueue(db, lease_s=300, max_attempts=3)
+    )
+    await jobs.worker._main()
+    assert entered == ["loop"]
+    assert "orphan_run_cleanup_failed" in [r.getMessage() for r in caplog.records]
 
 
 async def test_main_builds_the_review_step(monkeypatch: pytest.MonkeyPatch) -> None:

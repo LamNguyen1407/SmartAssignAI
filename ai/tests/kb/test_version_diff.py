@@ -506,6 +506,64 @@ def test_truncation() -> None:
     assert whole.truncated is False
 
 
+def cut_flags(result: VersionDiff) -> list[bool]:
+    return [section["truncated"] for section in to_json(result, "d", 1)["sections"]]
+
+
+def test_only_the_cut_section_is_marked() -> None:
+    def spec(word: str, points: int) -> str:
+        long = " ".join(f"{word}{i} chung{i}" for i in range(200))
+        rest = "".join(f"## {i}. Điểm {i}\n\nTối đa {points} điểm.\n\n" for i in (2, 3))
+        return f"## 1. A\n\n{long}\n\n{rest}"
+
+    result = diff(md(spec("cũ", 1)), md(spec("mới", 2), "B"), max_section_chars=200)
+    assert cut_flags(result) == [True, False, False] and result.truncated is True
+
+
+def test_too_many_sections_marks_no_section() -> None:
+    def spec(word: str) -> str:
+        return "\n".join(f"## {i}. Mục\n\n{word} {i}\n" for i in range(1, 5))
+
+    result = diff(md(spec("cũ")), md(spec("mới"), "B"), max_sections=3)
+    assert cut_flags(result) == [False] * 3 and result.truncated is True
+
+
+def test_long_title_marks_its_section() -> None:
+    title = "Một tiêu đề rất dài " * 50
+
+    def spec(word: str) -> str:
+        return f"## {title}\n\n{word}\n\n## 2. B\n\n{word}\n"
+
+    result = diff(md(spec("cũ")), md(spec("mới"), "B"))
+    assert cut_flags(result) == [True, False] and result.truncated is True
+
+
+TABLE = "## 1. A\n\n| Mục | Trừ | Cộng |\n|---|---|---|\n{}\n"
+
+
+def test_a_value_moved_to_an_empty_cell_is_a_change() -> None:
+    old, new = (TABLE.format(row) for row in ("| Nộp trễ | 2 | |", "| Nộp trễ | | 2 |"))
+    (section,) = diff(md(old), md(new, "B")).sections
+    assert section.status == "changed"
+    assert " ".join(op.old for op in section.ops).split()[-3:] == ["trễ", "2", "(trống)"]
+    assert " ".join(op.new for op in section.ops).split()[-3:] == ["trễ", "(trống)", "2"]
+
+
+@pytest.mark.parametrize("row", ["|Nộp trễ|2||", "| Nộp trễ | 2 |  |  ", "  | Nộp trễ | 2 | |"])
+def test_spacing_of_a_table_row_is_not_a_change(row: str) -> None:
+    result = diff(md(TABLE.format("| Nộp trễ | 2 | |")), md(TABLE.format(row), "B"))
+    assert result.sections == ()
+
+
+def test_closing_border_of_a_table_row_is_not_a_cell() -> None:
+    result = diff(md(TABLE.format("| a | b | c |")), md(TABLE.format("| a | b | c"), "B"))
+    assert result.sections == ()
+
+
+def test_empty_cells_are_ignored_across_formats() -> None:
+    assert "(trống)" not in diff_tokens("| a | | 2 |", "md", "docx")
+
+
 def test_to_json_has_the_keys_of_k18() -> None:
     result = VersionDiff(
         sections=(SectionChange("added", None, "n:1", None, "1. A", (DiffOp("insert", "", "x"),)),),
@@ -524,6 +582,7 @@ def test_to_json_has_the_keys_of_k18() -> None:
                 "oldTitle": None,
                 "newTitle": "1. A",
                 "ops": [{"tag": "insert", "old": "", "new": "x"}],
+                "truncated": False,
             }
         ],
         "unchangedCount": 3,

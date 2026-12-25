@@ -13,6 +13,8 @@ from app.schemas import (
     IngestionRequest,
     JobStatsView,
     JobView,
+    ReembedRequest,
+    ReembedResponse,
 )
 from pipelines.answer.schemas import AnswerEventFrame, AnswerRequest
 from pipelines.reports.draft_models import ImprovementDraftRequest, ImprovementDraftResponse
@@ -31,6 +33,8 @@ CONTRACT_MODELS: dict[str, type[BaseModel]] = {
     "job-stats": JobStatsView,
     "improvement-draft-request": ImprovementDraftRequest,
     "improvement-draft-response": ImprovementDraftResponse,
+    "reembed-request": ReembedRequest,
+    "reembed-response": ReembedResponse,
 }
 
 

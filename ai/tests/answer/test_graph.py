@@ -574,6 +574,16 @@ async def test_chunks_of_another_embedding_model_are_not_retryable(
     assert "delta" not in names(events)
 
 
+async def test_full_context_ignores_recipe(kb: KbStore, db) -> None:
+    pages = await kb.load_active_pages(make_request().spec_document_id)
+    old = {"documentId": pages[0].document_id, "ingestRunId": pages[0].run_id}
+    await db["kbchunks"].insert_one({**old, "embeddingModel": "fake-embedding"})
+    search = AtlasChunkSearch(db["kbchunks"], num_candidates=100)
+    assert await search.embedding_recipe(old) == 0
+    final = final_of(await Rig(kb, fixed(), search=search).events())
+    assert final.mode == "full_context" and final.status == "answered"
+
+
 class HangingSearch(AtlasChunkSearch):
     async def ready(self) -> bool:
         await asyncio.sleep(5)

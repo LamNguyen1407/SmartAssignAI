@@ -363,6 +363,18 @@ async def test_lease_lost_during_review_writes_nothing(
     assert events(caplog, "assessment_ai_finished") == []
 
 
+@pytest.mark.parametrize("error", [None, LlmUnavailable("x"), RuntimeError("x")])
+async def test_erased_during_review_writes_nothing_back(
+    world: World, error: Exception | None
+) -> None:
+    await world.handed_off()
+    world.review.during = lambda: world.queue.delete_for_submission(REQUEST["submissionId"])
+    world.review.error = error
+    assert await world.run_once() is True
+    assert await world.db.jobs.count_documents({}) == 0
+    assert await world.run_once() is False
+
+
 async def test_lease_lost_before_review_asks_nothing(world: World) -> None:
     await world.handed_off()
     old = await world.claim()

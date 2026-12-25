@@ -81,11 +81,17 @@ class RequestIdMiddleware:
                     logger,
                     "http_request",
                     method=scope["method"],
-                    path=scope["path"],
+                    path=_logged_path(scope["path"]),
                     status=status,
                     durationMs=round((time.monotonic() - started) * 1000),
                 )
             request_id_var.reset(token)
+
+
+def _logged_path(path: str) -> str:
+    """Log không giữ id bài của người đã xoá dữ liệu (C18)."""
+    prefix = "/v1/assessments/"
+    return prefix + "{submissionId}" if path.startswith(prefix) else path
 
 
 def _too_large(content_length: str | None) -> bool:

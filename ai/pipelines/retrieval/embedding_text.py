@@ -3,6 +3,7 @@
 Model không nhận `task_type`; tác vụ nằm trong văn bản: https://aistudio.google.com/docs/embeddings
 """
 
+EMBEDDING_RECIPE = 2  # tăng khi đổi chuỗi được nhúng; chunk nhúng trước khi có số này tính là 0
 QUERY_PREFIX = "task: search result | query: "
 
 

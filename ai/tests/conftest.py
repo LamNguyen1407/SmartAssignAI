@@ -19,7 +19,7 @@ from pipelines.llm.embedding import FakeEmbedder
 from pipelines.llm.types import Usage
 from pipelines.readers import Unit
 from pipelines.readers.headings import section_no
-from pipelines.retrieval.embedding_text import document_embedding_text
+from pipelines.retrieval.embedding_text import EMBEDDING_RECIPE, document_embedding_text
 from pipelines.retrieval.indexes import (
     EMBEDDING_DIMS,
     TEXT_INDEX,
@@ -246,6 +246,7 @@ async def _store_run(kb: KbStore, doc: KbDocument, pages: list[KbPage]) -> None:
                 context_note=d.context_note,
                 embedding=v,
                 embedding_model=embedder.model,
+                embedding_recipe=EMBEDDING_RECIPE,
                 run_id=doc.active_run_id,
             )
             for d, v in zip(drafts, vectors, strict=True)

@@ -3,17 +3,20 @@
 import asyncio
 import logging
 import signal
+from datetime import timedelta
 
 from app.deps import build_deps, close_deps
 from app.logging import configure_logging, log_event
 from app.settings import load_settings
 from jobs.assessment_ai import AssessmentAiDeps, run_assessment_ai
 from jobs.ingestion import IngestionDeps, run_ingestion
-from jobs.queue import AI_WORKER_STAGES
+from jobs.queue import AI_WORKER_STAGES, JobQueue
+from pipelines.kb.store import KbStore
 from pipelines.review.run import LlmReviewStep
 
 WORKER_JOB_TYPES = ("ingestion",)
 ASSESSMENT_JOB_TYPE = "assessment"
+ORPHAN_RUN_AGE = timedelta(days=7)
 logger = logging.getLogger("ai.worker")
 
 
@@ -50,6 +53,17 @@ async def run_forever(
             pass
 
 
+async def _delete_orphan_runs(kb: KbStore, queue: JobQueue) -> None:
+    """Dọn lượt nạp dở lúc khởi động; hỏng thì lần khởi động sau dọn, không chặn worker."""
+    try:
+        runs = await kb.delete_orphan_runs(await queue.active_document_ids(), ORPHAN_RUN_AGE)
+    except Exception:
+        logger.exception("orphan_run_cleanup_failed", extra={"fields": {}})
+        return
+    if runs:
+        log_event(logger, "orphan_runs_deleted", runs=runs)
+
+
 async def _main() -> None:
     settings = load_settings()
     configure_logging(settings.log_level)
@@ -75,6 +89,7 @@ async def _main() -> None:
         loop.add_signal_handler(sig, stop.set)
     log_event(logger, "worker_started", types=[*WORKER_JOB_TYPES, ASSESSMENT_JOB_TYPE])
     try:
+        await _delete_orphan_runs(built.kb, built.queue)
         await run_forever(deps, stop, assessment)
     finally:
         await close_deps(built)

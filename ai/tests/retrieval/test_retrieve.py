@@ -7,7 +7,7 @@ from conftest import SearchFixture, make_settings
 from pipelines.kb.store import KbPage
 from pipelines.llm.embedding import FakeEmbedder
 from pipelines.llm.errors import ProviderError
-from pipelines.retrieval.embedding_text import QUERY_PREFIX
+from pipelines.retrieval.embedding_text import EMBEDDING_RECIPE, QUERY_PREFIX
 from pipelines.retrieval.retrieve import (
     RetrievalResult,
     RetrievalUnavailable,
@@ -39,12 +39,14 @@ class StubSearch:
         *,
         ready: bool = True,
         model: str | None = "fake-embedding",
+        recipe: int | None = EMBEDDING_RECIPE,
         vector: list[ChunkHit] | None = None,
         text: list[ChunkHit] | None = None,
         text_error: SearchUnavailable | None = None,
     ) -> None:
         self._ready = ready
         self._model = model
+        self._recipe = recipe
         self._vector = vector or []
         self._text = text or []
         self._text_error = text_error
@@ -64,6 +66,9 @@ class StubSearch:
 
     async def embedding_model(self, flt: Mapping[str, str]) -> str | None:
         return self._model
+
+    async def embedding_recipe(self, flt: Mapping[str, str]) -> int | None:
+        return self._recipe
 
 
 def _ref(pages: Sequence[KbPage], title_prefix: str) -> str:
@@ -145,7 +150,9 @@ async def test_index_not_ready() -> None:
     assert embedder.inputs == []
 
 
-@pytest.mark.parametrize("search", [StubSearch(model=None), StubSearch(vector=[], text=[])])
+@pytest.mark.parametrize(
+    "search", [StubSearch(model=None), StubSearch(recipe=None), StubSearch(vector=[], text=[])]
+)
 async def test_active_run_not_searchable_yet(search: StubSearch) -> None:
     error = await _fail(search)
     assert (error.reason, error.retryable) == ("index_not_ready", True)
@@ -161,6 +168,14 @@ async def test_embedding_model_mismatch() -> None:
     embedder = RecordingEmbedder()
     error = await _fail(StubSearch(model="gemini-embedding-2"), embedder)
     assert (error.reason, error.retryable) == ("embedding_model_mismatch", False)
+    assert embedder.inputs == []
+
+
+@pytest.mark.parametrize("recipe", [0, EMBEDDING_RECIPE - 1, EMBEDDING_RECIPE + 1])
+async def test_old_recipe_is_refused(recipe: int) -> None:
+    embedder = RecordingEmbedder()
+    error = await _fail(StubSearch(recipe=recipe), embedder)
+    assert (error.reason, error.retryable) == ("embedding_recipe_mismatch", False)
     assert embedder.inputs == []
 
 

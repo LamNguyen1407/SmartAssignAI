@@ -56,13 +56,25 @@ export MONGODB_URI='mongodb://127.0.0.1:27017/?directConnection=true' MONGODB_DB
 ```
 
 - Tên biến môi trường: `ai/.env.example` (chỉ tên). `LLM_PROVIDER=fake` dùng embedding giả, không cần key; mặc định `real` đòi `GEMINI_API_KEY`.
-- `ai-api` tạo index thường và hai search index khi khởi động (index thường lỗi thì không chạy; search index lỗi thì chỉ ghi log `search_index_ensure_failed`, chế độ `full_context` vẫn dùng được); `ai-worker` khởi động sau đó.
+- `ai-api` tạo index thường và hai search index khi khởi động (index thường lỗi thì không chạy; search index lỗi thì chỉ ghi log `search_index_ensure_failed`, chế độ `full_context` vẫn dùng được; index có sẵn mà khác định nghĩa của code thì log `search_index_mismatch` kèm tên index, không tự sửa); `ai-worker` khởi động sau đó.
 - Mọi route `/v1/*` cần `Authorization: Bearer <AI_SERVICE_TOKEN>` và `X-Request-Id`; `GET /health` không cần. Token được kiểm trước khi đọc body (sai token → 401 `unauthorized` kể cả khi body hỏng); body có `Content-Length` quá 6 MiB → 413 `payload_too_large`.
 - Hợp đồng JSON Schema: `contracts/v1/` (sinh lại bằng `.venv/bin/python -m app.contracts --write`, kiểm bằng `--check`).
 - Test cần MongoDB: `MONGODB_TEST_URI='mongodb://127.0.0.1:27017/?directConnection=true' REQUIRE_MONGO_TESTS=1 .venv/bin/pytest`. Thiếu `MONGODB_TEST_URI` thì test mang marker `mongo` bị bỏ qua, trừ khi `REQUIRE_MONGO_TESTS=1`.
 - Đề mới có `previousDocumentId` thì job qua thêm stage `comparing` (giữa `storing` và `done`): so hai bản theo mục, khác định dạng vẫn so được, rồi gọi route `aux` một lần viết nháp tóm tắt; kết quả ở `result.versionDiff`, `result.changeSummaryDraft`. Lỗi ở stage này chỉ thêm cảnh báo `previous_version_not_found`, `version_diff_failed` hoặc `change_summary_failed`, đề vẫn nạp xong.
-- Mục FAQ nạp qua cùng route `POST /v1/ingestions` với `kind: "faq"` (`contracts/v1/faq-ingestion-request.schema.json`): một mục là một trang `f<seq>`, không đọc GridFS. `DELETE /v1/documents/{id}` gỡ vĩnh viễn: lần nạp tới muộn của id đã gỡ vẫn trả `202` nhưng không chạy và không ghi gì vào kho.
+- Mục FAQ nạp qua cùng route `POST /v1/ingestions` với `kind: "faq"` (`contracts/v1/faq-ingestion-request.schema.json`): một mục là một trang `f<seq>`, không đọc GridFS. `DELETE /v1/documents/{id}` gỡ vĩnh viễn: lần nạp tới muộn của id đã gỡ vẫn trả `202` nhưng không chạy và không ghi gì vào kho. Job của mục FAQ đã gỡ không còn câu hỏi và câu trả lời; `ai-api` dọn các mục gỡ từ trước lúc khởi động (lỗi thì log `canceled_faq_scrub_failed`).
+- `DELETE /v1/assessments/{submissionId}` xoá hẳn mọi job đánh giá của bài cùng payload, log biên dịch và kết quả, kể cả job đang chạy (tiến trình đang giữ job không ghi lại được nữa); luôn trả `204`, gọi lại được. Log của lệnh này không có id bài.
 - Image: `docker build -t smartassign-dev-ai:local ai`; worker chạy cùng image với lệnh `python -m jobs.worker`.
+
+### Nhúng lại đề đã nạp
+
+Đề nạp trước khi chunk có `embeddingRecipe`, hoặc trước khi `EMBEDDING_RECIPE` tăng, bị chế độ `retrieval` từ chối với `embedding_recipe_mismatch`; `full_context` không bị ảnh hưởng. Chạy một lần sau khi nâng cấp:
+
+```bash
+docker compose -f deploy/compose.dev.yml exec ai-api python -m app.reembed --dry-run   # đếm, không gọi nhà cung cấp
+docker compose -f deploy/compose.dev.yml exec ai-api python -m app.reembed             # mọi đề; --document ID cho một đề
+```
+
+Lệnh in một dòng số đếm cho mỗi đề có chunk cũ; mã thoát 0 xong, 1 còn đề lỗi, 2 thiếu cấu hình. Dừng giữa chừng thì chạy lại, chỉ phần còn cũ được nhúng. Chữ, `ref` và lượt hiệu lực không đổi; mục FAQ không cần. Từng đề: `POST /v1/documents/{documentId}/reembed` với `{"dryRun": false, "limit": 200}` (`contracts/v1/reembed-request.schema.json`), gọi tiếp tới khi `remaining` là 0. Cách này không sửa `embedding_model_mismatch`.
 
 Xử lý sự cố: job `failed` với `storage_not_found` thường do `MONGODB_DB` của `ai` khác database mà NestJS ghi GridFS; kiểm `MONGODB_DB` theo mục [Tên database và giới hạn file phải trùng nhau](../deploy/README.md#tên-database-và-giới-hạn-file-phải-trùng-nhau) của `deploy/README.md`.
 
@@ -75,7 +87,7 @@ Stream SSE các sự kiện `step`, `delta`, `final`, `memory`, `error` (hợp �
 - Chế độ `real` cần `GEMINI_API_KEY` và `GROQ_API_KEY` (route dự phòng mặc định của model phụ); `python -m app.llm_probe` thăm dò hai nhà cung cấp.
 - Langfuse tuỳ chọn: thiếu `LANGFUSE_PUBLIC_KEY`/`LANGFUSE_SECRET_KEY` thì không trace và `traceId` là `null`.
 - `POST /v1/feedback` (`contracts/v1/feedback-request.schema.json`) ghi điểm `user-feedback` đúng/sai lên trace `traceId`, trả `202 {scored}`; `scored: false` khi Langfuse tắt. Request không nhận chữ tự do; lỗi gửi điểm chỉ thấy trong log của SDK Langfuse.
-- Lỗi trước khi stream trả JSON 4xx (`invalid_request`, `unauthorized`); lỗi sau đó là sự kiện `error` cuối luồng. `retrieval_unavailable` với `retryable: true` thường do search index chưa nạp xong chunk mới; `false` là thử lại không giúp gì; xem `reason` và `causeType`, `causeCode`, `causeStatus` ở dòng log `retrieval_unavailable`: `embedding_model_mismatch` là chunk đã embed bằng model khác model hiện tại (tải lên phiên bản đề mới), `embedding_failed` là nhà cung cấp embedding từ chối request (ví dụ API key sai).
+- Lỗi trước khi stream trả JSON 4xx (`invalid_request`, `unauthorized`); lỗi sau đó là sự kiện `error` cuối luồng. `retrieval_unavailable` với `retryable: true` thường do search index chưa nạp xong chunk mới; `false` là thử lại không giúp gì; xem `reason` và `causeType`, `causeCode`, `causeStatus` ở dòng log `retrieval_unavailable`: `embedding_model_mismatch` là chunk đã embed bằng model khác model hiện tại (tải lên phiên bản đề mới), `embedding_recipe_mismatch` là chunk được embed từ chuỗi dựng theo công thức cũ (`EMBEDDING_RECIPE` của `pipelines/retrieval/embedding_text.py`; [nhúng lại](#nhúng-lại-đề-đã-nạp)), `embedding_failed` là nhà cung cấp embedding từ chối request (ví dụ API key sai).
 
 ## Nháp gợi ý cải tiến đề (`POST /v1/reports/improvement-draft`)
 

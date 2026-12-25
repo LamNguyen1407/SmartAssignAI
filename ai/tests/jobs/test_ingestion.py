@@ -21,6 +21,7 @@ from pipelines.llm.embedding import FakeEmbedder
 from pipelines.llm.errors import ProviderError
 from pipelines.readers import Unit, read_document, read_document_isolated
 from pipelines.readers.markdown import split_markdown
+from pipelines.retrieval.embedding_text import EMBEDDING_RECIPE
 from pipelines.retrieval.search import chunk_filter
 
 pytestmark = [pytest.mark.mongo, pytest.mark.anyio]
@@ -163,6 +164,7 @@ async def test_ingests_sample_markdown(db) -> None:
         assert c["version"] == 3 and c["kind"] == "spec"
         assert len(c["embedding"]) == 768
         assert c["embeddingModel"] == FakeEmbedder().model
+        assert c["embeddingRecipe"] == EMBEDDING_RECIPE
         assert c["ingestRunId"] == result["ingestRunId"]
         assert c["contextNote"].startswith("KTLT · Trạm sạc · phiên bản 3 · ")
     by_ref = {c["ref"]: c for c in chunks}
@@ -484,6 +486,7 @@ async def test_faq_job_stores_one_page_and_chunk(db) -> None:
     )
     chunks = [c async for c in db.kbchunks.find({"documentId": FAQ_DOC})]
     assert [(c["kind"], c["version"], c["ref"]) for c in chunks] == [("faq", 1, "f1")]
+    assert chunks[0]["embeddingRecipe"] == EMBEDDING_RECIPE
     doc = await h.kb.get_document(FAQ_DOC)
     assert doc is not None and doc.kind == "faq" and doc.format == "faq"
     assert h.files.body_reads == 0

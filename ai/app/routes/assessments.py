@@ -1,6 +1,6 @@
 import logging
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 
 from app.auth import ApiError, require_service_token
 from app.logging import log_event, request_id_var
@@ -33,3 +33,11 @@ async def create_assessment(body: AssessmentRequest, request: Request) -> Assess
         created=created,
     )
     return AssessmentAccepted(job_id=job.job_id)
+
+
+@router.delete("/assessments/{submission_id}", status_code=204)
+async def delete_assessment(submission_id: str, request: Request) -> Response:
+    deleted = await request.app.state.deps.queue.delete_for_submission(submission_id)
+    # không ghi id: log không được giữ id bài của người đã xoá dữ liệu
+    log_event(logger, "assessment_erased", deleted=deleted)
+    return Response(status_code=204)

@@ -58,6 +58,10 @@ class JobCount:
     oldest_created_at: datetime
 
 
+class JobErased(Exception):
+    """Job trùng khoá vừa bị xoá theo yêu cầu xoá dữ liệu: không tạo lại từ yêu cầu đang bay."""
+
+
 def idempotency_key(job_type: str, subject_id: str, rev: str | None = None) -> str:
     key = f"{job_type}:{subject_id}"
     return f"{key}:{rev}" if rev else key
@@ -120,6 +124,17 @@ class JobQueue:
     async def ensure_indexes(self) -> None:
         await self._jobs.create_index("idempotencyKey", unique=True)
         await self._jobs.create_index([("type", 1), ("status", 1), ("availableAt", 1)])
+        # cho `cancel_for_document` và `delete_for_submission`
+        await self._jobs.create_index(
+            [("documentId", 1), ("status", 1)],
+            name="jobs_document_status",
+            partialFilterExpression={"documentId": {"$exists": True}},
+        )
+        await self._jobs.create_index(
+            "submissionId",
+            name="jobs_submission",
+            partialFilterExpression={"submissionId": {"$exists": True}},
+        )
 
     async def enqueue_ingestion(self, document_id: str, payload: dict) -> tuple[Job, bool]:
         return await self._enqueue("ingestion", "documentId", document_id, payload)
@@ -172,7 +187,8 @@ class JobQueue:
         if requeued is not None:
             return _to_job(requeued), False
         existing = await self._jobs.find_one({"idempotencyKey": key})
-        assert existing is not None  # khoá unique đã báo trùng nên bản ghi phải có
+        if existing is None:  # `delete_for_submission` chen vào sau khi khoá báo trùng
+            raise JobErased("job was erased while being enqueued")
         return _to_job(existing), False
 
     async def claim(
@@ -356,6 +372,27 @@ class JobQueue:
             async for raw in cursor
         ]
 
+    async def active_document_ids(self) -> set[str]:
+        """Tài liệu đang chờ nạp hoặc đang nạp."""
+        flt = {"type": "ingestion", "status": {"$in": ["queued", "running"]}}
+        return set(await self._jobs.distinct("documentId", flt))
+
+    async def delete_for_submission(self, submission_id: str) -> int:
+        """Xoá hẳn job đánh giá của bài ở mọi trạng thái (C18).
+
+        Tiến trình đang giữ job thấy mọi lần ghi sau đó trả `False` (`_held`) và tự thoát.
+        """
+        res = await self._jobs.delete_many({"type": "assessment", "submissionId": submission_id})
+        return res.deleted_count
+
+    async def scrub_canceled_payloads(self) -> int:
+        """Bỏ câu hỏi và câu trả lời khỏi job của FAQ đã gỡ trước khi `cancel_for_document` tự làm."""
+        res = await self._jobs.update_many(
+            {"error.code": "canceled", "payload.faq": {"$exists": True}},
+            {"$unset": {"payload.faq": ""}},
+        )
+        return res.modified_count
+
     async def cancel_for_document(self, document_id: str) -> None:
         """Huỷ vĩnh viễn: job đã huỷ giữ khoá idempotent nên lần nạp tới muộn không chạy (K16)."""
         now = self._clock()
@@ -387,10 +424,12 @@ class JobQueue:
                 "$or": [
                     {"status": {"$in": ["queued", "running", "succeeded"]}},
                     {"status": "failed", "error.code": {"$ne": "canceled"}},
+                    {"payload.faq": {"$exists": True}},
                 ],
             },
             {
                 "$set": {"status": "failed", "result": None, "error": error, "updatedAt": now},
-                "$unset": {"leaseToken": "", "lockedUntil": ""},
+                # dấu gỡ chỉ cần khoá, không cần chữ của mục FAQ
+                "$unset": {"leaseToken": "", "lockedUntil": "", "payload.faq": ""},
             },
         )
