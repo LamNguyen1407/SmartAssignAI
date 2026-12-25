@@ -80,6 +80,20 @@ describeMongo('Account routes against MongoDB (HTTP)', (uri) => {
     ...extra,
   });
   const signUp = (body: object) => http().post('/auth/signup').send(body);
+  const login = (identifier: string) =>
+    http().post('/auth/login').send({ identifier, password: PASSWORD });
+  const cookieOf = async (username: string) => {
+    const res = await login(username).expect(201);
+    return res.headers['set-cookie'] as unknown as string[];
+  };
+  const adminCookie = async () => {
+    await signUp(form('admin1')).expect(201);
+    await users().updateOne(
+      { username: 'admin1' },
+      { $set: { role: 'admin' } },
+    );
+    return cookieOf('admin1');
+  };
 
   describe('POST /auth/signup', () => {
     it.each([
@@ -124,5 +138,43 @@ describeMongo('Account routes against MongoDB (HTTP)', (uri) => {
       await signUp(form('alice', { [field]: value })).expect(400);
       expect(await users().countDocuments()).toBe(0);
     });
+  });
+
+  describe('admin user routes', () => {
+    it.each([
+      { username: { $regex: '^a' }, email: 'x@example.test' },
+      { username: 'xuan', email: { $regex: '^a' } },
+      { email: 'x@example.test' },
+    ])('POST /user refuses %j before it reads accounts', async (extra) => {
+      const cookie = await adminCookie();
+      const { username: _u, email: _e, ...rest } = form('xuan');
+      const { body } = await http()
+        .post('/user')
+        .set('Cookie', cookie)
+        .send({ ...rest, ...extra })
+        .expect(400);
+      expect(body.message).toBe('Tài khoản hoặc email không hợp lệ');
+    });
+
+    it.each([{ $ne: null }, ['6b2df9498c1f735ad6cf3b76'], 'x', undefined])(
+      'PATCH and DELETE /user refuse id = %j and change nothing',
+      async (id) => {
+        const cookie = await adminCookie();
+        await signUp(form('alice')).expect(201);
+        await cookieOf('alice');
+        const before = await users().find().toArray();
+        for (const method of ['patch', 'delete'] as const) {
+          await http()
+            [method]('/user')
+            .set('Cookie', cookie)
+            .send({ id, name: 'Tên khác' })
+            .expect(400);
+        }
+        expect(await users().find().toArray()).toEqual(before);
+        expect(
+          await connection.collection('refreshtokens').countDocuments(),
+        ).toBe(2);
+      },
+    );
   });
 });
