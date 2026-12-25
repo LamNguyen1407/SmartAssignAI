@@ -131,4 +131,45 @@ describeMongo('AppModule without the legacy LLM variables', (uri) => {
       await app.close();
     }
   });
+
+  it('chat and auth keep their own limits in the real app module', async () => {
+    process.env.CHAT_IP_LIMIT_PER_MINUTE = '3';
+    process.env.AUTH_IP_LIMIT_PER_MINUTE = '5';
+    const { AppModule } = await import('./app.module');
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+    const app = moduleRef.createNestApplication<NestExpressApplication>();
+    const connection = moduleRef.get<Connection>(getConnectionToken());
+    try {
+      configureApp(app);
+      await listenLocal(app);
+      const http = request(app.getHttpServer());
+      // Lần thứ mấy thì bị chặn, và bằng mã nào.
+      const firstLimited = async (send: (i: number) => request.Test) => {
+        for (let i = 1; i <= 10; i++) {
+          const res = await send(i);
+          if (res.status === 429) return [i, res.body.code];
+        }
+        return null;
+      };
+      expect(
+        await firstLimited(() =>
+          http
+            .post('/chat/sessions/665f00000000000000000001/messages/stream')
+            .send({ question: 'a' }),
+        ),
+      ).toEqual([4, 'ip_rate_limited']);
+      expect(
+        await firstLimited((i) =>
+          http
+            .post('/auth/login')
+            .send({ identifier: `sv${i}@example.invalid`, password: 'x' }),
+        ),
+      ).toEqual([6, 'auth_rate_limited']);
+    } finally {
+      await dropTestDatabase(connection);
+      await app.close();
+    }
+  });
 });

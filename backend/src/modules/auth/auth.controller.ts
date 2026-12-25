@@ -15,6 +15,12 @@ import { AuthJwtGuard } from '../guards/jwt.guard';
 import { ChangePasswordDto } from 'src/model/dtos/user/changePassword.dto';
 import { ForgotPasswordDto } from 'src/model/dtos/user/forgotPassword.dto';
 import { ResetPasswordDto } from 'src/model/dtos/user/resetPassword.dto';
+import {
+  AuthIpThrottlerGuard,
+  ForgotPasswordAccountThrottlerGuard,
+  LoginAccountThrottlerGuard,
+  SignupIpThrottlerGuard,
+} from './auth-throttler.guard';
 
 @Controller('auth')
 export class AuthController {
@@ -22,11 +28,13 @@ export class AuthController {
 
   constructor(private readonly authService: AuthService) {}
 
+  @UseGuards(SignupIpThrottlerGuard)
   @Post('signup')
   async signUp(@Body() userSignUpDto: any) {
     return this.authService.signUp(userSignUpDto);
   }
 
+  @UseGuards(AuthIpThrottlerGuard, LoginAccountThrottlerGuard)
   @Post('login')
   async login(
     @Body() userLoginDto: UserLoginDto,
@@ -107,11 +115,13 @@ export class AuthController {
     );
   }
 
+  @UseGuards(AuthIpThrottlerGuard, ForgotPasswordAccountThrottlerGuard)
   @Post('forgot-password')
   async forgotPassword(@Body() forgotPasswordDto: ForgotPasswordDto) {
     return await this.authService.forgotPassword(forgotPasswordDto.email);
   }
 
+  @UseGuards(AuthIpThrottlerGuard)
   @Post('reset-password')
   async resetPassword(@Body() resetPasswordDto: ResetPasswordDto) {
     return await this.authService.resetPassword(resetPasswordDto);

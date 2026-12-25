@@ -5,6 +5,11 @@ import { JwtModule } from '@nestjs/jwt';
 import { getModelToken } from '@nestjs/mongoose';
 import * as request from 'supertest';
 import * as cookieParser from 'cookie-parser';
+import { ThrottlerModule } from '@nestjs/throttler';
+import {
+  authThrottlers,
+  resolveAuthLimitsConfig,
+} from 'src/config/auth-limits';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { EmailService } from '../email/email.service';
@@ -40,6 +45,7 @@ describe('AuthController (HTTP)', () => {
       imports: [
         ConfigModule.forRoot({ ignoreEnvFile: true }),
         JwtModule.register({ secret: TEST_JWT_SECRET }),
+        ThrottlerModule.forRoot(authThrottlers(resolveAuthLimitsConfig({}))),
       ],
       controllers: [AuthController],
       providers: [

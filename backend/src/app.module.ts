@@ -4,6 +4,7 @@ import { AppService } from './app.service';
 import { MongooseModule } from '@nestjs/mongoose';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ThrottlerModule } from '@nestjs/throttler';
+import { authThrottlers, resolveAuthLimitsConfig } from './config/auth-limits';
 import { chatThrottlers, resolveChatLimitsConfig } from './config/chat-limits';
 import { AuthModule } from './modules/auth/auth.module';
 import { ChatModule } from './modules/chat/chat.module';
@@ -38,7 +39,10 @@ import { HealthModule } from './modules/health/health.module';
     }),
     // Module toàn cục: đăng ký lần hai ở nơi khác thì hai bộ số đổi chỗ cho nhau.
     ThrottlerModule.forRootAsync({
-      useFactory: () => chatThrottlers(resolveChatLimitsConfig()),
+      useFactory: () => [
+        ...chatThrottlers(resolveChatLimitsConfig()),
+        ...authThrottlers(resolveAuthLimitsConfig()),
+      ],
     }),
     AuthModule,
     ChatModule,

@@ -75,6 +75,7 @@ export const ERROR_CODES = {
   class_too_small: 409,
   role_not_supported: 403,
   user_rate_limited: 429,
+  auth_rate_limited: 429,
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;
