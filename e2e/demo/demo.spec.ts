@@ -252,7 +252,7 @@ test.describe.serial('demo 10 phút', () => {
     await page.getByRole('link', { name: 'Thống kê câu hỏi' }).click();
     await page.getByRole('tab', { name: 'Chuẩn đầu ra' }).click();
     // Đủ sáu bài của seed: thiếu bài SV-01 vừa duyệt thì là năm.
-    const counted = page.locator('.ant-statistic').filter({ hasText: 'Số bài được tính' });
+    const counted = page.locator('.ant-statistic').filter({ hasText: 'Số sinh viên được tính' });
     await expect(counted.locator('.ant-statistic-content-value')).toHaveText('6');
     const outcome = page.locator('tr.ant-table-row').filter({ hasText: 'CĐR1' });
     await expect(outcome.getByRole('cell', { name: /^[1-9]\d*$/ }).first()).toBeVisible();

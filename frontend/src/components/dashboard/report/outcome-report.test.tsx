@@ -118,7 +118,7 @@ describe("ReportsPage tabs", () => {
 describe("OutcomeReport", () => {
   it("shows the class by outcome and by criterion", () => {
     render(<OutcomeReport view={outcomes} />);
-    expect(statistic("Số bài được tính")).toHaveTextContent("3");
+    expect(statistic("Số sinh viên được tính")).toHaveTextContent("3");
     expect(statistic("Bài chờ duyệt")).toHaveTextContent("1");
     expect(cellsOf(rowWith("Cài đặt hàm xử lý dữ liệu theo đặc tả"))).toEqual([
       "CĐR1",
