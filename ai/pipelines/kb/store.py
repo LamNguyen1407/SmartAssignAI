@@ -1,8 +1,8 @@
 """Kho tri thức: trang, chunk và con trỏ lượt hiệu lực của từng tài liệu (MongoDB)."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from bson import ObjectId
@@ -235,6 +235,35 @@ class KbStore:
         flt = {"documentId": document_id, "ingestRunId": run_id}
         await self._pages.delete_many(flt)
         await self._chunks.delete_many(flt)
+
+    async def delete_orphan_runs(self, busy: Collection[str], older_than: timedelta) -> int:
+        """Xoá các lượt nạp dở mà worker chết giữa chừng để lại; trả số lượt đã xoá.
+
+        Bỏ qua tài liệu trong `busy` và lượt trẻ hơn `older_than`. Lượt hiệu lực còn trẻ thì giữ cả
+        lượt trước nó: job vừa đổi con trỏ mà hỏng ở bước sau sẽ trả con trỏ về lượt đó.
+        """
+        runs: set[tuple[str, str]] = set()
+        for coll in (self._pages, self._chunks):
+            group = {"_id": {"documentId": "$documentId", "runId": "$ingestRunId"}}
+            cursor = await coll.aggregate([{"$group": group}])
+            runs |= {(raw["_id"]["documentId"], raw["_id"]["runId"]) async for raw in cursor}
+        cutoff = datetime.now(UTC) - older_than
+
+        def is_old(run_id: str) -> bool:
+            return ObjectId.is_valid(run_id) and ObjectId(run_id).generation_time < cutoff
+
+        deleted = 0
+        for document_id, run_id in sorted(runs):
+            if document_id in busy or not is_old(run_id):
+                continue
+            document = await self.get_document(document_id)
+            if document is not None and (
+                document.active_run_id == run_id or not is_old(document.active_run_id)
+            ):
+                continue
+            await self.delete_run(document_id, run_id)
+            deleted += 1
+        return deleted
 
     async def get_document(self, document_id: str) -> KbDocument | None:
         raw = await self._docs.find_one({"_id": document_id})

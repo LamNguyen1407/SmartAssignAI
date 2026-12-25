@@ -545,3 +545,49 @@ async def test_failed_scrub_does_not_stop_the_service(
     await close_deps(built)
     [record] = [r for r in caplog.records if r.getMessage() == "canceled_faq_scrub_failed"]
     assert record.fields == {"code": 13}
+
+
+async def _uses(db, index: str) -> int:
+    cursor = await db.jobs.aggregate([{"$indexStats": {}}])
+    return {raw["name"]: raw["accesses"]["ops"] async for raw in cursor}[index]
+
+
+async def test_cancel_for_document_uses_index(db) -> None:
+    q = _queue(db)
+    await q.ensure_indexes()
+    await q.ensure_indexes()
+    for index in range(20):
+        await q.enqueue_ingestion(f"665f0000000000000001{index:04d}", {})
+    before = await _uses(db, "jobs_document_status")
+    await q.cancel_for_document("665f00000000000000010007")
+    assert await _uses(db, "jobs_document_status") > before
+    assert await db.jobs.count_documents({"error.code": "canceled"}) == 1
+
+
+async def test_delete_for_submission_uses_index(db) -> None:
+    q = _queue(db)
+    await q.ensure_indexes()
+    for index in range(20):
+        await q.enqueue_assessment(f"65f0c0ffee000000000b{index:04d}", {})
+    before = await _uses(db, "jobs_submission")
+    assert await q.delete_for_submission("65f0c0ffee000000000b0007") == 1
+    assert await _uses(db, "jobs_submission") > before
+
+
+async def test_active_document_ids_ignores_finished_jobs(db) -> None:
+    q = _queue(db)
+    await q.ensure_indexes()
+    done, failed, removed, running, waiting = (f"665f0000000000000000020{n}" for n in range(5))
+    for document_id in (done, failed, removed, running, waiting):
+        await q.enqueue_ingestion(document_id, {})
+    for finish in (
+        lambda c: q.complete(c, {}),
+        lambda c: q.fail(c, JobError("no_text_layer", "x"), retryable=False),
+        lambda c: q.cancel_for_document(removed),
+    ):
+        claimed = await q.claim(types=TYPES)
+        assert claimed is not None
+        await finish(claimed)
+    assert (await q.claim(types=TYPES)).job.document_id == running
+    await q.enqueue_assessment(SUB, {})
+    assert await q.active_document_ids() == {running, waiting}

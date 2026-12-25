@@ -124,6 +124,17 @@ class JobQueue:
     async def ensure_indexes(self) -> None:
         await self._jobs.create_index("idempotencyKey", unique=True)
         await self._jobs.create_index([("type", 1), ("status", 1), ("availableAt", 1)])
+        # cho `cancel_for_document` và `delete_for_submission`
+        await self._jobs.create_index(
+            [("documentId", 1), ("status", 1)],
+            name="jobs_document_status",
+            partialFilterExpression={"documentId": {"$exists": True}},
+        )
+        await self._jobs.create_index(
+            "submissionId",
+            name="jobs_submission",
+            partialFilterExpression={"submissionId": {"$exists": True}},
+        )
 
     async def enqueue_ingestion(self, document_id: str, payload: dict) -> tuple[Job, bool]:
         return await self._enqueue("ingestion", "documentId", document_id, payload)
@@ -360,6 +371,11 @@ class JobQueue:
             JobCount(raw["_id"]["type"], raw["_id"]["status"], raw["count"], raw["oldest"])
             async for raw in cursor
         ]
+
+    async def active_document_ids(self) -> set[str]:
+        """Tài liệu đang chờ nạp hoặc đang nạp."""
+        flt = {"type": "ingestion", "status": {"$in": ["queued", "running"]}}
+        return set(await self._jobs.distinct("documentId", flt))
 
     async def delete_for_submission(self, submission_id: str) -> int:
         """Xoá hẳn job đánh giá của bài ở mọi trạng thái (C18).
