@@ -114,6 +114,8 @@ describeMongo('AppModule without the legacy LLM variables', (uri) => {
     try {
       configureApp(app);
       await listenLocal(app);
+      // Health check của image dựa vào route này.
+      await request(app.getHttpServer()).get('/health').expect(200);
       const ask = () =>
         request(app.getHttpServer())
           .post('/chat/sessions/665f00000000000000000001/messages/stream')

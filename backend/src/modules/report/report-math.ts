@@ -246,6 +246,7 @@ export function rollUpCitations(
 export type GroupSizes = { askers: number; escalators: number; raters: number };
 
 // Số sinh viên khác nhau của mỗi nhóm trong bảng nối; chỉ dùng trong server. Nhận tin đã cuộn mục.
+// Tin không có trong `askerOf` không phải của sinh viên.
 export function groupSizes(
   messages: ReportMessage[],
   escalatedMessageIds: Set<string>,
@@ -256,7 +257,7 @@ export function groupSizes(
   codeAskers: number;
 } {
   const people = (group: ReportMessage[]) =>
-    new Set(group.map(({ id }) => askerOf.get(id))).size;
+    new Set(group.map(({ id }) => askerOf.get(id)).filter(Boolean)).size;
   const sizesOf = (group: ReportMessage[]): GroupSizes => ({
     askers: people(group),
     escalators: people(group.filter(({ id }) => escalatedMessageIds.has(id))),

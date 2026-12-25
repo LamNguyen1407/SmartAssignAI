@@ -298,6 +298,47 @@ describeMongo('GET /assignments/:id/reports (MongoDB)', (uri) => {
     });
   });
 
+  it('the people who manage the assignment do not count as askers', async () => {
+    const assignmentId = seed.assignmentA;
+    const askers = [
+      seed.lecturer.userId,
+      seed.admin.userId,
+      ...Array.from({ length: 4 }, () => newId()),
+    ];
+    const sessions = askers.map((userId) => ({
+      _id: newId(),
+      userId,
+      courseId: seed.courseId,
+      title: 'Phiên',
+      assignmentId,
+    }));
+    await loop.model(ChatSession).insertMany(sessions);
+    const ask = (sessionId: string) =>
+      loop.model(Message).insertMany([
+        {
+          sessionId,
+          type: 'assistant',
+          content: 'Trả lời',
+          status: 'declined_code',
+        },
+      ]);
+    for (const { _id } of sessions) await ask(_id);
+    const codeRequests = async () =>
+      (
+        await loop.call(
+          seed.lecturer,
+          'GET',
+          `/assignments/${assignmentId}/reports/bridge`,
+        )
+      ).json.codeRequestCount;
+    expect(await codeRequests()).toBeNull();
+    const [fifth] = await loop
+      .model(ChatSession)
+      .insertMany([{ ...sessions[0], _id: newId(), userId: newId() }]);
+    await ask(String(fifth._id));
+    expect(await codeRequests()).toBe(7);
+  });
+
   it('improvement drafts keep every field through save, edit and list', async () => {
     const path = `/assignments/${seed.assignmentA}/reports/improvement-drafts`;
     const created = await loop.model(ImprovementDraft).create({

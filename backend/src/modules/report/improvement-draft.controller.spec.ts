@@ -1,6 +1,8 @@
 import { Logger } from '@nestjs/common';
 import { Assignment } from 'src/model/schemas/assignment.schema';
+import { ChatSession } from 'src/model/schemas/chatSession.schema';
 import { ImprovementDraft } from 'src/model/schemas/improvementDraft.schema';
+import { Role, User } from 'src/model/schemas/user.schema';
 import { readContractJson } from '../../../test/helpers/contract-fixtures';
 import { sendJson } from '../../../test/helpers/fake-ai-server';
 import { newId } from '../../../test/helpers/fake-model';
@@ -250,6 +252,30 @@ describe('/assignments/:id/reports/improvement-drafts', () => {
       answer: { status: 422, body: { code: 'invalid_request', message: 'x' } },
     });
     expectRefusal(await create(), 502, 'upstream_rejected');
+  });
+
+  it.each(['usage', 'promptVersion'])(
+    'answers 503 when ai-api leaves out %s',
+    async (field) => {
+      await boot({
+        answer: { status: 200, body: { ...RESPONSE, [field]: undefined } },
+      });
+      expectRefusal(await create(), 503, 'ai_unavailable');
+    },
+  );
+
+  it('hides a group that is large enough only with the lecturer', async () => {
+    await boot();
+    await create();
+    expect(sent[0].rows[0].questionCount).toBe(6);
+    // Hai trong sáu người hỏi thật ra là giảng viên và admin.
+    const [first, second] = loop.model(ChatSession).docs;
+    await loop.model(User).insertMany([
+      { _id: first.userId, role: Role.LECTURE },
+      { _id: second.userId, role: Role.ADMIN },
+    ]);
+    await create();
+    expect(sent[1].rows[0].questionCount).toBeNull();
   });
 
   it('PATCH keeps the AI text beside the edited one', async () => {

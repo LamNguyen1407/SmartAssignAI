@@ -157,7 +157,11 @@ export class ReportService {
       ),
       this.source.loadTitles(assignment),
     ]);
-    const { escalatedMessageIds, askerOf } = asked;
+    const { escalatedMessageIds } = asked;
+    const staff = await this.source.loadStaff([...asked.askerOf.values()]);
+    const askerOf = new Map(
+      [...asked.askerOf].filter(([, userId]) => !staff.has(userId)),
+    );
     const messages = rollUpCitations(asked.messages, SECTION_DEPTH);
     const groups = groupSizes(messages, escalatedMessageIds, askerOf);
     const view = buildBridgeReport({

@@ -187,7 +187,12 @@ export class AiClientService {
       body,
       this.config.draftTimeoutMs,
     );
-    if (typeof data?.draft !== 'string' || !data.draft) {
+    if (
+      typeof data?.draft !== 'string' ||
+      !data.draft ||
+      typeof data.usage?.model !== 'string' ||
+      typeof data.promptVersion !== 'string'
+    ) {
       throw new AiServiceUnavailableError('unavailable');
     }
     return data;

@@ -27,6 +27,7 @@ import {
   Submission,
   SubmissionSchema,
 } from 'src/model/schemas/submission.schema';
+import { User, UserSchema } from 'src/model/schemas/user.schema';
 import { AssignmentModule } from '../assignment/assignment.module';
 import { ImprovementDraftController } from './improvement-draft.controller';
 import { ImprovementDraftService } from './improvement-draft.service';
@@ -46,6 +47,7 @@ import { ReportService } from './report.service';
       { name: Assessment.name, schema: AssessmentSchema },
       { name: DocumentFile.name, schema: DocumentFileSchema },
       { name: ImprovementDraft.name, schema: ImprovementDraftSchema },
+      { name: User.name, schema: UserSchema },
     ]),
     // Export AssignmentAccess và AiModule.
     AssignmentModule,
