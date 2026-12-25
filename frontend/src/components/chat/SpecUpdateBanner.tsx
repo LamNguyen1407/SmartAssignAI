@@ -32,7 +32,7 @@ export function SpecUpdateBanner({ assignmentId }: { assignmentId: string }) {
       <AlertTitle>{notificationText(update)}</AlertTitle>
       <AlertDescription className="flex flex-col items-start gap-2">
         {update.payload.changeSummary && (
-          <div className="max-h-40 w-full overflow-y-auto">
+          <div className="max-h-40 w-full min-w-0 overflow-y-auto break-words">
             <UserMarkdown text={update.payload.changeSummary} />
           </div>
         )}

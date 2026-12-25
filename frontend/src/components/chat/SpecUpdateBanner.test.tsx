@@ -46,6 +46,14 @@ describe("SpecUpdateBanner", () => {
     expect(list).toHaveBeenCalledWith(true);
   });
 
+  it("a long word wraps in the update banner", async () => {
+    const word = "a".repeat(300);
+    vi.spyOn(notifications, "fetchNotifications").mockResolvedValue([update("n3", "a1", 3, word)]);
+    renderBanner("a1");
+    const box = (await screen.findByText(word)).closest(".overflow-y-auto");
+    expect(box).toHaveClass("min-w-0", "break-words");
+  });
+
   it("is absent for another assignment", async () => {
     const list = vi
       .spyOn(notifications, "fetchNotifications")

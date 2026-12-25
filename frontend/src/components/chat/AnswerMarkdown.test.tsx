@@ -60,6 +60,26 @@ describe("AnswerMarkdown", () => {
     expect(screen.getByText("x").closest("a")).toBeNull();
   });
 
+  // The chat bubble hides what is wider than itself.
+  it("a wide table scrolls inside the answer, and so does a block of code", () => {
+    const table = "| Mã | Mô tả |\n| --- | --- |\n| 1 | Trạm sạc |";
+    const code = "```cpp\nint main() {}\n```";
+    render(<AnswerMarkdown text={`${table}\n\n${code}`} citations={[]} onCite={vi.fn()} />);
+    expect(screen.getByRole("table").parentElement).toHaveClass("overflow-x-auto");
+    expect(screen.getByText(/main/).closest("pre")).toHaveClass("overflow-x-auto");
+  });
+
+  it("does not show the description of an image either", () => {
+    const { container } = render(
+      <AnswerMarkdown
+        text="![sơ đồ](https://attacker.example/p.png) xem hình"
+        citations={[]}
+        onCite={vi.fn()}
+      />,
+    );
+    expect(container.querySelector("p")?.textContent?.trim()).toBe("xem hình");
+  });
+
   it("relative links are not rendered as links", () => {
     render(<AnswerMarkdown text="[rel](/x)" citations={[]} onCite={vi.fn()} />);
     expect(screen.queryByRole("link")).toBeNull();

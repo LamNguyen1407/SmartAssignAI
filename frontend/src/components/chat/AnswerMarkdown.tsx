@@ -76,6 +76,12 @@ export function AnswerMarkdown({
         disallowedElements={userWritten ? [] : ["img"]}
         components={{
           img: ({ alt }) => alt, // a person's text keeps the description
+          table: ({ children }) => (
+            <div className="overflow-x-auto">
+              <table>{children}</table>
+            </div>
+          ),
+          pre: ({ children }) => <pre className="overflow-x-auto">{children}</pre>,
           a: ({ href, children }) =>
             href && /^https?:\/\//i.test(href) ? (
               <a href={href} target="_blank" rel="noopener noreferrer">
