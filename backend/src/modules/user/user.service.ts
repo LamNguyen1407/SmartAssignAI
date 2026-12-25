@@ -1,19 +1,17 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { isObjectIdOrHexString, Model } from 'mongoose';
+import { Model } from 'mongoose';
 import { InjectModel } from '@nestjs/mongoose';
+import {
+  CreateUserDto,
+  DeleteUserDto,
+  EditUserDto,
+} from 'src/model/dtos/user/adminUser.dto';
 import { User } from 'src/model/schemas/user.schema';
 import { ResetToken } from 'src/model/schemas/resetToken.schema';
 import { RefreshToken } from 'src/model/schemas/refreshToken.schema';
 import { ChatSession } from 'src/model/schemas/chatSession.schema';
 import { HttpService } from '@nestjs/axios';
 import * as bcrypt from 'bcrypt';
-
-// Body không qua DTO: `{"$ne": null}` làm id sẽ khớp mọi người dùng.
-function requireUserId(id: unknown): asserts id is string {
-  if (typeof id !== 'string' || !isObjectIdOrHexString(id)) {
-    throw new BadRequestException('id người dùng không hợp lệ');
-  }
-}
 
 @Injectable()
 export class UserService {
@@ -32,16 +30,8 @@ export class UserService {
       .exec();
   }
 
-  async createUser(userSignUpDto: any) {
+  async createUser(userSignUpDto: CreateUserDto) {
     const { username, email, password } = userSignUpDto;
-    // Có `@` trong tên đăng nhập thì tên có thể trùng email của người khác.
-    if (
-      typeof username !== 'string' ||
-      username.includes('@') ||
-      typeof email !== 'string'
-    ) {
-      throw new BadRequestException('Tài khoản hoặc email không hợp lệ');
-    }
     const existingUser = await this.userModel.findOne({
       $or: [{ username }, { email }],
     });
@@ -68,9 +58,8 @@ export class UserService {
 
   // Chỉ nhận field của form sửa người dùng ở dashboard; form không có mật khẩu
   // nên route này không đổi mật khẩu.
-  async editUser(userEditDto: any) {
+  async editUser(userEditDto: EditUserDto) {
     const { id, name, gender, phoneNumber, dateOfBirth, role } = userEditDto;
-    requireUserId(id);
     return await this.userModel.findByIdAndUpdate(
       id,
       { name, gender, phoneNumber, dateOfBirth, role },
@@ -78,9 +67,7 @@ export class UserService {
     );
   }
 
-  async deleteUser(userData: any) {
-    const { id } = userData;
-    requireUserId(id);
+  async deleteUser({ id }: DeleteUserDto) {
     try {
       return await Promise.all([
         this.userModel.findByIdAndDelete(id, { projection: { password: 0 } }),

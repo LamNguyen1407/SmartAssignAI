@@ -145,6 +145,8 @@ describeMongo('Account routes against MongoDB (HTTP)', (uri) => {
       { username: { $regex: '^a' }, email: 'x@example.test' },
       { username: 'xuan', email: { $regex: '^a' } },
       { email: 'x@example.test' },
+      { username: 'xuan', email: 'x@example.test', name: { $ne: null } },
+      { username: 'xuan', email: 'x@example.test', role: 'root' },
     ])('POST /user refuses %j before it reads accounts', async (extra) => {
       const cookie = await adminCookie();
       const { username: _u, email: _e, ...rest } = form('xuan');
@@ -153,7 +155,8 @@ describeMongo('Account routes against MongoDB (HTTP)', (uri) => {
         .set('Cookie', cookie)
         .send({ ...rest, ...extra })
         .expect(400);
-      expect(body.message).toBe('Tài khoản hoặc email không hợp lệ');
+      expect(body.message).toEqual(expect.any(Array));
+      expect(await users().countDocuments()).toBe(1);
     });
 
     it.each([{ $ne: null }, ['6b2df9498c1f735ad6cf3b76'], 'x', undefined])(
