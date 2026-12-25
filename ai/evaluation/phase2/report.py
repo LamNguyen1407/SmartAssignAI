@@ -357,6 +357,7 @@ def _agreement(
         read_grader_sheet(path, item_ids=item_ids, criteria=criteria) for path in paths
     )
     tool = {label: aggregate_runs(found.runs[label]) for label in item_ids if label in found.runs}
+    first = {label: found.first[label] for label in item_ids if label in found.first}
     submissions = work_dir / found.name / "submissions"
     files = {label: read_submission(submissions / label, config.submit_files) for label in item_ids}
     for item in found.items:
@@ -368,8 +369,8 @@ def _agreement(
         outcome_bias=outcome_bias_table(tool, human_scores(grader_a, grader_b), config),
         unmeasured=_unmeasured_reviews(tool, [item.code for item in criteria]),
         partly_read=_partly_read(found.runs),
-        citation_exists=citation_exists_rate(found.first, files),
-        comments=_comments(results_dir, found.first),
+        citation_exists=citation_exists_rate(first, files),
+        comments=_comments(results_dir, first),
         digests={path.name: sheet_digest(path) for path in paths},
     )
 

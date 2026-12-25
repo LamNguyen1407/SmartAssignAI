@@ -7,7 +7,7 @@ Dịch vụ AI và công cụ đánh giá của SmartAssignAI (Python 3.12+).
 ```bash
 cd ai
 python3 -m venv .venv
-.venv/bin/pip install -e ".[dev]"
+.venv/bin/pip install -e ".[dev,eval]"
 ```
 
 ## Chạy test và lint

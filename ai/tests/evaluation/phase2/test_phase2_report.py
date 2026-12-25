@@ -275,6 +275,9 @@ def test_phase2_report_refuses_rows_of_other_submissions(
     study.write_agreement()
     assert study.run() == 3
     assert "SV-99" in capsys.readouterr().err
+    (study.results / "comments.csv").unlink()
+    assert study.run("--allow-fake") == 0
+    study.path.unlink()
 
     study.rows = [*good, good[0]]
     write_run(study.results / "agreement" / "run-1", study.rows)
