@@ -67,8 +67,30 @@ def test_phase2_steps_are_in_order() -> None:
 def test_phase2_stops_stand_before_what_they_block() -> None:
     text = PHASE2.read_text("utf-8")
     marks = ("**DỪNG 1", "submissions.sha256", "**DỪNG 2", "--set injection", "**DỪNG 3")
-    positions = [text.index(mark) for mark in marks]
-    assert positions == sorted(positions)
+    # bảng kiểm ở đầu tài liệu, rồi tới phần thân
+    for part in (text, text[text.index("\n## 1. ") :]):
+        positions = [part.index(mark) for mark in marks]
+        assert positions == sorted(positions)
+
+
+def test_phase2_results_are_copied_as_soon_as_they_exist() -> None:
+    text = PHASE2.read_text("utf-8")
+    blocks = re.findall(r"^```bash\n(.*?)^```", text, re.DOTALL | re.MULTILINE)
+    measured = [x for x in blocks if "--out-dir $R/" in x or "--out $R/attacks" in x]
+    assert len(measured) == 5
+    assert [x for x in measured if x.splitlines()[-1] != "luu"] == []
+
+
+def test_phase2_sheets_commit_is_read_from_history() -> None:
+    [line] = [x for x in bash_commands(PHASE2) if x.startswith("SHEETS=")]
+    assert "git log" in line and "HEAD" not in line
+
+
+def test_phase2_checklist_names_every_step() -> None:
+    text = PHASE2.read_text("utf-8")
+    listed = re.findall(r"^\| (\d+)[a-d]? \|", text[: text.index("\n## 1. ")], re.MULTILINE)
+    steps = re.findall(r"^## (\d+)\. ", text, re.MULTILINE)
+    assert list(dict.fromkeys(listed)) == steps
 
 
 def test_phase2_real_reviews_only_touch_the_trial_or_the_measured_sets() -> None:

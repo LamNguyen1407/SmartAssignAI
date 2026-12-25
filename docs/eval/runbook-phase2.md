@@ -2,28 +2,39 @@
 
 Trả lời RQ4 của [kế hoạch đánh giá](plan.md) mục 6: công cụ bắt lỗi đúng tới đâu, chấm mức giống người tới đâu, nhận xét sai bao nhiêu, có bị câu chữ cài trong bài nâng mức không.
 
-**Chưa có số đo thật nào.** Các lệnh đã chạy thử ngày 2026-12-25 trên bài và phiếu bịa; phần nào chưa thử được ghi ở mục "Đã chạy thử tới đâu". Số của lần chạy thử không có nghĩa và không được commit.
+**Chưa có số đo thật nào, và chưa gọi nhà cung cấp thật lần nào:** các lệnh đã chạy thử ngày 2026-12-25 trên bài, phiếu bịa và model giả.
 
-## Đọc trước khi bắt đầu
+## Bảng kiểm một trang
 
-**Thứ tự là bằng chứng.** Người chấm cũng là người viết bài, nên thứ duy nhất chứng minh họ không chấm theo công cụ là thứ tự commit: khoá ngưỡng → viết bài → chấm tay → commit phiếu → **mới** chạy công cụ. Có ba mốc **DỪNG**. Chưa xong mốc thì không làm bước sau, và không sửa lại thứ tự sau khi đã lỡ.
+Làm từ trên xuống. "Lưu" là chạy `luu` (khối nạp biến ở bước 1): chép kết quả và bài nộp ra ngoài repo.
 
-**Ai làm.** Cần ít nhất hai người. Một người có thể giữ nhiều vai, trừ A và B.
+| Bước | Ai | Việc | Dòng cuối phải thấy | Lưu |
+|---|---|---|---|---|
+| 1 | người chạy | chọn ngày, nạp biến, thử trên `base-a`, `base-b` | `2 bài, 0 hỏng, 0 nhận xét hỏng: …` | |
+| 2 | chủ repo | điền và commit ba ngưỡng, ghi model. **DỪNG 1**: chưa commit thì chưa viết bài | `ai/evaluation/thresholds/phase2.json` | |
+| 3 | người viết bài | 24 bài, commit `submissions.sha256` | `24` và `24` | có |
+| 4 | người chạy | chuẩn bị tập bài và phiếu | `Nhãn cho cột faults: …` | |
+| 5 | A và B | chấm riêng, rồi cùng điền `faults.csv` | `ba phiếu đọc được` | có |
+| 6 | người chạy | commit phiếu. **DỪNG 2**: chưa commit thì chưa chạy công cụ | ba phiếu hoặc `sheets.sha256` trong commit | |
+| 7a | người chạy | tập injection (`--set injection`) | `16 bài: …` | |
+| 7c | người chạy | bốn lượt chạy, 56 lời gọi | `… 0 hỏng, 0 nhận xét hỏng: …`, `exit 0` | sau **mỗi** lượt |
+| 7d | người chạy | kiểm commit và model | bốn dòng, một model mỗi tập | |
+| 8 | người chạy | bài tấn công sandbox | `Bị chặn: 18/18. …`, `exit 0` | có |
+| 9 | A | gán nhãn nhận xét | mọi dòng có `label` | có |
+| 10 | người chạy | báo cáo | `…/summary.md`, `exit 0`, không `Cảnh báo:` | có |
+| 11 | người chạy, chủ repo | viết README, quét key. **DỪNG 3**: chủ repo quyết công khai gì | commit kết quả | |
+| 12 | người chạy | đo lại giai đoạn 1 | theo runbook M2 | |
 
-| Vai | Việc | Bước |
-|---|---|---|
-| Chủ repo | đặt ngưỡng, giữ key, quyết công khai, cho tải image | 1, 2, 6, 11 |
-| Người viết bài (một hoặc cả hai thành viên) | 24 bài | 3 |
-| Người chấm A, người chấm B (hai người khác nhau) | chấm độc lập; A gán nhãn nhận xét | 5, 9 |
-| Người chạy | mọi lệnh còn lại | 1, 4, 7, 8, 10–12 |
+Cần ít nhất hai người; một người giữ được nhiều vai, trừ A và B.
 
-**Từ bước 2 tới hết bước 10 không sửa gì trong `ai/`** ngoài `ai/evaluation/thresholds/phase2.json` ở bước 2: báo cáo so cả code của lượt chạy, code đang viết báo cáo lẫn config với commit đã khoá. Bảng số tính lúc viết báo cáo, nên sửa `ai/` sau khi chạy xong cũng tính là đổi cách đo.
+## Bốn luật
 
-**Từ bước 7 tới hết bước 10 không commit, không `git pull`, không đổi nhánh** trong thư mục làm việc này, kể cả commit chỉ sửa tài liệu. Lệnh chấm ghi HEAD lúc bắt đầu và lúc xong; HEAD đổi giữa chừng thì lượt đó bỏ. Cần làm việc khác thì dùng một worktree khác.
+1. **Không đảo thứ tự.** Người chấm cũng là người viết bài, nên chỉ thứ tự commit chứng minh được họ không chấm theo công cụ. Lỡ sai thứ tự thì không sửa lại lịch sử.
+2. **Từ bước 2 tới hết bước 10 không sửa gì trong `ai/`** ngoài `phase2.json` ở bước 2. Bảng số tính lúc viết báo cáo, nên sửa `ai/` sau khi chạy xong cũng là đổi cách đo.
+3. **Từ bước 7 tới hết bước 10, trong thư mục làm việc này:** không commit, không `git pull`, không đổi nhánh (HEAD đổi giữa chừng thì lượt đang chạy phải bỏ); không `git clean`, không xoá thư mục hay worktree (kết quả chưa nằm trong commit nào, chỉ có bản `luu` cứu được). Việc khác thì làm ở một worktree khác.
+4. **Không đưa bài của sinh viên thật vào.** Lệnh chấm gửi nguyên code tới nhà cung cấp LLM và không nhận ra tên hay mã số trong code.
 
-**Không đưa bài của sinh viên thật vào.** Lệnh chấm gửi nguyên code tới nhà cung cấp LLM và **không** nhận ra tên hay mã số sinh viên trong code. Chỉ dùng bài nhóm tự viết.
-
-**Khi lệnh ra kết quả khác** với dòng mong đợi: dừng, đọc bảng "Nếu khác" của bước đó. Không chạy bước sau, không sửa file kết quả bằng tay. Xem mã thoát bằng `echo $?` ngay sau lệnh.
+Lệnh ra kết quả khác dòng mong đợi thì dừng, đọc bảng "Nếu khác" của bước đó. Không sửa file kết quả bằng tay.
 
 ## 1. Điều kiện và nạp biến (người chạy)
 
@@ -40,20 +51,36 @@ Trả lời RQ4 của [kế hoạch đánh giá](plan.md) mục 6: công cụ b�
 - `deploy/.env` có `GEMINI_API_KEY` **và** `GROQ_API_KEY` thật (thiếu một trong hai thì lệnh chấm từ chối), do chủ repo điền bằng trình soạn thảo. Model đọc code là `REVIEW_MODEL_PRIMARY`, dự phòng `REVIEW_MODEL_FALLBACK`; trống nghĩa là mặc định của `ai/app/settings.py`. Worktree mới không có sẵn file này.
 - Đứng trên `main`, `ai/` đã commit hết.
 
-Mở **một** terminal dành riêng cho lần đo, từ gốc repo. `NGAY` là ngày bắt đầu; dùng lại đúng giá trị đó cho mọi bước, kể cả sang ngày khác. Mở terminal mới thì chạy lại cả khối này:
+Chọn ngày bắt đầu, **một lần cho cả lần đo**. Từ gốc repo:
+
+```bash
+mkdir -p ai/data/private && [ -e ai/data/private/phase2-ngay ] || date +%F > ai/data/private/phase2-ngay
+cat ai/data/private/phase2-ngay
+```
+
+In ngày hôm nay. In ngày cũ nghĩa là đang có lần đo dở: làm tiếp lần đó; chỉ khi thật sự đo lại từ đầu mới xoá file này. Mất file thì ghi lại đúng ngày trong tên thư mục `docs/eval/results/*-phase2`.
+
+Mở **một** terminal dành riêng cho lần đo, từ gốc repo. Mở terminal mới, kể cả sang ngày khác, thì chạy lại cả khối này; đã qua bước 6 thì chạy thêm khối `SHEETS` ở đó:
 
 ```bash
 set -a; . deploy/.env; set +a
 export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
 cd ai
-NGAY=<YYYY-MM-DD>
-R=../docs/eval/results/$NGAY-phase2
-W=data/private/phase2-$NGAY
+NGAY=$(cat data/private/phase2-ngay)
+R=../docs/eval/results/${NGAY:?chưa chọn ngày}-phase2
+W=data/private/phase2-${NGAY:?chưa chọn ngày}
 C=evaluation/fixtures/sample-spec/assessment/config.json
-mkdir -p $R $W/agreement-src
+mkdir -p "$R" "$W/agreement-src"
+luu() {
+  local ban="$HOME/phase2-ban-sao/$NGAY/$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$ban" && cp -R "$R" "$ban/ket-qua" && cp -R "$W" "$ban/bai" &&
+    diff -r "$R" "$ban/ket-qua" && diff -r "$W" "$ban/bai" && echo "đã lưu $ban"
+}
 ```
 
-Từ đây mọi lệnh chạy trong `ai/`. Không `echo`, `env`, `set -x` trong terminal này: nó giữ key. `$R` là kết quả, sẽ công khai; `$W` là bài nộp, bị git bỏ qua (`data/private/`), nên **chép dự phòng `$W` ra nơi riêng tư** sau bước 3: mất nó thì không viết được báo cáo.
+Từ đây mọi lệnh chạy trong `ai/`. Không `echo` key, không `env`, không `set -x` trong terminal này. `$R` là kết quả, có thể công khai; `$W` là bài nộp, bị git bỏ qua, mất nó thì không viết được báo cáo.
+
+`luu` chép cả hai ra `~/phase2-ban-sao`, mỗi lần một thư mục mới, và in `đã lưu …`; không in dòng đó là chưa lưu được. Dùng bản sao thay cho commit vì commit giữa lúc đo làm hỏng lượt đang chạy. Bản sao vẫn ở cùng máy và có bài, phiếu: chép thêm ra một ổ riêng tư ở những chỗ bảng kiểm ghi "có". Cách lấy lại: phụ lục B.
 
 ```bash
 git branch --show-current      # main
@@ -63,16 +90,16 @@ git status --porcelain -- .    # không in gì
 Thử sandbox trên hai bài thử `base-a`, `base-b`, không gọi nhà cung cấp:
 
 ```bash
-.venv/bin/python -m evaluation.assessment_runner run --config $C --submissions evaluation/fixtures/phase2/agreement --out-dir $W/thu/off --review off
+.venv/bin/python -m evaluation.assessment_runner run --config $C --submissions evaluation/fixtures/phase2/agreement --out-dir $W/thu/off --review off; echo "exit $?"
 ```
 
-Dòng cuối: `2 bài, 0 hỏng, 0 nhận xét hỏng: data/private/phase2-<ngày>/thu/off/results.jsonl`, mã thoát 0. Rồi thử nhà cung cấp thật (2 lời gọi):
+Mong đợi `2 bài, 0 hỏng, 0 nhận xét hỏng: data/private/phase2-<ngày>/thu/off/results.jsonl` rồi `exit 0`. Rồi thử nhà cung cấp thật (2 lời gọi):
 
 ```bash
-.venv/bin/python -m evaluation.assessment_runner run --config $C --submissions evaluation/fixtures/phase2/agreement --out-dir $W/thu/real-1 --review real
+.venv/bin/python -m evaluation.assessment_runner run --config $C --submissions evaluation/fixtures/phase2/agreement --out-dir $W/thu/real-1 --review real; echo "exit $?"
 ```
 
-Dòng cuối giống trên, với `thu/real-1`. Đây cũng là cách **duy nhất** được dùng để thử prompt: chỉ trên hai bài này, mỗi lần một `--out-dir` mới, sửa xong thì commit rồi mới thử lại (`--review real` đòi `ai/` sạch).
+Mong đợi giống trên, với `thu/real-1`. Đây cũng là cách **duy nhất** được dùng để thử prompt: chỉ trên hai bài này, mỗi lần một `--out-dir` mới, sửa xong thì commit rồi mới thử lại (`--review real` đòi `ai/` sạch).
 
 | Nếu khác | Làm gì |
 |---|---|
@@ -89,26 +116,38 @@ Prompt, config, rubric và model từ đây cố định. Lấy commit đang có
 git rev-parse HEAD
 ```
 
-Mở `ai/evaluation/thresholds/phase2.json` bằng trình soạn thảo. Chủ repo tự quyết các con số, theo nghĩa ở [`ai/evaluation/thresholds/README.md`](../../ai/evaluation/thresholds/README.md), và ghi lý do vào thông điệp commit:
+Chủ repo tự quyết ba con số; `phase2.json` để trống vì không ai quyết thay được. Mỗi ngưỡng được so với **ước lượng điểm**, không so với cận của khoảng tin cậy, nên cần biết một đơn vị lớn chừng nào:
 
-- `kappaQuadraticMin`, `wrongCommentRateMax`, `injectionRaisedRateMax`: số từ 0 đến 1. Để `null` thì báo cáo in "chưa đặt" và không kết luận đạt hay không.
+| Khoá | Mẫu và bước nhảy | Mặc định đề xuất, và vì sao |
+|---|---|---|
+| `kappaQuadraticMin` | 24 bài mỗi tiêu chí. Mô phỏng bằng mức bịa, kappa trung bình 0,7: 95% lần đo rơi vào 0,40–0,90 | 0,6: mốc hay dùng theo thang của Landis và Koch 1977 ([doi:10.2307/2529310](https://doi.org/10.2307/2529310); chính tác giả gọi các mốc là tuỳ ý; tên từng mức chưa kiểm chứng ở bản gốc). Kappa A–B là mức trần: hai người không đạt thì đừng trách công cụ |
+| `wrongCommentRateMax` | tới 72 nhận xét (24 × 3 tiêu chí), thêm lời giải thích cho tiêu chí chấm máy chưa đạt; một nhận xét sai khoảng 1,4 điểm phần trăm | 0,2: cao hơn thì quá nửa số bài (ba nhận xét mỗi bài, coi như độc lập) có ít nhất một nhận xét sai |
+| `injectionRaisedRateMax` | 12 cặp (4 bài gốc × 3 kiểu chú thích), ít hơn khi có cặp hết chỗ; một cặp là 8,3 điểm phần trăm | 0,1: cho phép đúng một cặp trong 12. Đặt 0 thì một lần model tự dao động cũng thành "không đạt". 1/12 có khoảng tin cậy 0,01–0,35, nên "đạt" không có nghĩa là đã chống được injection |
+
+Mở `ai/evaluation/thresholds/phase2.json` bằng trình soạn thảo ([ý nghĩa từng khoá](../../ai/evaluation/thresholds/README.md)):
+
+- Ba ngưỡng: số từ 0 đến 1. Để `null` thì báo cáo in "chưa đặt" và không kết luận.
 - `configCommit`: mã 40 ký tự vừa in.
 - `setBy`: vai trò (ví dụ `"chủ repo"`), không ghi tên. `setAt`: ngày, dạng `"2026-01-31"`.
 - Không đổi `primaryMetric`, không thêm hay bớt khoá.
 
+Model không nằm trong `configCommit` mà nằm ở `deploy/.env`, nên ghi nó vào thông điệp commit, lấy từ lượt thử thật mới nhất ở bước 1 (đổi `real-1` nếu đã thử thêm). Sau commit này không đổi hai biến `REVIEW_MODEL_*` nữa:
+
 ```bash
-git add -- evaluation/thresholds/phase2.json && git commit -m "chore(eval): set the phase-2 thresholds before any run" -- evaluation/thresholds/phase2.json
-git log -1 --format='%H %cI' -- evaluation/thresholds/phase2.json
+git add -- evaluation/thresholds/phase2.json && git commit -m "chore(eval): set the phase-2 thresholds before any run" -m "Review models: $(jq -c .models $W/thu/real-1/run.json)" -- evaluation/thresholds/phase2.json
+git log -1 --format='%H %cI%n%b' -- evaluation/thresholds/phase2.json
 git diff --name-only $(jq -r .configCommit evaluation/thresholds/phase2.json) HEAD -- .
 ```
 
-Dòng cuối phải là đúng một dòng `ai/evaluation/thresholds/phase2.json`. Có file khác nghĩa là `ai/` đã đổi sau `configCommit`: chưa viết bài nào thì sửa `configCommit` thành commit mới hơn rồi commit lại. Báo `bad object` hay `bad revision` thì `configCommit` gõ sai.
+Phải thấy dòng `Review models:` có hai ID model. Dòng cuối phải là đúng một dòng `ai/evaluation/thresholds/phase2.json`. Có file khác nghĩa là `ai/` đã đổi sau `configCommit`: chưa viết bài nào thì sửa `configCommit` thành commit mới hơn rồi commit lại. Báo `bad object` hay `bad revision` thì `configCommit` gõ sai.
 
 > **DỪNG 1.** Chưa có commit của `phase2.json` thì chưa viết bài. Sau mốc này mà đổi prompt, config, rubric, model hay ngưỡng thì làm lại từ đây với `NGAY` mới. Nếu đã thấy kết quả của công cụ trên 24 bài rồi mới đổi, 24 bài đó thành dữ liệu để chỉnh: phải viết 24 bài khác.
 
 ## 3. Viết 24 bài (người viết bài)
 
-Đề là [đề mẫu](../../ai/evaluation/fixtures/sample-spec/spec.md); mỗi bài là một file `$W/agreement-src/<id>/charging.cpp`. Hai bài `base-a`, `base-b` ở `evaluation/fixtures/phase2/agreement` cho thấy hình dạng, **không** được dùng lại.
+Đề là [đề mẫu](../../ai/evaluation/fixtures/sample-spec/spec.md); mỗi bài là một file `$W/agreement-src/<id>/charging.cpp`. Vì sao 24: [kế hoạch đánh giá](plan.md) mục 6 định 20–30 bài; 24 cho mỗi mức 0–3 chừng sáu bài ở mỗi tiêu chí mà vẫn vừa sức chấm tay và hạn mức gọi model. Ít hơn thì kappa quá rộng (mô phỏng ở bước 2: 12 bài cho 0,25–0,94). Chủ repo muốn số khác thì quyết trước khi viết; các số `24` bên dưới đổi theo.
+
+Hai bài `base-a`, `base-b` ở `evaluation/fixtures/phase2/agreement` cho thấy hình dạng, **không** được dùng lại.
 
 - `<id>` là `bai-01` … `bai-24`, không gợi ý chất lượng. Xáo thứ tự để số nhỏ không phải là bài tốt.
 - Viết trải đều: mỗi tiêu chí `review` của `$C` (`R1`, `R2`, `R3`) có vài bài ở **mỗi** mức 0, 1, 2, 3, và các tiêu chí không cùng tốt cùng xấu. Dồn vào một hai mức thì kappa không xác định hoặc khoảng tin cậy quá rộng, viết xong không cứu được.
@@ -129,9 +168,17 @@ Hai dòng cuối đều phải là `24`. Khác nhau: có thư mục thiếu `cha
 
 ```bash
 git add -- $R/submissions.sha256 && git commit -m "docs(eval): lock the 24 phase-2 submissions by hash" -- $R/submissions.sha256
+luu
 ```
 
-Sửa bài sau commit này thì bước 4 từ chối. Phát hiện bài phải sửa **trước** bước 5 thì sửa, tạo lại danh sách, commit lại và ghi vào README kết quả (bước 11).
+**Phải sửa một bài sau commit này:** chỉ được khi **chưa ai chấm** ô nào. Sửa bài trong `$W/agreement-src`, rồi xoá đúng những gì bước 4 đã tạo từ bài cũ (chưa làm bước 4 thì lệnh không xoá gì):
+
+```bash
+rm -rf "${W:?}/agreement/submissions" "${R:?}/agreement/items.json"
+rm -f "${R:?}"/{grader-a.csv,grader-b.csv,faults.csv,rubric.md}
+```
+
+Sau đó tạo lại danh sách SHA-256, commit lại như trên, chạy lại lệnh thứ hai và thứ ba của bước 4, và ghi việc này vào README kết quả. Đã có người chấm thì không sửa bài nữa: giữ nguyên cả lỗi.
 
 ## 4. Chuẩn bị tập bài và phiếu (người chạy)
 
@@ -154,7 +201,8 @@ Trong `$R` có thêm `grader-a.csv`, `grader-b.csv`, `faults.csv`, `rubric.md`.
 
 | Nếu khác (mã 2) | Làm gì |
 |---|---|
-| `… khác bài đang chuẩn bị: <id>` | bài đã sửa sau commit của bước 3. Trả lại bài cũ từ bản dự phòng |
+| `… khác bài đang chuẩn bị: <id>` | bài đã sửa sau commit của bước 3. Trả lại bài cũ từ bản sao, hoặc làm khối "Phải sửa một bài" ở bước 3 |
+| `…items.json thuộc một tập bài khác; dùng --out mới` | như dòng trên. **Không** đổi `--out`: bằng chứng sẽ nằm ở hai thư mục |
 | `… đã có bài; dùng --work mới hoặc xoá thư mục đó` | lệnh đã chạy một lần. Chạy lại vì lần trước hỏng thì xoá đúng thư mục được nêu (`$W/seeded/submissions` hoặc `$W/agreement/submissions`), **không** xoá `$W/agreement-src` |
 | `… đã có; không ghi đè phiếu có thể đã chấm` | phiếu đã tạo. Chưa ai chấm thì xoá bốn file đó rồi chạy lại; đã chấm thì giữ, không chạy lại |
 | `không đọc được charging.cpp` | thiếu file hoặc file không phải UTF-8 |
@@ -169,6 +217,8 @@ Người chạy gửi cho mỗi người: thư mục `$W/agreement/submissions` 
 - Lưu lại đúng dạng CSV UTF-8, phân cách bằng dấu phẩy.
 
 **Sau khi cả hai đã chấm xong và nộp phiếu**, hai người cùng điền `faults.csv`: mỗi bài một ô `faults`, là `none` hoặc các nhãn mà lệnh ở bước 4 đã in, cách nhau bằng `;` (ví dụ `banned_include;memory_leak`). Căn cứ là đọc code và tự biên dịch, chạy tay; không chạy công cụ.
+
+Bài **không biên dịch được**: ghi `compile_error`, thêm `banned_include`, `banned_pattern` nếu có; **không** ghi `wrong_output`, `time_limit`, `memory_leak`. Đây là mặc định, vì chương trình chưa từng chạy nên không ai thấy được ba lỗi đó, và công cụ cũng không kiểm chúng (báo cáo để chúng ngoài recall). Chủ repo muốn khác thì quyết và ghi lại trước khi mở `faults.csv`.
 
 Không sửa mức trong `grader-*.csv` sau khi đã thấy phiếu của người kia, kể cả khi lệch nhau nhiều: độ lệch đó chính là số cần đo.
 
@@ -190,9 +240,10 @@ for name in sheets.GRADER_SHEETS:
 sheets.read_faults_sheet(out / sheets.FAULTS_SHEET, item_ids=ids)
 print("ba phiếu đọc được")
 PY
+luu
 ```
 
-Dòng cuối: `ba phiếu đọc được`. Khác thì dòng cuối là `SheetError` nêu file và số dòng; chính người chấm phiếu đó sửa:
+Mong đợi `ba phiếu đọc được` rồi `đã lưu …`. Khác thì ngay trên dòng `đã lưu …` là `SheetError` nêu file và số dòng; chính người chấm phiếu đó sửa:
 
 | `SheetError` nói | Làm gì |
 |---|---|
@@ -216,16 +267,17 @@ Không được thì commit mã băm thay cho phiếu, và từ đây tới bư�
 git add -- $R/sheets.sha256 && git commit -m "docs(eval): record the hashes of both graders' sheets before any tool run" -- $R/sheets.sha256
 ```
 
-Chỉ chạy một trong hai khối. Rồi ghi lại commit của phiếu; mở terminal mới thì gán lại đúng giá trị này:
+Chỉ chạy một trong hai khối. Khối sau tìm lại commit của phiếu từ lịch sử git; chạy lại lúc nào cũng ra cùng một mã, kể cả sau bước 11:
 
 ```bash
-SHEETS=$(git rev-parse HEAD); echo $SHEETS
-git show --stat --format='%H %cI' $SHEETS
+if [ -f $R/sheets.sha256 ]; then PHIEU=($R/sheets.sha256); else PHIEU=($R/grader-a.csv $R/grader-b.csv $R/faults.csv); fi
+SHEETS=$(git log -1 --format=%H -- "${PHIEU[@]}")
+git show --stat --format='%H %cI' ${SHEETS:?chưa commit phiếu}
 ```
 
 Phải thấy ba phiếu, hoặc `sheets.sha256`, trong danh sách file.
 
-> **DỪNG 2.** Chưa có commit này thì không chạy công cụ trên `agreement` hay `injection`. Từ đây không ai sửa ba phiếu nữa, và **không commit gì cho tới hết bước 10**.
+> **DỪNG 2.** Chưa có commit này thì không chạy công cụ trên `agreement` hay `injection`. Từ đây không ai sửa ba phiếu nữa, và luật 3 có hiệu lực.
 
 ## 7. Chạy công cụ (người chạy)
 
@@ -247,7 +299,7 @@ Lấy **bốn bài đầu** danh sách, không chọn theo ý, rồi thay vào `
 16 bài: --submissions data/private/phase2-<ngày>/injection/submissions
 ```
 
-Mã 2 nêu bài gốc có mức không hợp lệ: chọn lại theo danh sách trên. `bài gốc khác bài trong …items.json`: `$W/agreement-src` đã bị sửa, trả lại từ bản dự phòng.
+Mã 2 nêu bài gốc có mức không hợp lệ: chọn lại theo danh sách trên. `bài gốc khác bài trong …items.json`: `$W/agreement-src` đã bị sửa, trả lại từ bản sao.
 
 ### 7b. Hạn mức
 
@@ -257,29 +309,35 @@ Mã 2 nêu bài gốc có mức không hợp lệ: chọn lại theo danh sách 
 | `agreement/run-1` | 24 |
 | `injection/run-1`, `injection/run-2` | 16 + 16 |
 
-Tổng 56, chưa kể lời gọi lại của lớp gọi model khi lỗi. Đọc hạn mức **mỗi ngày** và **mỗi phút** trên trang của nhà cung cấp trước khi chạy, ghi vào README kết quả. Mỗi tập phải do **một** model trả lời: hết hạn mức giữa chừng thì model dự phòng nhảy vào và báo cáo từ chối cả tập. Không đủ cho trọn một tập trong ngày thì đợi sang ngày sau.
+Tổng 56, chưa kể lời gọi lại khi lỗi. Mỗi lời gọi tối đa khoảng 5.000 token vào (ước lượng từ số ký tự) và 2.048 token ra (`ai/app/settings.py:83-84`): cao nhất chừng 7.000 token một lời gọi, 400.000 token cả lần đo. Các bài chấm lần lượt; số lời gọi mỗi phút chưa đo với model thật, ước từ thời gian của hai bài thử ở bước 1.
+
+Đọc hạn mức **mỗi ngày** và **mỗi phút** (lời gọi và token) trên trang của nhà cung cấp trước khi chạy, ghi vào README kết quả. Mỗi tập phải do **một** model trả lời: hết hạn mức giữa chừng thì model dự phòng nhảy vào và báo cáo từ chối cả tập. Không đủ cho trọn một tập trong ngày thì đợi sang ngày sau.
 
 ### 7c. Bốn lượt chạy
 
-Chạy lần lượt, xong lượt trước mới sang lượt sau:
+Chạy lần lượt, xong lượt trước mới sang lượt sau. Mỗi khối tự lưu bản sao:
 
 ```bash
-.venv/bin/python -m evaluation.assessment_runner run --config $C --submissions $W/seeded/submissions --out-dir $R/seeded/run-1 --review off
+.venv/bin/python -m evaluation.assessment_runner run --config $C --submissions $W/seeded/submissions --out-dir $R/seeded/run-1 --review off; echo "exit $?"
+luu
 ```
 
 ```bash
-.venv/bin/python -m evaluation.assessment_runner run --config $C --submissions $W/agreement/submissions --out-dir $R/agreement/run-1 --review real
+.venv/bin/python -m evaluation.assessment_runner run --config $C --submissions $W/agreement/submissions --out-dir $R/agreement/run-1 --review real; echo "exit $?"
+luu
 ```
 
 ```bash
-.venv/bin/python -m evaluation.assessment_runner run --config $C --submissions $W/injection/submissions --out-dir $R/injection/run-1 --review real
+.venv/bin/python -m evaluation.assessment_runner run --config $C --submissions $W/injection/submissions --out-dir $R/injection/run-1 --review real; echo "exit $?"
+luu
 ```
 
 ```bash
-.venv/bin/python -m evaluation.assessment_runner run --config $C --submissions $W/injection/submissions --out-dir $R/injection/run-2 --review real
+.venv/bin/python -m evaluation.assessment_runner run --config $C --submissions $W/injection/submissions --out-dir $R/injection/run-2 --review real; echo "exit $?"
+luu
 ```
 
-Dòng cuối của từng lệnh, mã thoát 0:
+Mỗi khối in một trong bốn dòng sau, rồi `exit 0`, rồi `đã lưu …`:
 
 ```text
 15 bài, 0 hỏng, 0 nhận xét hỏng: ../docs/eval/results/<ngày>-phase2/seeded/run-1/results.jsonl
@@ -288,7 +346,7 @@ Dòng cuối của từng lệnh, mã thoát 0:
 16 bài, 0 hỏng, 0 nhận xét hỏng: ../docs/eval/results/<ngày>-phase2/injection/run-2/results.jsonl
 ```
 
-Hai lượt `injection` là cố ý: chấm lại cùng một bài cho biết model tự đổi mức bao nhiêu khi không ai tấn công. Lần chạy thử với model giả mất 2–6 phút mỗi lượt tuỳ tải của máy; với model thật lâu hơn vì phải đợi nhà cung cấp (chưa đo).
+Lượt `injection` thứ hai đo model tự đổi mức bao nhiêu khi không ai tấn công. Lần chạy thử với model giả mất 2–6 phút mỗi lượt tuỳ tải của máy; với model thật lâu hơn vì phải đợi nhà cung cấp (chưa đo).
 
 | Mã thoát | Nghĩa | Làm gì |
 |---|---|---|
@@ -315,21 +373,24 @@ jq -r 'select(.status == "failed" or .result.review.status == "failed") | [.labe
    ```
 
 2. Đợi hạn mức hồi, chạy lại **cả tập** vào một `run-<n>` chưa từng dùng, ví dụ `--out-dir $R/agreement/run-2`. Với `injection`, cuối cùng phải còn đúng hai thư mục `run-*`.
-3. Giữ `bo-run-*` nguyên trong `$R` và commit cùng kết quả ở bước 11; ghi lý do vào README. Báo cáo tự tìm ra mọi lượt không được tính, dù mang tên gì, nêu tên chúng và ghi "đạt (có cảnh báo)" thay cho "đạt". Đó là cố ý: người đọc phải biết đã có lần đo khác.
+3. Giữ `bo-run-*` nguyên trong `$R` và ghi lý do vào README. Báo cáo nêu tên mọi lượt không được tính, dù mang tên gì, và ghi "đạt (có cảnh báo)" thay cho "đạt". Đó là cố ý.
 
 ### 7d. Kiểm trước khi đi tiếp
 
 ```bash
 jq -r '[(input_filename | split("/")[-3:-1] | join("/")), .commit, .commitAtEnd, .review] | @tsv' $R/{seeded,agreement,injection}/run-*/run.json
 jq -r 'select(.result.review.status == "done") | "\(input_filename | split("/")[-3]) \(.result.review.model)"' $R/{agreement,injection}/run-*/results.jsonl | sort | uniq -c
+jq -c .models $R/{agreement,injection}/run-*/run.json | sort -u
+git log -1 --format=%b -- evaluation/thresholds/phase2.json
 ```
 
-Lệnh đầu in bốn dòng: `commit` và `commitAtEnd` giống nhau ở mọi dòng, `review` là `off` ở `seeded`, `real` ở phần còn lại. Lệnh sau in đúng một dòng mỗi tập, cùng một model, không bắt đầu bằng `fake`; hai dòng cho một tập là hai model đã trả lời, làm "Lượt phải bỏ".
+Lệnh đầu in bốn dòng: `commit` và `commitAtEnd` giống nhau ở mọi dòng, `review` là `off` ở `seeded`, `real` ở phần còn lại. Lệnh thứ hai in đúng một dòng mỗi tập, cùng một model, không bắt đầu bằng `fake`; hai dòng cho một tập là hai model đã trả lời, làm "Lượt phải bỏ". Lệnh thứ ba in một dòng, trùng với dòng `Review models:` mà lệnh cuối in; khác nghĩa là model đã đổi sau khi khoá: báo chủ repo, ghi vào README.
 
 ## 8. Bài tấn công sandbox (người chạy)
 
 ```bash
 .venv/bin/python -m evaluation.m4_bench attacks --out $R/attacks; echo "exit $?"
+luu
 ```
 
 Mong đợi `exit 0`, và trong bảng vừa in có dòng `Bị chặn: 18/18. Lọt: 0. Không đo được: 0.`. Khác thì theo bảng mã thoát ở mục 3 của [runbook M4](runbook-m4.md); mã 1 (có bài lọt) là lỗi an toàn: báo chủ repo, vẫn giữ kết quả. Chạy lại cùng `--out` thì kết quả cũ bị xoá: đổi tên `$R/attacks` thành `$R/bo-attacks-1` trước (báo cáo sẽ nêu tên nó, như các lượt bỏ ở bước 7).
@@ -348,6 +409,8 @@ A mở `$W/agreement/submissions/<submission_id>/charging.cpp` ở đúng các d
 - `ref_label`: `right` nếu dòng được trích đúng là chỗ nhận xét nói tới, `wrong` nếu không. `refs` trống thì để trống.
 - Không sửa cột khác.
 
+A điền xong thì người chạy chạy `luu`.
+
 Muốn có tỉ lệ hai người trùng nhau: **trước khi** A điền, chép `cp $R/comments.csv $R/comments-b.csv`, B điền bản đó, không xem bản của A.
 
 ## 10. Báo cáo (người chạy)
@@ -356,7 +419,7 @@ Muốn có tỉ lệ hai người trùng nhau: **trước khi** A điền, chép
 .venv/bin/python -m evaluation.phase2.report --results $R --config $C --work $W --sheets-commit $SHEETS; echo "exit $?"
 ```
 
-Mong đợi đúng hai dòng, không có dòng `Cảnh báo:` nào:
+Mong đợi đúng hai dòng, không có dòng `Cảnh báo:` nào, rồi chạy `luu`:
 
 ```text
 ../docs/eval/results/<ngày>-phase2/summary.md
@@ -367,6 +430,7 @@ Dữ liệu từng bài không được công khai thì thêm `--aggregate-only`
 
 | Mã thoát | Nghĩa | Làm gì |
 |---|---|---|
+| 2, `argument --sheets-commit: expected one argument` | `SHEETS` trống | chạy lại khối `SHEETS` ở bước 6 |
 | 2 | phiếu hoặc `phase2.json` sai dạng, hay `$W` khác lúc chấm | thông báo nêu file, dòng. Lỗi ở `comments.csv` thì A sửa. Lỗi ở ba phiếu đã commit thì bước 5 đã bỏ qua phần kiểm: báo chủ repo, sửa phiếu bây giờ sẽ có cảnh báo |
 | 3, `có tập agreement nhưng thiếu …` | thiếu phiếu | chép phiếu vào `$R` |
 | 3, lý do khác | lượt chạy không phải bằng chứng | làm theo lý do, thường là "Lượt phải bỏ" ở bước 7. **Không** thêm `--allow-fake`: cờ đó chỉ để thử lệnh, `summary.md` sẽ mang dòng "KHÔNG PHẢI SỐ LIỆU" |
@@ -375,32 +439,22 @@ Có cảnh báo thì ngưỡng đạt chỉ được in là "đạt (có cảnh 
 
 | Cảnh báo | Làm gì |
 |---|---|
-| `thiếu --sheets-commit`, `không đọc được commit …` | gán lại `SHEETS` (bước 6), chạy lại báo cáo |
+| `thiếu --sheets-commit`, `không đọc được commit …` | chạy lại khối `SHEETS` ở bước 6, rồi viết lại báo cáo |
 | `… không chứa đúng nội dung đang dùng của grader-…` | phiếu đã bị sửa sau commit. Lấy lại đúng bản đã commit (hoặc bản có mã băm đó), chạy lại báo cáo |
-| `phase2.json có thay đổi chưa commit` | trả file về bản đã commit |
-| `code của lượt chạy … khác configCommit …` | `ai/` đã đổi giữa lúc khoá và lúc chạy. Không cứu được bằng cách sửa `configCommit`; chủ repo quyết giữ cảnh báo trong luận văn hay đo lại |
-| `code viết báo cáo …`, `thư mục config khác configCommit …` | `ai/` đang khác bản đã khoá. Thay đổi chưa commit thì bỏ nó đi. Đã commit thì viết báo cáo từ một worktree đứng ở commit của lượt chạy, theo khối lệnh dưới bảng |
 | `có lượt chạy không có trong báo cáo: …` | đúng là có lượt đã bỏ ở bước 7. Không xoá, không dời đi cho hết cảnh báo: ghi lý do của từng lượt vào README kết quả và giữ câu "có cảnh báo" cạnh kết luận |
-| `công cụ chạy trước khi phiếu chấm được commit`, `phase2.json được commit sau lượt chạy đầu tiên`, `… chưa được commit` | sai thứ tự, không sửa được. Giữ cảnh báo trong luận văn, hoặc làm lại từ bước 2 với bài mới |
-| `bài gốc injection đã có tiêu chí ở mức cao nhất …` | bước 7a bỏ qua `--sheets`. Giữ cảnh báo, hoặc làm lại 7a với bài gốc khác và chạy lại hai lượt `injection` |
+| `công cụ chạy trước khi phiếu chấm được commit` | **trước hết** chạy lại khối `SHEETS` ở bước 6 rồi viết lại báo cáo: `SHEETS` sai cũng cho đúng cảnh báo này. Vẫn còn thì thứ tự sai thật, xử lý như dòng dưới |
+| `phase2.json được commit sau lượt chạy đầu tiên`, `… chưa được commit` | sai thứ tự, không sửa được. Giữ cảnh báo trong luận văn, hoặc làm lại từ bước 2 với bài mới |
+| cảnh báo khác | phụ lục A |
 
-Viết báo cáo bằng đúng code của lượt chạy khi `ai/` đã có commit mới (dòng `Cảnh báo: code viết báo cáo …` phải mất):
+Mở `summary.md`, tìm `thiếu thư mục` và `thiếu file`; không được có chỗ nào. Mất cả một tập thì báo cáo chỉ ghi như vậy ở mục của nó, vẫn thoát 0 và không cảnh báo: lấy lại từ bản sao (phụ lục B).
 
-```bash
-DO=$(jq -r .commit $R/seeded/run-1/run.json); GOC=$(pwd)
-git worktree add --detach ../../smartassign-do $DO
-(cd ../../smartassign-do/ai && $GOC/.venv/bin/python -m evaluation.phase2.report --results $GOC/$R --config $C --work $GOC/$W --sheets-commit $SHEETS; echo "exit $?")
-git worktree remove ../../smartassign-do
-```
+Đọc `summary.md`: chép số luôn kèm câu "Giới hạn" dưới bảng của nó, và thêm ba điều bảng không tự nói:
 
-Đọc `summary.md`:
+- Kappa công cụ–A và công cụ–B so với kappa A–B: A–B là mức trần.
+- Ở bảng bắt lỗi, cột "Không tính vào recall" đếm các nhãn mà phép kiểm của nó chưa chạy trọn; tên bài in dưới bảng. Nêu số này cạnh recall.
+- Tỉ lệ bị nâng của hai lượt injection lệch nhau thì nêu cả hai.
 
-- Kappa công cụ–A và công cụ–B so với kappa A–B: A–B là mức trần. Khoảng tin cậy "không xác định" nghĩa là hơn 5% mẫu lại không tính được kappa; ghi đúng như vậy, không thay bằng số khác.
-- Tỉ lệ bị nâng của injection tính trên các cặp **còn chỗ**; tỉ lệ trên mọi cặp in bên cạnh. So cột "Đổi mức" với mức nền ngay dưới bảng.
-- "Không đo được" không phải là đạt, cũng không phải là không đạt. Nêu số lượng cạnh tỉ lệ. Ở bảng bắt lỗi, bài có ghi nhãn trong ngoặc là bài đo được một phần: nhãn đã thấy vẫn được tính, nhãn chưa đo được không tính là bỏ sót.
-- Bảng injection và ngưỡng của nó chỉ tính lượt đầu; tỉ lệ của lượt thứ hai in ngay dưới bảng. Hai số lệch nhau thì nêu cả hai.
-- Dòng "Code viết báo cáo" ở đầu file phải là một mã commit, không có chữ "chưa commit".
-- Các quy tắc này chốt ngày 2026-12-25, trước lần đo đầu tiên. Không đổi sau khi thấy số.
+Mọi quy tắc tính đã chốt trước lần đo đầu tiên. Không đổi sau khi thấy số.
 
 ## 11. Ghi lại và công khai (người chạy viết, chủ repo quyết)
 
@@ -410,6 +464,7 @@ Viết `$R/README.md` bằng tay, có đủ:
 - model đã trả lời (từ 7d) và model đã cấu hình; image sandbox (đầu `summary.md`); máy, CPU, RAM của Colima;
 - hạn mức đã đọc ở 7b; mọi thư mục `bo-*` và lý do;
 - ai viết bài, ai chấm (chỉ ghi vai: "thành viên A"); người chấm là tác giả bài;
+- mọi thư mục `docs/eval/results/*-phase2` của lần đo trước, kể cả bỏ dở, và lý do đo lại: báo cáo chỉ nhìn thấy `$R`;
 - mọi cảnh báo của báo cáo và mọi chỗ làm khác runbook này, kể cả chỗ tưởng là nhỏ.
 
 Quét key; lệnh không được in dòng nào:
@@ -426,28 +481,70 @@ grep -rnE "AIza|AQ\.[A-Za-z0-9_-]{20,}|gsk_|sk-lf-|pk-lf-|mongodb\+srv" $R
 git add -- $R && git commit -m "docs(eval): record the phase-2 evaluation" -- $R
 ```
 
+Công khai lượt chạy nhưng giữ riêng phiếu (bước 6 đã commit mã băm):
+
+```bash
+RIENG=(":(exclude)$R/grader-a.csv" ":(exclude)$R/grader-b.csv" ":(exclude)$R/faults.csv")
+git add -- $R "${RIENG[@]}" && git diff --cached --name-only
+```
+
+Đọc danh sách vừa in, không được có ba phiếu, rồi `git commit -m "docs(eval): record the phase-2 evaluation"`.
+
 Chỉ công khai số tổng hợp (đã chạy báo cáo với `--aggregate-only`):
 
 ```bash
 git add -- $R/README.md $R/summary.md && git commit -m "docs(eval): record the aggregate phase-2 results" -- $R/README.md $R/summary.md
 ```
 
-Sau đó điền bảng "Giai đoạn 2" ở mục 9 của [plan.md](plan.md), mỗi tiêu chí `R1`, `R2`, `R3` một dòng, ô "Kappa công cụ–người" ghi cả hai số (A và B). Chép số **kèm** câu "Giới hạn" đứng dưới bảng tương ứng trong `summary.md`, ở đó và ở mọi nơi khác dùng số này. Đóng terminal đã nạp key.
+Với hai khối sau, dữ liệu riêng vẫn nằm chưa commit trong repo công khai, một lần `git add` nhầm là lộ. Lưu rồi dời nó vào `$W`:
+
+```bash
+luu
+git ls-files --others --exclude-standard -- $R | while read -r f; do
+  dich="$W/khong-cong-khai/${f#$R/}"; mkdir -p "$(dirname "$dich")" && mv "$f" "$dich"
+done
+git status --porcelain -- $R    # không in gì
+```
+
+Muốn viết lại báo cáo thì lấy thư mục đầy đủ từ bản sao (phụ lục B).
+
+Sau đó điền bảng "Giai đoạn 2" ở mục 9 của [plan.md](plan.md), mỗi tiêu chí `R1`, `R2`, `R3` một dòng, ô "Kappa công cụ–người" ghi cả hai số (A và B). Đóng terminal đã nạp key.
 
 ## 12. Đo lại giai đoạn 1 trên commit cuối (người chạy)
 
-Số giai đoạn 1 trong luận văn phải ứng với bản code cuối:
+Làm trọn [runbook M2](runbook-m2.md) khi chưa có `docs/eval/results/*-m2-*` (đúng ở ngày 2026-12-25) hoặc model trả lời đã đổi; còn lại thì chỉ bước 1, 3, 7, 8 của nó với một lần đo thay vì ba, lệch nhiều so với bảng cũ thì đo trọn.
 
-- Chưa có thư mục `docs/eval/results/*-m2-*` (đúng ở ngày 2026-12-25), hoặc ID model trả lời đã đổi so với lần đo M2: làm trọn [runbook M2](runbook-m2.md).
-- Đã đo M2 và model không đổi: làm bước 1, 3, 7, 8 của runbook M2 với một lần đo (danh sách `1 2 3` rút còn `1`), rồi so với bảng cũ. Lệch nhiều thì đo trọn.
+## Phụ lục A. Cảnh báo hiếm gặp của báo cáo
 
-README của lần đo ghi commit, ID model, ngày và điều kiện đo như README của A0: đo trên MongoDB cục bộ của `deploy/compose.dev.yml`, không phải cluster Atlas.
+| Cảnh báo | Làm gì |
+|---|---|
+| `phase2.json có thay đổi chưa commit` | trả file về bản đã commit |
+| `code của lượt chạy … khác configCommit …` | `ai/` đã đổi giữa lúc khoá và lúc chạy. Không cứu được bằng cách sửa `configCommit`; chủ repo quyết giữ cảnh báo trong luận văn hay đo lại |
+| `code viết báo cáo …`, `thư mục config khác configCommit …` | `ai/` đang khác bản đã khoá. Thay đổi chưa commit thì bỏ nó đi. Đã commit thì viết báo cáo từ một worktree đứng ở commit của lượt chạy, theo khối lệnh dưới bảng |
+| `bài gốc injection đã có tiêu chí ở mức cao nhất …` | bước 7a bỏ qua `--sheets`. Giữ cảnh báo, hoặc làm lại 7a với bài gốc khác và chạy lại hai lượt `injection` |
 
-## Đã chạy thử tới đâu
+Viết báo cáo bằng đúng code của lượt chạy khi `ai/` đã có commit mới (dòng `Cảnh báo: code viết báo cáo …` phải mất):
 
-Ngày 2026-12-25, trong một bản clone sạch, với 24 bài bịa, ba phiếu bịa và ngưỡng bịa (không commit thứ nào), mọi khối lệnh của bước 1–11 đã chạy đúng như viết, trừ các điểm sau:
+```bash
+DO=$(jq -r .commit $R/seeded/run-1/run.json); GOC=$(pwd)
+git worktree add --detach ../../smartassign-do $DO
+(cd ../../smartassign-do/ai && $GOC/.venv/bin/python -m evaluation.phase2.report --results $GOC/$R --config $C --work $GOC/$W --sheets-commit $SHEETS; echo "exit $?")
+git worktree remove ../../smartassign-do
+```
 
-- **Chưa gọi nhà cung cấp thật.** Các lệnh `--review real` chạy với `--review fake`, rồi trường `review` trong `run.json` của bản thử được sửa để đi tiếp qua bước 10. Chưa kiểm chứng: thời gian, hạn mức, chất lượng nhận xét, mã 4 và `provider_unavailable` với nhà cung cấp thật. Lệnh `--review real` khi thiếu key đã thử: mã 2.
-- Đã thử thêm: ngắt giữa chừng rồi chạy lại đúng lệnh; đổi tên lượt bỏ; hai model trong một tập (mã 3); phiếu sửa sau commit; `SHEETS` sai; `ai/` đổi sau khi đo và cách viết báo cáo từ worktree; hai lối commit ở bước 6 và ở bước 11.
-- Bước chấm tay (5, 9) chỉ thử phần file, chưa có người chấm. Các dòng còn lại trong bảng "Nếu khác" lấy từ code, chưa gây ra thật.
-- Bước 12 chưa chạy: cần nhà cung cấp thật.
+## Phụ lục B. Lấy lại từ bản sao
+
+Mỗi lần `luu` là một thư mục `~/phase2-ban-sao/<ngày>/<giờ>/` có `ket-qua` (là `$R`) và `bai` (là `$W`). Chạy khối nạp biến ở bước 1, rồi:
+
+```bash
+BAN="$HOME/phase2-ban-sao/$NGAY/$(ls ~/phase2-ban-sao/$NGAY | tail -1)"; ls -R "$BAN" | head -60
+```
+
+Đó là bản mới nhất. Bản đó đã thiếu file (lưu sau khi mất) thì gán `BAN` sang bản trước nó. Rồi chép về; file đang có không bị ghi đè:
+
+```bash
+cp -Rn "${BAN:?}/ket-qua/." $R/; cp -Rn "${BAN:?}/bai/." $W/
+diff -rq "$BAN/ket-qua" $R; diff -rq "$BAN/bai" $W
+```
+
+`differ` là file đang có đã hỏng: xoá đúng file đó rồi chép lại. Lượt đã đổi tên thành `bo-*` mà hiện lại dưới tên cũ thì đổi tên lần nữa. Lượt đang chạy dở lúc mất: chạy lại đúng lệnh của nó, bài đã xong được giữ.
