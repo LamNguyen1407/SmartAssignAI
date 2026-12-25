@@ -5,6 +5,7 @@ import {
   IsInt,
   IsMongoId,
   IsOptional,
+  IsUUID,
   Min,
 } from 'class-validator';
 import { CodePointLength } from 'src/common/max-code-points';
@@ -42,4 +43,9 @@ export class CreateFaqDto {
   @IsArray()
   @IsIn(PERSONAL_DATA_KINDS, { each: true })
   acknowledgedKinds?: PersonalDataKind[];
+
+  // Mỗi lần mở biểu mẫu một khoá: gửi lại cùng khoá trả mục đã tạo (C16).
+  @IsOptional()
+  @IsUUID()
+  clientKey?: string;
 }

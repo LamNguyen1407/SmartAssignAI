@@ -1,8 +1,10 @@
 import { Logger } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { Assignment } from 'src/model/schemas/assignment.schema';
 import { FaqEntry } from 'src/model/schemas/faqEntry.schema';
 import { readContractJson } from '../../../test/helpers/contract-fixtures';
 import { sendJson } from '../../../test/helpers/fake-ai-server';
+import { authCookie } from '../../../test/helpers/auth';
 import {
   bootLecturerLoop,
   crashOnce,
@@ -127,6 +129,130 @@ describeMongo('FAQ revisions under races and crashes (MongoDB)', (uri) => {
       expect(new Set(entries.map((e) => String(e._id))).size).toBe(1);
       expect(await loop.model(FaqEntry).countDocuments(origin)).toBe(1);
     }
+  });
+
+  describe('creating with a client key', () => {
+    const send = (clientKey?: string | null, assignmentId = seed.assignmentA) =>
+      loop.call(
+        assignmentId === seed.assignmentA ? seed.lecturer : seed.outsider,
+        'POST',
+        '/faq',
+        {
+          assignmentId,
+          question: 'Có được phúc khảo không?',
+          answer: 'Có, trong vòng 3 ngày.',
+          clientKey,
+        },
+      );
+    const count = () => loop.model(FaqEntry).countDocuments({});
+
+    it('identical requests at the same time create one entry', async () => {
+      for (let round = 0; round < 5; round++) {
+        await loop.model(FaqEntry).deleteMany({});
+        loop.clearAiCalls();
+        const clientKey = randomUUID();
+        const results = await Promise.all(
+          Array.from({ length: 5 }, () => send(clientKey)),
+        );
+        expect(results.map((r) => r.status)).toEqual(Array(5).fill(201));
+        const [id, ...others] = new Set(results.map((r) => r.json.id));
+        expect(others).toEqual([]);
+        expect(await count()).toBe(1);
+        expect(new Set(loop.aiCalls())).toEqual(new Set([`POST ${id}`]));
+      }
+    });
+
+    it('two requests that both passed the lookup create one entry', async () => {
+      const service = loop.get(FaqService);
+      const ensureEntry = service.ensureEntry.bind(service);
+      let arrived = 0;
+      let open: () => void;
+      const both = new Promise<void>((resolve) => (open = resolve));
+      jest.spyOn(service, 'ensureEntry').mockImplementation(async (...args) => {
+        if (++arrived === 2) open();
+        await both;
+        return ensureEntry(...args);
+      });
+      const clientKey = randomUUID();
+      const [a, b] = await Promise.all([send(clientKey), send(clientKey)]);
+      expect([a.status, b.status]).toEqual([201, 201]);
+      expect(a.json.id).toBe(b.json.id);
+      expect(await count()).toBe(1);
+    });
+
+    it.each<[string, () => () => boolean]>([
+      [
+        'sending the job',
+        () => crashOnce(loop.get(AiClientService), 'createIngestion'),
+      ],
+      [
+        'recording the job',
+        () => crashOnSet(loop.model(FaqEntry), 'ingestJobId'),
+      ],
+    ])('a repeat after dying before %s finishes the first', async (_, arm) => {
+      const clientKey = randomUUID();
+      const crashed = arm();
+      expect((await send(clientKey)).status).toBe(500);
+      expect(crashed()).toBe(true);
+      const again = await send(clientKey);
+      expect(again.status).toBe(201);
+      const [entry, ...rest] = await loop.model(FaqEntry).find({});
+      expect(rest).toHaveLength(0);
+      expect(String(entry._id)).toBe(again.json.id);
+      expect(entry.ingestJobId).toBe(loop.ai.jobIdOf(again.json.id));
+    });
+
+    it('a repeat after a lost answer returns the stored entry', async () => {
+      const clientKey = randomUUID();
+      // Trình duyệt bỏ cuộc trong lúc máy chủ còn chờ ai-api.
+      const { port } = loop.app.getHttpServer().address();
+      let release: () => void;
+      const released = new Promise<void>((resolve) => (release = resolve));
+      const gone = new AbortController();
+      loop.ai.intercept = async () => {
+        gone.abort();
+        await released;
+        return false;
+      };
+      await expect(
+        fetch(`http://127.0.0.1:${port}/faq`, {
+          method: 'POST',
+          signal: gone.signal,
+          headers: {
+            Cookie: authCookie(seed.lecturer),
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            assignmentId: seed.assignmentA,
+            question: 'Có được phúc khảo không?',
+            answer: 'Có, trong vòng 3 ngày.',
+            clientKey,
+          }),
+        }),
+      ).rejects.toMatchObject({ name: 'AbortError' });
+      loop.ai.intercept = undefined;
+      const again = send(clientKey);
+      release();
+      expect((await again).status).toBe(201);
+      const stored = await loop.model(FaqEntry).find({});
+      expect(stored.map((e: any) => String(e._id))).toEqual([
+        (await again).json.id,
+      ]);
+    });
+
+    it('keys are per assignment, and entries without a key never collide', async () => {
+      const clientKey = randomUUID();
+      const results = [
+        await send(clientKey),
+        await send(clientKey, seed.assignmentB),
+        await send(),
+        await send(),
+        await send(null),
+        await send(null),
+      ];
+      expect(results.map((r) => r.status)).toEqual(Array(6).fill(201));
+      expect(await count()).toBe(6);
+    });
   });
 
   describe('a process that dies between two steps of revise', () => {

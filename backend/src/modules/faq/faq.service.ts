@@ -71,8 +71,18 @@ export class FaqService {
     requestId: string,
   ): Promise<FaqView> {
     const assignment = await this.access.findManageable(user, dto.assignmentId);
-    const content = await this.prepare(assignment, dto);
-    const entry = await this.ensureEntry(assignment, content, user.userId);
+    const origin = dto.clientKey
+      ? { assignmentId: String(assignment._id), clientKey: dto.clientKey }
+      : undefined;
+    // Gửi lại sau khi mất câu trả lời: mục đã có thì trả nó, không kiểm lại nội dung.
+    const entry =
+      (origin && (await this.faqModel.findOne(origin).exec())) ??
+      (await this.ensureEntry(
+        assignment,
+        await this.prepare(assignment, dto),
+        user.userId,
+        origin,
+      ));
     await this.sendIngestion(entry, assignment, requestId);
     return toFaqView(await this.faqModel.findById(entry._id).exec());
   }
@@ -249,7 +259,10 @@ export class FaqService {
     assignment: AssignmentDocument,
     content: FaqContent,
     authorId: string,
-    origin?: { sourceEscalationId: string } | { revisionOf: string },
+    origin?:
+      | { sourceEscalationId: string }
+      | { revisionOf: string }
+      | { assignmentId: string; clientKey: string },
   ): Promise<FaqEntryDocument> {
     const existing = origin && (await this.faqModel.findOne(origin).exec());
     if (existing) return existing;
