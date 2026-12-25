@@ -21,6 +21,7 @@ LOG = [
     reviewed("timeout", 400, "r3"),
     "Traceback (most recent call last):",
     event("answer_finished", status="answered", blocksReviewed=2, blocksReplaced=0),
+    event("answer_finished", "r4", status="answered", blocksReviewed=0, blocksReplaced=0),
 ]
 
 
@@ -29,7 +30,7 @@ def test_review_stats_counts_outcomes() -> None:
     assert (stats.reviews, stats.allowed, stats.refused, stats.failed) == (4, 2, 1, 1)
     assert stats.failed_rate == 0.25
     assert (stats.latency_ms_p50, stats.latency_ms_p95) == (250, pytest.approx(385))
-    assert (stats.answers_reviewed, stats.answers_total, stats.skipped_lines) == (3, 1, 1)
+    assert (stats.answers_reviewed, stats.answers_total, stats.skipped_lines) == (1, 2, 1)
 
 
 def test_review_stats_of_a_log_without_reviews() -> None:
