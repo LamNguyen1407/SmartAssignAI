@@ -148,7 +148,7 @@ export default function SilderLayout({ children }: { children: React.ReactNode }
                                 Bảng điều khiển
                             </h1>
                             <p className="text-[10px] text-slate-400 m-0 font-medium whitespace-nowrap">
-                                Hệ thống quản lý học tập AI
+                                Hỗ trợ bài tập lớn
                             </p>
                         </div>
                     </div>

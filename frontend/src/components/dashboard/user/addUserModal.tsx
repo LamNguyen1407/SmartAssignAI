@@ -5,6 +5,7 @@ import { Input, Modal, Form, Row, Col, Select, DatePicker } from 'antd';
 import { createUser } from '@/services/user.service';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
+import { getErrorMessage, getErrorStatus } from '@/lib/api-error';
 import { useAuthStore } from '@/stores/useAuthStore';
 
 const { Option } = Select;
@@ -31,7 +32,13 @@ export default function AddUserModal({ open, onCancel, data }: { open: boolean, 
             queryClient.invalidateQueries({ queryKey: ['dashboard-get-all-user'] });
             toast.success("Tạo người dùng thành công");
         },
-        onError: (error) => { toast.error(error.message) }
+        onError: (error) => {
+            toast.error(
+                getErrorStatus(error) === 400
+                    ? "Tên đăng nhập hoặc email đã được dùng, hoặc thông tin chưa hợp lệ"
+                    : getErrorMessage(error),
+            );
+        }
     });
 
     const handleSubmit = () => {
@@ -44,7 +51,7 @@ export default function AddUserModal({ open, onCancel, data }: { open: boolean, 
             open={open}
             title="Thêm người dùng mới"
             okText="Thêm mới"
-            cancelText="Hủy bỏ"
+            cancelText="Huỷ bỏ"
             onCancel={() => {
                 form.resetFields();
                 onCancel();

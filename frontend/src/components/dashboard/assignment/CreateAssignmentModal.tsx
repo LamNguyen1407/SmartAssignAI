@@ -49,7 +49,7 @@ export function CreateAssignmentModal({
       title="Tạo bài tập lớn"
       open={open}
       okText="Tạo"
-      cancelText="Hủy"
+      cancelText="Huỷ"
       confirmLoading={create.isPending}
       onOk={() => form.submit()}
       onCancel={() => {

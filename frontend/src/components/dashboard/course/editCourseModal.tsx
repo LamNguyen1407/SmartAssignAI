@@ -5,6 +5,7 @@ import { Input, Modal, Form, Row, Col } from 'antd';
 import { updateCourse } from '@/services/course.service';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
+import { getErrorMessage } from '@/lib/api-error';
 import { useAuthStore } from '@/stores/useAuthStore';
 
 
@@ -31,7 +32,7 @@ export default function EditCourseModal({ open, onCancel, data }: { open: boolea
             queryClient.invalidateQueries({ queryKey: ['dashboard-get-course-file'] });
             toast.success("Cập nhật môn học thành công");
         },
-        onError: (error) => { toast.error(error.message) }
+        onError: (error) => { toast.error(getErrorMessage(error)) }
     });
 
     const handleSubmit = () => {
@@ -48,7 +49,7 @@ export default function EditCourseModal({ open, onCancel, data }: { open: boolea
             open={open}
             title="Chỉnh sửa môn học"
             okText="Lưu thay đổi"
-            cancelText="Hủy bỏ"
+            cancelText="Huỷ bỏ"
             onCancel={() => {
                 form.resetFields();
                 onCancel();

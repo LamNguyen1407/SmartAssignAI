@@ -10,7 +10,7 @@ import { BridgeTable } from "@/components/dashboard/report/BridgeTable";
 import { ImprovementDrafts } from "@/components/dashboard/report/ImprovementDrafts";
 import { DraftsIncludedAlert, OutcomeReport } from "@/components/dashboard/report/OutcomeReport";
 import { QuestionReportView } from "@/components/dashboard/report/QuestionReportView";
-import { getErrorMessage } from "@/lib/api-error";
+import { getErrorMessage, getErrorStatus } from "@/lib/api-error";
 import { bridgeReportQueryOptions, outcomeReportQueryOptions } from "@/services/report.keys";
 
 interface BasisProps {
@@ -47,7 +47,12 @@ function BasisReport<T>({
           <Result
             status="error"
             title={getErrorMessage(report.error)}
-            extra={<Button onClick={() => void report.refetch()}>Thử lại</Button>}
+            // Asking again does not give the right to see it.
+            extra={
+              getErrorStatus(report.error) !== 403 && (
+                <Button onClick={() => void report.refetch()}>Thử lại</Button>
+              )
+            }
           />
         ) : (
           children(report.data)
