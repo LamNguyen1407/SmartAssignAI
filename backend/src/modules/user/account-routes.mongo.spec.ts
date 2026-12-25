@@ -159,9 +159,11 @@ describeMongo('account routes in the real app (MongoDB)', (uri) => {
   it.each<[string, unknown]>([
     ['password', { a: 1 }],
     ['password', ''],
+    ['username', '   '],
     ['name', { $ne: null }],
     ['gender', 'x'],
     ['role', 'root'],
+    ['role', null],
     ['phoneNumber', { $ne: null }],
     ['dateOfBirth', 'hôm qua'],
   ])('POST /user refuses %s = %j', async (field, value) => {
@@ -176,9 +178,12 @@ describeMongo('account routes in the real app (MongoDB)', (uri) => {
     ['id', 'not-an-id'],
     ['name', { $ne: null }],
     ['name', ''],
+    ['name', null],
     ['gender', 'x'],
+    ['gender', null],
     ['role', { $ne: null }],
     ['role', 'root'],
+    ['role', null],
     ['phoneNumber', ['1']],
     ['dateOfBirth', { $gt: '' }],
   ])('PATCH /user refuses %s = %j', async (field, value) => {

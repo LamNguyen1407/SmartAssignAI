@@ -8,6 +8,7 @@ import {
   IsOptional,
   IsString,
   Matches,
+  ValidateIf,
 } from 'class-validator';
 import { Gender, Role } from 'src/model/schemas/user.schema';
 
@@ -19,7 +20,9 @@ export class CreateUserDto {
 
   // `@` để dành cho email: đăng nhập phân biệt hai loại theo ký tự này.
   @IsString()
-  @Matches(/^[^@]+$/, { message: 'username must not be empty or contain @' })
+  @Matches(/^\s*[^@\s][^@]*$/, {
+    message: 'username must not be empty or contain @',
+  })
   username: string;
 
   @IsEmail()
@@ -40,7 +43,8 @@ export class CreateUserDto {
   @IsDateString()
   dateOfBirth?: Date | null;
 
-  @IsOptional()
+  // ValidateIf thay IsOptional: IsOptional cho qua cả null.
+  @ValidateIf((o) => o.role !== undefined)
   @IsEnum(Role)
   role?: Role;
 }
@@ -53,6 +57,7 @@ export class DeleteUserDto {
 // Form không có mật khẩu và không đổi được email, tên đăng nhập.
 export class EditUserDto extends PartialType(
   OmitType(CreateUserDto, ['username', 'email', 'password']),
+  { skipNullProperties: false },
 ) {
   @IsMongoId()
   id: string;
