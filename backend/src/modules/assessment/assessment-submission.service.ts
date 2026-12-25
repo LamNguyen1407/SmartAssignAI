@@ -13,6 +13,7 @@ import { SELF_CHECK_CONFIG, SelfCheckConfig } from 'src/config/self-check';
 import { Submission } from 'src/model/schemas/submission.schema';
 import { Role, User } from 'src/model/schemas/user.schema';
 import { AssignmentAccess, AuthUser } from '../assignment/assignment-access';
+import { accountGone } from '../me/account.service';
 import { ConsentService } from '../me/consent.service';
 import { contentKeyOf } from '../submission/self-check-snapshot';
 import { FileStorage } from '../storage/file-storage';
@@ -89,6 +90,7 @@ export class AssessmentSubmissionService {
       ),
     );
     const person = await this.userModel.findById(user.userId).exec();
+    if (!person) throw accountGone();
     let doc: Submission;
     try {
       doc = await this.submissions.store(sources, {
