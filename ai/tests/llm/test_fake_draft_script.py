@@ -12,6 +12,7 @@ EXAMPLES = Path(__file__).parents[2] / "contracts" / "v1" / "examples"
 def test_draft_prompt_gets_a_readable_draft() -> None:
     body = json.loads((EXAMPLES / "improvement-draft-request.json").read_text("utf-8"))
     body["rows"].append({**body["rows"][0], "section": "4", "title": None})
+    body["outcomes"][0]["code"] = "1"  # mã chuẩn đầu ra không phải số mục
     reply = make_fake_script()(
         "answer", build_draft_prompt(ImprovementDraftRequest.model_validate(body))
     )
