@@ -22,6 +22,11 @@ function initialIdentifiers(d: SpecVersionDetail): string[] {
     : (d.ingestSummary?.suggestedProtectedIdentifiers ?? []);
 }
 
+// What the lecturer should know after confirming on an assignment that is not open:
+// `reopen`: students are told about this version when it opens (C12);
+// `summary`: only the summary of the current version changed, and sent notices keep the old one.
+export type ConfirmNotice = "reopen" | "summary";
+
 function PreviewBody({
   assignmentId,
   currentSpecId,
@@ -32,7 +37,7 @@ function PreviewBody({
   assignmentId: string;
   currentSpecId: string | null;
   detail: SpecVersionDetail;
-  onConfirmed: (noticeWaits: boolean) => void;
+  onConfirmed: (notice: ConfirmNotice | null) => void;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -56,7 +61,9 @@ function PreviewBody({
         ? confirmSpecVersion(assignmentId, detail.documentId, identifiers, changeSummary)
         : confirmSpecVersion(assignmentId, detail.documentId, identifiers),
     onSuccess: async (assignment) => {
-      onConfirmed(assignment.status !== "open" && !isFirstSpec);
+      if (assignment.status === "open" || isFirstSpec) onConfirmed(null);
+      else if (!detail.isCurrent) onConfirmed("reopen");
+      else onConfirmed(changeSummary ? "summary" : null);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: assignmentKeys.all }),
       ]);
@@ -171,8 +178,7 @@ export function SpecPreviewDrawer({
   assignmentId: string;
   currentSpecId: string | null;
   documentId: string | null;
-  // `noticeWaits`: students are told only when this is confirmed again on an open assignment.
-  onConfirmed: (noticeWaits: boolean) => void;
+  onConfirmed: (notice: ConfirmNotice | null) => void;
   onClose: () => void;
 }) {
   const detail = useQuery({

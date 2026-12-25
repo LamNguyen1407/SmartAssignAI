@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { AssignmentActions } from "@/components/dashboard/assignment/AssignmentActions";
-import { SpecPreviewDrawer } from "@/components/dashboard/assignment/SpecPreviewDrawer";
+import { SpecPreviewDrawer, type ConfirmNotice } from "@/components/dashboard/assignment/SpecPreviewDrawer";
 import { SpecUpload } from "@/components/dashboard/assignment/SpecUpload";
 import {
   SpecVersionTable,
@@ -21,10 +21,15 @@ import { assignmentQueryOptions, specVersionsQueryOptions } from "@/services/ass
 import { checkConfigQueryOptions } from "@/services/checkConfig.keys";
 import { useAuthStore } from "@/stores/useAuthStore";
 
+const CONFIRM_NOTICES: Record<ConfirmNotice, string> = {
+  reopen: "Bài tập đang không mở. Sinh viên sẽ được báo về bản đề này khi bạn mở lại bài.",
+  summary: "Bài tập đang không mở. Thông báo đã gửi trước đây không đổi theo tóm tắt mới.",
+};
+
 export default function AssignmentDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [previewId, setPreviewId] = useState<string | null>(null);
-  const [noticeWaits, setNoticeWaits] = useState(false);
+  const [confirmNotice, setConfirmNotice] = useState<ConfirmNotice | null>(null);
   const userId: unknown = useAuthStore((s) => s.user);
   const role = useAuthStore((s) => s.role);
 
@@ -58,6 +63,8 @@ export default function AssignmentDetailPage() {
     );
   }
   const a = assignment.data;
+  // The opening sent what was waiting, so archiving the assignment later must not bring this back.
+  if (a.status === "open" && confirmNotice) setConfirmNotice(null);
 
   // Data first: a failed refresh must not unmount the form and lose what was typed.
   let selfCheck;
@@ -127,12 +134,12 @@ export default function AssignmentDetailPage() {
           </Card>
 
           <Card title="Các phiên bản đề">
-            {noticeWaits && a.status !== "open" && (
+            {confirmNotice && (
               <Alert
                 className="!mb-4"
                 type="warning"
                 showIcon
-                title="Bài tập đang không mở nên sinh viên chưa được báo về bản đề này. Sau khi mở bài tập, hãy xác nhận lại tóm tắt để gửi thông báo."
+                title={CONFIRM_NOTICES[confirmNotice]}
               />
             )}
             {versions.isError ? (
@@ -160,7 +167,10 @@ export default function AssignmentDetailPage() {
             assignmentId={id}
             currentSpecId={a.currentSpecId}
             documentId={previewId}
-            onConfirmed={setNoticeWaits}
+            onConfirmed={(notice) =>
+              // A new version still waits for the opening after it is confirmed again.
+              setConfirmNotice((waiting) => (waiting === "reopen" ? waiting : notice))
+            }
             onClose={() => setPreviewId(null)}
           />
 

@@ -124,7 +124,9 @@ describe("AssignmentDetailPage versions table", () => {
 
 describe("AssignmentDetailPage after a confirmation", () => {
   const HINT =
-    "Bài tập đang không mở nên sinh viên chưa được báo về bản đề này. Sau khi mở bài tập, hãy xác nhận lại tóm tắt để gửi thông báo.";
+    "Bài tập đang không mở. Sinh viên sẽ được báo về bản đề này khi bạn mở lại bài.";
+  const SUMMARY_HINT =
+    "Bài tập đang không mở. Thông báo đã gửi trước đây không đổi theo tóm tắt mới.";
   const v2: SpecVersionDetail = {
     ...readJsonFixture<SpecVersionDetail>("spec-version-detail.json"),
     version: 2,
@@ -132,11 +134,25 @@ describe("AssignmentDetailPage after a confirmation", () => {
   };
   const V1 = "665f00000000000000000099";
 
+  async function confirmFromDrawer(summary?: string) {
+    await userEvent.click(await screen.findByRole("button", { name: "Xem trước" }));
+    if (summary) {
+      const box = await screen.findByRole("textbox", { name: "Tóm tắt thay đổi" });
+      await userEvent.type(box, summary);
+    }
+    const sent = vi.mocked(assignments.confirmSpecVersion).mock.calls.length;
+    await userEvent.click(await screen.findByRole("button", { name: "Xác nhận phiên bản này" }));
+    await waitFor(() => expect(assignments.confirmSpecVersion).toHaveBeenCalledTimes(sent + 1));
+    await waitFor(() =>
+      expect(document.querySelector(".ant-drawer-open")).not.toBeInTheDocument(),
+    );
+  }
+
   // Serves an assignment whose confirmation of v2 changes what the next reads return.
   async function confirmV2(
     status: AssignmentStatus,
     currentSpecId: string | null,
-    diffState: "ready" | "none" = "ready",
+    { diffState = "ready", summary }: { diffState?: "ready" | "none"; summary?: string } = {},
   ) {
     const server = { ...f8, status, currentSpecId };
     vi.mocked(assignments.fetchAssignment).mockImplementation(async () => ({ ...server }));
@@ -158,7 +174,7 @@ describe("AssignmentDetailPage after a confirmation", () => {
       truncated: false,
       changeSummary: null,
     });
-    const confirm = vi.spyOn(assignments, "confirmSpecVersion").mockImplementation(async () => {
+    vi.spyOn(assignments, "confirmSpecVersion").mockImplementation(async () => {
       server.currentSpecId = v2.documentId;
       return { ...server };
     });
@@ -167,34 +183,49 @@ describe("AssignmentDetailPage after a confirmation", () => {
       return { ...server };
     });
     renderAs(LECTURER_OF_F8, "lecture");
-    await userEvent.click(await screen.findByRole("button", { name: "Xem trước" }));
-    if (diffState === "ready") await screen.findByRole("textbox", { name: "Tóm tắt thay đổi" });
-    expect(screen.queryByText(HINT)).not.toBeInTheDocument();
-    await userEvent.click(await screen.findByRole("button", { name: "Xác nhận phiên bản này" }));
-    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
-    await waitFor(() =>
-      expect(document.querySelector(".ant-drawer-open")).not.toBeInTheDocument(),
-    );
+    await confirmFromDrawer(summary);
   }
 
   it.each(["draft", "archived"] as const)(
-    "says that students were not told while the assignment is %s, until it is opened",
+    "hint says students are told on reopening: %s",
     async (status) => {
       await confirmV2(status, V1);
       expect(await screen.findByText(HINT)).toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Mở cho sinh viên" }));
       await waitFor(() => expect(screen.queryByText(HINT)).not.toBeInTheDocument());
+      // They were told by the opening, so closing it again must not bring the hint back.
+      await userEvent.click(await screen.findByRole("button", { name: "Lưu trữ" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Lưu trữ" })).toBeDisabled());
+      await screen.findByText("Đã lưu trữ");
+      expect(screen.queryByText(HINT)).not.toBeInTheDocument();
     },
   );
 
-  it("says so when only the summary of the current version is confirmed again", async () => {
+  it("no reopening hint when only the summary changes", async () => {
+    await confirmV2("archived", v2.documentId, { summary: "Tóm tắt mới" });
+    expect(await screen.findByText(SUMMARY_HINT)).toBeInTheDocument();
+    expect(screen.queryByText(HINT)).not.toBeInTheDocument();
+  });
+
+  it("says nothing when the current version is confirmed again without a summary", async () => {
     await confirmV2("archived", v2.documentId);
-    expect(await screen.findByText(HINT)).toBeInTheDocument();
+    expect(screen.queryByText(/^Bài tập đang không mở/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["with a new summary", "Tóm tắt mới"],
+    ["without a summary", undefined],
+  ])("keeps the reopening hint when the version is confirmed again %s", async (_, summary) => {
+    await confirmV2("archived", V1);
+    await screen.findByText(HINT);
+    await confirmFromDrawer(summary);
+    expect(screen.getByText(HINT)).toBeInTheDocument();
+    expect(screen.queryByText(SUMMARY_HINT)).not.toBeInTheDocument();
   });
 
   it("says nothing when the assignment is open", async () => {
     await confirmV2("open", V1);
-    expect(screen.queryByText(HINT)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Bài tập đang không mở/)).not.toBeInTheDocument();
   });
 
   // Nobody is told about a first spec, so confirming it again would send nothing.
@@ -202,8 +233,8 @@ describe("AssignmentDetailPage after a confirmation", () => {
     ["is confirmed", null],
     ["is confirmed again", v2.documentId],
   ])("says nothing when the first spec of a draft %s", async (_, currentSpecId) => {
-    await confirmV2("draft", currentSpecId, "none");
-    expect(screen.queryByText(HINT)).not.toBeInTheDocument();
+    await confirmV2("draft", currentSpecId, { diffState: "none" });
+    expect(screen.queryByText(/^Bài tập đang không mở/)).not.toBeInTheDocument();
   });
 });
 
