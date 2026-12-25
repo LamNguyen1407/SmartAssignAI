@@ -22,7 +22,9 @@ export function middleware(req: NextRequest) {
   const publicRoutes = ["/login", "/register"];
   const adminRoutes = ["/dashboard"];
 
-  if (pathname === "/login" && req.nextUrl.searchParams.has("ended")) {
+  // A link on another site must not sign anyone out.
+  const crossSite = req.headers.get("sec-fetch-site") === "cross-site";
+  if (pathname === "/login" && req.nextUrl.searchParams.has("ended") && !crossSite) {
     const res = NextResponse.next();
     res.cookies.delete("accessToken");
     return res;
