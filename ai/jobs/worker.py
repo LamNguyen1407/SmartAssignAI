@@ -3,11 +3,12 @@
 import asyncio
 import logging
 import signal
+import sys
 from datetime import timedelta
 
 from app.deps import build_deps, close_deps
-from app.logging import configure_logging, log_event
-from app.settings import load_settings
+from app.logging import configure_logging, error_fields, log_event
+from app.settings import SettingsError, load_settings
 from jobs.assessment_ai import AssessmentAiDeps, run_assessment_ai
 from jobs.ingestion import IngestionDeps, run_ingestion
 from jobs.queue import AI_WORKER_STAGES, JobQueue
@@ -44,9 +45,9 @@ async def run_forever(
         try:
             if await run_once(deps, assessment):
                 continue
-        except Exception:
+        except Exception as err:  # noqa: BLE001 - chỉ ghi kiểu lỗi và vị trí
             # lỗi thoáng qua (Mongo step-down, mạng): lease của job hết hạn rồi claim nhận lại (B5)
-            logger.exception("worker_loop_error", extra={"fields": {}})
+            logger.error("worker_loop_error", extra={"fields": error_fields(err)})
         try:
             await asyncio.wait_for(stop.wait(), timeout=deps.settings.worker_poll_s)
         except TimeoutError:
@@ -57,8 +58,8 @@ async def _delete_orphan_runs(kb: KbStore, queue: JobQueue) -> None:
     """Dọn lượt nạp dở lúc khởi động; hỏng thì lần khởi động sau dọn, không chặn worker."""
     try:
         runs = await kb.delete_orphan_runs(await queue.active_document_ids(), ORPHAN_RUN_AGE)
-    except Exception:
-        logger.exception("orphan_run_cleanup_failed", extra={"fields": {}})
+    except Exception as err:  # noqa: BLE001 - chỉ ghi kiểu lỗi và vị trí
+        logger.error("orphan_run_cleanup_failed", extra={"fields": error_fields(err)})
         return
     if runs:
         log_event(logger, "orphan_runs_deleted", runs=runs)
@@ -97,7 +98,14 @@ async def _main() -> None:
 
 
 def main() -> None:
-    asyncio.run(_main())
+    try:
+        asyncio.run(_main())
+    except SettingsError as err:
+        print(err, file=sys.stderr)  # chỉ có tên biến
+        sys.exit(1)
+    except Exception as err:  # noqa: BLE001 - Python sẽ in cả thông báo của lỗi
+        logger.error("worker_crashed", extra={"fields": error_fields(err)})
+        sys.exit(1)
 
 
 if __name__ == "__main__":

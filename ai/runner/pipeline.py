@@ -90,6 +90,7 @@ class StagedFilesTooLarge(Exception):
     """File dàn cho mọi bản dựng của một lượt vượt trần; thử lại cũng vô ích."""
 
     def __init__(self, total_bytes: int, builds: int, max_bytes: int) -> None:
+        self.fields = {"stagedBytes": total_bytes, "maxBytes": max_bytes, "builds": builds}
         super().__init__(
             f"cần dàn {total_bytes / _MIB:.1f} MiB cho {builds} bản dựng, quá trần "
             f"{max_bytes / _MIB:.1f} MiB; giảm file khung hoặc bớt số nhóm test cần bản dựng riêng"

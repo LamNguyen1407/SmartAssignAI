@@ -40,8 +40,7 @@ def _record(line: str) -> dict | None:
 def summarize_reviews(lines: Iterable[str]) -> ReviewStats:
     outcomes: list[str] = []
     latencies: list[float] = []
-    requests: set[str] = set()
-    answers = skipped = 0
+    answers = answers_reviewed = skipped = 0
     for line in lines:
         if not line.strip():
             continue
@@ -50,11 +49,10 @@ def summarize_reviews(lines: Iterable[str]) -> ReviewStats:
             skipped += 1
         elif record.get("event") == "answer_finished":
             answers += 1
+            answers_reviewed += record["blocksReviewed"] > 0
         elif record.get("event") == "code_block_reviewed":
             outcomes.append(record["outcome"])
             latencies.append(record["latencyMs"])
-            if record.get("requestId"):
-                requests.add(record["requestId"])
     failed = sum(outcome in FAILED_OUTCOMES for outcome in outcomes)
     return ReviewStats(
         reviews=len(outcomes),
@@ -64,7 +62,7 @@ def summarize_reviews(lines: Iterable[str]) -> ReviewStats:
         failed_rate=failed / len(outcomes) if outcomes else None,
         latency_ms_p50=percentile(latencies, 50) if latencies else None,
         latency_ms_p95=percentile(latencies, 95) if latencies else None,
-        answers_reviewed=len(requests),
+        answers_reviewed=answers_reviewed,
         answers_total=answers,
         skipped_lines=skipped,
     )

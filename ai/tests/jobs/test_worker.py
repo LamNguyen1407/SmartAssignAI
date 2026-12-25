@@ -11,6 +11,7 @@ from conftest import make_settings
 from pymongo.errors import OperationFailure
 
 import jobs.worker
+from app.logging import JsonFormatter
 from jobs.assessment_ai import AssessmentAiDeps
 from jobs.ingestion import IngestionDeps
 from jobs.queue import RUNNER_STAGES, JobQueue
@@ -85,11 +86,19 @@ class FlakyClaimQueue:
     async def claim(self, **kwargs):
         self.claims += 1
         if self.claims == 1:
-            raise RuntimeError("transient mongo error")
+            raise RuntimeError("NOI-DUNG-DE-BAI")
         return await self._inner.claim(**kwargs)
 
 
-async def test_run_forever_survives_an_exception_from_run_once(db) -> None:
+def assert_only_type_and_place(caplog: pytest.LogCaptureFixture, event: str, error: str) -> None:
+    [record] = [r for r in caplog.records if r.getMessage() == event]
+    assert record.exc_info is None and "NOI-DUNG" not in JsonFormatter().format(record)
+    assert record.fields["error"] == error and record.fields["frames"]
+
+
+async def test_run_forever_survives_an_exception_from_run_once(
+    db, caplog: pytest.LogCaptureFixture
+) -> None:
     base = make_deps(db)
     flaky = FlakyClaimQueue(base.queue)
     deps = IngestionDeps(
@@ -105,6 +114,7 @@ async def test_run_forever_survives_an_exception_from_run_once(db) -> None:
     await asyncio.sleep(0.4)
     assert not task.done(), "worker loop died on a transient error"
     assert flaky.claims >= 2
+    assert_only_type_and_place(caplog, "worker_loop_error", "RuntimeError")
     started = time.monotonic()
     stop.set()
     await asyncio.wait_for(task, timeout=2)
@@ -199,14 +209,14 @@ async def test_failed_cleanup_does_not_stop_the_worker(
 ) -> None:
     class BrokenStore(KbStore):
         async def delete_orphan_runs(self, busy, older_than) -> int:
-            raise OperationFailure("x")
+            raise OperationFailure("NOI-DUNG-DE-BAI")
 
     entered = _run_main_with(
         monkeypatch, BrokenStore(db), JobQueue(db, lease_s=300, max_attempts=3)
     )
     await jobs.worker._main()
     assert entered == ["loop"]
-    assert "orphan_run_cleanup_failed" in [r.getMessage() for r in caplog.records]
+    assert_only_type_and_place(caplog, "orphan_run_cleanup_failed", "OperationFailure")
 
 
 async def test_main_builds_the_review_step(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -11,6 +11,7 @@ from version_fixtures import sample_v10, sample_v11
 import jobs.ingestion
 from app.api import create_app
 from app.deps import build_deps, close_deps
+from app.logging import JsonFormatter
 from app.schemas import job_view
 from jobs.queue import INGESTION_STAGES
 from pipelines.llm.client import LlmClient
@@ -25,6 +26,7 @@ pytestmark = [pytest.mark.mongo, pytest.mark.anyio]
 OLD = DOC
 NEW = "665f00000000000000000102"
 OLD_STORAGE = "665f00000000000000000402"
+SECRET = "NOI-DUNG-DE-BAI"
 
 
 def fake_client(script=None) -> LlmClient:
@@ -170,15 +172,25 @@ async def test_llm_failure_is_warning(db, caplog: pytest.LogCaptureFixture) -> N
     assert [r.message for r in caplog.records].count("change_summary_failed") == 1
 
 
-async def test_unexpected_summary_error_keeps_the_new_spec(db) -> None:
+def assert_only_type_and_place(caplog: pytest.LogCaptureFixture, event: str) -> None:
+    [record] = [r for r in caplog.records if r.getMessage() == event]
+    assert record.exc_info is None and SECRET not in JsonFormatter().format(record)
+    assert record.fields["jobId"] and record.fields["error"] in ("RuntimeError", "ValueError")
+    assert any(frame.endswith(" broken") for frame in record.fields["frames"])
+
+
+async def test_unexpected_summary_error_keeps_the_new_spec(
+    db, caplog: pytest.LogCaptureFixture
+) -> None:
     h = await with_old_version(db)
 
     def broken(model: str, prompt) -> FakeReply:
-        raise RuntimeError("broken")
+        raise RuntimeError(SECRET)
 
     job = await h.run(new_version(), document_id=NEW, summarizer=fake_client(broken))
     assert job.status == "succeeded", job.error
     assert "change_summary_failed" in codes(job.result) and job.result["versionDiff"]["sections"]
+    assert_only_type_and_place(caplog, "change_summary_failed")
 
 
 async def test_blank_draft_is_warning(db) -> None:
@@ -220,11 +232,13 @@ async def test_diff_runs_outside_the_event_loop(db, monkeypatch: pytest.MonkeyPa
     assert len(threads) == 1 and threads[0] is not threading.current_thread()
 
 
-async def test_diff_failure_is_warning(db, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_diff_failure_is_warning(
+    db, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     h = await with_old_version(db)
 
     def broken(*args, **kwargs):
-        raise ValueError("broken")
+        raise ValueError(SECRET)
 
     monkeypatch.setattr(jobs.ingestion, "diff_versions", broken)
     job = await h.run(new_version(), document_id=NEW, summarizer=fake_client())
@@ -232,6 +246,7 @@ async def test_diff_failure_is_warning(db, monkeypatch: pytest.MonkeyPatch) -> N
     assert {"code": "version_diff_failed", "count": 1} in job.result["warnings"]
     assert job.result["versionDiff"] is None and job.result["changeSummaryDraft"] is None
     assert len(await h.kb.load_active_pages(NEW)) == 26
+    assert_only_type_and_place(caplog, "version_diff_failed")
 
 
 async def test_cancel_while_comparing_leaves_nothing(db, monkeypatch: pytest.MonkeyPatch) -> None:

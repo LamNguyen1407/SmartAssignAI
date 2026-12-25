@@ -53,7 +53,11 @@ def verify_review(
         )
     texts = [scrub_pii(text) for text in (*(i.comment for i in items), *output.suggestions)]
     guarded, replacements = guard_texts(
-        texts, AnswerPolicy(**inp.policy.model_dump()), gray_min_lines=gray_min_lines
+        texts,
+        AnswerPolicy(**inp.policy.model_dump()),
+        gray_min_lines=gray_min_lines,
+        # nhắc lại đúng code của sinh viên thì không lộ gì
+        is_known=lambda span: any(_quotes(span, line) for line in code.citable.values()),
     )
     cleaned = [text.strip() for text in guarded]
     return VerifiedReview(
@@ -67,9 +71,13 @@ def verify_review(
 
 
 def _quote_matches(ref: CodeCitationOut, code: NumberedCode) -> bool:
-    """Câu trích phải nằm trên đúng dòng model ghi; chỉ bỏ qua khác biệt về khoảng trắng."""
-    line = _SPACES.sub("", code.citable.get((ref.file, ref.line), ""))
-    quote = _SPACES.sub("", _LINE_PREFIX.sub("", ref.quote))
+    """Câu trích phải nằm trên đúng dòng model ghi."""
+    return _quotes(_LINE_PREFIX.sub("", ref.quote), code.citable.get((ref.file, ref.line), ""))
+
+
+def _quotes(quote: str, line: str) -> bool:
+    """Chỉ bỏ qua khác biệt về khoảng trắng."""
+    quote, line = _SPACES.sub("", quote), _SPACES.sub("", line)
     if not line or not quote:
         return False
     return quote == line or (len(quote) >= _MIN_PARTIAL_QUOTE_CHARS and quote in line)

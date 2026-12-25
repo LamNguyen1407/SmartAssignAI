@@ -2,12 +2,11 @@
 
 import logging
 import time
-import traceback
 from dataclasses import dataclass
 
 from pydantic import ValidationError
 
-from app.logging import log_event, request_id_var
+from app.logging import error_fields, log_event, request_id_var
 from app.settings import Settings
 from jobs.ingestion import FileSource, FileTooLarge, StorageNotFound
 from jobs.queue import ClaimedJob, Job, JobError, JobQueue
@@ -86,7 +85,7 @@ async def _run(claimed: ClaimedJob, deps: AssessmentAiDeps) -> None:
             details = {"problems": err.problems}
         elif code == "internal_error":
             # không có thông báo của ngoại lệ: nó có thể chứa nội dung bài nộp
-            details = {"error": type(err).__name__, "frames": _frames(err)}
+            details = error_fields(err)
         logger.warning(
             "assessment_ai_failed",
             extra={"fields": {**ids, "code": code, **details}},
@@ -104,10 +103,6 @@ async def _run(claimed: ClaimedJob, deps: AssessmentAiDeps) -> None:
         criteria=len(final.criteria),
         durationMs=round((time.monotonic() - started) * 1000),
     )
-
-
-def _frames(err: Exception) -> list[str]:
-    return [f"{f.filename}:{f.lineno} {f.name}" for f in traceback.extract_tb(err.__traceback__)]
 
 
 def _classify(err: Exception) -> tuple[str, bool]:
