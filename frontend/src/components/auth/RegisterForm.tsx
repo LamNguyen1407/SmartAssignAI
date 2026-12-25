@@ -108,25 +108,25 @@ export default function RegisterForm() {
 
           <div className="space-y-1">
             <Label htmlFor="name">Full Name</Label>
-            <Input {...register("name")} placeholder="Enter your full name" />
+            <Input id="name" {...register("name")} placeholder="Enter your full name" />
             {errors.name && <p className="text-sm text-red-500">{errors.name.message}</p>}
           </div>
 
           <div className="space-y-1">
             <Label htmlFor="username">Username</Label>
-            <Input {...register("username")} placeholder="Enter your username" />
+            <Input id="username" {...register("username")} placeholder="Enter your username" />
             {errors.username && <p className="text-sm text-red-500">{errors.username.message}</p>}
           </div>
 
           <div className="space-y-1">
             <Label htmlFor="email">Email</Label>
-            <Input {...register("email")} type="email" placeholder="Enter your email" />
+            <Input id="email" {...register("email")} type="email" placeholder="Enter your email" />
             {errors.email && <p className="text-sm text-red-500">{errors.email.message}</p>}
           </div>
 
           <div className="space-y-1">
             <Label htmlFor="password">Password</Label>
-            <Input {...register("password")} type="password" placeholder="Create a password" />
+            <Input id="password" {...register("password")} type="password" placeholder="Create a password" />
             {errors.password && <p className="text-sm text-red-500">{errors.password.message}</p>}
           </div>
 
@@ -136,7 +136,7 @@ export default function RegisterForm() {
               onValueChange={(val) => setValue("gender", val as any)}
               defaultValue={gender}
             >
-              <SelectTrigger>
+              <SelectTrigger id="gender">
                 <SelectValue placeholder="Select gender" />
               </SelectTrigger>
               <SelectContent>
@@ -150,13 +150,14 @@ export default function RegisterForm() {
 
           <div className="space-y-1">
             <Label htmlFor="phoneNumber">Phone Number</Label>
-            <Input {...register("phoneNumber")} placeholder="+84123456789" />
+            <Input id="phoneNumber" {...register("phoneNumber")} placeholder="+84123456789" />
             {errors.phoneNumber && <p className="text-sm text-red-500">{errors.phoneNumber.message}</p>}
           </div>
 
           <div className="space-y-1">
             <Label htmlFor="dateOfBirth">Date of Birth</Label>
             <Input
+              id="dateOfBirth"
               type="date"
               {...register("dateOfBirth", {
                 setValueAs: (value) => value ? new Date(value) : undefined

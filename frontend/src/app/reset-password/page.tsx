@@ -72,17 +72,14 @@ const ResetPassword = () => {
                 {...register("password")}
                 className="pr-10" // chừa chỗ cho icon
                 />
-                {seePassword ? (
-                <Eye
-                className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer text-gray-500 hover:text-black"
-                onClick={() => setSeePassword((prev) => !prev)}
-                />
-                ) : (
-                <EyeClosed 
-                className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer text-gray-500 hover:text-black"
-                onClick={() => setSeePassword((prev) => !prev)}
-                />
-                )}
+                <button
+                  type="button"
+                  aria-label={seePassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer rounded-sm text-gray-500 hover:text-black focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  onClick={() => setSeePassword((prev) => !prev)}
+                >
+                  {seePassword ? <Eye /> : <EyeClosed />}
+                </button>
 
               </div>
             </div>

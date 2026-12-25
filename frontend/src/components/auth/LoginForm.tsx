@@ -84,14 +84,14 @@ export default function LoginForm() {
         <form className="space-y-5" onSubmit={handleSubmit(onSubmit)}>
           <div className="space-y-1">
             <Label htmlFor="identifier">Username or Email</Label>
-            <Input {...register("identifier")} placeholder="Enter username or email" />
+            <Input id="identifier" {...register("identifier")} placeholder="Enter username or email" />
             {errors.identifier && (
               <p className="text-sm text-red-500">{errors.identifier.message}</p>
             )}
           </div>
           <div className="space-y-1">
             <Label htmlFor="password">Password</Label>
-            <Input {...register("password")} type="password" placeholder="Enter password" />
+            <Input id="password" {...register("password")} type="password" placeholder="Enter password" />
             {errors.password && (
               <p className="text-sm text-red-500">{errors.password.message}</p>
             )}
