@@ -2,13 +2,18 @@
 
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field
 
 _COMMENT_MAX_CHARS = 1000
 _SUGGESTION_MAX_CHARS = 500
 _MAX_CITATIONS = 5
 _MAX_SUGGESTIONS = 5
 _MAX_ITEMS = 50
+
+
+_NullAsEmpty = BeforeValidator(lambda value: [] if value is None else value)
+# pydantic đổi `true` thành 1; không có mức thì tiêu chí được chấm bị loại như mọi mức sai
+_NotBoolean = BeforeValidator(lambda value: None if isinstance(value, bool) else value)
 
 
 class _Out(BaseModel):
@@ -23,10 +28,12 @@ class CodeCitationOut(_Out):
 
 class ReviewItemOut(_Out):
     code: str
-    level: int | None = None
+    level: Annotated[int | None, _NotBoolean] = None
     comment: Annotated[str, AfterValidator(lambda text: text[:_COMMENT_MAX_CHARS])]
     citations: Annotated[
-        list[CodeCitationOut], AfterValidator(lambda refs: refs[:_MAX_CITATIONS])
+        list[CodeCitationOut],
+        AfterValidator(lambda refs: refs[:_MAX_CITATIONS]),
+        _NullAsEmpty,
     ] = []
 
 
@@ -35,4 +42,5 @@ class ReviewOutput(_Out):
     suggestions: Annotated[
         list[Annotated[str, AfterValidator(lambda text: text[:_SUGGESTION_MAX_CHARS])]],
         AfterValidator(lambda texts: texts[:_MAX_SUGGESTIONS]),
+        _NullAsEmpty,
     ] = []

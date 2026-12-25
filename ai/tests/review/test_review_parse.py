@@ -56,6 +56,21 @@ def test_missing_lists_are_empty() -> None:
     assert output.items[1] == EXPECTED.items[0]
 
 
+def test_null_lists_are_empty() -> None:
+    item = {**BODY["items"][0], "citations": None}
+    text = json.dumps({"items": [item, BODY["items"][0]], "suggestions": None})
+    output = parse_review_output(text)
+    assert output.suggestions == [] and output.items[0].citations == []
+    assert output.items[1] == EXPECTED.items[0]
+
+
+@pytest.mark.parametrize("level", [True, False])
+def test_a_boolean_level_is_no_level(level: bool) -> None:
+    item = {**BODY["items"][0], "level": level}
+    output = parse_review_output(json.dumps({"items": [item, BODY["items"][0]]}))
+    assert [found.level for found in output.items] == [None, 2]
+
+
 @pytest.mark.parametrize(
     "text", ["", "không có JSON", '{"items": "x"}', "{}", "[1]", '```json\n{"items": [\n```']
 )

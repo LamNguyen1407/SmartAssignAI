@@ -345,3 +345,45 @@ async def test_hidden_lines_are_not_reported_as_read() -> None:
 async def test_unreadable_answer_still_says_how_much_code_was_read() -> None:
     outcome = await Rig(replies("xin lỗi", "vẫn sai"), review_max_code_lines=5).review()
     assert (outcome.reason, outcome.lines_sent, outcome.lines_total) == ("invalid_output", 5, 20)
+
+
+async def test_an_item_with_a_boolean_level_is_dropped() -> None:
+    first = json.loads(GOOD)["items"][0]
+    answer = json.dumps({"items": [{**first, "level": True}, {**first, "code": "R2"}]})
+    outcome = await Rig(replies(answer)).review(make_input(targets=(target("R1"), target("R2"))))
+    assert (outcome.status, outcome.dropped_comments) == ("done", 1)
+    assert [(item.code, item.level) for item in outcome.items] == [("R2", 2)]
+
+
+@pytest.mark.parametrize(
+    ("total", "sent", "hidden", "level"),
+    [(100, 40, [], None), (100, 49, [], None), (100, 50, [], 2), (40, 800, [1, 2], 2)],
+)
+async def test_levels_are_withheld_when_most_code_was_not_read(
+    caplog: pytest.LogCaptureFixture, total: int, sent: int, hidden: list[int], level: int | None
+) -> None:
+    source = "\n".join(f"int x{n};" for n in range(1, total + 1))
+    rig = Rig(replies(GOOD), review_max_code_lines=sent)
+    outcome = await rig.review(make_input(source, redacted_lines={FILE: hidden}))
+    assert outcome.status == "done"
+    [item] = outcome.items
+    assert (item.level, item.comment) == (level, "Hàm đọc file làm nhiều việc.")
+    assert item.citations == ((FILE, 3),) and outcome.suggestions
+    withheld = [r for r in caplog.records if r.getMessage() == "assessment_review_levels_withheld"]
+    expected = [{"linesSent": sent, "linesTotal": total}] if level is None else []
+    assert [record.fields for record in withheld] == expected
+
+
+async def test_long_lines_over_budget_count_as_read_lines() -> None:
+    """`lines_sent` là số dòng đọc trọn, không phải số dòng đã đưa vào prompt."""
+    long_line = "int y; " + "f(); " * 200
+    source = f"int a;\nint b;\nint x3;\n{long_line}\nint c;"
+    done = await Rig(replies(GOOD), review_max_code_lines=4).review(make_input(source))
+    assert (done.status, done.lines_sent, done.lines_total) == ("done", 3, 5)
+
+    # hai dòng đầu bị ẩn, dòng dài đứng sau không còn chỗ: đưa vào hai dòng, đọc trọn không dòng nào
+    source, hidden = f"int a;\nint b;\n{long_line}", {FILE: [1, 2]}
+    rig = Rig(review_max_code_lines=2)
+    skipped = await rig.review(make_input(source, redacted_lines=hidden))
+    assert (skipped.status, skipped.reason) == ("skipped", "no_room_for_code")
+    assert (skipped.lines_sent, skipped.lines_total) == (0, 3)

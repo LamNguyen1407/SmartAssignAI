@@ -94,3 +94,23 @@ def test_failed_task_trace_keeps_only_the_error_type() -> None:
     [span] = exported
     assert secret not in span.to_json() and span.events == ()
     assert dict(span.attributes or {})["langfuse.observation.status_message"] == "RuntimeError"
+
+
+def test_failed_inner_span_keeps_only_the_error_type() -> None:
+    tracer, exported = recording_tracer("inner-error")
+    secret = "cau hoi bi mat"
+    error = ValueError(secret)
+    with (
+        pytest.raises(ValueError) as caught,
+        tracer.answer_trace("req-12345678", "a" * 16) as handle,
+        handle.span("generate"),
+    ):
+        raise error
+    assert caught.value is error
+    tracer.flush()
+    assert [span.name for span in exported] == ["generate", "answer"]
+    for span in exported:
+        assert secret not in span.to_json() and span.events == ()
+        attributes = dict(span.attributes or {})
+        assert attributes["langfuse.observation.level"] == "ERROR"
+        assert attributes["langfuse.observation.status_message"] == "ValueError"
