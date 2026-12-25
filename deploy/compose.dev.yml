@@ -1,5 +1,5 @@
 # Hạ tầng dev: MongoDB Atlas local, ai-api, ai-worker và runner (cùng image build từ ai/; runner chỉ bật bằng profile).
-# Backend và frontend chạy trên máy như bình thường. Biến của ai-* nội suy từ deploy/.env (mẫu: deploy/.env.example).
+# Backend và frontend chạy trên máy như bình thường, hoặc trong compose bằng profile `stack`. Biến của ai-* nội suy từ deploy/.env (mẫu: deploy/.env.example).
 name: smartassign-dev
 
 # Cùng một bộ biến cho ai-api và ai-worker. Thiếu biến bắt buộc thì Settings của ai báo tên biến lúc khởi động.
@@ -206,6 +206,90 @@ services:
       retries: 6
       start_period: 20s
 
+  # Toàn hệ thống sau một Caddy (demo trên laptop): `--profile stack`. Backend, frontend chạy trên máy thì không cần.
+  caddy:
+    extends:
+      file: compose.base.yml
+      service: caddy
+    profiles: ["stack"]
+    ports:
+      - "127.0.0.1:${STACK_HTTP_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+
+  api:
+    extends:
+      file: compose.base.yml
+      service: api
+    profiles: ["stack"]
+    build: ../backend
+    image: smartassign-dev-api:local
+    environment:
+      # Link đặt lại mật khẩu; đổi STACK_HTTP_PORT thì đổi theo.
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
+      MONGODB_URI: mongodb://mongo:27017/${MONGODB_DB:-smartassign}?directConnection=true
+      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-}
+      # Laptop chạy HTTP; image đặt NODE_ENV=production nên phải tắt rõ ràng.
+      COOKIE_SECURE: "false"
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      MAIL_USER: ${MAIL_USER:-}
+      MAIL_PASS: ${MAIL_PASS:-}
+      AI_SERVICE_URL: http://ai-api:8100
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-}
+      AI_REQUEST_TIMEOUT_MS: ${AI_REQUEST_TIMEOUT_MS:-}
+      AI_STREAM_IDLE_TIMEOUT_MS: ${AI_STREAM_IDLE_TIMEOUT_MS:-}
+      AI_DRAFT_TIMEOUT_MS: ${AI_DRAFT_TIMEOUT_MS:-}
+      SPEC_MAX_BYTES: ${SPEC_MAX_BYTES:-}
+      CHAT_MAX_CODE_LINES: ${CHAT_MAX_CODE_LINES:-}
+      CHAT_HISTORY_MAX_MESSAGES: ${CHAT_HISTORY_MAX_MESSAGES:-}
+      USER_REF_SECRET: ${USER_REF_SECRET:-}
+      # Caddy là hop duy nhất; để 0 thì mọi người chung một IP.
+      TRUST_PROXY_HOPS: "1"
+      TEST_ZIP_MAX_BYTES: ${TEST_ZIP_MAX_BYTES:-}
+      TEST_ZIP_MAX_ENTRIES: ${TEST_ZIP_MAX_ENTRIES:-}
+      TEST_ZIP_MAX_UNCOMPRESSED_BYTES: ${TEST_ZIP_MAX_UNCOMPRESSED_BYTES:-}
+      CHAT_DAILY_QUOTA: ${CHAT_DAILY_QUOTA:-}
+      CHAT_IP_LIMIT_PER_MINUTE: ${CHAT_IP_LIMIT_PER_MINUTE:-}
+      CHAT_USER_LIMIT_PER_MINUTE: ${CHAT_USER_LIMIT_PER_MINUTE:-}
+      # `-` chứ không phải `:-`: đặt rỗng nghĩa là không miễn cho vai trò nào.
+      CHAT_QUOTA_EXEMPT_ROLES: ${CHAT_QUOTA_EXEMPT_ROLES-lecture,admin}
+      AUTH_IP_LIMIT_PER_MINUTE: ${AUTH_IP_LIMIT_PER_MINUTE:-}
+      AUTH_ACCOUNT_LIMIT_PER_MINUTE: ${AUTH_ACCOUNT_LIMIT_PER_MINUTE:-}
+      SIGNUP_IP_LIMIT_PER_HOUR: ${SIGNUP_IP_LIMIT_PER_HOUR:-}
+      STUDENT_REF_SECRET: ${STUDENT_REF_SECRET:-}
+      SELF_CHECK_DAILY_QUOTA: ${SELF_CHECK_DAILY_QUOTA:-}
+      SUBMIT_FILE_MAX_BYTES: ${SUBMIT_FILE_MAX_BYTES:-}
+      SUBMISSION_VIEW_MAX_BYTES: ${SUBMISSION_VIEW_MAX_BYTES:-}
+      ASSESSMENT_MAX_SUBMISSIONS: ${ASSESSMENT_MAX_SUBMISSIONS:-}
+      BULK_MAX_BYTES: ${BULK_MAX_BYTES:-}
+      BULK_MAX_ENTRIES: ${BULK_MAX_ENTRIES:-}
+      BULK_MAX_UNCOMPRESSED_BYTES: ${BULK_MAX_UNCOMPRESSED_BYTES:-}
+      BULK_MAX_STUDENTS: ${BULK_MAX_STUDENTS:-}
+      BULK_MAX_FILE_BYTES: ${BULK_MAX_FILE_BYTES:-}
+    depends_on:
+      mongo:
+        condition: service_healthy
+      ai-api:
+        condition: service_healthy
+
+  web:
+    extends:
+      file: compose.base.yml
+      service: web
+    profiles: ["stack"]
+    build:
+      context: ../frontend
+      args:
+        NEXT_PUBLIC_API_BASE_URL: /api
+    image: smartassign-dev-web:local
+
 volumes:
   mongo-data:
   mongo-config:
+  caddy_data:
+  caddy_config:

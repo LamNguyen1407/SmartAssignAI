@@ -1,0 +1,23 @@
+# Phần chung của caddy, api, web; không chạy riêng. compose.dev.yml và compose.prod.yml `extends` rồi tự khai
+# cổng, image, biến và depends_on: `extends` gộp danh sách chứ không thay.
+services:
+  caddy:
+    image: caddy:2.11.9
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+      ACME_EMAIL: ${ACME_EMAIL:-noreply@invalid.example}
+      ACME_CA: ${ACME_CA:-https://acme-v02.api.letsencrypt.org/directory}
+    volumes:
+      # Nối cả thư mục: chép đè Caddyfile đổi inode, nối riêng file thì container vẫn thấy bản cũ.
+      - ./caddy:/etc/caddy:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  api:
+    # Node là PID 1 thì bỏ qua SIGTERM, mỗi lần dừng phải chờ tới SIGKILL.
+    init: true
+    restart: unless-stopped
+
+  web:
+    restart: unless-stopped
