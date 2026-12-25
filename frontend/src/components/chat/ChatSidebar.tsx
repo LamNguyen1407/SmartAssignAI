@@ -109,7 +109,7 @@
 //                             {session.courseId.name}
 //                           </span>
 //                           <span className="text-[11px] text-gray-400">
-//                             {new Date(session.createdAt).toLocaleDateString()}
+//                             {dateFormat.format(new Date(session.createdAt))}
 //                           </span>
 //                         </div>
 //                       </div>
@@ -190,6 +190,9 @@ import { useParams, useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { HistoryOutlined, MessageOutlined } from "@ant-design/icons";
 import { useAuthStore } from "@/stores/useAuthStore";
+import { roleLabel } from "@/const/role-labels";
+
+const dateFormat = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short" });
 
 export default function ChatSidebar() {
   const { name, role } = useAuthStore();
@@ -299,7 +302,7 @@ export default function ChatSidebar() {
                                 )}
                             </span>
                             <span className="text-[11px] text-gray-400">
-                              {new Date(session.createdAt).toLocaleDateString()}
+                              {dateFormat.format(new Date(session.createdAt))}
                             </span>
                           </div>
                         </div>
@@ -331,7 +334,7 @@ export default function ChatSidebar() {
             }</Avatar>
             <div className="flex flex-col">
               <span className="text-[13px] font-semibold text-slate-200">{name}</span>
-              <span className="text-[10px] text-slate-500 italic">{role}</span>
+              <span className="text-[10px] text-slate-500 italic">{roleLabel(role)}</span>
             </div>
           </div>
         </div>

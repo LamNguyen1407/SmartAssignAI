@@ -17,6 +17,8 @@ import { Layout, Menu, Button, Drawer, Dropdown, Avatar, Space, theme } from 'an
 import type { MenuProps } from 'antd';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuthStore } from '@/stores/useAuthStore';
+import { roleLabel } from '@/const/role-labels';
+import { getErrorMessage } from '@/lib/api-error';
 import { LogoutUser } from '@/services/auth.service';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
@@ -42,8 +44,8 @@ export default function SilderLayout({ children }: { children: React.ReactNode }
             queryClient.clear(); // the next account in this tab must not see this data
             router.push("/login")
         },
-        onSuccess: () => toast.success("Logout successfully"),
-        onError: (err: any) => toast.error(err.response?.data?.message || "Logout failed"),
+        onSuccess: () => toast.success("Đăng xuất thành công"),
+        onError: (err) => toast.error(getErrorMessage(err)),
     })
 
     const handleSlider = (info: any) => {
@@ -163,7 +165,7 @@ export default function SilderLayout({ children }: { children: React.ReactNode }
                                         {name}
                                     </p>
                                     <p className="text-[9px] font-extrabold uppercase tracking-wider text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded-md self-end">
-                                        {role === 'admin' ? "Quản trị viên" : role === 'lecture' ? "Giảng viên" : "Sinh viên"}
+                                        {roleLabel(role)}
                                     </p>
                                 </div>
 

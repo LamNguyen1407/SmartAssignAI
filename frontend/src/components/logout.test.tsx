@@ -35,7 +35,7 @@ afterEach(() => {
 const layouts: [string, ReactNode, string][] = [
   ["the user header", <Header key="h" />, "Đăng xuất"],
   ["the dashboard", <DashboardLayout key="d">nội dung</DashboardLayout>, "Đăng xuất"],
-  ["the home page", <HomeLayout key="o">nội dung</HomeLayout>, "Sign Out"],
+  ["the home page", <HomeLayout key="o">nội dung</HomeLayout>, "Đăng xuất"],
 ];
 
 it.each(layouts)("logging out from %s forgets what the account has read", async (_, ui, label) => {

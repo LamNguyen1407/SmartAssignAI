@@ -71,7 +71,7 @@ const LOGOUTS: [string, React.ReactNode, () => Promise<void>][] = [
   [
     "the home layout",
     <DashboardLayout key="d">nội dung</DashboardLayout>,
-    () => userEvent.click(screen.getByRole("button", { name: "Sign Out" })),
+    () => userEvent.click(screen.getByRole("button", { name: "Đăng xuất" })),
   ],
 ];
 
