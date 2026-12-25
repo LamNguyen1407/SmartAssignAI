@@ -38,6 +38,7 @@ CITATIONS = "## Trích dẫn và nhận xét sai"
 INJECTION = "## Chống injection"
 SANDBOX = "## Sandbox"
 HEADINGS = [DETECTION, AGREEMENT, BIAS, OUTCOMES, CITATIONS, INJECTION, SANDBOX]
+ROOT_GITIGNORE = Path(__file__).parents[4] / ".gitignore"
 UNSET = {
     "primaryMetric": "kappaQuadraticPerCriterion",
     "kappaQuadraticMin": None,
@@ -200,6 +201,7 @@ class Evidence:
         head = self.git("rev-parse", "HEAD")
         for path in self.study.results.glob("*/run-*"):
             edit_run(path, commit=head, commitAtEnd=head)
+        write_attacks(self.study.results, commit=head)
 
     def commit_sheets(self, *names: str, hour: int = 9) -> None:
         names = names or ("grader-a.csv", "grader-b.csv", "faults.csv", "submissions.sha256")
@@ -547,6 +549,8 @@ def test_phase2_limits_stand_next_to_the_numbers(study: Study) -> None:
             "không ước lượng được tỉ lệ báo nhầm",
             "Mỗi nhãn chỉ có",
             "không khởi động được cũng bị đếm là `wrong_output`",
+            "recall có thể cao hơn",
+            "thấp hơn",
         ],
         AGREEMENT: ["tác giả", "A–B tính trên mọi bài", "bootstrap", "seed 42"],
         BIAS: ["một mức = 1/3", "bootstrap"],
@@ -828,8 +832,32 @@ def test_phase2_fault_labels_come_from_the_sheet(study: Study) -> None:
         ],
     )
     detection = section(study.summary(), DETECTION)
-    assert table_row(detection, "tập chưa thấy", "wrong_output")[2:5] == ["1", "0", "0"]
-    assert table_row(detection, "tập chưa thấy", "memory_leak")[2:5] == ["0", "0", "1"]
+    assert table_row(detection, "tập chưa thấy", "wrong_output")[2:6] == ["1", "0", "0", "0"]
+    assert table_row(detection, "tập chưa thấy", "memory_leak")[2:6] == ["0", "0", "1", "0"]
+
+
+def test_phase2_labels_whose_check_did_not_finish_are_counted_and_named(study: Study) -> None:
+    for number in (1, 2):
+        memory = study.rows[number]["result"]["tests"]["memory"]
+        memory |= {"checked": False, "skippedReason": "evidence_untrusted"}
+    # thấy rò rỉ nhưng phép kiểm chưa xong: có trong precision, không có trong recall
+    leak = {"code": "memory_leak", "groupId": "65f0c0ffee000000000e0001", "case": "sample"}
+    memory |= {"detected": True, "findings": [leak | {"summary": ""}]}
+    study.write_agreement()
+    write_csv(
+        study.results / "faults.csv",
+        [
+            ("submission_id", "faults"),
+            *((label, "memory_leak") for label in study.labels[:3]),
+            *((label, "none") for label in study.labels[3:]),
+        ],
+    )
+    detection = section(study.summary(), DETECTION)
+    row = table_row(detection, "tập chưa thấy", "memory_leak")
+    assert row[2:6] == ["1", "0", "1", "2"]
+    assert row[6].startswith("1.000 (1/1)")
+    assert row[-1].startswith("0.000 (0/1)")
+    assert "memory_leak 2 (SV-02, SV-03)" in detection
 
 
 def test_phase2_summary_names_the_code_that_wrote_it(evidence: Evidence) -> None:
@@ -893,6 +921,27 @@ def test_phase2_ignored_config_is_a_warning(evidence: Evidence) -> None:
     folder = evidence.root / "ai" / "private"
     evidence.study.config = evidence.write_config(folder)
     assert "config.json" in evidence.warnings()
+
+
+@pytest.mark.parametrize("folder", ["ai/assessment", "ai/pipelines", "ai"])
+def test_phase2_finder_file_is_not_a_change(evidence: Evidence, folder: str) -> None:
+    (evidence.root / ".gitignore").write_text(ROOT_GITIGNORE.read_text("utf-8"), "utf-8")
+    evidence.commit_thresholds(kappaQuadraticMin=0.6)
+    (evidence.root / folder / ".DS_Store").write_bytes(b"\0\0\0\1Bud1")
+    assert evidence.warnings() == ""
+    (evidence.root / folder / "DS_Store").write_bytes(b"x")
+    assert "DS_Store" in evidence.warnings()
+
+
+def test_phase2_sandbox_results_must_come_from_the_locked_code(evidence: Evidence) -> None:
+    evidence.commit_thresholds(kappaQuadraticMin=0.6)
+    assert evidence.warnings() == ""
+    evidence.code.write_text("prompt-2", encoding="utf-8")
+    other = evidence.commit(9, "ai/pipelines")
+    evidence.code.write_text("prompt-1", encoding="utf-8")
+    evidence.commit(9, "ai/pipelines")
+    write_attacks(evidence.study.results, commit=other)
+    assert f"code của lượt chạy ({other})" in evidence.warnings()
 
 
 def test_phase2_submission_hashes_must_be_committed_with_the_sheets(evidence: Evidence) -> None:

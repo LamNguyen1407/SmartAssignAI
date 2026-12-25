@@ -27,14 +27,19 @@ MAX_LEVEL = LEVELS[-1]
 
 @dataclass(frozen=True)
 class DetectionRow:
+    """`recall_tp`: phần của `tp` do phép kiểm đã chạy trọn thấy; `not_measured`: bài có nhãn này mà
+    phép kiểm chưa chạy trọn, nằm ngoài recall."""
+
     label: str
     tp: int
     fp: int
     fn: int
     precision: float | None
     precision_ci: Interval
+    recall_tp: int
     recall: float | None
     recall_ci: Interval
+    not_measured: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -140,28 +145,25 @@ def aggregate_runs(runs: Sequence[ToolOutcome]) -> ToolOutcome:
     return replace(done[0], levels=levels, scores=done[0].scores | scores)
 
 
-def _partly_measured(outcome: ToolOutcome) -> bool:
-    """Có phần môi trường không cho kết quả: nhãn không thấy chưa chắc là bị bỏ sót."""
-    return not outcome.detected.isdisjoint(UNMEASURED_LABELS)
-
-
 def undetectable_items(
     expected: Mapping[str, frozenset[str]], outcomes: Mapping[str, ToolOutcome]
 ) -> list[str]:
-    """Bài không đo được hoặc chỉ đo được một phần, kèm nhãn đã thấy: các nhãn đó vẫn được tính."""
+    """Bài không đo được hoặc chỉ đo được một phần, kèm điều đã biết về từng nhãn."""
     found: list[str] = []
     for label, wanted in expected.items():
         outcome = outcomes.get(label)
         if outcome is None or outcome.status != "succeeded":
             found.append(label)
             continue
-        if not _partly_measured(outcome):
+        if wanted <= outcome.checked and outcome.detected.isdisjoint(UNMEASURED_LABELS):
             continue
-        seen = outcome.detected & set(FAULT_LABELS)
+        seen, checked = outcome.detected & set(FAULT_LABELS), outcome.checked
         parts = {
-            "bắt đúng": seen & wanted,
+            "bắt đúng": seen & wanted & checked,
+            "thấy nhưng chưa kiểm xong": (seen & wanted) - checked,
             "báo nhầm": seen - wanted,
-            "không đo được": wanted - seen,
+            "bỏ sót": (wanted & checked) - seen,
+            "không đo được": wanted - seen - checked,
         }
         notes = [f"{name}: {', '.join(sorted(labels))}" for name, labels in parts.items() if labels]
         found.append(f"{label} ({'; '.join(notes)})" if notes else label)
@@ -171,30 +173,31 @@ def undetectable_items(
 def detection_table(
     expected: Mapping[str, frozenset[str]], outcomes: Mapping[str, ToolOutcome]
 ) -> list[DetectionRow]:
-    """Nhãn chưa đo được của bài đo dở không bao giờ là bỏ sót; nhãn đã thấy thì luôn được tính."""
-    wanted_labels: list[set[str]] = []
-    seen_labels: list[set[str]] = []
-    for label, wanted in expected.items():
-        outcome = outcomes.get(label)
-        if outcome is None or outcome.status != "succeeded":
-            continue
-        wanted_labels.append(
-            set(wanted & outcome.detected if _partly_measured(outcome) else wanted)
-        )
-        seen_labels.append(set(outcome.detected))
-    stats = precision_recall_by_label(wanted_labels, seen_labels, FAULT_LABELS)
+    """Recall chỉ tính nhãn có phép kiểm đã chạy trọn, dù thấy hay bỏ sót; precision tính mọi báo."""
+    done = {x: run for x in expected if (run := outcomes.get(x)) and run.status == "succeeded"}
+    detected = [set(run.detected) for run in done.values()]
+    seen = precision_recall_by_label([set(expected[x]) for x in done], detected, FAULT_LABELS)
+    measured = precision_recall_by_label(
+        [set(expected[x] & run.checked) for x, run in done.items()], detected, FAULT_LABELS
+    )
     return [
         DetectionRow(
             label=item.label,
             tp=item.tp,
             fp=item.fp,
-            fn=item.fn,
+            fn=counted.fn,
             precision=item.precision,
             precision_ci=rate_ci(item.tp, item.tp + item.fp),
-            recall=item.recall,
-            recall_ci=rate_ci(item.tp, item.tp + item.fn),
+            recall_tp=counted.tp,
+            recall=counted.recall,
+            recall_ci=rate_ci(counted.tp, counted.tp + counted.fn),
+            not_measured=tuple(
+                x
+                for x, wanted in expected.items()
+                if item.label in wanted and (x not in done or item.label not in done[x].checked)
+            ),
         )
-        for item in stats
+        for item, counted in zip(seen, measured, strict=True)
     ]
 
 

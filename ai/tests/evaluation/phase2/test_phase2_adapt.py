@@ -6,7 +6,7 @@ import pytest
 
 from evaluation.assessment_config import LocalAssessmentConfig
 from evaluation.assessment_runner import result_row
-from evaluation.m4_bench import predicted_labels
+from evaluation.m4_bench import FAULT_LABELS, predicted_labels
 from evaluation.phase2.adapt import (
     citation_valid,
     load_runs,
@@ -106,6 +106,93 @@ def test_phase2_detected_labels_come_from_m4() -> None:
     detected = parse_result_line(line(result)).detected
     assert "compile_error" in detected
     assert detected == predicted_labels(OutcomeResultView.model_validate(result))
+
+
+ALL = frozenset(FAULT_LABELS)
+RULES = {"banned_include", "banned_pattern"}
+RUNS = {"time_limit", "wrong_output"}
+ERROR = "charging.cpp:9:2: error: expected ';'\n"
+
+
+def checked(result: dict) -> frozenset[str]:
+    return parse_result_line(line(result)).checked
+
+
+def test_phase2_every_check_of_a_finished_result_ran() -> None:
+    result = changed_result()
+    result["tests"]["memory"] |= {"checked": True, "skippedReason": None}
+    assert checked(result) == ALL
+    failed = result_row("x", result=None, error="internal_error", duration_ms=0, file_sha256={})
+    assert parse_result_line(failed).checked == frozenset()
+
+
+@pytest.mark.parametrize("reason", ["compile_failed", "evidence_untrusted", "run_incomplete"])
+def test_phase2_leak_check_ran_only_without_a_skip_reason(reason: str) -> None:
+    result = changed_result()
+    result["tests"]["memory"] |= {"skippedReason": reason}
+    assert checked(result) == ALL - {"memory_leak"}
+
+
+@pytest.mark.parametrize("code", ["missing_file", "file_too_large", "analysis_timeout"])
+def test_phase2_unfinished_rule_scan_checks_no_rule(code: str) -> None:
+    result = changed_result()
+    result["tests"]["memory"] |= {"skippedReason": None}
+    result["rules"]["ok"] = False
+    result["rules"]["violations"] = [
+        {"code": code, "file": "charging.cpp", "line": 1, "detail": "", "message": ""}
+    ]
+    assert not checked(result) & RULES
+    result["compile"] |= {"ok": False, "status": "skipped", "exitCode": None}
+    assert "compile_error" not in checked(result)
+
+
+@pytest.mark.parametrize(
+    ("status", "log", "wanted"),
+    [
+        ("failed", ERROR, RULES | {"compile_error"}),
+        # trình biên dịch hỏng, không phải lỗi của bài
+        ("failed", "g++: fatal error: Killed signal terminated program cc1plus\n", RULES),
+        ("time_limit", "", RULES),
+    ],
+)
+def test_phase2_submission_that_does_not_compile(status: str, log: str, wanted: set[str]) -> None:
+    result = changed_result()
+    result["compile"] |= {"ok": False, "status": status, "exitCode": 1, "log": log}
+    for group in result["tests"]["groups"]:
+        group |= {"status": "skipped", "skippedReason": "compile_failed", "cases": []}
+    result["tests"]["memory"] |= {"skippedReason": "compile_failed"}
+    assert checked(result) == wanted
+
+
+@pytest.mark.parametrize(
+    ("case", "lost"),
+    [
+        ({"verdict": "not_run", "exitCode": None}, RUNS),
+        ({"verdict": "time_limit", "exitCode": 137}, RUNS),
+        ({"verdict": "wrong_exit_code", "exitCode": 126}, RUNS),
+        ({"verdict": "time_limit", "exitCode": 124}, {"wrong_output"}),
+        ({"verdict": "memory_limit", "exitCode": None}, {"wrong_output"}),
+        ({"verdict": "output_limit", "exitCode": 0}, {"wrong_output"}),
+        ({"verdict": "runtime_error", "exitCode": 139}, set()),
+    ],
+)
+def test_phase2_run_checks_need_every_case(case: dict, lost: set[str]) -> None:
+    result = with_case(0, **case)
+    result["tests"]["memory"] |= {"skippedReason": None}
+    assert checked(result) == ALL - lost
+
+
+def test_phase2_run_checks_need_every_group() -> None:
+    result = changed_result()
+    result["tests"]["memory"] |= {"skippedReason": None}
+    result["tests"]["groups"][0] |= {
+        "status": "skipped",
+        "skippedReason": "build_failed",
+        "cases": [],
+    }
+    assert checked(result) == ALL - RUNS
+    result["tests"]["groups"] = []
+    assert checked(result) == ALL - RUNS
 
 
 def test_phase2_citation_valid_bounds() -> None:

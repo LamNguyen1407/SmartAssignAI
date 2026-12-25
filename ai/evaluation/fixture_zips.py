@@ -18,13 +18,20 @@ ARCHIVES = {
     "public-driver.zip": PUBLIC_DRIVER_DIR,
 }
 
+# Finder của macOS tự ghi file này vào mọi thư mục được mở.
+FINDER_FILE = ".DS_Store"
+
 _ENTRY_TIME = (2026, 1, 1, 0, 0, 0)
 _UNIX = 3
 
 
 def zip_dir(path: Path) -> bytes:
     """Cùng nội dung thư mục thì cùng bytes: tên sắp xếp, thời gian và quyền cố định."""
-    files = {item.relative_to(path).as_posix(): item for item in path.rglob("*") if item.is_file()}
+    files = {
+        item.relative_to(path).as_posix(): item
+        for item in path.rglob("*")
+        if item.is_file() and item.name != FINDER_FILE
+    }
     if not files:
         raise ValueError(f"{path}: không có file nào để đóng gói")
     buffer = io.BytesIO()

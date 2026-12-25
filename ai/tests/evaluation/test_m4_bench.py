@@ -5,6 +5,7 @@ import re
 import subprocess
 from collections.abc import Mapping
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -559,3 +560,21 @@ def test_leftovers_alone_are_told_as_an_escape(monkeypatch):
     )
     [(name, reason)] = told
     assert name == "fork-bomb" and "còn sót 2" in reason
+
+
+def test_finder_file_does_not_make_the_tree_dirty(tmp_path):
+    def git(*args):
+        who = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        subprocess.run(["git", *who, *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q")
+    ignore = Path(__file__).parents[3] / ".gitignore"
+    (tmp_path / ".gitignore").write_text(ignore.read_text("utf-8"), encoding="utf-8")
+    git("add", ".gitignore")
+    git("commit", "-q", "-m", "x")
+    clean = commit_label(tmp_path)
+    (tmp_path / "ai").mkdir()
+    (tmp_path / "ai" / ".DS_Store").write_bytes(b"x")
+    assert commit_label(tmp_path) == clean
+    (tmp_path / "ai" / "new.py").write_text("x = 1\n", encoding="utf-8")
+    assert "chưa commit" in commit_label(tmp_path)
