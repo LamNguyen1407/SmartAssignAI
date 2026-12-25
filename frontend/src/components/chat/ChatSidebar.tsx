@@ -286,7 +286,7 @@ export default function ChatSidebar() {
                           <MessageOutlined className="w-4 h-4" />
                         </div>
 
-                        <div className="flex-1 flex flex-col gap-1">
+                        <div className="flex-1 flex flex-col gap-1 max-lg:pr-6">
                           <h3 className="font-semibold text-sm text-white line-clamp-1 group-hover:text-blue-400">
                             {session.title}
                           </h3>
@@ -313,7 +313,8 @@ export default function ChatSidebar() {
                   <button
                     disabled={isDeleting}
                     onClick={(e) => confirmDelete(e, session._id, session.title)}
-                    className="absolute right-3 top-3/7 -translate-y-1/2 opacity-0 group-hover:opacity-100 p-2 rounded-lg bg-red-500/10 hover:bg-red-500 text-red-500 hover:text-white transition-all duration-300 z-20 shadow-xl"
+                    aria-label={`Xoá ${session.title}`}
+                    className="absolute right-3 top-3/7 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-lg:opacity-100 p-2 rounded-lg bg-red-500/10 hover:bg-red-500 text-red-500 hover:text-white transition-all duration-300 z-20 shadow-xl"
                   >
                     <Trash2 size={14} />
                   </button>

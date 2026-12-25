@@ -12,6 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { ChatHistoryDrawer } from "@/components/chat/ChatHistoryDrawer";
 import ChatSidebar from "@/components/chat/ChatSidebar";
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { NotificationBell } from "@/components/chat/NotificationBell";
@@ -91,6 +92,7 @@ export default function ChatPage() {
 
       <main className="relative flex flex-1 flex-col overflow-hidden rounded-[2rem] border border-gray-100 bg-white shadow-sm">
         <header className="flex min-h-16 shrink-0 flex-wrap items-center gap-2 border-b px-6 py-3">
+          <ChatHistoryDrawer />
           <h2 className="min-w-0 flex-1 text-sm font-bold tracking-wide uppercase text-gray-700">
             Trợ lý hỗ trợ bài tập
           </h2>
