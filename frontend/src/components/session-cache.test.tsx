@@ -7,6 +7,7 @@ import ClientAuthWrapper from "@/app/AuthWrapper";
 import * as auth from "@/services/auth.service";
 import { submissionKeys } from "@/services/submission.keys";
 import { useAuthStore } from "@/stores/useAuthStore";
+import { axiosError } from "@/test/axios-error";
 import LoginForm from "./auth/LoginForm";
 import { DashboardLayout } from "./dashboard/dashboard-layout";
 import SliderLayout from "./dashboard/DashboardLayout";
@@ -108,7 +109,7 @@ describe("the query cache when the user changes (D57)", () => {
 describe("the account after a login", () => {
   it("is kept while the login page waits for the next page", async () => {
     const account = { userId: "u2", role: "user", name: "Sinh Viên Mẫu" };
-    vi.mocked(auth.checkAuth).mockRejectedValueOnce(new Error("401"));
+    vi.mocked(auth.checkAuth).mockRejectedValueOnce(axiosError(401, {}));
     vi.mocked(auth.checkAuth).mockResolvedValue({ data: { user: account } } as never);
     vi.mocked(auth.LoginUser).mockResolvedValue({ data: { data: { role: "user" } } } as never);
     useAuthStore.setState({ loading: true });
