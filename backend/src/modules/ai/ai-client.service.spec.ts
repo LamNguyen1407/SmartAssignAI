@@ -155,6 +155,8 @@ describe('AiClientService', () => {
     it.each([
       [422, { code: 'invalid_request', message: 'x' }, 'invalid_request'],
       [400, { code: 'missing_request_id', message: 'x' }, 'missing_request_id'],
+      [413, { code: 'request_too_large', message: 'x' }, 'request_too_large'],
+      [413, '<html></html>', 'unknown'],
     ])('maps %i to AiServiceRejectedError', async (status, body, code) => {
       const client = await makeClient((req, res) =>
         sendJson(res, status, body),

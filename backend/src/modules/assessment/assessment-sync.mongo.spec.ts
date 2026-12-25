@@ -178,6 +178,27 @@ describeMongo('Assessments on MongoDB', (uri) => {
     },
   );
 
+  // Ghi bản đánh giá xong thì hỏng trước khi ghi `done`, rồi ai-api mất job.
+  it('a job lost after its assessment exists keeps the submission done', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockClear();
+    const dedupeKey = 'd'.repeat(64);
+    await submissions.updateOne({ _id: submission._id }, { dedupeKey });
+    await ensure();
+    const { body } = await ctx
+      .get(`/submissions/${submissionId()}`, ctx.lecturer)
+      .expect(200);
+    expect(body).toMatchObject({
+      status: 'done',
+      stage: 'done',
+      error: null,
+      assessmentStatus: 'draft',
+    });
+    expect((await submissions.findById(submissionId())).dedupeKey).toBe(
+      dedupeKey,
+    );
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   // Mongoose ép `"0.6"` thành số và ném lỗi với `"abc"`, nên chỉ thấy được trên model thật.
   it.each([
     ['missing', undefined],

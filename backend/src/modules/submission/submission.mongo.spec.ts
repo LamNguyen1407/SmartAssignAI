@@ -275,4 +275,92 @@ describeMongo('Submissions on MongoDB', (uri) => {
     expect(loaded.checkResult.compile).toBeUndefined();
     expect(loaded.checkResult.rules).toBeUndefined();
   });
+
+  // Hai lượt đọc cùng lúc chỉ tranh chấp được trên Mongo thật: model giả đưa chung một bản ghi.
+  it('a lost job leaves one warning line', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    await boot(10);
+    const userId = newId();
+    const { id } = (await submit(userId, 'int gone;')).body;
+    const { jobId } = await submissions.findById(id).exec();
+    const waiting: (() => void)[] = [];
+    ctx.ai.handler = (req, res) => {
+      waiting.push(() => sendJson(res, 200, { jobs: [] }));
+      if (waiting.length === 2) waiting.forEach((send) => send());
+    };
+    const read = () =>
+      request(ctx.app.getHttpServer())
+        .get(`/submissions/${id}`)
+        .set('Cookie', authCookie({ userId, role: Role.USER }))
+        .expect(200);
+    await Promise.all([read(), read()]);
+    expect(warn.mock.calls.map(([line]) => line)).toEqual([
+      expect.stringMatching(
+        new RegExp(
+          `^self_check_lost reason=job_missing requestId=\\S+ submissionId=${id} jobId=${jobId}$`,
+        ),
+      ),
+    ]);
+  });
+
+  it('the list does not load snapshots', async () => {
+    await boot(10);
+    const userId = newId();
+    const ids: string[] = [];
+    for (const n of [1, 2, 3]) {
+      ids.push((await submit(userId, `int s = ${n};`)).body.id);
+    }
+    const snapshot = {
+      mode: 'self_check',
+      compileCommand: 'g++ -o a a.cpp',
+      submitFiles: ['a.cpp'],
+      rules: { allowedIncludes: [], bannedPatterns: [] },
+      starter: null,
+      testGroups: [
+        {
+          id: newId(),
+          name: 'Nhóm mẫu',
+          visibility: 'public',
+          runCommand: './a',
+          compare: 'exact',
+          timeLimitSec: 1,
+          cases: [{ name: 'c1', files: [], stdin: '', expected: '1' }],
+        },
+      ],
+    };
+    await submissions.updateMany(
+      { _id: { $in: ids.slice(0, 2) } },
+      { $set: { status: 'done' } },
+    );
+    await submissions.updateOne(
+      { _id: ids[2] },
+      { $set: { jobId: null, snapshot } },
+    );
+    const sentBefore = ctx.requestsTo('/v1/assessments').length;
+    const find = jest.spyOn(submissions, 'find');
+    await request(ctx.app.getHttpServer())
+      .get(`/assignments/${assignA}/submissions?mode=self_check`)
+      .set('Cookie', authCookie({ userId, role: Role.USER }))
+      .expect(200);
+
+    const loaded = (
+      await Promise.all(
+        find.mock.results.map(({ value }) => value.clone().exec()),
+      )
+    ).flat();
+    const finished = loaded.filter((doc) => doc.status === 'done');
+    expect(finished.length).toBeGreaterThanOrEqual(2);
+    for (const doc of finished) {
+      expect(doc.snapshot).toBeUndefined();
+      expect(doc.redactedLines).toBeUndefined();
+    }
+    const sent = ctx.requestsTo('/v1/assessments').slice(sentBefore);
+    expect(sent.map((r) => r.json)).toEqual([
+      expect.objectContaining({
+        submissionId: ids[2],
+        compileCommand: snapshot.compileCommand,
+        testGroups: snapshot.testGroups,
+      }),
+    ]);
+  });
 });

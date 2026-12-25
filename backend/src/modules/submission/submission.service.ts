@@ -25,6 +25,7 @@ import {
 import {
   AiClientService,
   AiServiceRejectedError,
+  AiServiceUnavailableError,
 } from '../ai/ai-client.service';
 import {
   AssessmentJobView,
@@ -70,9 +71,9 @@ const MANAGER_LIST_LIMIT = 500;
 const LIST_SYNC_LIMIT = 50;
 // Bài tự kiểm tra: mỗi lượt đọc danh sách chỉ gửi lại chừng này bài; bài còn lại chờ lượt đọc sau.
 const MAX_RESENDS_PER_READ = 5;
-// Danh sách chỉ cần `summary`; `snapshot` phải giữ vì `sync` gửi lại từ nó.
+// Danh sách chỉ cần `summary`; bài phải gửi lại được đọc lại đủ field trước khi `sync` dựng yêu cầu.
 const LIST_FIELDS =
-  '-checkResult.tests -checkResult.compile -checkResult.rules';
+  '-checkResult.tests -checkResult.compile -checkResult.rules -snapshot -redactedLines';
 const MONGO_DUPLICATE_KEY = 11000;
 
 export interface SubmissionView {
@@ -450,11 +451,21 @@ export class SubmissionService {
         .exec();
     const docs = await find();
     const oldest = docs.filter(isPending).reverse();
+    const unsent = oldest.filter((doc) => !doc.jobId).slice(0, LIST_SYNC_LIMIT);
     const batch = [
       ...oldest.filter((doc) => doc.jobId).slice(0, LIST_SYNC_LIMIT),
-      ...oldest.filter((doc) => !doc.jobId).slice(0, LIST_SYNC_LIMIT),
+      ...(await this.loadToSend(unsent)),
     ];
     return (await this.sync(batch, requestId)) ? find() : docs;
+  }
+
+  // Đủ field để dựng yêu cầu gửi, cũ trước.
+  private async loadToSend(docs: Submission[]): Promise<Submission[]> {
+    if (docs.length === 0) return [];
+    return this.submissionModel
+      .find({ _id: { $in: docs.map((doc) => doc._id) } })
+      .sort({ createdAt: 1, _id: 1 })
+      .exec();
   }
 
   // Bài mới nhất của mỗi sinh viên, mới trước. Xếp ở đây vì `$sort` không limit phải giữ cả bản chụp trong bộ nhớ của Mongo.
@@ -511,8 +522,12 @@ export class SubmissionService {
       .filter(
         (doc, i) => doc.mode === 'assessment' || i < MAX_RESENDS_PER_READ,
       );
+    // 5xx có thể do riêng một bài nên thử bài kế; hai bài liên tiếp thì coi như ai-api hỏng.
+    let failedBefore = false;
     for (const doc of unsent) {
-      if (!(await this.send(doc, ticketOf(doc), requestId))) return true;
+      const failure = await this.trySend(doc, ticketOf(doc), requestId);
+      if (failure && (failedBefore || !isServerError(failure))) return true;
+      failedBefore = !!failure;
     }
     return true;
   }
@@ -532,7 +547,7 @@ export class SubmissionService {
       logAiError(this.logger, error, `requestId=${requestId} jobs/query`);
       return error instanceof AiServiceRejectedError;
     }
-    const byId = new Map(jobs.map((job) => [job.jobId, job]));
+    const byId = new Map(jobs.filter(Boolean).map((job) => [job.jobId, job]));
     for (const doc of docs) {
       const job = byId.get(doc.jobId);
       if (!job) {
@@ -554,6 +569,19 @@ export class SubmissionService {
     reason: string,
     requestId: string,
   ): Promise<void> {
+    // Kết quả đã được ghi thành bản đánh giá trước khi mất job: chỉ còn thiếu bước đánh dấu xong.
+    if (
+      doc.mode === 'assessment' &&
+      (await this.assessments.findBySubmission(String(doc._id)))
+    ) {
+      await this.submissionModel
+        .updateOne(
+          { _id: doc._id, status: doc.status },
+          { $set: { status: 'done', stage: 'done' } },
+        )
+        .exec();
+      return;
+    }
     const failed = await this.failAndRefund(
       { _id: doc._id, status: doc.status },
       'Kết quả của lượt kiểm tra này đã bị mất, hãy nộp lại bài',
@@ -639,6 +667,15 @@ export class SubmissionService {
     ticket: SelfCheckTicket | null,
     requestId: string,
   ): Promise<boolean> {
+    return !(await this.trySend(doc, ticket, requestId));
+  }
+
+  // Như `send`, nhưng trả lỗi "không dùng được" để nơi gọi phân biệt được loại lỗi.
+  private async trySend(
+    doc: Submission,
+    ticket: SelfCheckTicket | null,
+    requestId: string,
+  ): Promise<AiServiceUnavailableError | null> {
     const unsent = { _id: doc._id, status: 'queued' as const, jobId: null };
     try {
       const { jobId } = await this.ai.createAssessment(
@@ -649,7 +686,7 @@ export class SubmissionService {
         .updateOne(unsent, { $set: { jobId } })
         .exec();
       if (matchedCount === 0) await this.markJobOfErased(doc);
-      return true;
+      return null;
     } catch (error) {
       logAiError(
         this.logger,
@@ -659,14 +696,14 @@ export class SubmissionService {
       if (!(error instanceof AiServiceRejectedError)) {
         // Hết hạn chờ không có nghĩa là ai-api chưa nhận bài.
         await this.markJobOfErased(doc);
-        return false;
+        return error;
       }
       await this.failAndRefund(
         unsent,
         `ai-api từ chối yêu cầu kiểm tra (${error.status} ${error.code})`,
         ticket,
       );
-      return true;
+      return null;
     }
   }
 
@@ -697,6 +734,10 @@ const isOutcomeResult = (
     Array.isArray(suggestions)
   );
 };
+
+// ai-api có trả lời, không phải sai token hay URL: lỗi có thể chỉ của một bài.
+const isServerError = ({ status, reason }: AiServiceUnavailableError) =>
+  status !== undefined && reason === 'unavailable';
 
 const isPending = (doc: Submission) =>
   doc.status === 'queued' || doc.status === 'running';

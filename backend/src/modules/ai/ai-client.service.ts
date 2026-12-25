@@ -27,7 +27,7 @@ export interface AnswerStream extends AsyncIterable<AnswerEvent> {
   abort(): void;
 }
 
-// ai-api từ chối payload (400/422): tài liệu hay yêu cầu có lỗi, gửi lại vô ích.
+// ai-api từ chối payload (400/413/422): tài liệu hay yêu cầu có lỗi, gửi lại vô ích.
 export class AiServiceRejectedError extends Error {
   readonly status: number;
   readonly code: string;
@@ -371,13 +371,13 @@ export class AiClientService {
     );
   }
 
-  // E13 (M1e): 400/422 ai-api từ chối payload; 401/403/404 sai cấu hình; còn lại không dùng được.
+  // E13 (M1e): 400/413/422 ai-api từ chối payload; 401/403/404 sai cấu hình; còn lại không dùng được.
   private classify(
     status: number | undefined,
     code: string | undefined,
     axiosCode?: string,
   ): Error {
-    if (status === 400 || status === 422) {
+    if (status === 400 || status === 413 || status === 422) {
       return new AiServiceRejectedError(status, code ?? 'unknown');
     }
     if (status === 401 || status === 403 || status === 404) {
