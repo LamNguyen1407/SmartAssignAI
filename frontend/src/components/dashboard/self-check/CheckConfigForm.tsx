@@ -197,30 +197,34 @@ export function CheckConfigForm({
           type="warning"
           showIcon
           title="Cấu hình đã được thay đổi ở nơi khác sau khi bạn bắt đầu sửa."
-          description="“Nạp lại” bỏ các chỗ bạn vừa sửa và hiện bản mới. “Giữ bản của tôi” cho phép lưu bản này đè lên bản mới."
-          action={
+          // Not in `action`: beside the buttons a phone leaves a few letters per line.
+          description={
             <Space orientation="vertical">
-              <Button
-                size="small"
-                disabled={save.isPending}
-                onClick={() => {
-                  save.reset();
-                  refill();
-                }}
-              >
-                Nạp lại
-              </Button>
-              <Button
-                size="small"
-                disabled={save.isPending}
-                onClick={() => {
-                  save.reset();
-                  setBase(incoming);
-                  setSeen(incoming);
-                }}
-              >
-                Giữ bản của tôi
-              </Button>
+              “Nạp lại” bỏ các chỗ bạn vừa sửa và hiện bản mới. “Giữ bản của tôi” cho phép lưu bản
+              này đè lên bản mới.
+              <Space wrap>
+                <Button
+                  size="small"
+                  disabled={save.isPending}
+                  onClick={() => {
+                    save.reset();
+                    refill();
+                  }}
+                >
+                  Nạp lại
+                </Button>
+                <Button
+                  size="small"
+                  disabled={save.isPending}
+                  onClick={() => {
+                    save.reset();
+                    setBase(incoming);
+                    setSeen(incoming);
+                  }}
+                >
+                  Giữ bản của tôi
+                </Button>
+              </Space>
             </Space>
           }
         />

@@ -94,15 +94,19 @@ function DraftEditor({
           type="warning"
           showIcon
           title="Bản nháp đã được sửa ở nơi khác sau khi bạn bắt đầu sửa."
-          description="“Nạp lại” bỏ chữ bạn vừa gõ và lấy bản mới ở trên. “Giữ bản của tôi” cho phép lưu bản này đè lên bản mới."
-          action={
+          // Not in `action`: beside the buttons a phone leaves a few letters per line.
+          description={
             <Space orientation="vertical">
-              <Button size="small" disabled={save.isPending} onClick={() => setTyped(null)}>
-                Nạp lại
-              </Button>
-              <Button size="small" disabled={save.isPending} onClick={() => setBase(current)}>
-                Giữ bản của tôi
-              </Button>
+              “Nạp lại” bỏ chữ bạn vừa gõ và lấy bản mới ở trên. “Giữ bản của tôi” cho phép lưu bản
+              này đè lên bản mới.
+              <Space wrap>
+                <Button size="small" disabled={save.isPending} onClick={() => setTyped(null)}>
+                  Nạp lại
+                </Button>
+                <Button size="small" disabled={save.isPending} onClick={() => setBase(current)}>
+                  Giữ bản của tôi
+                </Button>
+              </Space>
             </Space>
           }
         />
