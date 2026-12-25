@@ -51,7 +51,7 @@ Mọi field request dưới đây tuỳ chọn; vắng thì xử lý như trư�
 
 **C11. Rút tóm tắt đã xác nhận.** Route xác nhận phiên bản đề của M3, body thêm `withdrawChangeSummary?: boolean`. Đi cùng `changeSummary` → 400. `true` đi nhánh riêng: `protectedIdentifiers` không bắt buộc; tóm tắt đang `confirmed` trở về `draft` (giữ chữ), bỏ người và lúc xác nhận; mọi thông báo `spec_updated` của phiên bản đó có `payload.changeSummary = null`; **không** đổi `currentSpecId`, `protectedIdentifiers`, `noticeDueSince`, không gửi thông báo. Không có tóm tắt đã xác nhận → 200. Tóm tắt xác nhận **lại** sau đó không vào thông báo đã gửi (thông báo ghi bằng `$setOnInsert`); trang phiên bản đề vẫn hiện nó.
 
-**C12. Báo đề mới khi mở lại.** `PATCH /assignments/:id` với `status: "open"` gửi thông báo còn nợ (`DocumentFile.noticeDueSince`) của đề hiện hành. `Assignment.lastOpenSpecId?` ghi đề hiện hành lúc bài rời `open`; mở lại trên đúng đề đó → xoá dấu, không gửi; vắng → gửi. Hình response không đổi.
+**C12. Báo đề mới khi mở lại.** `PATCH /assignments/:id` với `status: "open"` gửi thông báo còn nợ (`DocumentFile.noticeDueSince`) của đề hiện hành. `Assignment.lastOpenSpecId?` ghi đề hiện hành lúc bài rời `open`; mở lại trên đúng đề đó → xoá dấu, không gửi; vắng → gửi. Lúc rời `open` mà thông báo của đề hiện hành còn nợ thì không ghi `lastOpenSpecId`, để lần mở sau vẫn gửi (sửa sau review m6i). Hình response không đổi.
 
 **C13. Giới hạn yêu cầu.** Hai bộ số có tên (P49):
 
@@ -60,10 +60,11 @@ Mọi field request dưới đây tuỳ chọn; vắng thì xử lý như trư�
 | hỏi đáp theo IP, trước xác thực | chat | `CHAT_IP_LIMIT_PER_MINUTE` | 600 (cũ 60) | 600 | `ip_rate_limited` |
 | hỏi đáp theo tài khoản, sau xác thực | chat, mọi vai trò | `CHAT_USER_LIMIT_PER_MINUTE` | 20 | 20 | `user_rate_limited` |
 | đăng nhập, quên, đặt lại mật khẩu theo IP | `login`, `forgot-password`, `reset-password` | `AUTH_IP_LIMIT_PER_MINUTE` | 120 | 30 | `auth_rate_limited` |
-| đăng nhập, quên mật khẩu theo định danh hoặc email | `login`, `forgot-password` | `AUTH_ACCOUNT_LIMIT_PER_MINUTE` | 10 | 10 | `auth_rate_limited` |
-| đăng ký theo IP | `signup` | `SIGNUP_IP_LIMIT_PER_HOUR` | 200 | 30 | `auth_rate_limited` |
+| đăng nhập theo định danh | `login` | `AUTH_ACCOUNT_LIMIT_PER_MINUTE` | 10 | 10 | `auth_rate_limited` |
+| quên mật khẩu theo email | `forgot-password` | hằng 5 mỗi giờ | 5 | 5 | `auth_rate_limited` |
+| đăng ký theo IP | `signup` | `SIGNUP_IP_LIMIT_PER_HOUR` | 200 | 200 (cũ 30: chặn một lớp chung địa chỉ mạng) | `auth_rate_limited` |
 
-Mọi 429 có `Retry-After`. Cả app chỉ đăng ký `ThrottlerModule` một lần, ở `AppModule`, chứa mọi throttler có tên: đăng ký lần hai ở module khác làm hai bộ số đổi chỗ cho nhau (m6i J10). Trên VM, `NODE_ENV: production`, `COOKIE_SECURE: "true"`, `TRUST_PROXY_HOPS: "1"`, `CHAT_QUOTA_EXEMPT_ROLES: lecture,admin` cũng là hằng. Sau Caddy trên laptop phải có `TRUST_PROXY_HOPS=1`. VM chỉ mở cho mọi người khi `public_gate.py` thoát 0 (m6f T4, T7).
+Mọi 429 có `Retry-After`. Giới hạn đăng nhập và đăng ký theo IP là cửa sổ trượt, không khoá thêm một chu kỳ. Cả app chỉ đăng ký `ThrottlerModule` một lần, ở `AppModule`, chứa mọi throttler có tên: đăng ký lần hai ở module khác làm hai bộ số đổi chỗ cho nhau (m6i J10). Trên VM, `NODE_ENV: production`, `COOKIE_SECURE: "true"`, `TRUST_PROXY_HOPS: "1"`, `CHAT_QUOTA_EXEMPT_ROLES: lecture,admin` cũng là hằng. Sau Caddy trên laptop phải có `TRUST_PROXY_HOPS=1`. VM chỉ mở cho mọi người khi `public_gate.py` thoát 0 (m6f T4, T7).
 
 Thân `PATCH /assessments` tối đa khoảng 0,64 MB được đọc trước khi xác thực (có từ M5); M6 không đổi.
 
