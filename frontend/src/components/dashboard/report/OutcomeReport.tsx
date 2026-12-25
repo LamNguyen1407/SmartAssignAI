@@ -12,6 +12,8 @@ type CriterionStats = OutcomeReportView["criteria"][number];
 const OUTCOME_COLUMNS: ColumnsType<OutcomeStats> = [
   { title: "Mã", dataIndex: "code", width: 80 },
   { title: "Mô tả", dataIndex: "description" },
+  // Submissions with evidence for this outcome: the mean and the rate are about these only.
+  { title: "Số bài", dataIndex: "submissionCount", width: 80, align: "right" },
   {
     title: "Mức đạt trung bình",
     dataIndex: "meanAttainment",
@@ -43,6 +45,7 @@ const OUTCOME_COLUMNS: ColumnsType<OutcomeStats> = [
 const COURSE_OUTCOME_COLUMNS: ColumnsType<CourseOutcomeStats> = [
   { title: "Mã", dataIndex: "code", width: 90 },
   { title: "Mô tả", dataIndex: "description" },
+  { title: "Số bài", dataIndex: "submissionCount", width: 80, align: "right" },
   {
     title: "Mức đạt trung bình",
     dataIndex: "meanAttainment",
@@ -55,7 +58,13 @@ const COURSE_OUTCOME_COLUMNS: ColumnsType<CourseOutcomeStats> = [
 const CRITERION_COLUMNS: ColumnsType<CriterionStats> = [
   { title: "Mã", dataIndex: "code", width: 90 },
   { title: "Tiêu chí", dataIndex: "title" },
-  { title: "Ngưỡng", dataIndex: "threshold", width: 90, align: "right", render: formatAttainment },
+  {
+    title: "Ngưỡng hiện tại",
+    dataIndex: "threshold",
+    width: 130,
+    align: "right",
+    render: formatAttainment,
+  },
   { title: "Điểm trung bình", dataIndex: "meanScore", width: 150, render: formatAttainment },
   {
     title: "Tỉ lệ không đạt",
@@ -71,7 +80,7 @@ const CRITERION_COLUMNS: ColumnsType<CriterionStats> = [
     render: (issues: CriterionStats["topIssues"], { missingCount }) => (
       <div className="flex flex-wrap gap-1">
         {issues.map(({ code, label, count }) => (
-          <Tag key={code} className="!whitespace-normal">
+          <Tag key={code} className="!whitespace-normal wrap-anywhere">
             {label} × {count}
           </Tag>
         ))}
@@ -81,25 +90,34 @@ const CRITERION_COLUMNS: ColumnsType<CriterionStats> = [
   },
 ];
 
+export function DraftsIncludedAlert() {
+  return (
+    <Alert
+      type="warning"
+      showIcon
+      title="Số liệu đang tính cả bài giảng viên chưa duyệt; điểm của các bài đó còn có thể đổi."
+    />
+  );
+}
+
 export function OutcomeReport({ view }: { view: OutcomeReportView }) {
   const { basis, outcomes, courseOutcomes, criteria } = view;
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap gap-8">
         <Statistic title="Số bài được tính" value={basis.studentCount} />
-        <Statistic title="Bài chờ duyệt" value={basis.pendingCount} />
-      </div>
-      {basis.includesDrafts && (
-        <Alert
-          type="warning"
-          showIcon
-          title="Số liệu đang tính cả bài giảng viên chưa duyệt; điểm của các bài đó còn có thể đổi."
+        <Statistic
+          title={basis.includesDrafts ? "Bài chưa chấm xong" : "Bài chờ duyệt"}
+          value={basis.pendingCount}
         />
-      )}
+      </div>
       {basis.studentCount === 0 ? (
-        <Empty description="Chưa có bài nào được duyệt" />
+        <Empty
+          description={`Chưa có bài nào được ${basis.includesDrafts ? "chấm xong" : "duyệt"}`}
+        />
       ) : (
         <>
+          {basis.includesDrafts && <DraftsIncludedAlert />}
           <section>
             <Typography.Title level={5}>Chuẩn đầu ra của đề</Typography.Title>
             <Table
@@ -109,7 +127,7 @@ export function OutcomeReport({ view }: { view: OutcomeReportView }) {
               columns={OUTCOME_COLUMNS}
               dataSource={outcomes}
               pagination={false}
-              scroll={{ x: 860 }}
+              scroll={{ x: 940 }}
               locale={{ emptyText: "Đề chưa có chuẩn đầu ra nào." }}
             />
           </section>
@@ -122,12 +140,16 @@ export function OutcomeReport({ view }: { view: OutcomeReportView }) {
               columns={COURSE_OUTCOME_COLUMNS}
               dataSource={courseOutcomes}
               pagination={false}
-              scroll={{ x: 640 }}
+              scroll={{ x: 720 }}
               locale={{ emptyText: "Chưa có chuẩn đầu ra môn nào được nối." }}
             />
           </section>
           <section>
             <Typography.Title level={5}>Tiêu chí</Typography.Title>
+            <p className="text-sm text-gray-500">
+              Đạt hay không đạt tính theo ngưỡng đã lưu lúc chấm từng bài, có thể khác ngưỡng hiện
+              tại.
+            </p>
             <Table
               size="small"
               rowKey="code"
@@ -135,7 +157,7 @@ export function OutcomeReport({ view }: { view: OutcomeReportView }) {
               columns={CRITERION_COLUMNS}
               dataSource={criteria}
               pagination={false}
-              scroll={{ x: 860 }}
+              scroll={{ x: 940 }}
               locale={{ emptyText: "Đề chưa có tiêu chí nào." }}
             />
           </section>

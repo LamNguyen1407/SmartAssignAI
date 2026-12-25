@@ -7,7 +7,7 @@ import { useParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { BridgeTable } from "@/components/dashboard/report/BridgeTable";
 import { ImprovementDrafts } from "@/components/dashboard/report/ImprovementDrafts";
-import { OutcomeReport } from "@/components/dashboard/report/OutcomeReport";
+import { DraftsIncludedAlert, OutcomeReport } from "@/components/dashboard/report/OutcomeReport";
 import { QuestionReportView } from "@/components/dashboard/report/QuestionReportView";
 import { getErrorMessage } from "@/lib/api-error";
 import { bridgeReportQueryOptions, outcomeReportQueryOptions } from "@/services/report.keys";
@@ -66,7 +66,12 @@ function BridgeTab({ assignmentId, ...basis }: BasisProps) {
   const report = useQuery(bridgeReportQueryOptions(assignmentId, basis.includeDraft));
   return (
     <BasisReport title="Câu hỏi và kết quả chấm theo mục của đề" report={report} {...basis}>
-      {(view) => <BridgeTable view={view} />}
+      {(view) => (
+        <>
+          {basis.includeDraft && <DraftsIncludedAlert />}
+          <BridgeTable view={view} />
+        </>
+      )}
     </BasisReport>
   );
 }

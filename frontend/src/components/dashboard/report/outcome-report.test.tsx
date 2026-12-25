@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { AxiosError } from "axios";
 import { toast } from "react-toastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ReportsPage from "@/app/(dashboard)/dashboard/assignment/[id]/reports/page";
@@ -10,6 +11,7 @@ import type {
   OutcomeReportView,
 } from "@/interface/report.interface";
 import { API_ERROR_MESSAGES, ApiError, getErrorMessage } from "@/lib/api-error";
+import { reportKeys } from "@/services/report.keys";
 import * as reports from "@/services/report.service";
 import { readJsonFixture } from "@/test/fixtures";
 import { BridgeTable } from "./BridgeTable";
@@ -50,6 +52,7 @@ function renderPage() {
       <ReportsPage />
     </QueryClientProvider>,
   );
+  return client;
 }
 
 const openTab = (name: string) => userEvent.click(screen.getByRole("tab", { name }));
@@ -82,6 +85,8 @@ describe("ReportsPage tabs", () => {
     await openTab("Nối hai giai đoạn");
     await waitFor(() => expect(fetchBridge).toHaveBeenCalledExactlyOnceWith("a1", true));
     expect(await screen.findByText("Không gắn được mục")).toBeInTheDocument();
+    const tab = screen.getByRole("tabpanel", { name: "Nối hai giai đoạn" });
+    expect(within(tab).getByRole("alert")).toHaveTextContent("chưa duyệt");
   });
 
   it.each([
@@ -107,6 +112,7 @@ describe("OutcomeReport", () => {
     expect(cellsOf(rowWith("Cài đặt hàm xử lý dữ liệu theo đặc tả"))).toEqual([
       "CĐR1",
       "Cài đặt hàm xử lý dữ liệu theo đặc tả",
+      "3",
       "68%",
       "67%",
       "0",
@@ -118,6 +124,7 @@ describe("OutcomeReport", () => {
     expect(cellsOf(rowWith("Vận dụng kỹ thuật lập trình để giải bài toán"))).toEqual([
       "L.O.1",
       "Vận dụng kỹ thuật lập trình để giải bài toán",
+      "3",
       "59%",
       "33%",
     ]);
@@ -147,6 +154,60 @@ describe("OutcomeReport", () => {
     expect(screen.getByText("Thiếu điểm: 2")).toBeInTheDocument();
   });
 
+  it("says how many submissions each outcome comes from", () => {
+    render(
+      <OutcomeReport
+        view={{
+          ...outcomes,
+          basis: { ...outcomes.basis, studentCount: 30 },
+          outcomes: [{ ...outcomes.outcomes[0], submissionCount: 2 }],
+          courseOutcomes: [{ ...outcomes.courseOutcomes[0], submissionCount: 4 }],
+        }}
+      />,
+    );
+    expect(screen.getAllByRole("columnheader", { name: "Số bài" })).toHaveLength(2);
+    expect(cellsOf(rowWith("Cài đặt hàm xử lý dữ liệu theo đặc tả"))[2]).toBe("2");
+    expect(cellsOf(rowWith("Vận dụng kỹ thuật lập trình để giải bài toán"))[2]).toBe("4");
+  });
+
+  it("says that results use the threshold of the time of grading", () => {
+    render(<OutcomeReport view={outcomes} />);
+    expect(screen.getByRole("columnheader", { name: "Ngưỡng hiện tại" })).toBeInTheDocument();
+    expect(screen.getByText(/theo ngưỡng đã lưu lúc chấm/)).toBeInTheDocument();
+  });
+
+  // 2/3 is 66% as an attainment and 67% as a share of students.
+  it("rounds every attainment down", () => {
+    const mean = 0.666667;
+    render(
+      <OutcomeReport
+        view={{
+          ...outcomes,
+          outcomes: [{ ...outcomes.outcomes[0], meanAttainment: mean }],
+          courseOutcomes: [{ ...outcomes.courseOutcomes[0], meanAttainment: mean }],
+          criteria: [{ ...outcomes.criteria[0], threshold: mean }],
+        }}
+      />,
+    );
+    expect(cellsOf(rowWith("Cài đặt hàm xử lý dữ liệu theo đặc tả"))[3]).toBe("66%");
+    expect(cellsOf(rowWith("Vận dụng kỹ thuật lập trình để giải bài toán"))[3]).toBe("66%");
+    expect(cellsOf(rowWith("Tính tiền một phiên sạc đúng"))[2]).toBe("66%");
+  });
+
+  it("names the rest and the empty class rightly when unreviewed work is counted", () => {
+    const basis = { ...outcomes.basis, includesDrafts: true, studentCount: 0 };
+    render(<OutcomeReport view={{ ...outcomes, basis }} />);
+    expect(statistic("Bài chưa chấm xong")).toHaveTextContent("1");
+    expect(screen.queryByText("Bài chờ duyệt")).not.toBeInTheDocument();
+    expect(screen.getByText("Chưa có bài nào được chấm xong")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("wraps a long unbroken group name", () => {
+    render(<OutcomeReport view={outcomes} />);
+    expect(screen.getByText(/Nhóm test: biên/).closest(".ant-tag")).toHaveClass("wrap-anywhere");
+  });
+
   const withoutNumbers: OutcomeReportView = {
     ...outcomes,
     outcomes: [
@@ -170,7 +231,7 @@ describe("OutcomeReport", () => {
 
   it("never prints a missing number as 0%", () => {
     const { container } = render(<OutcomeReport view={withoutNumbers} />);
-    expect(cellsOf(rowWith("Vận dụng kỹ thuật lập trình để giải bài toán")).slice(2)).toEqual([
+    expect(cellsOf(rowWith("Vận dụng kỹ thuật lập trình để giải bài toán")).slice(3)).toEqual([
       "Chưa đủ bằng chứng",
       "—",
     ]);
@@ -231,8 +292,13 @@ describe("improvement drafts", () => {
 
   async function openDrafts(studentCount: number) {
     fetchOutcomes.mockResolvedValue({ ...outcomes, basis: { ...outcomes.basis, studentCount } });
-    renderPage();
+    const client = renderPage();
     await openTab("Nháp gợi ý");
+    return () =>
+      act(async () => {
+        await client.refetchQueries({ queryKey: reportKeys.drafts("a1") });
+        await new Promise((resolve) => setTimeout(resolve)); // the page is told a moment later
+      });
   }
 
   it("labels the AI text and says where it came from", async () => {
@@ -322,6 +388,75 @@ describe("improvement drafts", () => {
     await userEvent.click(saveButton());
     await waitFor(() => expect(toastError).toHaveBeenCalledWith("Không tìm thấy"));
     expect(await editor()).toHaveValue(`${draft.aiText} thêm`);
+  });
+
+  it("keeps the typed text when the list cannot be read again", async () => {
+    const refetch = await openDrafts(5);
+    await userEvent.type(await editor(), " thêm");
+    fetchDrafts.mockRejectedValue(new ApiError(503));
+    await refetch();
+    expect(await editor()).toHaveValue(`${draft.aiText} thêm`);
+  });
+
+  // The server may have stored it: without the new list the next click pays for a second one.
+  it("shows the draft whose answer was lost, before another one can be asked for", async () => {
+    let answerList = (_: ImprovementDraftView[]) => {};
+    createDraft.mockImplementation(async () => {
+      fetchDrafts.mockReturnValue(new Promise((resolve) => (answerList = resolve)));
+      throw new AxiosError("offline", "ERR_NETWORK");
+    });
+    await openDrafts(5);
+    await userEvent.click(await createButton());
+    await waitFor(() => expect(fetchDrafts).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("button", { name: /Tạo nháp gợi ý/ })).toBeDisabled();
+    const stored = { ...draft, id: "665f00000000000000000612", aiText: "Nháp bị lạc" };
+    await act(async () => answerList([stored, draft]));
+    expect(await screen.findByText("Nháp bị lạc", { selector: "pre" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Tạo nháp gợi ý/ })).toBeEnabled(),
+    );
+  });
+
+  describe("when a colleague saved another edit meanwhile", () => {
+    const theirs: ImprovementDraftView = { ...draft, status: "edited", editedText: "Bản đồng nghiệp" };
+
+    it("shows it in an untouched box, with nothing to save", async () => {
+      const refetch = await openDrafts(5);
+      await editor();
+      fetchDrafts.mockResolvedValue([theirs]);
+      await refetch();
+      await waitFor(async () => expect(await editor()).toHaveValue("Bản đồng nghiệp"));
+      expect(saveButton()).toBeDisabled();
+    });
+
+    it("does not save over it with one click, even before the list is read again", async () => {
+      await openDrafts(5);
+      await userEvent.type(await editor(), " thêm");
+      fetchDrafts.mockResolvedValue([theirs]);
+      updateDraft.mockImplementation(async (_, __, editedText) => ({ ...theirs, editedText }));
+      await userEvent.click(saveButton());
+      expect(await screen.findByText(/Bản nháp đã được sửa ở nơi khác/)).toBeInTheDocument();
+      expect(updateDraft).not.toHaveBeenCalled();
+      expect(toastSuccess).not.toHaveBeenCalled();
+      expect(await editor()).toHaveValue(`${draft.aiText} thêm`);
+      expect(saveButton()).toBeDisabled();
+
+      await userEvent.click(screen.getByRole("button", { name: "Giữ bản của tôi" }));
+      await userEvent.click(saveButton());
+      await waitFor(() =>
+        expect(updateDraft).toHaveBeenCalledExactlyOnceWith("a1", draft.id, `${draft.aiText} thêm`),
+      );
+    });
+
+    it("can be taken over with Nạp lại", async () => {
+      const refetch = await openDrafts(5);
+      await userEvent.type(await editor(), " thêm");
+      fetchDrafts.mockResolvedValue([theirs]);
+      await refetch();
+      await userEvent.click(await screen.findByRole("button", { name: "Nạp lại" }));
+      expect(await editor()).toHaveValue("Bản đồng nghiệp");
+      expect(screen.queryByText(/đã được sửa ở nơi khác/)).not.toBeInTheDocument();
+    });
   });
 
   it("says when there is no draft", async () => {

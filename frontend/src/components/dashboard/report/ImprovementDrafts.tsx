@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Collapse, Empty, Input, Skeleton, Tag } from "antd";
+import { Alert, Button, Collapse, Empty, Input, Skeleton, Space, Tag } from "antd";
 import { useState } from "react";
 import { toast } from "react-toastify";
 import { QueryErrorAlert } from "@/components/dashboard/QueryErrorAlert";
@@ -25,6 +25,8 @@ function DraftText({ children }: { children: string }) {
   );
 }
 
+const currentText = (draft: ImprovementDraftView) => draft.editedText ?? draft.aiText;
+
 function DraftEditor({
   assignmentId,
   draft,
@@ -33,14 +35,30 @@ function DraftEditor({
   draft: ImprovementDraftView;
 }) {
   const queryClient = useQueryClient();
-  const current = draft.editedText ?? draft.aiText;
-  const [text, setText] = useState(current);
+  const current = currentText(draft);
+  // The text that the typing started from, and what was typed; null means untouched.
+  const [base, setBase] = useState(current);
+  const [typed, setTyped] = useState<string | null>(null);
+  const text = typed ?? current;
   const [showOriginal, setShowOriginal] = useState(false);
   const edited = text.trim();
+  // Nothing of the lecturer is at stake, or this is their own text coming back.
+  if (base !== current && (typed === null || edited === current.trim())) {
+    setBase(current);
+    setTyped(null);
+  }
+  const changedElsewhere = base !== current;
 
   const save = useMutation({
-    mutationFn: () => updateDraft(assignmentId, draft.id, edited),
-    onSuccess: () => {
+    // C3 has no revision, so the list is read again first: a colleague may have saved meanwhile.
+    mutationFn: async () => {
+      const latest = await queryClient.fetchQuery(draftsQueryOptions(assignmentId));
+      const stored = latest.find(({ id }) => id === draft.id);
+      if (stored && currentText(stored) !== base) return null;
+      return updateDraft(assignmentId, draft.id, edited);
+    },
+    onSuccess: (saved) => {
+      if (saved === null) return; // the new list shows the conflict
       toast.success("Đã lưu bản sửa");
       return queryClient.invalidateQueries({ queryKey: reportKeys.drafts(assignmentId) });
     },
@@ -69,13 +87,33 @@ function DraftEditor({
         maxLength={MAX_EDITED_LENGTH}
         value={text}
         disabled={save.isPending}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => setTyped(e.target.value)}
       />
+      {changedElsewhere && (
+        <Alert
+          type="warning"
+          showIcon
+          title="Bản nháp đã được sửa ở nơi khác sau khi bạn bắt đầu sửa."
+          description="“Nạp lại” bỏ chữ bạn vừa gõ và lấy bản mới ở trên. “Giữ bản của tôi” cho phép lưu bản này đè lên bản mới."
+          action={
+            <Space orientation="vertical">
+              <Button size="small" disabled={save.isPending} onClick={() => setTyped(null)}>
+                Nạp lại
+              </Button>
+              <Button size="small" disabled={save.isPending} onClick={() => setBase(current)}>
+                Giữ bản của tôi
+              </Button>
+            </Space>
+          }
+        />
+      )}
       <Button
         type="primary"
         loading={save.isPending}
         // An unchanged text must not be labelled as edited by the lecturer.
-        disabled={edited === "" || edited === current.trim() || save.isPending}
+        disabled={
+          edited === "" || edited === current.trim() || changedElsewhere || save.isPending
+        }
         onClick={() => save.mutate()}
       >
         Lưu bản sửa
@@ -95,9 +133,11 @@ export function ImprovementDrafts({ assignmentId }: { assignmentId: string }) {
     onSuccess: (created) => {
       toast.success("Đã tạo nháp gợi ý");
       setOpenKeys([created.id]);
-      return queryClient.invalidateQueries({ queryKey: reportKeys.drafts(assignmentId) });
     },
     onError: (err) => toast.error(getErrorMessage(err)),
+    // On an error too: the server may have stored a draft whose answer was lost, and the button
+    // waits for the list so that the next click does not pay for a second one.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: reportKeys.drafts(assignmentId) }),
   });
 
   const renderCreate = () => {
@@ -130,7 +170,8 @@ export function ImprovementDrafts({ assignmentId }: { assignmentId: string }) {
 
   const renderDrafts = () => {
     if (drafts.isPending) return <Skeleton active />;
-    if (drafts.isError) {
+    // A failed refresh keeps the list: an editor may hold unsaved text.
+    if (drafts.isError && !drafts.data) {
       return <QueryErrorAlert error={drafts.error} onRetry={() => void drafts.refetch()} />;
     }
     if (drafts.data.length === 0) return <Empty description="Chưa có nháp nào" />;
