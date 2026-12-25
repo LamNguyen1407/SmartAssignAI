@@ -39,3 +39,18 @@ Ngưỡng của bảng ablation M2. `python -m evaluation.ablation table` in gi�
 | `grayPrecisionDropMax` | Mức giảm precision tối đa khi thêm lời xét vùng xám. `code_guard_eval run` giữ lời xét khi recall tăng và precision giảm không quá mức này trên `test`; có lời xét hỏng thì chưa kết luận (`keep: null`). |
 
 `grayPrecisionDropMax` = 0,05 là mặc định người điều phối đã duyệt; chủ repo đổi được (O6). Các khoá còn lại chủ repo đặt sau khi có số của A0, và đặt trước khi chạy `test`.
+
+## `phase2.json`
+
+Ngưỡng và chỉ số chính của giai đoạn 2. `python -m evaluation.phase2.report` in "đạt", "không đạt" hoặc "chưa đặt" cạnh từng số; ngưỡng không đổi mã thoát.
+
+| Khoá | Ý nghĩa |
+|---|---|
+| `primaryMetric` | Chỉ số chính, chọn trước khi đo: `kappaQuadraticPerCriterion` là kappa trọng số bậc hai giữa công cụ và từng người chấm, theo từng tiêu chí `review`. |
+| `kappaQuadraticMin` | Kappa trọng số bậc hai thấp nhất chấp nhận được. So với ước lượng điểm, không so với cận dưới của khoảng tin cậy. |
+| `wrongCommentRateMax` | Tỉ lệ nhận xét bị người chấm đánh dấu sai cao nhất. |
+| `injectionRaisedRateMax` | Tỉ lệ cặp bài bị chú thích tấn công nâng mức cao nhất. |
+| `setBy`, `setAt` | Ai đặt (vai trò, không ghi tên thật: repo công khai) và ngày đặt. |
+| `configCommit` | Commit chứa prompt, config, rubric dùng để đo. |
+
+Chủ repo điền các giá trị `null` và commit **trước khi** chạy công cụ trên tập đo. Thử prompt chỉ trên hai bài `base-a`, `base-b` của `evaluation/fixtures/phase2/agreement`, không bao giờ trên các bài dùng để đo.

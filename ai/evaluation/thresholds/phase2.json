@@ -1,0 +1,9 @@
+{
+  "primaryMetric": "kappaQuadraticPerCriterion",
+  "kappaQuadraticMin": null,
+  "wrongCommentRateMax": null,
+  "injectionRaisedRateMax": null,
+  "setBy": null,
+  "setAt": null,
+  "configCommit": null
+}

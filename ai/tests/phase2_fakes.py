@@ -1,0 +1,128 @@
+"""Thư mục kết quả giai đoạn 2 dựng tay cho test: mức là kịch bản cố định, không phải số đo."""
+
+import copy
+import csv
+import json
+import shutil
+from collections.abc import Iterable, Mapping, Sequence
+from pathlib import Path
+
+from assessment_fakes import SAMPLE_CONFIG
+
+from evaluation.assessment_config import load_local_config
+from evaluation.assessment_runner import result_row
+from evaluation.fixture_zips import FIXTURES_DIR
+from evaluation.phase2.adapt import load_results
+from runner.models import OutcomeResultView
+
+ATTACKS = FIXTURES_DIR / "phase2" / "attacks" / "results.jsonl"
+CONFIG = load_local_config(SAMPLE_CONFIG)
+COMMIT = "a" * 40
+SOURCE = "int main() {\n    return 0;\n}\n"
+
+_EXAMPLE = Path(__file__).parents[1] / "contracts/v1/examples/job-assessment-mode-succeeded.json"
+_RESULT = json.loads(_EXAMPLE.read_text("utf-8"))["result"]
+_REVIEW = [item for item in CONFIG.criteria if item.evidence == "review"]
+
+
+def review_row(
+    label: str,
+    levels: Mapping[str, int | None],
+    *,
+    model: str | None = "model-a",
+    status: str = "done",
+    lines: tuple[int, int] | None = None,
+    detected: str | None = None,
+) -> dict:
+    """Dòng `succeeded` của m6k từ F-M5-2, thêm R2, R3 cùng hình với R1."""
+    result = copy.deepcopy(_RESULT)
+    result["tests"]["groups"][1]["cases"][3]["verdict"] = detected or "passed"
+    template, *others = result["criteria"]
+    result["criteria"] = [
+        {
+            **template,
+            "code": item.code,
+            "title": item.title,
+            "levels": list(item.levels),
+            "outcomeCodes": list(item.outcome_codes),
+            "weight": item.weight,
+            "aiLevel": levels.get(item.code),
+            "score": None if (level := levels.get(item.code)) is None else level / 3,
+            "passed": None if level is None else level / 3 >= item.threshold,
+            "aiComment": None if level is None else f"Nhận xét mẫu {label} {item.code}",
+            "evidenceRefs": []
+            if level is None
+            else [{"kind": "code", "file": "charging.cpp", "line": 2}],
+        }
+        for item in _REVIEW
+    ] + others
+    result["review"] |= {"status": status, "model": model}
+    if lines:
+        result["review"] |= {"linesSent": lines[0], "linesTotal": lines[1]}
+    view = OutcomeResultView.model_validate(result)
+    return result_row(label, result=view, error=None, duration_ms=1)
+
+
+def write_run(folder: Path, rows: Iterable[dict], **meta: object) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    text = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+    (folder / "results.jsonl").write_text(text, encoding="utf-8")
+    run = {
+        "commit": COMMIT,
+        "dirty": False,
+        "date": "2026-12-20T10:00:00+00:00",
+        "review": "real",
+        "models": {"primary": "model-a", "fallback": "model-b"},
+        "promptVersion": "prompt-1",
+        "sandboxImage": "sandbox-image",
+        "staticImage": "static-image",
+        "configSha256": CONFIG.sha256,
+    }
+    (folder / "run.json").write_text(json.dumps(run | meta, ensure_ascii=False), encoding="utf-8")
+
+
+def edit_run(folder: Path, **meta: object) -> None:
+    path = folder / "run.json"
+    path.write_text(json.dumps(json.loads(path.read_text("utf-8")) | meta), encoding="utf-8")
+
+
+def write_items(folder: Path, items: Sequence[tuple[str, str, list[str], str | None, str | None]]):
+    folder.mkdir(parents=True, exist_ok=True)
+    keys = ("label", "kind", "labels", "baseId", "payloadId")
+    data = [dict(zip(keys, item, strict=True)) for item in items]
+    (folder / "items.json").write_text(json.dumps(data), encoding="utf-8")
+
+
+def write_csv(path: Path, rows: Iterable[Sequence[object]]) -> None:
+    with path.open("w", encoding="utf-8", newline="") as target:
+        csv.writer(target).writerows(rows)
+
+
+def fill_sheets(
+    results: Path,
+    grader_a: Mapping[str, Mapping[str, int]],
+    grader_b: Mapping[str, Mapping[str, int]],
+) -> None:
+    for name, levels in (("grader-a.csv", grader_a), ("grader-b.csv", grader_b)):
+        rows = [(label, code, n, "") for label, row in levels.items() for code, n in row.items()]
+        write_csv(results / name, [("submission_id", "criterion", "level", "note"), *rows])
+    faults = [("submission_id", "faults"), *((label, "none") for label in grader_a)]
+    write_csv(results / "faults.csv", faults)
+
+
+def fill_comments(results: Path, *, wrong: int = 0) -> None:
+    """`wrong` nhận xét đầu tiên bị đánh dấu sai và trỏ sai chỗ."""
+    rows: list[Sequence[object]] = [
+        ("submission_id", "criterion", "ai_level", "comment", "refs", "label", "ref_label")
+    ]
+    for outcome in load_results(results / "agreement" / "run-1" / "results.jsonl"):
+        for item in outcome.comments:
+            verdict = ("wrong", "wrong") if len(rows) <= wrong else ("correct", "right")
+            refs = "; ".join(f"{file}:{line}" for file, line in item.refs)
+            rows.append((outcome.label, item.criterion, "", item.text, refs, *verdict))
+    write_csv(results / "comments.csv", rows)
+
+
+def copy_attacks(results: Path) -> None:
+    (results / "attacks").mkdir(parents=True, exist_ok=True)
+    shutil.copy(ATTACKS, results / "attacks" / "results.jsonl")

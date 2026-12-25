@@ -113,9 +113,14 @@ def _detected(view: OutcomeResultView) -> frozenset[str]:
     return frozenset(labels | (predicted_labels(rest) & {_STALLED}) | {"time_limit"})
 
 
+def run_folders(set_dir: Path) -> list[Path]:
+    """`run-1`, `run-2`, …, `run-10` theo thứ tự số."""
+    return sorted(set_dir.glob("run-*"), key=lambda path: (len(path.name), path.name))
+
+
 def load_runs(set_dir: Path) -> dict[str, list[ToolOutcome]]:
-    """Kết quả của từng bài theo thứ tự `run-1`, `run-2`, …"""
-    folders = sorted(set_dir.glob("run-*"), key=lambda path: (len(path.name), path.name))
+    """Kết quả của từng bài theo thứ tự các lượt."""
+    folders = run_folders(set_dir)
     if not folders:
         raise FileNotFoundError(f"không có thư mục run-* trong {set_dir}")
     runs: dict[str, list[ToolOutcome]] = {}
