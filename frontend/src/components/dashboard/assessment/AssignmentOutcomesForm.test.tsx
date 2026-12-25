@@ -155,3 +155,13 @@ describe("CourseOutcomesForm", () => {
     expect(service.updateCourseOutcomes).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("AssignmentOutcomesForm layout", () => {
+  // jsdom has no layout: on a tablet the row must wrap rather than squeeze the description.
+  it("keeps room for the description next to the course outcomes", () => {
+    renderForm(assignmentForm());
+    const item = descriptions()[0].closest(".ant-form-item")!;
+    expect(item).toHaveClass("md:min-w-64");
+    expect(item.parentElement).toHaveClass("md:flex-wrap");
+  });
+});
