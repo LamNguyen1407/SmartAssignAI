@@ -68,6 +68,23 @@ class NoopTracer:
         return None
 
 
+@contextmanager
+def _span(client: Langfuse, name: str) -> Iterator[None]:
+    """Span chỉ giữ tên lớp của lỗi; lỗi được ném lại sau khi span đã đóng.
+
+    Để lỗi đi qua span thì SDK ghi cả thông báo và traceback, có thể chứa câu hỏi hay bài nộp.
+    """
+    error: Exception | None = None
+    with client.start_as_current_observation(as_type="span", name=name) as span:
+        try:
+            yield
+        except Exception as exc:  # noqa: BLE001 - ném lại bên dưới
+            span.update(level="ERROR", status_message=type(exc).__name__)
+            error = exc
+    if error is not None:
+        raise error
+
+
 class _LangfuseHandle:
     def __init__(self, client: Langfuse) -> None:
         self._client = client
@@ -75,7 +92,7 @@ class _LangfuseHandle:
 
     @contextmanager
     def span(self, name: str) -> Iterator[None]:
-        with self._client.start_as_current_observation(as_type="span", name=name):
+        with _span(self._client, name):
             yield
 
     def generation(self, name: str, model: str, usage: Usage) -> None:
@@ -114,21 +131,13 @@ class LangfuseTracer:
 
     @contextmanager
     def task_trace(self, name: str, request_id: str, user_ref: str) -> Iterator[TraceHandle]:
-        error: Exception | None = None
         with (
-            self._client.start_as_current_observation(as_type="span", name=name) as span,
+            _span(self._client, name),
             propagate_attributes(
                 user_id=user_ref, trace_name=name, metadata={"requestId": request_id}
             ),
         ):
-            try:
-                yield _LangfuseHandle(self._client)
-            except Exception as exc:  # noqa: BLE001 - ném lại sau khi span đã đóng
-                # ra khỏi span thì SDK ghi cả thông báo và traceback, có thể chứa nội dung bài nộp
-                span.update(level="ERROR", status_message=type(exc).__name__)
-                error = exc
-        if error is not None:
-            raise error
+            yield _LangfuseHandle(self._client)
 
     def score_feedback(self, trace_id: str, correct: bool) -> bool:
         """`True`: đã xếp hàng; SDK gửi nền và tự ghi log lỗi. Chấm lại thì ghi đè (`score_id`)."""

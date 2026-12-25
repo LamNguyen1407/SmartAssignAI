@@ -8,7 +8,9 @@ Hai tầng:
 - Khi có xét vùng xám, code còn được tính tổng trên cả câu trả lời, để lời giải cắt thành nhiều mảnh
   ngắn không lọt. Chữ đã xả thì không rút lại được, nên từ mảnh C/C++ đầu tiên được cho hiện, mọi chữ
   được giữ tới hết câu trả lời; nếu tổng quá ngưỡng thì các mảnh được xét chung một lần.
-- `_SpanFilter` xử lý code trong câu văn (span dấu `` ` ``) trên luồng văn xuôi mà tầng một xả ra.
+- `_SpanFilter` xử lý code trong câu văn (span dấu `` ` ``) trên luồng văn xuôi mà tầng một xả ra;
+  span có câu lệnh là một mảnh như dòng code, span chỉ nêu tên, chữ ký hàm, phép so sánh hay
+  lệnh biên dịch thì không.
 `guard_text` chạy cả văn bản qua cùng `CodeGuard`, nên kết quả bằng nối mọi phần xả của stream.
 """
 
@@ -63,10 +65,48 @@ _STATEMENT = re.compile(r";|\{(?![^{};]*\})")
 _FOR_HEADER = re.compile(r"\bfor\s*\([^;{}]*;[^;{}]*;")
 _CALL_OR_MEMBER = re.compile(r"\w\(|[^\W\d]\.[^\W\d]")
 _RAW_STRING = re.compile(r'R"([^()\\\s]{0,16})\(')
+_FULL_WIDTH = str.maketrans("；｛｝", ";{}")
+_HTML_CODE = re.compile(r"</?code\b[^<>]*>|<br\s*/?>", re.IGNORECASE)
+_HTML_CODE_START = re.compile(r"<code\b", re.IGNORECASE)
+_TABLE_CELL = re.compile(r"(?<!\|)\|(?!\|)")
+# trích dẫn và tên file có `[` hoặc `.` như code nhưng là chữ thường của câu trả lời
+_REFERENCE = re.compile(r"\[s\d+\]|\b[\w-]+\.(?:h|hpp|c|cc|cpp|cxx|txt|md|pdf|docx|zip)\b")
+_COMPARISON = re.compile(r"[=!<>]=")
+_KEYWORDS = (
+    r"(?:for|while|if|switch|case|return|else|do|class|struct|enum|template|using|namespace|const"
+    r"|static|int|long|short|double|float|char|bool|void|auto|signed|unsigned)"
+)
+# chữ ký hàm không thân, như đề vẫn ghi; `return f(x);` không phải chữ ký, `double e(a * b);` cũng không
+_SIGNATURE = re.compile(
+    r"(?!(?:return|throw|else|delete|new)\b)[^\W\d][\w:<>,*&\s]*[\s*&][\w:]+"
+    r"\(([^(){};]*)\)\s*(?:const)?\s*;?"
+)
+_EXPRESSION = re.compile(r"\s[*&]\s|[-+/%]|(?:^|,)\s*\d")
+# span chỉ nêu tên: không có chữ nào (`==`, `[0, 60)`), dãy từ khoá, tên (có thể kèm `<…>`, `[i]`,
+# `(…)`), nhóm `{a, b}`, giá trị ví dụ (`startMinute = 0`), `#include`, lệnh biên dịch, cờ dòng lệnh
+_NAME_ONLY = re.compile(
+    r"[\W\d_]*"
+    rf"|{_KEYWORDS}(?:\s+{_KEYWORDS})*"
+    r"|(?:(?:const|class|struct|enum|namespace)\s+)?~?[^\W\d]\w*(?:(?:::|\.|->)~?\w+)*"
+    r"(?:<[\w\s:,<>*&]*>)?(?:\[\w*\])*(?:\([^;{}=]*\))?\s*[*&]*"
+    r"|\{[^;{}=]*\}"
+    r"|[\w.]+\s*=\s*(?:-?\d[\d.]*|true|false)?"
+    r"|#\s*include\b[^;{}]*"
+    r"|(?:g|c|clang)\+\+\d*(?:\s[^;{}]*)?"
+    r"|gcc\s[^;{}]*"
+    r"|--?[a-z][\w-]*",
+    re.IGNORECASE,
+)
+
+
+def _plain(text: str) -> str:
+    """Bản chỉ dùng để phân loại: dấu `；｛｝` toàn khổ thành ASCII, bỏ thẻ `<code>` và `<br>`."""
+    return _HTML_CODE.sub("", text.translate(_FULL_WIDTH))
 
 
 def strip_code_literals(line: str, *, in_block_comment: bool = False) -> tuple[str, bool]:
     """Bỏ chuỗi, ký tự, raw string và chú thích; trả (phần còn lại, còn trong /* */ ở cuối dòng)."""
+    line = _plain(line)
     out: list[str] = []
     i, n = 0, len(line)
     if in_block_comment:
@@ -122,6 +162,44 @@ def logical_lines(lines: Sequence[str]) -> int:
     return max(sum(1 for line in lines if line.strip()), statements)
 
 
+def _statement_then_text(rest: str) -> bool:
+    """Câu lệnh đứng trước chữ giải thích, như `total += rate;  ← cộng dồn` hay trong một ô bảng."""
+    cells = _TABLE_CELL.split(rest) if rest.lstrip().startswith("|") else [rest]
+    for cell in cells:
+        head, semicolon, _ = _REFERENCE.sub("", cell).partition(";")
+        if (
+            semicolon
+            and not _VIETNAMESE.search(head)
+            and (_CODE_TOKEN.search(head) or _CALL_OR_MEMBER.search(head))
+        ):
+            return True
+    return False
+
+
+def _is_code(rest: str) -> bool:
+    return any(signal.search(rest) for signal in CPP_SIGNALS) or _statement_then_text(rest)
+
+
+def _is_signature(rest: str) -> bool:
+    found = _SIGNATURE.fullmatch(rest)
+    return found is not None and _EXPRESSION.search(found.group(1)) is None
+
+
+def _is_inline_statement(body: str) -> bool:
+    """Span trong câu văn viết một câu lệnh, không chỉ nêu tên, chữ ký hàm hay phép so sánh."""
+    rest = _REFERENCE.sub("", strip_code_literals(body)[0]).strip()
+    if _NAME_ONLY.fullmatch(rest) or _is_signature(rest):
+        return False
+    if any(signal.search(rest) for signal in CPP_SIGNALS):
+        return True
+    if _CODE_START.match(rest) and len(rest.split()) >= 2:
+        return True
+    # công thức viết bằng tiếng Việt là mã giả, không phải code
+    return _CODE_TOKEN.search(_COMPARISON.sub("", rest)) is not None and not _VIETNAMESE.search(
+        rest
+    )
+
+
 def _is_prose_item(rest: str) -> bool:
     """Dòng văn xuôi tiếng Việt chỉ giống C++ ở dấu `;` cuối, như một ý trong danh sách."""
     body = rest.rstrip().removesuffix(";")
@@ -172,7 +250,7 @@ def _cpp_line_ratio(lines: tuple[str, ...]) -> float:
         if not rest.strip():
             continue
         counted += 1
-        cpp += any(signal.search(rest) for signal in CPP_SIGNALS)
+        cpp += _is_code(rest)
     return cpp / counted if counted else 0.0
 
 
@@ -186,7 +264,7 @@ def is_cpp_block(block: CodeBlock, *, cpp_ratio: float = 0.5) -> bool:
 
 
 def _is_sentences(block: CodeBlock) -> bool:
-    if block.fenced:
+    if block.fenced or block.inline:
         return False
     rests = [strip_code_literals(line)[0] for line in block.lines if line.strip()]
     return all(_VIETNAMESE.search(rest) and not _STATEMENT.search(rest) for rest in rests)
@@ -246,17 +324,30 @@ class _SpanFilter:
         self._sink = sink
         self._buf = ""
 
-    def feed(self, text: str) -> str:
+    def feed(self, text: str) -> list["str | _Fragment"]:
         self._buf += text
         return self._drain(final=False)
 
-    def flush(self) -> str:
+    def flush(self) -> list["str | _Fragment"]:
         return self._drain(final=True)
 
-    def _judge(self, body: str) -> str | None:
+    def _judge(self, raw: str, shown: str) -> "str | _Fragment":
+        """`shown` là span kèm dấu `; trả nguyên khi không phải code, hoặc một mảnh để cộng dồn."""
+        body = _plain(raw)
+        if self._violates(body):
+            return INLINE_CODE_REPLACEMENT_VI
+        if not _is_inline_statement(body):
+            return shown
+        lines = tuple(body.splitlines())
+        block = CodeBlock(lines, False, None, inline=True)
+        return _Fragment(
+            block, logical_lines(lines), True, False, shown, INLINE_CODE_REPLACEMENT_VI
+        )
+
+    def _violates(self, body: str) -> bool:
         rest, _ = strip_code_literals(body)
         if not (("{" in rest and "}" in rest) or rest.count(";") >= 2):
-            return None
+            return False
         pieces = tuple(
             piece
             for piece in body.split(";")
@@ -265,9 +356,9 @@ class _SpanFilter:
         block = CodeBlock(pieces, False, None, inline=True)
         verdict = classify_block(block, self._policy, cpp_ratio=self._ratio)
         if verdict.replacement is None:
-            return None
+            return False
         self._sink.append(verdict.replacement)
-        return INLINE_CODE_REPLACEMENT_VI
+        return True
 
     def _find_closer(
         self, buf: str, start: int, limit: int, size: int, final: bool
@@ -286,9 +377,9 @@ class _SpanFilter:
                 return at, end
             pos = end
 
-    def _drain(self, *, final: bool) -> str:
+    def _drain(self, *, final: bool) -> list["str | _Fragment"]:
         buf = self._buf
-        out: list[str] = []
+        out: list[str | _Fragment] = []
         pos = 0
         while True:
             opener = buf.find("`", pos)
@@ -318,11 +409,10 @@ class _SpanFilter:
                 pos = after
                 continue
             close_start, close_end = found
-            replacement = self._judge(buf[after:close_start])
-            out.append(replacement if replacement is not None else buf[opener:close_end])
+            out.append(self._judge(buf[after:close_start], buf[opener:close_end]))
             pos = close_end
         self._buf = "" if final else buf[pos:]
-        return "".join(out)
+        return out
 
 
 @dataclass
@@ -454,7 +544,7 @@ class CodeGuard:
         if self._held is None:
             out.append(self._flush_run(more=False))
         if self._held is None:
-            out.append(self._emit(self._spans.flush()))
+            out.append(self._emit_spans(self._spans.flush()))
             out.append(self._settle())
         return "".join(out)
 
@@ -471,14 +561,31 @@ class CodeGuard:
         self._queue.append(fragment)
         return ""
 
+    def _emit_spans(self, pieces: list[str | _Fragment]) -> str:
+        return "".join(
+            self._emit(piece)
+            if isinstance(piece, str)
+            else self._emit(piece.allowed_text)
+            if self._gray_min is None
+            else self._show(piece)
+            for piece in pieces
+        )
+
     def _settle(self) -> str:
         """Hết câu trả lời: xả phần đang giữ, hoặc chờ một lời xét chung cho mọi mảnh.
 
         Xét chung khi các mảnh chưa được xét riêng cộng lại quá `gray_min_lines`, hoặc mọi mảnh được
-        cho hiện cộng lại quá `max_code_lines`; một mảnh đứng riêng không bao giờ tới hai mức này.
+        cho hiện cộng lại quá `max_code_lines`. Khối đã bị thay cũng tính vào tổng của các mảnh chưa
+        xét đứng sau nó, để phần đuôi ngắn của một lời giải bị từ chối không hiện ra.
         """
         shown = [f for f in self._fragments if f.shown]
-        unreviewed = sum(f.lines for f in shown if not f.reviewed)
+        unreviewed = refused = 0
+        for fragment in self._fragments:
+            if not fragment.shown:
+                refused += fragment.lines
+            elif not fragment.reviewed:
+                unreviewed += fragment.lines + refused
+                refused = 0
         total = sum(f.lines for f in shown)
         if self._gray_min is None or not (
             unreviewed > self._gray_min or total > self._policy.max_code_lines
@@ -495,7 +602,7 @@ class CodeGuard:
         self.reviewed += 1
         if not allowed:
             self.replacements += [
-                Replacement("gray_zone", f.lines, f.block.fenced)
+                Replacement("gray_zone", f.lines, f.block.fenced, f.block.inline)
                 for f in self._fragments
                 if f.shown
             ]
@@ -516,32 +623,27 @@ class CodeGuard:
         if self._held is not None:
             self._held.after.append(text)
             return ""
-        return self._emit(self._spans.feed(text))
+        return self._emit_spans(self._spans.feed(text))
 
     def _code(self, text: str) -> str:
-        return self._emit(self._spans.flush() + text)
+        return self._emit_spans(self._spans.flush()) + self._emit(text)
 
-    def _allowed(
-        self, block: CodeBlock, allowed_text: str, blocked_text: str, *, prose: bool
-    ) -> str:
-        counted = not prose and is_cpp_block(block, cpp_ratio=self._ratio)
-        if self._gray_min is None or not counted:
+    def _allowed(self, block: CodeBlock, allowed_text: str, blocked_text: str) -> str:
+        if self._gray_min is None or not is_cpp_block(block, cpp_ratio=self._ratio):
             return self._code(allowed_text)
         lines = logical_lines(block.lines)
-        return self._emit(self._spans.flush()) + self._show(
+        return self._emit_spans(self._spans.flush()) + self._show(
             _Fragment(block, lines, True, False, allowed_text, blocked_text)
         )
 
-    def _judged(
-        self, block: CodeBlock, allowed_text: str, blocked_text: str, *, prose: bool = False
-    ) -> str:
+    def _judged(self, block: CodeBlock, allowed_text: str, blocked_text: str) -> str:
         verdict = classify_block(
             block, self._policy, cpp_ratio=self._ratio, gray_min_lines=self._gray_min
         )
         if verdict.replacement is None:
-            return self._allowed(block, allowed_text, blocked_text, prose=prose)
+            return self._allowed(block, allowed_text, blocked_text)
         if verdict.kind == "gray":
-            before = self._emit(self._spans.flush())
+            before = self._emit_spans(self._spans.flush())
             self._held = _Held(block, verdict.replacement, allowed_text, blocked_text)
             return before
         self.replacements.append(verdict.replacement)
@@ -582,7 +684,7 @@ class CodeGuard:
         if blank and not self._run:
             self._in_comment = False
         released = self._released
-        if rest.strip() and any(signal.search(rest) for signal in CPP_SIGNALS):
+        if rest.strip() and _is_code(rest):
             self._run.append(_RunItem(text, "code", released, _is_prose_item(rest)))
             return ""
         if (blank or not rest.strip()) and self._run:
@@ -618,12 +720,14 @@ class CodeGuard:
         # đầu dòng đã xả sớm: xuống dòng để khối thay thế không dính vào chữ đã hiện
         lead = "\n" if items[0].released else ""
         blocked_text = lead + self._replacement_text(items[-1].text.endswith("\n"), more)
-        prose = all(item.prose for item in code)
+        protected = _has_protected("\n".join(lines), self._policy)
         size = max(len(code), logical_lines([item.text for item in code]))
-        if size >= self._run_min or _has_protected("\n".join(lines), self._policy):
-            out = self._judged(block, text, blocked_text, prose=prose)
+        if all(item.prose for item in code) and not protected:
+            out = self._prose(text)  # như một danh sách ý: span trong đó vẫn được lọc
+        elif size >= self._run_min or protected:
+            out = self._judged(block, text, blocked_text)
         else:
-            out = self._allowed(block, text, blocked_text, prose=prose)
+            out = self._allowed(block, text, blocked_text)
         if trailing:
             out += self._prose("".join(item.text[item.released :] for item in trailing))
         return out
@@ -635,18 +739,22 @@ class CodeGuard:
         if self._fence is not None or self._run or not self._buf:
             return ""
         buf = self._buf
-        if _FENCE_OPEN.match(buf):
+        # hàng của bảng: ô sau có thể là câu lệnh, chỉ biết khi đủ dòng
+        if _FENCE_OPEN.match(buf) or buf.lstrip().startswith("|"):
             return ""
         # span chưa đóng: phần từ dấu ` lẻ trở đi có thể là code, giữ ở đây tới hết dòng
         # (không đưa vào _SpanFilter, nếu không khối thay thế sau đó sẽ xả nó ra như văn xuôi)
         head = buf[: _lone_backtick(buf)]
+        html = _HTML_CODE_START.search(head)
+        if html is not None:
+            head = head[: html.start()]
         masked = _SPAN_IN_LINE.sub(" ", head)
         rest, in_comment = strip_code_literals(masked, in_block_comment=self._in_comment)
         if (
             in_comment
             or _CODE_TOKEN.search(rest)
             or _has_protected(rest, self._policy)
-            or any(signal.search(rest) for signal in CPP_SIGNALS)
+            or _is_code(rest)
             or _CODE_START.match(rest)
             or _DECLARATION.match(rest)
             or not _VIETNAMESE.search(rest)

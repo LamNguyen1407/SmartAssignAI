@@ -205,6 +205,20 @@ async def test_bad_starter_zip(world: World) -> None:
     await assert_rejected(world, await world.enqueue(), "invalid_starter")
 
 
+async def test_starter_too_large_for_every_build_is_rejected(world: World) -> None:
+    # nén tốt: 20 MiB dàn hai lần cho mỗi bản dựng, hai bản dựng là 80 MiB
+    data = {"initial/main.cpp": b"int main() {}", "initial/data.bin": bytes(20_000_000)}
+    world.files[STARTER_ID] = make_zip(data)
+    world.files[SECOND_GROUP_ID] = world.files[GROUP_ID]
+
+    def second_command(body: dict) -> None:
+        two_groups(body)
+        body["testGroups"][1]["compileCommand"] = "g++ -O1 -o other main.cpp charging.cpp"
+
+    await assert_rejected(world, await world.enqueue(second_command), "invalid_starter", "MiB")
+    assert await run_once(world.deps) is False
+
+
 async def test_oversized_submission_is_a_violation(world: World) -> None:
     world.files[SOURCE_ID] = b"/" * (SETTINGS.sandbox.submit_file_max_bytes + 1)
     job_id = await world.enqueue()

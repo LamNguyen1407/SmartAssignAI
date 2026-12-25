@@ -40,6 +40,7 @@ class SandboxSettings:
     zip_max_bytes: int = 10_485_760
     zip_max_entries: int = 2000
     zip_max_uncompressed_bytes: int = 20_971_520
+    staged_max_bytes: int = 67_108_864
 
 
 @dataclass(frozen=True)
@@ -108,6 +109,9 @@ def _read_sandbox(env: _Reader) -> SandboxSettings:
     image = env.text("SANDBOX_IMAGE") or base.image
     if "@sha256:" not in image:
         env.problems.append("SANDBOX_IMAGE (phải ghim bằng @sha256:)")
+    staged_max_bytes = env.number("SANDBOX_STAGED_MAX_BYTES", base.staged_max_bytes, int)
+    if staged_max_bytes < _MIB:
+        env.problems.append(f"SANDBOX_STAGED_MAX_BYTES (phải ≥ {_MIB})")
     return SandboxSettings(
         image=image,
         compile_timeout_s=env.number("SANDBOX_COMPILE_TIMEOUT_S", base.compile_timeout_s, float),
@@ -135,6 +139,7 @@ def _read_sandbox(env: _Reader) -> SandboxSettings:
         zip_max_uncompressed_bytes=env.number(
             "TEST_ZIP_MAX_UNCOMPRESSED_BYTES", base.zip_max_uncompressed_bytes, int
         ),
+        staged_max_bytes=staged_max_bytes,
     )
 
 
@@ -235,6 +240,7 @@ def check_config(s: SandboxSettings) -> CheckConfig:
         max_submit_file_bytes=s.submit_file_max_bytes,
         sanitizer_time_factor=s.sanitizer_time_factor,
         job_timeout_s=s.job_timeout_s,
+        staged_max_bytes=s.staged_max_bytes,
     )
 
 

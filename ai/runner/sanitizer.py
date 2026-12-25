@@ -25,7 +25,8 @@ _LEAK_DETAILS = (
 _MEMORY_ERROR = re.compile(r"^==\d+==ERROR: AddressSanitizer: (.*)", re.MULTILINE)
 # UBSan không tự xuống dòng nên báo cáo có thể nối sau chữ chương trình in dở. Chỉ khớp ký tự cuối
 # của tên file: khớp cả tên mà không neo đầu dòng thì tốn thời gian bậc hai trên một dòng dài.
-_UNDEFINED = re.compile(r"[^\s:]:\d+:\d+: runtime error: (.*)")
+# Ký tự đó không phải chữ số: `12:3:4: runtime error:` do chương trình in ra không phải báo cáo.
+_UNDEFINED = re.compile(r"[^\s:\d]:\d+:\d+: runtime error: (.*)")
 # Bản dựng `trap`: lỗi UB thành signal mà ASan báo (arm64 `TRAP`, amd64 `ILL`).
 _TRAP = re.compile(r"(?:TRAP|ILL)\b")
 _SUMMARY = re.compile(r"^SUMMARY: AddressSanitizer: (.*)", re.MULTILINE)

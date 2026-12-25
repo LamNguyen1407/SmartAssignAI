@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 from pipeline_fixtures import (
     FakeClock,
@@ -11,7 +13,7 @@ from pipeline_fixtures import (
 )
 
 from cpp.compile_command import SANITIZER_FLAGS
-from runner.pipeline import LeaseLost, run_self_check
+from runner.pipeline import LeaseLost, StagedFilesTooLarge, run_self_check
 from runner.sandbox import FakeSandbox, SandboxResult, SandboxRun, fake_result
 
 CONFIG = make_config()
@@ -229,3 +231,24 @@ def test_no_starter() -> None:
     run_self_check(make_input(starter={}), sandbox, CONFIG, ignore_progress)
     staged = sandbox.staged[0]
     assert [path for path in staged if path.startswith("b0/")] == ["b0/charging.cpp"]
+
+
+def test_builds_of_one_job_share_the_cap() -> None:
+    config = replace(CONFIG, staged_max_bytes=1_048_576)
+    starter = {"main.cpp": b"MAIN", "data.bin": b"x" * 409_600}
+    sandbox = scripted({})
+    run_self_check(make_input(starter=starter), sandbox, config, ignore_progress)
+    assert compiled_dirs(sandbox) == ["b0", "b0s"]
+
+    refused = scripted({})
+    inp = make_input(starter=starter, groups=[io_group(), driver_group()])
+    with pytest.raises(StagedFilesTooLarge, match=r"1\.6 MiB.*2 bản dựng"):
+        run_self_check(inp, refused, config, ignore_progress)
+    assert refused.staged == []
+
+
+def test_default_cap_allows_one_build_of_the_largest_starter() -> None:
+    sandbox = scripted({})
+    starter = {"main.cpp": b"MAIN", "data.bin": b"x" * (20_971_520 - 4)}
+    result = run_self_check(make_input(starter=starter), sandbox, CONFIG, ignore_progress)
+    assert result.summary.compile_ok

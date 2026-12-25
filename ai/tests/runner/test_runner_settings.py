@@ -71,6 +71,7 @@ def test_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
         zip_max_bytes=10_485_760,
         zip_max_entries=2000,
         zip_max_uncompressed_bytes=20_971_520,
+        staged_max_bytes=67_108_864,
     )
 
 
@@ -130,6 +131,15 @@ def test_blank_values_count_as_unset() -> None:
 def test_bad_value_is_named(name: str, value: str) -> None:
     with pytest.raises(SettingsError, match=name):
         load_runner_settings({**REQUIRED, name: value})
+
+
+@pytest.mark.parametrize("value", ["1048575", "0", "-1", "abc"])
+def test_staged_cap_setting_is_validated(value: str) -> None:
+    with pytest.raises(SettingsError, match="SANDBOX_STAGED_MAX_BYTES"):
+        load_runner_settings({**REQUIRED, "SANDBOX_STAGED_MAX_BYTES": value})
+    settings = load_sandbox_settings({"SANDBOX_STAGED_MAX_BYTES": "1048576"})
+    assert check_config(settings).staged_max_bytes == 1_048_576
+    assert check_config(load_sandbox_settings({})).staged_max_bytes == 64 * 1_048_576
 
 
 def test_check_config_limits() -> None:
