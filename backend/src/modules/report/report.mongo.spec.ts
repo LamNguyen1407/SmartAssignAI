@@ -108,9 +108,8 @@ describeMongo('GET /assignments/:id/reports (MongoDB)', (uri) => {
     ]);
   });
 
-  it('outcomes reads real documents', async () => {
+  it('outcomes reads real documents, one latest submission per student', async () => {
     const assignmentId = seed.assignmentA;
-    const submissionId = newId();
     await loop
       .model(Course)
       .updateOne(
@@ -139,37 +138,52 @@ describeMongo('GET /assignments/:id/reports (MongoDB)', (uri) => {
         evidence: 'review',
         outcomeCodes: ['CĐR1'],
         config: {},
+        specSections: ['3.2'],
       },
     ]);
-    await loop.model(Submission).insertMany([
+    // Bài mới của SV-01 đứng trước bài cũ, nên thứ tự đọc không giúp chọn đúng.
+    const rows = [
+      { source: 'bulk', studentRef: 'SV-01', day: 5, level: 1 },
+      { source: 'student', studentRef: 'SV-01', day: 9, level: 0 },
       {
+        source: 'student',
+        studentRef: 'SV-01',
+        day: 2,
+        level: 3,
+        status: 'released',
+      },
+      { source: 'student', studentRef: 'SV-02', day: 3, level: 3 },
+    ].map((row) => ({ status: 'reviewed', submissionId: newId(), ...row }));
+    await loop.model(Submission).insertMany(
+      rows.map(({ submissionId, source, studentRef, day }) => ({
         _id: submissionId,
         assignmentId,
         mode: 'assessment',
-        source: 'bulk',
-        studentRef: 'SV-01',
+        source,
+        studentRef,
         uploadedBy: seed.lecturer.userId,
         snapshot: {},
         snapshotHash: 'h',
         contentKey: 'k',
-      },
-    ]);
-    await loop.model(Assessment).insertMany([
-      {
+        createdAt: new Date(Date.UTC(2026, 11, day)),
+      })),
+    );
+    await loop.model(Assessment).insertMany(
+      rows.map(({ submissionId, source, studentRef, status, level }) => ({
         submissionId,
         assignmentId,
-        source: 'bulk',
-        studentRef: 'SV-01',
-        status: 'reviewed',
+        source,
+        studentRef,
+        status,
         criteria: [
           {
             code: 'C1',
             threshold: 0.5,
             score: null,
-            lecturerScore: 1 / 3,
-            lecturerLevel: 1,
+            lecturerScore: level / 3,
+            lecturerLevel: level,
             evidenceRefs: [
-              { kind: 'static_rule', rule: 'r', ok: false, detail: '' },
+              { kind: 'static_rule', rule: 'r', ok: level > 0, detail: '' },
             ],
           },
         ],
@@ -181,8 +195,8 @@ describeMongo('GET /assignments/:id/reports (MongoDB)', (uri) => {
         evidence: {},
         review: {},
         snapshotHash: 'h',
-      },
-    ]);
+      })),
+    );
 
     const r = await loop.call(
       seed.lecturer,
@@ -191,7 +205,7 @@ describeMongo('GET /assignments/:id/reports (MongoDB)', (uri) => {
     );
     expect(r.status).toBe(200);
     expect(r.json).toMatchObject({
-      basis: { studentCount: 1, pendingCount: 0 },
+      basis: { studentCount: 3, pendingCount: 0 },
       outcomeThreshold: 0.6,
       outcomes: [{ code: 'CĐR1', meanAttainment: 0.7, passRate: 1 }],
       courseOutcomes: [
@@ -200,12 +214,27 @@ describeMongo('GET /assignments/:id/reports (MongoDB)', (uri) => {
       criteria: [
         {
           code: 'C1',
-          failRate: 1,
-          meanScore: 0.333333,
+          failRate: 0.666667,
+          meanScore: 0.444444,
           topIssues: [{ code: 'static_rule:r', label: 'Luật: r', count: 1 }],
         },
       ],
     });
+
+    const bridge = await loop.call(
+      seed.lecturer,
+      'GET',
+      `/assignments/${assignmentId}/reports/bridge`,
+    );
+    const row = bridge.json.rows.find(({ section }) => section === '3.2');
+    expect(row.criteria).toEqual([
+      {
+        code: 'C1',
+        title: 'Tiêu chí',
+        failRate: 0.666667,
+        meanScore: 0.444444,
+      },
+    ]);
   });
 
   it('bridge reads askers and the outline from real documents', async () => {

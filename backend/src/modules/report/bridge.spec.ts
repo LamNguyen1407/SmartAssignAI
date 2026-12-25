@@ -101,11 +101,9 @@ describe('GET /assignments/:id/reports/bridge', () => {
       criteria: [{ failRate: 0.333333, meanScore: 0.666667 }],
     });
     expect(view.unmapped).toEqual({ questionCount: 2, escalationCount: 0 });
-    expect(groups.sections.get('3.2')).toEqual({
-      askers: 6,
-      escalators: 2,
-      raters: 4,
-    });
+    expect([...groups.sections]).toEqual([
+      ['3.2', { askers: 6, escalators: 2, raters: 4 }],
+    ]);
     expect(groups.unmapped).toEqual({ askers: 2, escalators: 0, raters: 0 });
     expect(groups.codeAskers).toBe(2);
   });

@@ -319,6 +319,11 @@ describe('criterionStats', () => {
     },
   );
 
+  it('forgives a float error just below the threshold', () => {
+    const score = 0.7999999999999999;
+    expect(stats([scoreOf(score, { threshold: 0.8 })]).failRate).toBe(0);
+  });
+
   it('missing scores leave the denominator', () => {
     expect(stats([scoreOf(1), scoreOf(null), scoreOf(0)])).toMatchObject({
       assessedCount: 2,
@@ -391,6 +396,11 @@ describe('topIssues', () => {
       { code: 'test_group:b', label: 'Nhóm test: biên', count: 3 },
       { code: 'static_rule:no_goto', label: 'Luật: no_goto', count: 2 },
     ]);
+  });
+
+  it('ignores passed groups and rules that hold or could not be checked', () => {
+    const evidenceRefs = [group('full', 4), rule('ok', true), rule('?', null)];
+    expect(topIssues([scoreOf(0, { evidenceRefs })])).toEqual([]);
   });
 
   it('takes issues only from submissions that fail the criterion', () => {
