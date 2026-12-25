@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as chat from "@/services/chat.service";
@@ -10,7 +10,12 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
 
+// jsdom has no matchMedia. `widen` tells the page that the window has grown past 1024 px.
+let widen: () => void;
 beforeEach(() => {
+  const wide = new EventTarget();
+  widen = () => void wide.dispatchEvent(Object.assign(new Event("change"), { matches: true }));
+  vi.stubGlobal("matchMedia", () => wide);
   vi.spyOn(chat, "fetchChatSession").mockResolvedValue({
     data: [
       {
@@ -24,7 +29,10 @@ beforeEach(() => {
     ],
   });
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 async function openDrawer() {
   render(
@@ -48,10 +56,16 @@ describe("ChatHistoryDrawer", () => {
     await waitFor(() => expect(isOpen()).toBe(false));
   });
 
+  it("closes when the window becomes wide enough for the sidebar", async () => {
+    await openDrawer();
+    act(() => widen());
+    await waitFor(() => expect(isOpen()).toBe(false));
+  });
+
   it("stays open while a conversation is being deleted", async () => {
     const drawer = await openDrawer();
     await userEvent.click(await within(drawer).findByRole("button", { name: "Xoá Hỏi về đề" }));
-    expect(await screen.findByText("Xóa cuộc hội thoại?")).toBeInTheDocument();
+    expect(await screen.findByText("Xoá cuộc hội thoại?")).toBeInTheDocument();
     expect(isOpen()).toBe(true);
   });
 });

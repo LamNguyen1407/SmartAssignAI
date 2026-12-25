@@ -57,6 +57,44 @@ describe("the sign-in forms", () => {
     for (const label of labels) expect(screen.getByLabelText(label)).toBeVisible();
   });
 
+  it.each(FORMS)("link the errors of the %s form to their fields", async (_, ui, labels) => {
+    renderForm(ui);
+    // The browser itself asks for a `required` field; jsdom does so too and sends nothing.
+    document.querySelectorAll("[required]").forEach((input) => input.removeAttribute("required"));
+    await userEvent.click(document.querySelector("button[type=submit]")!);
+    await waitFor(() => expect(screen.getByLabelText(labels[0])).toBeInvalid());
+    for (const label of labels) {
+      const field = screen.getByLabelText(label);
+      if (["Số điện thoại", "Ngày sinh"].includes(label)) expect(field).toBeValid(); // optional
+      else {
+        expect(field).toBeInvalid();
+        expect(field).toHaveAccessibleDescription(/\S/);
+      }
+    }
+  });
+
+  it.each([
+    [<LoginForm key="l" />, ["username", "current-password"]],
+    [
+      <RegisterForm key="r" />,
+      ["name", "username", "email", "new-password", "tel", "bday"],
+    ],
+    [<ForgotPassword key="f" />, ["email"]],
+    [<ResetPassword key="n" />, ["new-password"]],
+  ])("tell the browser what it can fill in (%#)", (ui, tokens) => {
+    renderForm(ui);
+    const inputs = [...document.querySelectorAll("input[autocomplete]")];
+    expect(inputs.map((input) => input.getAttribute("autocomplete"))).toEqual(tokens);
+  });
+
+  it.each([
+    [<LoginForm key="l" />, "Đăng nhập"],
+    [<RegisterForm key="r" />, "Đăng ký"],
+  ])("have a heading (%#)", (ui, name) => {
+    renderForm(ui);
+    expect(screen.getByRole("heading", { name })).toBeInTheDocument();
+  });
+
   it("let the keyboard show and hide the new password", async () => {
     renderForm(<ResetPassword />);
     const input = screen.getByLabelText("Mật khẩu mới");

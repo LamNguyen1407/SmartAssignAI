@@ -59,6 +59,14 @@ describe("middleware", () => {
     expect(visit("/403", cookie)).toBeNull();
   });
 
+  it("does not sign out for a link on another site", () => {
+    const url = new URL("/login?ended", "http://localhost:3000");
+    const headers = { cookie: `accessToken=${token(60)}`, "sec-fetch-site": "cross-site" };
+    const res = middleware(new NextRequest(url, { headers }));
+    expect(res.headers.get("location")).toBe("http://localhost:3000/");
+    expect(res.headers.get("set-cookie")).toBeNull();
+  });
+
   // The server refused a token that has not expired. Kept, it would lead back to / and round again.
   it("drops the access token of a session that has ended", () => {
     const url = new URL("/login?ended", "http://localhost:3000");

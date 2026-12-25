@@ -1,4 +1,5 @@
 "use client"
+import { FieldError, errorProps } from '@/components/auth/AuthField';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -52,7 +53,7 @@ const ResetPassword = () => {
 
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
+    <main className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
       <div className="w-full max-w-md rounded-2xl border bg-white p-8 shadow">
 
         <h1 className="text-2xl font-semibold mb-6 text-center">
@@ -70,9 +71,11 @@ const ResetPassword = () => {
                 <Input
                 id="password"
                 type={seePassword ? "text" : "password"}
+                autoComplete="new-password"
                 placeholder="Nhập mật khẩu mới"
                 required
                 {...register("password")}
+                {...errorProps("password", errors.password?.message)}
                 className="pr-10" // chừa chỗ cho icon
                 />
                 <button
@@ -86,7 +89,7 @@ const ResetPassword = () => {
 
               </div>
             </div>
-            {errors.password && <p className="text-red-500">{errors.password.message}</p>}
+            <FieldError id="password" error={errors.password?.message} />
 
             <Button  disabled={isResetPasswordPending} type="submit" className="w-full cursor-pointer">
               {isResetPasswordPending ? "Đang đặt lại…" : "Đặt lại mật khẩu"}
@@ -95,7 +98,7 @@ const ResetPassword = () => {
         )}
 
       </div>
-    </div>
+    </main>
   );
 }
 

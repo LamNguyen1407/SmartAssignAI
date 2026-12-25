@@ -7,6 +7,7 @@ import type { ColumnsType } from 'antd/es/table';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Swal from 'sweetalert2';
 import { toast } from 'react-toastify';
+import { getErrorMessage } from '@/lib/api-error';
 import EditUserModal from '@/components/dashboard/user/editUserModal';
 import AddUserModal from '@/components/dashboard/user/addUserModal';
 import { useAuthStore } from '@/stores/useAuthStore';
@@ -32,10 +33,10 @@ const UserManager = () => {
         mutationFn: (data: { id: string }) => deleteUser(data),
         onSuccess: (data) => {
             queryClient.invalidateQueries({ queryKey: ['dashboard-get-all-user'] });
-            toast.success("Xóa người dùng thành công");
+            toast.success("Xoá người dùng thành công");
         },
         onError: (error) => {
-            toast.error(error.message);
+            toast.error(getErrorMessage(error));
         }
     });
 
@@ -56,12 +57,12 @@ const UserManager = () => {
 
     const handleDeleteFile = (record: any) => {
         Swal.fire({
-            title: 'Bạn có chắc muốn xóa?',
-            text: 'Bạn có chắc muốn xóa người dùng này? Hành động này không thể hoàn tác',
+            title: 'Bạn có chắc muốn xoá?',
+            text: 'Bạn có chắc muốn xoá người dùng này? Hành động này không thể hoàn tác',
             icon: 'warning',
             showCancelButton: true,
             cancelButtonColor: 'red',
-            cancelButtonText: 'Hủy',
+            cancelButtonText: 'Huỷ',
             confirmButtonColor: 'green',
             confirmButtonText: 'Xác nhận',
         }).then((result) => {
@@ -161,7 +162,7 @@ const UserManager = () => {
                             className='flex items-center justify-center hover:scale-110'
                         />
                     </Tooltip>
-                    <Tooltip title="Xóa người dùng">
+                    <Tooltip title="Xoá người dùng">
                         <Button
                             danger
                             icon={<DeleteOutlined />}

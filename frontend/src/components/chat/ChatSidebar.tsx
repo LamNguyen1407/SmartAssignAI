@@ -183,6 +183,7 @@ import { ChatSession } from "@/interface/chat.interface";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { fetchChatSession, deleteChatSession } from "@/services/chat.service";
 import Link from "next/link";
+import { getErrorMessage } from "@/lib/api-error";
 import { toast } from "react-toastify";
 import { useState } from "react";
 import { Modal, Avatar, Card } from 'antd';
@@ -225,11 +226,9 @@ export default function ChatSidebar() {
       }
       setIsModalOpen(false);
       setChatSessionID("");
-      toast.success("Đã dọn dẹp cuộc hội thoại");
+      toast.success("Đã xoá cuộc hội thoại");
     },
-    onError: (error: any) => {
-      toast.error("Không thể xóa: " + error.message);
-    }
+    onError: (error) => toast.error(getErrorMessage(error)),
   })
 
   const confirmDelete = (e: React.MouseEvent, id: string, title: string) => {
@@ -244,11 +243,10 @@ export default function ChatSidebar() {
     <>
       <div className="flex flex-col h-full bg-transparent text-slate-300">
         <div className="p-4 mt-2">
-          <Link href="/chat">
-            <button className="w-full group flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition-all active:scale-95 shadow-lg">
-              <Plus className="w-4 h-4 group-hover:rotate-90 transition-transform duration-300" />
-              <span className="text-sm font-bold tracking-tight group-hover:text-blue-600">Cuộc hội thoại mới</span>
-            </button>
+          {/* !: antd colours every link inside its drawer */}
+          <Link href="/chat" className="w-full group flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 !text-slate-200 transition-all active:scale-95 shadow-lg">
+            <Plus className="w-4 h-4 group-hover:rotate-90 transition-transform duration-300" />
+            <span className="text-sm font-bold tracking-tight group-hover:text-blue-400">Cuộc hội thoại mới</span>
           </Link>
         </div>
 
@@ -256,7 +254,7 @@ export default function ChatSidebar() {
           <HistoryOutlined /> Gần đây
         </div>
 
-        <ScrollArea className="flex-1 w-full max-h-[calc(100vh-320px)]">
+        <ScrollArea className="min-h-0 w-full flex-1">
           <div className="flex flex-col gap-3 p-3">
             {chatSessions.map((session) => {
               const isActive = currentSessionId === session._id;
@@ -342,7 +340,14 @@ export default function ChatSidebar() {
       </div>
 
       <Modal
-        title={null}
+        title={
+          <div className="flex flex-col items-center gap-4 pt-2 text-base font-bold text-slate-800">
+            <div className="w-12 h-12 bg-red-500/10 rounded-full flex items-center justify-center">
+              <Trash2 className="w-6 h-6 text-red-500" />
+            </div>
+            Xoá cuộc hội thoại?
+          </div>
+        }
         open={isModalOpen}
         onCancel={() => setIsModalOpen(false)}
         footer={null}
@@ -350,29 +355,23 @@ export default function ChatSidebar() {
         closable={false}
         width={340}
       >
-        <div className="flex flex-col items-center p-2 text-center">
-          <div className="w-12 h-12 bg-red-500/10 rounded-full flex items-center justify-center mb-4">
-            <Trash2 className="w-6 h-6 text-red-500" />
-          </div>
-          <h3 className="text-base font-bold text-slate-800 mb-2">
-            Xóa cuộc hội thoại?
-          </h3>
+        <div className="flex flex-col items-center px-2 pb-2 text-center">
           <p className="text-xs text-slate-500 mb-6 px-2 leading-relaxed">
-            Hành động này sẽ xóa vĩnh viễn <span className="text-slate-900 font-semibold italic">"{targetTitle}"</span>.
+            Hành động này sẽ xoá vĩnh viễn <span className="text-slate-900 font-semibold italic">"{targetTitle}"</span>.
           </p>
           <div className="flex gap-2 w-full">
             <button
               onClick={() => setIsModalOpen(false)}
               className="flex-1 py-2 text-xs font-bold text-slate-500 hover:bg-slate-100 rounded-xl transition-colors"
             >
-              HỦY
+              Huỷ
             </button>
             <button
               onClick={() => deleteSession(chatSessionID)}
               disabled={isDeleting}
               className="flex-1 py-2 text-xs font-bold bg-red-500 text-white rounded-xl hover:bg-red-600 transition-all active:scale-95 disabled:bg-red-300"
             >
-              {isDeleting ? "ĐANG XÓA..." : "XÁC NHẬN"}
+              {isDeleting ? "Đang xoá…" : "Xoá"}
             </button>
           </div>
         </div>

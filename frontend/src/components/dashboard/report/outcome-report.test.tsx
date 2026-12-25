@@ -93,7 +93,7 @@ describe("ReportsPage tabs", () => {
     ["Chuẩn đầu ra", fetchOutcomes],
     ["Nối hai giai đoạn", fetchBridge],
   ])("shows the API error instead of an empty table: %s", async (tab, fetch) => {
-    const error = new ApiError(403);
+    const error = new ApiError(503);
     fetch.mockRejectedValue(error);
     renderPage();
     await openTab(tab);
@@ -101,6 +101,15 @@ describe("ReportsPage tabs", () => {
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Thử lại" }));
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  });
+
+  it("does not offer to ask again for a report that the account may not see", async () => {
+    const error = new ApiError(403);
+    fetchOutcomes.mockRejectedValue(error);
+    renderPage();
+    await openTab("Chuẩn đầu ra");
+    expect(await screen.findByText(getErrorMessage(error))).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Thử lại" })).not.toBeInTheDocument();
   });
 });
 

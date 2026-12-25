@@ -8,6 +8,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Swal from 'sweetalert2';
 import { getCourseWithFiles, createCourse } from '@/services/course.service';
 import { toast } from 'react-toastify';
+import { getErrorMessage, getErrorStatus } from '@/lib/api-error';
 import Link from 'next/link';
 import { deleteFile, deleteCourse } from '@/services/course.service';
 import { useAuthStore } from '@/stores/useAuthStore';
@@ -32,10 +33,10 @@ const CourseManager = () => {
         mutationFn: (data: { id: string }) => deleteFile(data),
         onSuccess: (data) => {
             queryClient.invalidateQueries({ queryKey: ['dashboard-get-course-file'] });
-            toast.success(data.message);
+            toast.success("Đã xoá tài liệu");
         },
         onError: (error) => {
-            toast.error(error.message);
+            toast.error(getErrorMessage(error));
         }
     });
 
@@ -43,12 +44,12 @@ const CourseManager = () => {
         mutationFn: (data: { id: string, name: string }) => createCourse(data),
         onSuccess: (data) => {
             queryClient.invalidateQueries({ queryKey: ['dashboard-get-course-file'] });
-            toast.success(data.message);
+            toast.success("Đã thêm môn học");
             form.resetFields();
             setAddOpen(false);
         },
         onError: (error) => {
-            toast.error(error.message);
+            toast.error(getErrorMessage(error));
         }
     });
 
@@ -56,13 +57,14 @@ const CourseManager = () => {
         mutationFn: (data: { id: string }) => deleteCourse(data),
         onSuccess: (data) => {
             queryClient.invalidateQueries({ queryKey: ['dashboard-get-course-file'] });
-            toast.success("Xóa môn học thành công");
+            toast.success("Xoá môn học thành công");
         },
-        onError: (error: any) => {
-            console.log(error);
-            const serverMessage = error.response?.data?.message;
-            const finalMessage = Array.isArray(serverMessage) ? serverMessage[0] : (serverMessage || error.message || "Có lỗi xảy ra");
-            toast.error(finalMessage);
+        onError: (error) => {
+            toast.error(
+                getErrorStatus(error) === 400
+                    ? "Môn học đang có tài liệu hoặc bài tập lớn nên chưa xoá được"
+                    : getErrorMessage(error),
+            );
         }
     });
 
@@ -87,12 +89,12 @@ const CourseManager = () => {
 
     const handleDeleteFile = (file: any) => {
         Swal.fire({
-            title: 'Bạn có chắc muốn xóa?',
-            text: 'Bạn có chắc muốn xóa tài liệu này? Hành động này không thể hoàn tác',
+            title: 'Bạn có chắc muốn xoá?',
+            text: 'Bạn có chắc muốn xoá tài liệu này? Hành động này không thể hoàn tác',
             icon: 'warning',
             showCancelButton: true,
             cancelButtonColor: 'red',
-            cancelButtonText: 'Hủy',
+            cancelButtonText: 'Huỷ',
             confirmButtonColor: 'green',
             confirmButtonText: 'Xác nhận',
         }).then((result) => {
@@ -105,12 +107,12 @@ const CourseManager = () => {
 
     const handleDeleteCourse = (record: any) => {
         Swal.fire({
-            title: 'Bạn có chắc muốn xóa?',
-            text: 'Bạn có chắc muốn xóa môn học này? Hành động này không thể hoàn tác',
+            title: 'Bạn có chắc muốn xoá?',
+            text: 'Bạn có chắc muốn xoá môn học này? Hành động này không thể hoàn tác',
             icon: 'warning',
             showCancelButton: true,
             cancelButtonColor: 'red',
-            cancelButtonText: 'Hủy',
+            cancelButtonText: 'Huỷ',
             confirmButtonColor: 'green',
             confirmButtonText: 'Xác nhận',
         }).then((result) => {
@@ -155,7 +157,7 @@ const CourseManager = () => {
                     <Tooltip title="Sửa môn học">
                         <Button icon={<EditOutlined />} onClick={() => handleEditOpen(record)} size="small" className='flex items-center justify-center hover:scale-110' />
                     </Tooltip>
-                    <Tooltip title="Xóa môn học">
+                    <Tooltip title="Xoá môn học">
                         <Button danger icon={<DeleteOutlined />} onClick={() => handleDeleteCourse(record)} size="small" className='flex items-center justify-center hover:scale-110' />
                     </Tooltip>
                 </div>
@@ -198,7 +200,7 @@ const CourseManager = () => {
                 width: '5%',
                 render: (_: any, file: any) => (
                     <div className="flex w-full items-center justify-center">
-                        <Tooltip title="Xóa tài liệu">
+                        <Tooltip title="Xoá tài liệu">
                             <Button danger size="small" className="hover:bg-red-50 hover:scale-110" icon={<DeleteOutlined />} onClick={() => handleDeleteFile(file)} />
                         </Tooltip>
                     </div>
@@ -270,7 +272,7 @@ const CourseManager = () => {
                 open={isAddOpen}
                 title="Thêm mới môn học"
                 okText="Tạo mới"
-                cancelText="Hủy bỏ"
+                cancelText="Huỷ bỏ"
                 onCancel={handleClose}
                 onOk={handleSubmit}
             >

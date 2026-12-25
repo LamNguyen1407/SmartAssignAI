@@ -4,8 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card";
-import { Input } from "../ui/input";
-import { Label } from "../ui/label";
+import { AuthField } from "./AuthField";
 import { loginSchema, LoginSchema } from "@/interface/loginForm.interface";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -76,7 +75,7 @@ export default function LoginForm() {
     <Card className="bg-white/80 backdrop-blur-sm shadow-2xl rounded-2xl p-8 border border-gray-100">
       <CardHeader>
         <CardTitle className="text-2xl font-semibold text-center text-gray-900">
-          Đăng nhập
+          <h2>Đăng nhập</h2>
         </CardTitle>
         <CardDescription className="text-center text-gray-600">
           Dùng tên đăng nhập hoặc email
@@ -89,20 +88,23 @@ export default function LoginForm() {
           </Alert>
         )}
         <form className="space-y-5" onSubmit={handleSubmit(onSubmit)}>
-          <div className="space-y-1">
-            <Label htmlFor="identifier">Tên đăng nhập hoặc email</Label>
-            <Input id="identifier" {...register("identifier")} placeholder="Nhập tên hoặc email" />
-            {errors.identifier && (
-              <p className="text-sm text-red-500">{errors.identifier.message}</p>
-            )}
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="password">Mật khẩu</Label>
-            <Input id="password" {...register("password")} type="password" placeholder="Nhập mật khẩu" />
-            {errors.password && (
-              <p className="text-sm text-red-500">{errors.password.message}</p>
-            )}
-          </div>
+          <AuthField
+            id="identifier"
+            label="Tên đăng nhập hoặc email"
+            error={errors.identifier?.message}
+            autoComplete="username"
+            placeholder="Nhập tên hoặc email"
+            {...register("identifier")}
+          />
+          <AuthField
+            id="password"
+            label="Mật khẩu"
+            error={errors.password?.message}
+            type="password"
+            autoComplete="current-password"
+            placeholder="Nhập mật khẩu"
+            {...register("password")}
+          />
           <button
             type="submit"
             disabled={isLoginPending}

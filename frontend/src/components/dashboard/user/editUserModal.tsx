@@ -5,6 +5,7 @@ import { Input, Modal, Form, Row, Col, Select, DatePicker } from 'antd';
 import { editUser } from '@/services/user.service';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
+import { getErrorMessage } from '@/lib/api-error';
 import { useAuthStore } from '@/stores/useAuthStore';
 import dayjs from 'dayjs';
 
@@ -42,7 +43,7 @@ export default function EditUserModal({ open, onCancel, data, edit }: { open: bo
             queryClient.invalidateQueries({ queryKey: ['dashboard-get-all-user'] });
             toast.success("Cập nhật người dùng thành công");
         },
-        onError: (error) => { toast.error(error.message) }
+        onError: (error) => { toast.error(getErrorMessage(error)) }
     });
 
     const handleSubmit = () => {
@@ -67,7 +68,7 @@ export default function EditUserModal({ open, onCancel, data, edit }: { open: bo
                 style: !edit ? { display: 'none' } : {},
                 disabled: updatingUser
             }}
-            cancelText={edit ? "Hủy bỏ" : "Đóng"}
+            cancelText={edit ? "Huỷ bỏ" : "Đóng"}
             cancelButtonProps={{ disabled: updatingUser }}
         >
             <Form

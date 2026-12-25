@@ -1,8 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { AuthField } from "@/components/auth/AuthField";
 import { Button } from "@/components/ui/button";
 import { useForm } from "react-hook-form";
 import { forgotPasswordSchema, ForgotPasswordSchema } from "@/interface/forgotPasswordForm.interface";
@@ -34,7 +33,7 @@ const ForgotPassword = () => {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
+    <main className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
       <div className="w-full max-w-md rounded-2xl border bg-white p-8 shadow">
         
         <h1 className="text-2xl font-semibold mb-6 text-center">
@@ -42,17 +41,16 @@ const ForgotPassword = () => {
         </h1>
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-          <div className="space-y-2">
-            <Label htmlFor="email">Email</Label>
-            <Input
-              id="email"
-              type="email"
-              placeholder="your@email.com"
-              required
-              {...register("email")}
-            />
-            {errors.email && <p className="text-red-500">{errors.email.message}</p>}
-          </div>
+          <AuthField
+            id="email"
+            label="Email"
+            error={errors.email?.message}
+            type="email"
+            autoComplete="email"
+            placeholder="your@email.com"
+            required
+            {...register("email")}
+          />
 
           <Button disabled={isForgotPasswordPending} type="submit" className={`w-full cursor-pointer`}>
             {isForgotPasswordPending ? "Đang gửi…" : "Gửi liên kết đặt lại"}
@@ -60,7 +58,7 @@ const ForgotPassword = () => {
         </form>
 
       </div>
-    </div>
+    </main>
   );
 };
 
