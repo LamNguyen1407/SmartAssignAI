@@ -7,8 +7,8 @@ export interface AuthLimitsConfig {
   signupIpPerHour: number;
 }
 
-// Giới hạn đăng nhập, đăng ký, đặt lại mật khẩu (C13). Mặc định là bộ số laptop/lab: cả phòng
-// chung một IP; máy công khai đặt trần theo IP thấp hơn bằng biến môi trường.
+// Giới hạn đăng nhập, đăng ký, đặt lại mật khẩu (C13). Mặc định đủ cho một lớp
+// sau một IP; đổi bằng biến môi trường.
 export function resolveAuthLimitsConfig(
   env: Record<string, string | undefined> = process.env,
 ): AuthLimitsConfig {

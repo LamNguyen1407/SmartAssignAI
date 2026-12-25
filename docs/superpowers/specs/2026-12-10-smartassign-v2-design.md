@@ -380,7 +380,7 @@ Collection, field, index, route, mã lỗi và biến dưới đây có trong co
 **Bốn chỗ khác các mục khác của spec.**
 
 - **Admin đọc được báo cáo lớp** (Q6), cùng luật quyền với trang câu hỏi của M3: giảng viên phụ trách bài đó, hoặc admin (`backend/src/modules/report/report.service.ts:56`, `:116`, `:148`).
-- **Thêm giới hạn theo phút và theo giờ**, ngoài hạn mức ngày và giới hạn theo IP (Q4, P49). Bảng ở mục 7.2. VM công khai đặt trần đăng nhập theo IP là 30 thay cho 120; các số khác giữ nguyên (`deploy/compose.prod.yml:38-42`).
+- **Thêm giới hạn theo phút và theo giờ**, ngoài hạn mức ngày và giới hạn theo IP (Q4, P49). Bảng ở mục 7.2. VM công khai giữ nguyên các số này (`deploy/compose.prod.yml:38-42`): một lớp có thể ở sau một IP.
 - **Mức của AI có thể bị giữ lại.** AI đọc trọn chưa tới một nửa số dòng của bài thì tiêu chí `review` không có `aiLevel`, chỉ có nhận xét (`ai/pipelines/review/run.py:32`, `:100-102`). Tiêu chí đó đứng ngoài phép tổng hợp cho tới khi giảng viên chọn mức.
 - **Nhóm dưới 5 sinh viên không vào nháp gợi ý** (P51, mục 12.4). Lớp dưới 5 bài được tính thì không tạo nháp (`backend/src/modules/report/improvement-draft.service.ts:106`). Số của nhóm từ 1 đến 4 người gửi cho LLM là `null` (`backend/src/modules/report/report-math.ts:349-399`). Trên trang báo cáo, giảng viên vẫn thấy số của nhóm nhỏ; chỉ số lần xin code của 1–4 người bị che ở bảng nối (`backend/src/modules/report/report-math.ts:321-322`, `:344`).
 
@@ -469,7 +469,7 @@ DTO chi tiết để người lập kế hoạch viết.
 |---|---|---|---|
 | Hỏi đáp (stream) | IP | 600 mỗi phút | `ip_rate_limited` |
 | Hỏi đáp (stream) | tài khoản | 20 mỗi phút | `user_rate_limited` |
-| Đăng nhập, quên mật khẩu, đặt lại mật khẩu (mỗi route đếm riêng) | IP | 120 mỗi phút; VM công khai 30 | `auth_rate_limited` |
+| Đăng nhập, quên mật khẩu, đặt lại mật khẩu (mỗi route đếm riêng) | IP | 120 mỗi phút | `auth_rate_limited` |
 | Đăng nhập | tên đăng nhập hoặc email, đếm riêng từng loại | 10 mỗi phút | `auth_rate_limited` |
 | Quên mật khẩu | email | 5 mỗi giờ, không đổi được bằng biến | `auth_rate_limited` |
 | Đăng ký | IP | 200 mỗi giờ | `auth_rate_limited` |
