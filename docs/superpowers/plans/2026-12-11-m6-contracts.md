@@ -94,3 +94,4 @@ Thân `PATCH /assessments` tối đa khoảng 0,64 MB được đọc trước k
 | `user_rate_limited` | 429 | C13 | m6i T1 |
 | `auth_rate_limited` | 429 | C13 | m6i T2 |
 | `document_not_found` (phía `ai-api`) | 404 | C19 | m6h T4 |
+| `account_gone` | 401 | C8 và mọi route ghi, khi tài khoản đã xoá | sửa sau review m6j |
