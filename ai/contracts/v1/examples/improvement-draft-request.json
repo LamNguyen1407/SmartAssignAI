@@ -1,0 +1,40 @@
+{
+  "requestId": "req-m6-draft-0001",
+  "assignmentId": "665f00000000000000000601",
+  "userRef": "0123456789abcdef0123456789abcdef",
+  "assignmentTitle": "Trạm sạc xe điện",
+  "specVersion": 1,
+  "policy": {
+    "protectedIdentifiers": ["normalizePlate", "calculateFee", "totalFeeByPlate"],
+    "maxCodeLines": 10
+  },
+  "rows": [
+    {
+      "section": "3.2",
+      "title": "3.2. Nhiệm vụ 2: Tính tiền một phiên sạc",
+      "questionCount": 6,
+      "escalationCount": null,
+      "wrongFeedbackRate": null,
+      "criteria": [
+        {
+          "code": "C2",
+          "title": "Tính tiền một phiên sạc đúng",
+          "failRate": 0.333333,
+          "meanScore": 0.666667
+        }
+      ]
+    }
+  ],
+  "unmapped": {
+    "questionCount": null,
+    "escalationCount": 0
+  },
+  "outcomes": [
+    {
+      "code": "CĐR1",
+      "description": "Cài đặt hàm xử lý dữ liệu theo đặc tả",
+      "meanAttainment": 0.683333,
+      "passRate": 0.666667
+    }
+  ]
+}

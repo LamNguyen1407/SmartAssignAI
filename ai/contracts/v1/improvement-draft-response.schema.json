@@ -1,0 +1,96 @@
+{
+  "$defs": {
+    "DraftChecks": {
+      "properties": {
+        "codeBlocksReplaced": {
+          "title": "Codeblocksreplaced",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "codeBlocksReplaced"
+      ],
+      "title": "DraftChecks",
+      "type": "object"
+    },
+    "UsageView": {
+      "properties": {
+        "cachedTokens": {
+          "title": "Cachedtokens",
+          "type": "integer"
+        },
+        "inputTokens": {
+          "title": "Inputtokens",
+          "type": "integer"
+        },
+        "llmCalls": {
+          "title": "Llmcalls",
+          "type": "integer"
+        },
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "outputTokens": {
+          "title": "Outputtokens",
+          "type": "integer"
+        },
+        "provider": {
+          "title": "Provider",
+          "type": "string"
+        },
+        "thinkingTokens": {
+          "title": "Thinkingtokens",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "inputTokens",
+        "outputTokens",
+        "cachedTokens",
+        "thinkingTokens",
+        "llmCalls",
+        "model",
+        "provider"
+      ],
+      "title": "UsageView",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "checks": {
+      "$ref": "#/$defs/DraftChecks"
+    },
+    "draft": {
+      "title": "Draft",
+      "type": "string"
+    },
+    "promptVersion": {
+      "title": "Promptversion",
+      "type": "string"
+    },
+    "traceId": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Traceid"
+    },
+    "usage": {
+      "$ref": "#/$defs/UsageView"
+    }
+  },
+  "required": [
+    "draft",
+    "usage",
+    "traceId",
+    "promptVersion",
+    "checks"
+  ],
+  "title": "ImprovementDraftResponse",
+  "type": "object"
+}

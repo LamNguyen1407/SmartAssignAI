@@ -6,7 +6,8 @@
   `[[NGUON]]`).
 - route `answer`: trích câu đầu của đơn vị (trong đề, trong đoạn trích và change log ở chế độ
   `retrieval`, hoặc trong khối FAQ) có nhiều từ chung với câu hỏi nhất, kèm khối cuối hợp lệ. Đơn vị
-  đó phủ ít hơn `min_coverage` số từ của câu hỏi thì trả lời `not_in_spec`.
+  đó phủ ít hơn `min_coverage` số từ của câu hỏi thì trả lời `not_in_spec`. Prompt nháp gợi ý cải
+  tiến đề thì trả một gạch đầu dòng cho mỗi mục trong bảng, không có `[[NGUON]]`.
 Model giả trả về `fake-answer` / `fake-aux` (tiền tố `fake` để M1d nhận ra lần chạy bằng model giả).
 """
 
@@ -20,10 +21,12 @@ from pipelines.answer.schemas import FINAL_BLOCK_MARKER
 from pipelines.kb.store import faq_answer_text
 from pipelines.llm.fake import FakeReply
 from pipelines.llm.types import Prompt
+from pipelines.reports.improvement_draft import DRAFT_DATA_TAG, OUTCOMES_HEADING_VI
 
 CHUNK_CHARS = 12
 CODE_REQUESTS = ("viết code", "viết hộ", "code mẫu", "lời giải")
 _UNIT = re.compile(r"^=== \[([psbf]\d{1,4})\] .*? ===\n", re.MULTILINE)
+_DRAFT_SECTION = re.compile(r"^\| (\d+(?:\.\d+)*) \|", re.MULTILINE)
 _WORD = re.compile(r"\w{3,}")
 FAKE_STOPWORDS = frozenset({
     "các", "cho", "của", "được", "này", "khi", "không", "nào", "thì", "trong", "với", "những",
@@ -104,6 +107,15 @@ def _answer(prompt: Prompt, delay_s: float, min_coverage: float) -> FakeReply:
     return FakeReply(chunks=chunks, delay_s=delay_s, model="fake-answer")
 
 
+def _improvement_draft(prompt: Prompt, delay_s: float) -> FakeReply:
+    table = _block(prompt.messages[-1].content, DRAFT_DATA_TAG)
+    sections = _DRAFT_SECTION.findall(table.partition(f"\n{OUTCOMES_HEADING_VI}\n")[0])
+    bullets = [f"- Mục {no}: bổ sung ví dụ và làm rõ yêu cầu của mục này." for no in sections]
+    text = "\n".join(["## Gợi ý cải tiến đề", "", *bullets])
+    chunks = [text[i : i + CHUNK_CHARS] for i in range(0, len(text), CHUNK_CHARS)]
+    return FakeReply(chunks=chunks, delay_s=delay_s, model="fake-answer")
+
+
 def _review(prompt: Prompt) -> str:
     content = prompt.messages[-1].content
 
@@ -131,6 +143,8 @@ def make_fake_script(
             return FakeReply(
                 chunks=["Sinh viên đã hỏi về đề; trợ lý trả lời theo đề."], model="fake-aux"
             )
+        if model == "answer" and f"<{DRAFT_DATA_TAG}>" in prompt.system:
+            return _improvement_draft(prompt, delay_s)
         if model == "answer":
             return _answer(prompt, delay_s, min_coverage)
         raise ValueError(f"route giả không biết: {model}")

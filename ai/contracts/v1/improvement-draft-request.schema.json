@@ -1,0 +1,303 @@
+{
+  "$defs": {
+    "AnswerPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "maxCodeLines": {
+          "maximum": 200,
+          "minimum": 1,
+          "title": "Maxcodelines",
+          "type": "integer"
+        },
+        "protectedIdentifiers": {
+          "items": {
+            "pattern": "^[A-Za-z_]\\w{0,63}$",
+            "type": "string"
+          },
+          "maxItems": 200,
+          "title": "Protectedidentifiers",
+          "type": "array"
+        }
+      },
+      "required": [
+        "protectedIdentifiers",
+        "maxCodeLines"
+      ],
+      "title": "AnswerPolicy",
+      "type": "object"
+    },
+    "DraftCriterion": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 20,
+          "title": "Code",
+          "type": "string"
+        },
+        "failRate": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Failrate"
+        },
+        "meanScore": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Meanscore"
+        },
+        "title": {
+          "maxLength": 200,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "title",
+        "failRate",
+        "meanScore"
+      ],
+      "title": "DraftCriterion",
+      "type": "object"
+    },
+    "DraftOutcome": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 20,
+          "title": "Code",
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 1000,
+          "title": "Description",
+          "type": "string"
+        },
+        "meanAttainment": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Meanattainment"
+        },
+        "passRate": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Passrate"
+        }
+      },
+      "required": [
+        "code",
+        "description",
+        "meanAttainment",
+        "passRate"
+      ],
+      "title": "DraftOutcome",
+      "type": "object"
+    },
+    "DraftRow": {
+      "additionalProperties": false,
+      "properties": {
+        "criteria": {
+          "items": {
+            "$ref": "#/$defs/DraftCriterion"
+          },
+          "maxItems": 50,
+          "title": "Criteria",
+          "type": "array"
+        },
+        "escalationCount": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Escalationcount"
+        },
+        "questionCount": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Questioncount"
+        },
+        "section": {
+          "pattern": "^\\d+(\\.\\d+)*$",
+          "title": "Section",
+          "type": "string"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Title"
+        },
+        "wrongFeedbackRate": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Wrongfeedbackrate"
+        }
+      },
+      "required": [
+        "section",
+        "title",
+        "questionCount",
+        "escalationCount",
+        "wrongFeedbackRate",
+        "criteria"
+      ],
+      "title": "DraftRow",
+      "type": "object"
+    },
+    "DraftUnmapped": {
+      "additionalProperties": false,
+      "properties": {
+        "escalationCount": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Escalationcount"
+        },
+        "questionCount": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Questioncount"
+        }
+      },
+      "required": [
+        "questionCount",
+        "escalationCount"
+      ],
+      "title": "DraftUnmapped",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "assignmentId": {
+      "pattern": "^[0-9a-f]{24}$",
+      "title": "Assignmentid",
+      "type": "string"
+    },
+    "assignmentTitle": {
+      "maxLength": 200,
+      "title": "Assignmenttitle",
+      "type": "string"
+    },
+    "outcomes": {
+      "items": {
+        "$ref": "#/$defs/DraftOutcome"
+      },
+      "maxItems": 50,
+      "title": "Outcomes",
+      "type": "array"
+    },
+    "policy": {
+      "$ref": "#/$defs/AnswerPolicy"
+    },
+    "requestId": {
+      "pattern": "^[A-Za-z0-9._-]{8,128}$",
+      "title": "Requestid",
+      "type": "string"
+    },
+    "rows": {
+      "items": {
+        "$ref": "#/$defs/DraftRow"
+      },
+      "maxItems": 200,
+      "title": "Rows",
+      "type": "array"
+    },
+    "specVersion": {
+      "minimum": 1,
+      "title": "Specversion",
+      "type": "integer"
+    },
+    "unmapped": {
+      "$ref": "#/$defs/DraftUnmapped"
+    },
+    "userRef": {
+      "pattern": "^[0-9a-f]{16,64}$",
+      "title": "Userref",
+      "type": "string"
+    }
+  },
+  "required": [
+    "requestId",
+    "assignmentId",
+    "userRef",
+    "assignmentTitle",
+    "specVersion",
+    "policy",
+    "rows",
+    "unmapped",
+    "outcomes"
+  ],
+  "title": "ImprovementDraftRequest",
+  "type": "object"
+}

@@ -34,6 +34,8 @@ EXAMPLE_MODELS = {
     "assessment-request-assessment-mode.json": "assessment-request",
     "job-assessment-mode-succeeded.json": "job",
     "job-ingestion-outcomes.json": "job",
+    "improvement-draft-request.json": "improvement-draft-request",
+    "improvement-draft-response.json": "improvement-draft-response",
 }
 # Khoá thêm sau khi fixture đã chốt byte, kèm mặc định phải có: K17 của M3, C4 của M4, H1 của M5.
 ADDED_SINCE_M1 = {
@@ -215,3 +217,41 @@ def test_assessment_result_uses_the_request_groups() -> None:
     ]
     assert {g["groupId"]: g["visibility"] for g in ran} == sent
     assert {r["groupId"]: r["visibility"] for r in refs} == sent
+
+
+def draft_request() -> dict:
+    return json.loads(
+        (CONTRACTS / "examples" / "improvement-draft-request.json").read_text("utf-8")
+    )
+
+
+def test_draft_request_limits_match_m5() -> None:
+    model = CONTRACT_MODELS["improvement-draft-request"]
+
+    def body(*, description: int, criteria: int) -> dict:
+        raw = draft_request()
+        raw["outcomes"][0]["description"] = "m" * description
+        raw["rows"][0]["criteria"] = raw["rows"][0]["criteria"] * criteria
+        return raw
+
+    model.model_validate(body(description=1000, criteria=50))
+    for too_big in (body(description=1001, criteria=50), body(description=1000, criteria=51)):
+        with pytest.raises(ValidationError):
+            model.model_validate(too_big)
+
+
+def test_draft_request_needs_every_count_and_no_other_field() -> None:
+    model = CONTRACT_MODELS["improvement-draft-request"]
+    hidden = draft_request()
+    hidden["rows"][0]["questionCount"] = None
+    model.model_validate(hidden)
+
+    missing = draft_request()
+    del missing["rows"][0]["questionCount"]
+    unknown = draft_request()
+    unknown["rows"][0]["studentLabel"] = "x"
+    out_of_range = draft_request()
+    out_of_range["rows"][0]["wrongFeedbackRate"] = 1.5
+    for bad in (missing, unknown, out_of_range):
+        with pytest.raises(ValidationError):
+            model.model_validate(bad)

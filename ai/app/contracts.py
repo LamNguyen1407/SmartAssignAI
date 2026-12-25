@@ -15,6 +15,7 @@ from app.schemas import (
     JobView,
 )
 from pipelines.answer.schemas import AnswerEventFrame, AnswerRequest
+from pipelines.reports.draft_models import ImprovementDraftRequest, ImprovementDraftResponse
 from runner.models import AssessmentRequest
 
 CONTRACTS_DIR = Path(__file__).resolve().parent.parent / "contracts" / "v1"
@@ -28,6 +29,8 @@ CONTRACT_MODELS: dict[str, type[BaseModel]] = {
     "feedback-request": FeedbackRequest,
     "assessment-request": AssessmentRequest,
     "job-stats": JobStatsView,
+    "improvement-draft-request": ImprovementDraftRequest,
+    "improvement-draft-response": ImprovementDraftResponse,
 }
 
 
