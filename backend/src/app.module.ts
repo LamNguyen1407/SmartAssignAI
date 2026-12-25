@@ -22,6 +22,7 @@ import { AdminModule } from './modules/admin/admin.module';
 import { CriterionModule } from './modules/criterion/criterion.module';
 import { AssessmentModule } from './modules/assessment/assessment.module';
 import { BulkModule } from './modules/bulk/bulk.module';
+import { HealthModule } from './modules/health/health.module';
 
 @Module({
   imports: [
@@ -53,6 +54,8 @@ import { BulkModule } from './modules/bulk/bulk.module';
     CriterionModule,
     AssessmentModule,
     BulkModule,
+    // (M6)
+    HealthModule,
   ],
   controllers: [AppController],
   providers: [AppService, EmailService],

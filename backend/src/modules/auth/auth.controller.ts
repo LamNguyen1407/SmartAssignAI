@@ -8,6 +8,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { AuthService } from './auth.service';
+import { resolveCookieSecure } from 'src/config/cookie';
 import { UserLoginDto } from 'src/model/dtos/user/userLogin.dto';
 import { Request, Response } from 'express';
 import { AuthJwtGuard } from '../guards/jwt.guard';
@@ -17,6 +18,8 @@ import { ResetPasswordDto } from 'src/model/dtos/user/resetPassword.dto';
 
 @Controller('auth')
 export class AuthController {
+  private readonly cookieSecure = resolveCookieSecure(process.env);
+
   constructor(private readonly authService: AuthService) {}
 
   @Post('signup')
@@ -34,14 +37,14 @@ export class AuthController {
 
     response.cookie('accessToken', accessToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
+      secure: this.cookieSecure,
       sameSite: 'strict',
       maxAge: 30 * 24 * 60 * 60 * 1000,
     });
 
     response.cookie('refreshToken', refreshToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
+      secure: this.cookieSecure,
       sameSite: 'strict',
       maxAge: 180 * 24 * 60 * 60 * 1000,
     });
@@ -60,14 +63,14 @@ export class AuthController {
 
     response.cookie('accessToken', accessToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
+      secure: this.cookieSecure,
       sameSite: 'strict',
       maxAge: 60 * 60 * 1000,
     });
 
     response.cookie('refreshToken', newRefreshToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
+      secure: this.cookieSecure,
       sameSite: 'strict',
       maxAge: 7 * 24 * 60 * 60 * 1000,
     });

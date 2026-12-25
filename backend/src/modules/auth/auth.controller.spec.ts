@@ -31,7 +31,7 @@ describe('AuthController (HTTP)', () => {
     dateOfBirth: '2003-05-01T00:00:00.000Z',
   };
 
-  beforeEach(async () => {
+  const boot = async () => {
     process.env.JWT_SECRET = TEST_JWT_SECRET;
     userModel = fakeModel();
     refreshTokenModel = fakeModel();
@@ -60,7 +60,9 @@ describe('AuthController (HTTP)', () => {
     app.use(cookieParser());
     app.useGlobalPipes(new ValidationPipe());
     await listenLocal(app);
-  });
+  };
+
+  beforeEach(boot);
 
   afterEach(async () => {
     await app.close();
@@ -156,5 +158,35 @@ describe('AuthController (HTTP)', () => {
 
       expect(res.body.message).toBe('Invalid refresh token');
     });
+
+    it.each([
+      ['false', false],
+      ['true', true],
+    ])(
+      'COOKIE_SECURE=%s decides the Secure flag in production',
+      async (value, secure) => {
+        const { NODE_ENV, COOKIE_SECURE } = process.env;
+        await app.close();
+        process.env.NODE_ENV = 'production';
+        process.env.COOKIE_SECURE = value;
+        try {
+          await boot();
+        } finally {
+          process.env.NODE_ENV = NODE_ENV;
+          if (COOKIE_SECURE === undefined) delete process.env.COOKIE_SECURE;
+          else process.env.COOKIE_SECURE = COOKIE_SECURE;
+        }
+        userModel.docs.push({ _id: userId, role: 'user' });
+        seedRefreshToken();
+
+        const res = await refresh().expect(201);
+
+        const cookies = res.headers['set-cookie'] as unknown as string[];
+        expect(cookies).toHaveLength(2);
+        for (const cookie of cookies) {
+          expect(/; Secure/.test(cookie)).toBe(secure);
+        }
+      },
+    );
   });
 });
