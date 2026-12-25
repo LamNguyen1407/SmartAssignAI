@@ -5,9 +5,10 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from bson import ObjectId
 from conftest import make_settings
+from pymongo.errors import OperationFailure
 
 from app.deps import build_deps, close_deps
-from jobs.queue import JobCount, JobError, JobQueue, idempotency_key
+from jobs.queue import JobCount, JobErased, JobError, JobQueue, idempotency_key
 
 pytestmark = [pytest.mark.mongo, pytest.mark.anyio]
 
@@ -388,3 +389,159 @@ async def test_stats_leaves_out_deleted_documents(db) -> None:
 async def test_ingestion_job_has_no_submission(db) -> None:
     job, _ = await _queue(db).enqueue_ingestion(DOC, {})
     assert job.submission_id is None
+
+
+async def test_delete_for_submission_removes_payload_logs_and_result(db) -> None:
+    q = _queue(db)
+    await q.ensure_indexes()
+    other = "65f0c0ffee000000000a0002"
+    # khoá idempotent cho mỗi bài một job; bản ghi thừa của một lỗi cũ cũng phải mất
+    now = Clock().now
+    await db.jobs.insert_many(
+        [
+            {
+                "idempotencyKey": f"k{index}",
+                "type": "assessment",
+                "status": status,
+                "submissionId": submission_id,
+                "payload": {"code": "int main() {}"},
+                "result": {"compile": {"log": "error: x"}},
+                "availableAt": now,
+            }
+            for index, (submission_id, status) in enumerate(
+                [(SUB, "succeeded"), (SUB, "failed"), (other, "queued")]
+            )
+        ]
+    )
+    assert await q.delete_for_submission(SUB) == 2
+    assert [raw["submissionId"] async for raw in db.jobs.find({})] == [other]
+    assert await q.delete_for_submission(SUB) == 0
+
+
+@pytest.mark.parametrize("step", ["runner", "ai-worker"])
+async def test_deleting_a_running_assessment_leaves_nothing(db, step: str) -> None:
+    q = _queue(db)
+    await q.ensure_indexes()
+    await q.enqueue_assessment(SUB, {"code": "x"})
+    claimed = await q.claim(types=ASSESSMENT)
+    assert claimed is not None
+    if step == "ai-worker":
+        assert await q.hand_off(claimed, stage="review", result={"s4": 1})
+        claimed = await q.claim(types=ASSESSMENT)
+        assert claimed is not None
+
+    assert await q.delete_for_submission(SUB) == 1
+
+    assert await q.heartbeat(claimed, "review") is False
+    assert await q.hand_off(claimed, stage="review", result={"s4": 1}) is False
+    assert await q.complete(claimed, {"score": 1}) is False
+    await q.fail(claimed, JobError("internal_error", "x"), retryable=True)
+    await q.fail(claimed, JobError("internal_error", "x"), retryable=False)
+    assert await db.jobs.count_documents({}) == 0
+    assert await q.claim(types=ASSESSMENT) is None
+
+
+async def test_deleting_races_the_worker_writes(db) -> None:
+    q = _queue(db)
+    await q.ensure_indexes()
+    for index in range(20):
+        submission_id = f"65f0c0ffee000000000b{index:04d}"
+        await q.enqueue_assessment(submission_id, {"code": "x"})
+        claimed = await q.claim(types=ASSESSMENT)
+        assert claimed is not None
+        write = (
+            q.complete(claimed, {"score": 1})
+            if index % 2
+            else q.hand_off(claimed, stage="review", result={"s4": 1})
+        )
+        await asyncio.gather(
+            q.heartbeat(claimed, "tests"), write, q.delete_for_submission(submission_id)
+        )
+    assert await db.jobs.count_documents({}) == 0
+
+
+async def test_enqueue_whose_job_is_erased_meanwhile_does_not_bring_it_back(db) -> None:
+    q = _queue(db)
+    await q.ensure_indexes()
+    await q.enqueue_assessment(SUB, {"code": "x"})
+
+    class ErasedBeforeRead:
+        """Lệnh xoá chen vào giữa lúc báo trùng khoá và lúc đọc lại job."""
+
+        def __getattr__(self, name: str):
+            return getattr(db.jobs, name)
+
+        async def find_one(self, *args):
+            await db.jobs.delete_many({"submissionId": SUB})
+            return await db.jobs.find_one(*args)
+
+    q._jobs = ErasedBeforeRead()  # type: ignore[assignment]
+    with pytest.raises(JobErased) as caught:
+        await q.enqueue_assessment(SUB, {"code": "x"})
+    assert SUB not in str(caught.value)
+    assert await db.jobs.count_documents({}) == 0
+
+
+async def test_canceled_faq_job_keeps_no_text(db) -> None:
+    q = _queue(db)
+    await q.ensure_indexes()
+    payload = {"kind": "faq", "faq": {"seq": 1, "question": "cau hoi", "answer": "tra loi"}}
+    await q.enqueue_ingestion(DOC, payload)
+    claimed = await q.claim(types=TYPES)
+    assert claimed is not None and await q.complete(claimed, {"unitCount": 1})
+
+    await q.cancel_for_document(DOC)
+
+    raw = await db.jobs.find_one({"documentId": DOC})
+    assert raw["payload"] == {"kind": "faq"} and raw["error"]["code"] == "canceled"
+    late, created = await q.enqueue_ingestion(DOC, payload)
+    assert created is False and late.status == "failed" and "faq" not in late.payload
+    assert await q.claim(types=TYPES) is None
+
+
+def _removed_before_m6(document_id: str) -> dict:
+    return {
+        "idempotencyKey": idempotency_key("ingestion", document_id),
+        "type": "ingestion",
+        "status": "failed",
+        "documentId": document_id,
+        "payload": {"kind": "faq", "faq": {"seq": 1, "question": "cau hoi", "answer": "x"}},
+        "error": {"code": "canceled", "message": "x"},
+    }
+
+
+async def test_removing_again_cleans_faq_removed_before_m6(db) -> None:
+    q = _queue(db)
+    await q.ensure_indexes()
+    await db.jobs.insert_one(_removed_before_m6(DOC))
+    await q.cancel_for_document(DOC)
+    raw = await db.jobs.find_one({})
+    assert raw["payload"] == {"kind": "faq"} and raw["error"]["code"] == "canceled"
+
+
+async def test_scrub_cleans_faq_removed_before_m6(db, mongo_uri: str) -> None:
+    live = "665f00000000000000000102"
+    await _queue(db).enqueue_ingestion(live, {"faq": {"question": "con dung"}})
+    await db.jobs.insert_one(_removed_before_m6(DOC))
+    built = await build_deps(make_settings(mongodb_uri=mongo_uri, mongodb_db=db.name))
+    try:
+        assert (await db.jobs.find_one({"documentId": DOC}))["payload"] == {"kind": "faq"}
+        kept = await db.jobs.find_one({"documentId": live})
+        assert kept["payload"] == {"faq": {"question": "con dung"}}
+        assert await built.queue.scrub_canceled_payloads() == 0
+    finally:
+        await close_deps(built)
+
+
+async def test_failed_scrub_does_not_stop_the_service(
+    db, mongo_uri: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def broken(self) -> int:
+        raise OperationFailure("secret host", code=13)
+
+    monkeypatch.setattr(JobQueue, "scrub_canceled_payloads", broken)
+    with caplog.at_level("INFO", logger="ai.deps"):
+        built = await build_deps(make_settings(mongodb_uri=mongo_uri, mongodb_db=db.name))
+    await close_deps(built)
+    [record] = [r for r in caplog.records if r.getMessage() == "canceled_faq_scrub_failed"]
+    assert record.fields == {"code": 13}

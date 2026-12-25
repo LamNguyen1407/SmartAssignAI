@@ -77,11 +77,21 @@ async def build_deps(settings: Settings, *, create_indexes: bool = True) -> Deps
         try:
             await deps.kb.ensure_indexes()
             await deps.queue.ensure_indexes()
+            await _scrub_canceled_faq(deps.queue)
             await _ensure_search_indexes(db)
         except BaseException:
             await client.close()
             raise
     return deps
+
+
+async def _scrub_canceled_faq(queue: JobQueue) -> None:
+    """Dọn chữ của FAQ gỡ trước M6; lỗi không chặn khởi động, lần khởi động sau dọn tiếp."""
+    try:
+        await queue.scrub_canceled_payloads()
+    except PyMongoError as error:
+        code = getattr(error, "code", None) or type(error).__name__
+        log_event(logger, "canceled_faq_scrub_failed", code=code)
 
 
 async def _ensure_search_indexes(db: AsyncDatabase) -> None:

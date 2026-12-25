@@ -20,4 +20,6 @@ USER app
 EXPOSE 8100
 
 # ai-api. ai-worker chạy cùng image bằng: python -m jobs.worker
-CMD ["uvicorn", "app.api:create_app", "--factory", "--host", "0.0.0.0", "--port", "8100"]
+# Không dùng access log của uvicorn: nó in cả đường dẫn, mà `DELETE /v1/assessments/{id}` không được để
+# lại id trong log. `RequestIdMiddleware` đã ghi `http_request`.
+CMD ["uvicorn", "app.api:create_app", "--factory", "--host", "0.0.0.0", "--port", "8100", "--no-access-log"]
