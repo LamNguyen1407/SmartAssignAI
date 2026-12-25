@@ -94,6 +94,8 @@ def configure_logging(level: str) -> None:
     uvicorn_logger = logging.getLogger("uvicorn")
     uvicorn_logger.handlers.clear()
     uvicorn_logger.propagate = True
+    # access log in cả đường dẫn, có submissionId; không dựa vào cờ `--no-access-log` của lệnh khởi động
+    logging.getLogger("uvicorn.access").disabled = True
 
 
 def log_event(logger: logging.Logger, event: str, **fields: object) -> None:
