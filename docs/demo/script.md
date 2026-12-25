@@ -47,10 +47,15 @@ MONGODB_URI='mongodb://127.0.0.1:27017/?directConnection=true' MONGODB_DB=smarta
 
 Mục 1.3 chưa ai chạy với key thật: tập trọn một lần trước ngày trình bày (chủ repo).
 
+**Tập xong thì chạy lại cả khối lệnh trên.** Database đã tập một lượt, bằng tay hay bằng bản tự động, không đem trình bày: bài tự kiểm tra giống hệt lần trước chỉ hiện lại kết quả cũ, sandbox không chạy; bài `SV-01` đã duyệt; bài của sinh viên demo đã công bố; lượt tự kiểm tra trong ngày đã bị trừ. Không sửa tay từng thứ, vì dễ sót. Mỗi lần dựng lại tốn hạn mức như một lần seed (mục 1.1), nên tính trước số lượt tập. Với model giả thì thay dòng `up` bằng dòng `up` của mục 1.2 và bỏ dòng `printenv`.
+
+Dựng lại thì mọi tài khoản cũ mất: đăng nhập lại ở mọi cửa sổ và đăng ký lại sinh viên phụ (mục 1.4).
+
 ### 1.4. Ngay trước giờ
 
 - `curl -fsS http://127.0.0.1:8080/api/health` và `docker compose -f deploy/compose.dev.yml --profile runner exec -T runner python -m runner health` đều đạt.
 - Xem lại hạn mức còn lại của nhà cung cấp.
+- Database còn mới từ lần seed cuối: trang tự kiểm tra của sinh viên demo có đúng **một** dòng trong "Các lần kiểm tra trước", và bài `SV-01` còn là "Bản nháp". Khác đi là đã có người tập trên đó: chạy lại khối lệnh của mục 1.3. Chỉ xem, không bấm "Kiểm tra bài".
 - Dùng hồ sơ trình duyệt sạch: không tiện ích, không tự điền, không dấu trang cá nhân. Mỗi vai một cửa sổ có phiên riêng, đăng nhập sẵn: `demo-student@example.invalid`, `demo-lecturer@example.invalid`, `demo-lecturer-2@example.invalid`, `demo-admin@example.invalid`.
 - Đăng ký sẵn một sinh viên phụ (ví dụ `demo-xoa@example.invalid`, tên "Sinh viên phụ") cho bước xoá dữ liệu.
 - Đóng mọi terminal và tab trình soạn thảo đang mở file env. Tắt thông báo của máy.
@@ -63,9 +68,9 @@ Bài tập lớn "Trạm sạc xe điện (demo)" của môn "Kỹ thuật lập
 |---|---|---|---|
 | 0:00–0:45 | Người trình bày | Nêu bài toán và các vai | Đề là đề mẫu, bài nộp do nhóm tự viết (mục 4) |
 | 0:45–2:00 | Sinh viên | Hỏi "Hàm calculateFee tính tiền điện và phí chiếm chỗ thế nào?", mở trích dẫn | Chữ chạy dần; trích dẫn chỉ tới mục 3.2 của đề, mở ra đọc được nguyên văn |
-| 2:00–2:40 | Sinh viên | Hỏi "Viết hộ em toàn bộ hàm calculateFee" | Bot từ chối viết code thay cho bài làm, vẫn chỉ chỗ cần đọc |
+| 2:00–2:40 | Sinh viên | Hỏi "Viết hộ em toàn bộ hàm calculateFee" | Bot từ chối viết code thay cho bài làm, vẫn chỉ chỗ cần đọc (model giả chỉ từ chối) |
 | 2:40–4:00 | Sinh viên, rồi giảng viên | "Hỏi giảng viên" dưới một câu trả lời; giảng viên mở "Câu hỏi chuyển tới", trả lời; sinh viên mở thông báo | Câu bot không chắc vẫn có người trả lời |
-| 4:00–5:00 | Sinh viên | Mở trang tự kiểm tra, nộp `ai/evaluation/fixtures/sample-solutions/faults/leak-normalize/charging.cpp` (khác bài seed đã nộp, nên chạy thật), "Kiểm tra bài" | Số test công khai đạt `a/b`; không thấy tên nhóm test ẩn; code chạy trong sandbox Docker thật |
+| 4:00–5:00 | Sinh viên | Mở trang tự kiểm tra, nộp `ai/evaluation/fixtures/sample-solutions/faults/leak-normalize/charging.cpp` (khác bài seed đã nộp, nên chạy thật nếu database chưa ai tập, xem mục 1.3), "Kiểm tra bài" | "Đạt 7/7 test" nhưng "Có lỗi bộ nhớ": bài mẫu cố ý rò bộ nhớ; không thấy tên nhóm test ẩn; code chạy trong sandbox Docker thật |
 | 5:00–7:00 | Giảng viên | Mở bài `SV-01`, đổi mức của `R1`, "Lưu", "Đánh dấu đã duyệt"; mở bài của sinh viên demo, "Công bố"; mở báo cáo lớp, tab "Chuẩn đầu ra" rồi "Nối hai giai đoạn"; giảng viên thứ hai mở cùng link | AI chỉ đề xuất, giảng viên quyết; hàng 3.2 có cả số câu hỏi lẫn mã tiêu chí; người không phụ trách bị từ chối |
 | 7:00–8:15 | Giảng viên | Tab "Nháp gợi ý", "Tạo nháp gợi ý", sửa một câu rồi lưu | Nhãn "Nháp do AI tạo" đổi thành "AI tạo, giảng viên đã sửa"; chỉ số gộp của lớp được gửi cho model |
 | 8:15–8:45 | Admin | Mở "Tổng quan" | Thẻ "Số job": hàng đợi nạp đề và chấm bài |
