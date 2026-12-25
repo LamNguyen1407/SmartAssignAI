@@ -142,7 +142,7 @@ Từ laptop (IP của nhóm):
 
 - `curl -s https://<IP>.sslip.io/api/health` → `{"status":"ok"}`.
 - Tạo tài khoản kiểm bằng form đăng ký của trang, dùng ở bước 8.
-- Mail: ở trang quên mật khẩu, nhập email của tài khoản kiểm → thư tới, link trong thư mở đúng `https://<IP>.sslip.io` và đổi được mật khẩu. Không tới thì xem `dc logs --no-color --tail 100 api`.
+- Mail: ở trang quên mật khẩu, nhập email của tài khoản kiểm → thư tới, link trong thư mở đúng `https://<IP>.sslip.io` và đổi được mật khẩu. Trang quên mật khẩu luôn báo như nhau, kể cả khi gửi thư hỏng. Thư không tới thì tìm `reset_mail_failed code=…` trong `dc logs --no-color --tail 100 api`: `EAUTH` là sai `MAIL_USER`/`MAIL_PASS`, `EDNS` là sai tên máy `SMTP_HOST`, `ESOCKET` hoặc `ETIMEDOUT` là không nối được `SMTP_HOST`/`SMTP_PORT`. Không có dòng đó thì email chưa đăng ký, hoặc thư nằm trong mục spam.
 
 ## 8. CỔNG CỨNG
 
