@@ -1,6 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { FaqContentModal } from "@/components/dashboard/FaqContentModal";
 import type { FaqView } from "@/interface/lecturerLoop.interface";
 import { faqKeys } from "@/services/faq.keys";
@@ -17,6 +18,8 @@ export function FaqFormModal({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  // One key for as long as the form is open: saving again after a lost answer adds nothing twice.
+  const [clientKey] = useState(() => crypto.randomUUID());
   return (
     <FaqContentModal
       title={faq ? `Sửa mục ${faq.ref}` : "Thêm mục FAQ"}
@@ -28,7 +31,7 @@ export function FaqFormModal({
         appliesFromVersion: faq?.appliesFromVersion,
       }}
       save={(content) =>
-        faq ? reviseFaq(faq.id, content) : createFaq({ assignmentId, ...content })
+        faq ? reviseFaq(faq.id, content) : createFaq({ assignmentId, clientKey, ...content })
       }
       refresh={() => void queryClient.invalidateQueries({ queryKey: faqKeys.all })}
       onClose={onClose}

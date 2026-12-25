@@ -1,11 +1,12 @@
 import axiosClient from "@/config/axios.config";
-import type { FaqView } from "@/interface/lecturerLoop.interface";
+import type { FaqView, PersonalDataKind } from "@/interface/lecturerLoop.interface";
 
 type FaqContent = {
   question: string;
   answer: string;
   appliesFromVersion?: number;
   acknowledgePersonalData?: true;
+  acknowledgedKinds?: PersonalDataKind[];
 };
 
 export const fetchFaq = async (
@@ -16,8 +17,9 @@ export const fetchFaq = async (
   return res.data;
 };
 
+// C16: a repeat with the same `clientKey` returns the entry of the first attempt.
 export const createFaq = async (
-  body: FaqContent & { assignmentId: string },
+  body: FaqContent & { assignmentId: string; clientKey?: string },
 ): Promise<FaqView> => {
   const res = await axiosClient.post("/faq", body);
   return res.data;

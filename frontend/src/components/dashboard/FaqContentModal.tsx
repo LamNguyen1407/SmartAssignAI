@@ -37,7 +37,10 @@ const schema = z.object({
 });
 type FormValues = z.infer<typeof schema>;
 
-export type FaqContent = FormValues & { acknowledgePersonalData?: true };
+export type FaqContent = FormValues & {
+  acknowledgePersonalData?: true;
+  acknowledgedKinds?: PersonalDataKind[];
+};
 
 // The form of the three routes that publish a FAQ entry (answer an escalation,
 // create, revise). They share the limits, the LLM consent and the personal data
@@ -81,8 +84,13 @@ export function FaqContentModal({
   const mutation = useMutation({
     mutationFn: (content: FaqContent) => save(content),
     onSuccess: (stored, sent) => {
-      // K21: a repeat after an interrupted attempt keeps the text of the first one.
-      if (stored.question !== sent.question || stored.answer !== sent.answer) {
+      // K21: a repeat after an interrupted attempt keeps the content of the first one.
+      if (
+        stored.question !== sent.question ||
+        stored.answer !== sent.answer ||
+        (sent.appliesFromVersion !== undefined &&
+          stored.appliesFromVersion !== sent.appliesFromVersion)
+      ) {
         toast.warning(
           "Hệ thống đã lưu nội dung của lần gửi trước, khác với nội dung vừa nhập. Hãy xem lại mục FAQ và bấm Sửa nếu cần.",
         );
@@ -109,7 +117,10 @@ export function FaqContentModal({
       question: values.question,
       answer: values.answer,
       ...(appliesFromVersion === undefined ? {} : { appliesFromVersion }),
-      ...(acknowledged ? { acknowledgePersonalData: true } : {}),
+      // C14: the server asks again about a kind that was not shown here.
+      ...(acknowledged && found
+        ? { acknowledgePersonalData: true, acknowledgedKinds: found }
+        : {}),
     });
   });
   const textChanged = () => {

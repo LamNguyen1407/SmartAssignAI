@@ -178,6 +178,7 @@ describe("FaqPage", () => {
       question: "Phúc khảo thế nào?",
       answer: "Trong 3 ngày.",
       appliesFromVersion: 3,
+      clientKey: expect.any(String),
     });
     expect(await screen.findByText("f1")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -221,6 +222,77 @@ describe("FaqPage", () => {
     }
   });
 
+  // The server also keeps the question and the version of the first attempt.
+  it.each([
+    ["only the question", { question: "Câu hỏi của lần gửi trước" }],
+    ["warns when only the version differs", { appliesFromVersion: 2 }],
+  ])("warns about a different stored entry: %s", async (_, stored) => {
+    vi.spyOn(faqs, "fetchFaq").mockResolvedValue([faq]);
+    vi.spyOn(faqs, "reviseFaq").mockResolvedValue({ ...faq, ...stored });
+    const warning = vi.spyOn(toast, "warning");
+    renderPage();
+    await userEvent.click(within(await rowOf(faq.question)).getByRole("button", { name: "Sửa" }));
+    await screen.findByRole("textbox", { name: "Câu hỏi" });
+    await userEvent.click(screen.getByRole("button", { name: "Lưu mục FAQ" }));
+    await waitFor(() =>
+      expect(warning).toHaveBeenCalledWith(expect.stringContaining("nội dung của lần gửi trước")),
+    );
+  });
+
+  it("retry reuses the key", async () => {
+    vi.spyOn(faqs, "fetchFaq").mockResolvedValue([faq]);
+    const create = vi
+      .spyOn(faqs, "createFaq")
+      .mockRejectedValueOnce(new AxiosError("offline", "ERR_NETWORK"))
+      .mockResolvedValue(faq);
+    renderPage();
+    const fillAndSave = async () => {
+      await userEvent.click(await screen.findByRole("button", { name: "Thêm FAQ" }));
+      await screen.findByRole("textbox", { name: "Câu hỏi" });
+      setText("Câu hỏi", faq.question);
+      setText("Câu trả lời", faq.answer);
+      await userEvent.click(screen.getByRole("button", { name: "Lưu mục FAQ" }));
+    };
+    await fillAndSave();
+    await screen.findByText(/Không kết nối được tới máy chủ/);
+    await userEvent.click(screen.getByRole("button", { name: "Lưu mục FAQ" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await fillAndSave(); // a new form
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(3));
+    const [first, again, next] = create.mock.calls.map(([body]) => body.clientKey);
+    expect(first).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+    expect(again).toBe(first);
+    expect(next).not.toBe(first);
+  });
+
+  it("counts the answer in characters as the server does, not in UTF-16 units", async () => {
+    vi.spyOn(faqs, "fetchFaq").mockResolvedValue([faq]);
+    const revise = vi.spyOn(faqs, "reviseFaq").mockResolvedValue(faq);
+    renderPage();
+    await userEvent.click(within(await rowOf(faq.question)).getByRole("button", { name: "Sửa" }));
+    await screen.findByRole("textbox", { name: "Câu trả lời" });
+    setText("Câu trả lời", "😀".repeat(8001));
+    await userEvent.click(screen.getByRole("button", { name: "Lưu mục FAQ" }));
+    expect(await screen.findByText("Câu trả lời dài tối đa 8.000 ký tự.")).toBeInTheDocument();
+    expect(revise).not.toHaveBeenCalled();
+    setText("Câu trả lời", "😀".repeat(8000));
+    await userEvent.click(screen.getByRole("button", { name: "Lưu mục FAQ" }));
+    await waitFor(() => expect(revise).toHaveBeenCalledTimes(1));
+  });
+
+  it("marks an empty question as invalid", async () => {
+    vi.spyOn(faqs, "fetchFaq").mockResolvedValue([faq]);
+    renderPage();
+    await userEvent.click(within(await rowOf(faq.question)).getByRole("button", { name: "Sửa" }));
+    const question = await screen.findByRole("textbox", { name: "Câu hỏi" });
+    expect(question).toHaveAttribute("aria-invalid", "false");
+    setText("Câu hỏi", " ");
+    await userEvent.click(screen.getByRole("button", { name: "Lưu mục FAQ" }));
+    await screen.findByText("Nhập câu hỏi.");
+    expect(question).toHaveAttribute("aria-invalid", "true");
+    expect(question).toHaveAccessibleDescription("Nhập câu hỏi.");
+  });
+
   it("explains a revision of an entry retired meanwhile and loads the list again", async () => {
     const list = vi.spyOn(faqs, "fetchFaq").mockResolvedValue([faq]);
     vi.spyOn(faqs, "reviseFaq").mockRejectedValue(
@@ -234,7 +306,7 @@ describe("FaqPage", () => {
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
   });
 
-  it("asks to confirm personal data before saving with the flag", async () => {
+  it("acknowledges the kinds that were found: asks to confirm personal data before saving with the flag", async () => {
     vi.spyOn(faqs, "fetchFaq").mockResolvedValue([faq]);
     const revise = vi
       .spyOn(faqs, "reviseFaq")
@@ -248,7 +320,11 @@ describe("FaqPage", () => {
     expect(screen.getByText(/dãy số giống mã số sinh viên/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Lưu mục FAQ" }));
     await waitFor(() => expect(revise).toHaveBeenCalledTimes(2));
-    expect(revise.mock.calls[1][1]).toHaveProperty("acknowledgePersonalData", true);
+    expect(revise.mock.calls[0][1]).not.toHaveProperty("acknowledgedKinds");
+    expect(revise.mock.calls[1][1]).toMatchObject({
+      acknowledgePersonalData: true,
+      acknowledgedKinds: ["student_id"],
+    });
   });
 
   it("retires an entry only after a confirmation, then loads the list again", async () => {

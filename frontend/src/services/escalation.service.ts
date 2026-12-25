@@ -3,6 +3,7 @@ import type {
   EscalationLecturerView,
   EscalationStatus,
   FaqView,
+  PersonalDataKind,
 } from "@/interface/lecturerLoop.interface";
 
 export const fetchEscalations = async (params: {
@@ -20,6 +21,7 @@ export const answerEscalation = async (
     answer: string;
     appliesFromVersion?: number;
     acknowledgePersonalData?: true;
+    acknowledgedKinds?: PersonalDataKind[];
   },
 ): Promise<{ escalation: EscalationLecturerView; faq: FaqView }> => {
   const res = await axiosClient.post(`/escalations/${id}/answer`, body);
