@@ -252,3 +252,39 @@ def test_mention_of_has_include_in_text_is_fine() -> None:
     source = b'// __has_include\nconst char* note = "__has_include";\n'
     sandbox = FakeSandbox(lambda run, files: fake_result(stderr=CLEAN.encode()))
     assert run(sandbox, submitted={"charging.cpp": source}).status == "ok"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        b'#include "/dev/zero"\n',
+        b"#include </etc/hostname>\n",
+        b'  #  include  "/dev/zero"\n',
+        b'#inc\\\nlude \\\n"/dev/zero"\n',
+        b'#/* x */include/* y */"/dev/zero"\n',
+        b'int f();\n#if 0\n#include "/dev/zero"\n#endif\n',
+        b'#include "../../dev/zero"\n',
+        b"#include <../../dev/zero>\n",
+        b'#define P "/dev/zero"\n#include P\n',
+    ],
+)
+def test_absolute_include_is_unreadable(source: bytes) -> None:
+    """`#include "/dev/zero"` làm cppcheck đọc tới hết hạn giờ."""
+    sandbox = FakeSandbox(lambda run, files: fake_result(stderr=CLEAN.encode()))
+    assert_tool_error(run(sandbox, submitted={"charging.cpp": source}), "unreadable")
+    assert sandbox.staged == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        b'#include "charging.h"\n#include <vector>\n',
+        b'#include "../starter/charging.h"\n#include "lib/fee.h"\n',
+        b'const char* path = "/tmp/a";\n',
+        b'// #include "/dev/zero"\nint f();\n',
+        b'const char* note = "#include \\"/dev/zero\\"";\n',
+    ],
+)
+def test_other_includes_and_strings_are_read(source: bytes) -> None:
+    sandbox = FakeSandbox(lambda run, files: fake_result(stderr=CLEAN.encode()))
+    assert run(sandbox, submitted={"charging.cpp": source}).status == "ok"

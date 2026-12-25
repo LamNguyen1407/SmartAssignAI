@@ -79,10 +79,21 @@ _MAIN_BUILD = "b0"
 _MAX_DETAILED_FAILURES = 20
 _MAX_STDERR_BYTES = 1024
 _MAX_FINDINGS = 50
+_MIB = 1_048_576
 
 
 class LeaseLost(Exception):
     """Job đã bị `runner` khác nhận; dừng ngay, không ghi kết quả."""
+
+
+class StagedFilesTooLarge(Exception):
+    """File dàn cho mọi bản dựng của một lượt vượt trần; thử lại cũng vô ích."""
+
+    def __init__(self, total_bytes: int, builds: int, max_bytes: int) -> None:
+        super().__init__(
+            f"cần dàn {total_bytes / _MIB:.1f} MiB cho {builds} bản dựng, quá trần "
+            f"{max_bytes / _MIB:.1f} MiB; giảm file khung hoặc bớt số nhóm test cần bản dựng riêng"
+        )
 
 
 @dataclass(frozen=True)
@@ -109,6 +120,7 @@ class CheckConfig:
     sanitizer_time_factor: int
     log_max_bytes: int = 8192
     job_timeout_s: float = 600.0
+    staged_max_bytes: int = 67_108_864
 
 
 @dataclass(frozen=True)
@@ -243,6 +255,7 @@ def run_self_check(
         return _result(inp, sandbox, cfg, rules, compiled, groups, memory)
 
     plans, plan_of_group = _plan_builds(inp)
+    _check_staged_size(inp, plans, cfg.staged_max_bytes)
     with ExitStack() as open_builds:
         session = _Session(sandbox, open_builds, cfg, progress, clock, deadline)
         progress("compile")
@@ -302,6 +315,13 @@ def _build_files(inp: CheckInput, plan: _BuildPlan) -> dict[str, bytes]:
         for directory in (plan.directory, plan.sanitizer_directory)
         for path, data in tree.items()
     }
+
+
+def _check_staged_size(inp: CheckInput, plans: Sequence[_BuildPlan], max_bytes: int) -> None:
+    """Workspace của mọi bản dựng mở tới hết lượt, nên trần tính trên tổng của chúng."""
+    total = sum(len(data) for plan in plans for data in _build_files(inp, plan).values())
+    if total > max_bytes:
+        raise StagedFilesTooLarge(total, len(plans), max_bytes)
 
 
 def _case_files(case: TestCaseSpec) -> dict[str, bytes]:

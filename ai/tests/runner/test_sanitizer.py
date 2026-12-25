@@ -49,6 +49,8 @@ OVERFLOW_SUMMARY = (
         (b"", []),
         (b"runtime error: bad input\n", []),
         (b"main: runtime error: bad input\n", []),
+        (b"12:3:4: runtime error: x\n", []),  # chương trình tự in ra, không có tên file
+        (b"a.cpp:3:4: runtime error: x\n", [("undefined_behavior", "x")]),
         # UBSan không tự xuống dòng khi chương trình in dở một dòng ra stderr.
         (
             b"Dang tinh tong: u.cpp:2:94: runtime error: signed integer overflow\n",
