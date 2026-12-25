@@ -56,7 +56,6 @@ export default function RegisterForm() {
   })
 
   const onSubmit = (data: RegisterSchema) => {
-    console.log(data)
     // console.log("Submitting register form with data:", data);
     registerMutation(data);
   }
