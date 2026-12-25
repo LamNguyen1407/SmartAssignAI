@@ -195,6 +195,8 @@ Commit làm CI đỏ không bao giờ có image, nên không deploy được. Jo
 - `compose.base.yml`, `compose.prod.yml` hoặc `Caddyfile` khác bản trên VM: đóng 443, chép file như bước 5, deploy tay như bước 7, rồi làm lại bước 8;
 - `main` đã có commit mới hơn commit đang deploy: chờ lượt CI của commit mới.
 
+**Biến bắt buộc mới** (có thêm tên trong `deploy/env/*.env.example` hay `deploy/.env.prod.example`): điền trên VM **trước** khi deploy, tay hay tự động. CD không kiểm việc này; thiếu biến thì service không khởi động được và bản hỏng không tự lùi (bước 10).
+
 ## 9. `runner`: mặc định không chạy ở đây
 
 **Ai chiếm được `runner` là chiếm cả VM, vì socket Docker tương đương quyền root; họ đọc được mọi file env.** `runner` là service duy nhất xử lý code của người lạ.
