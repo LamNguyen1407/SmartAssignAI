@@ -127,15 +127,19 @@ def _docx_with_many_paragraphs(count: int) -> bytes:
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="RLIMIT_AS chỉ đặt trên Linux")
-# Dữ liệu cần trên 100 MB để đọc (đo trên Linux arm64), nên trần bị vượt trong lúc thư viện đang đọc.
-@pytest.mark.parametrize(("fmt", "max_memory_mb"), [("pdf", 40), ("docx", 70)])
+# Đo trên Linux arm64: tiến trình con đã nạp thư viện chiếm 78 MB. PDF cần 221 MB để giải nén, nên trần
+# 150 MB bị vượt trong lúc pypdf đang đọc. Trần của DOCX thấp hơn mức nền: mọi lần cấp phát lúc đọc đều hỏng.
+@pytest.mark.parametrize(("fmt", "max_memory_mb"), [("pdf", 150), ("docx", 70)])
 def test_memory_limit_reached_inside_real_reader_is_limit_exceeded(fmt, max_memory_mb):
     if fmt == "pdf":
-        data = make_pdf([[f"dong {i}" for i in range(2000)]] * 300)
+        data = make_flate_bomb_pdf(200 * 1024**2)
     else:
         data = _docx_with_many_paragraphs(20_000)
-    limits = ReaderLimits(max_memory_mb=max_memory_mb, timeout_s=60, max_chars=10**9)
-    err = error_of(lambda: read_document_isolated(fmt, data, limits))
+    err = error_of(
+        lambda: read_document_isolated(
+            fmt, data, ReaderLimits(max_memory_mb=max_memory_mb, timeout_s=60)
+        )
+    )
     assert (err.code, err.detail) == ("limit_exceeded", "memory")
 
 

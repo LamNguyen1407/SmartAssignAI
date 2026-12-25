@@ -305,7 +305,8 @@ def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
         return
     for kind in ("failed", "error"):
         for report in terminalreporter.getreports(kind):
-            text = report.longreprtext[-1500:].replace("%", "%25")
+            text = f"{report.longreprtext[-1500:]}\nstderr: {report.capstderr[-600:]}"
+            text = text.replace("%", "%25")
             text = text.replace("\r", "%0D").replace("\n", "%0A")
             title = report.nodeid.replace("%", "%25").replace(":", "%3A").replace(",", "%2C")
             terminalreporter.write_line(f"::error title={title}::{text}")
