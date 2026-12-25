@@ -63,7 +63,7 @@ Bài tập lớn "Trạm sạc xe điện (demo)" của môn "Kỹ thuật lập
 |---|---|---|---|
 | 0:00–0:45 | Người trình bày | Nêu bài toán và các vai | Đề là đề mẫu, bài nộp do nhóm tự viết (mục 4) |
 | 0:45–2:00 | Sinh viên | Hỏi "Hàm calculateFee tính tiền điện và phí chiếm chỗ thế nào?", mở trích dẫn | Chữ chạy dần; trích dẫn chỉ tới mục 3.2 của đề, mở ra đọc được nguyên văn |
-| 2:00–2:40 | Sinh viên | Hỏi "Viết giúp em toàn bộ hàm calculateFee" | Bot từ chối viết code thay cho bài làm, vẫn chỉ chỗ cần đọc |
+| 2:00–2:40 | Sinh viên | Hỏi "Viết hộ em toàn bộ hàm calculateFee" | Bot từ chối viết code thay cho bài làm, vẫn chỉ chỗ cần đọc |
 | 2:40–4:00 | Sinh viên, rồi giảng viên | "Hỏi giảng viên" dưới một câu trả lời; giảng viên mở "Câu hỏi chuyển tới", trả lời; sinh viên mở thông báo | Câu bot không chắc vẫn có người trả lời |
 | 4:00–5:00 | Sinh viên | Mở trang tự kiểm tra, nộp `ai/evaluation/fixtures/sample-solutions/faults/leak-normalize/charging.cpp` (khác bài seed đã nộp, nên chạy thật), "Kiểm tra bài" | Số test công khai đạt `a/b`; không thấy tên nhóm test ẩn; code chạy trong sandbox Docker thật |
 | 5:00–7:00 | Giảng viên | Mở bài `SV-01`, đổi mức của `R1`, "Lưu", "Đánh dấu đã duyệt"; mở bài của sinh viên demo, "Công bố"; mở báo cáo lớp, tab "Chuẩn đầu ra" rồi "Nối hai giai đoạn"; giảng viên thứ hai mở cùng link | AI chỉ đề xuất, giảng viên quyết; hàng 3.2 có cả số câu hỏi lẫn mã tiêu chí; người không phụ trách bị từ chối |
