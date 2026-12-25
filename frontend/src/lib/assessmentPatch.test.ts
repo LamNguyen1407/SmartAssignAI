@@ -8,6 +8,7 @@ import {
   mergeSuggestionDraftsAfterReload,
   missingEvidence,
   reviewActions,
+  unsavedAfterReload,
   type CriterionDraft,
 } from "./assessmentPatch";
 
@@ -29,6 +30,20 @@ function draft(code: string, change: Partial<CriterionDraft>, from = view): Crit
   if (!criterion) throw new Error(`No criterion ${code} in the fixture`);
   return { ...criterionDraft(criterion), ...change };
 }
+
+describe("unsavedAfterReload", () => {
+  const [suggestion] = view.suggestions;
+  const patch = { revision: 0, suggestions: [{ index: 0, lecturerText: "Của tôi", hidden: true }] };
+
+  it.each([
+    ["stored", { lecturerText: "Của tôi", hidden: true }, 0],
+    ["stored in part", { lecturerText: "Của tôi", hidden: false }, 1],
+    ["not stored", {}, 1],
+  ])("looks for the sent suggestions in the new version: %s", (_, stored, left) => {
+    const reloaded = { ...view, suggestions: [{ ...suggestion, ...stored }] };
+    expect(unsavedAfterReload(patch, reloaded).suggestions).toHaveLength(left);
+  });
+});
 
 describe("buildAssessmentPatch", () => {
   it("gives null when nothing differs", () => {
