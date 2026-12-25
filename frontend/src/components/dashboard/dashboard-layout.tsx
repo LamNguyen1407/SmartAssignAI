@@ -13,7 +13,7 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar"
 import { Button } from "@/components/ui/button"
-import { Home, FileText, MessageSquare, User, Sparkles, Menu, LogOut } from "lucide-react"
+import { Home, MessageSquare, Sparkles, Menu, LogOut } from "lucide-react"
 import Link from "next/link"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "react-toastify"
@@ -22,9 +22,7 @@ import { useRouter } from "next/navigation"
 
 const navigation = [
   { name: "Dashboard", href: "/", icon: Home },
-  { name: "Files", href: "/files", icon: FileText },
   { name: "Chat", href: "/chat", icon: MessageSquare },
-  { name: "Profile", href: "/profile", icon: User },
 ]
 
 export function DashboardLayout({ children }: { children: React.ReactNode }) {

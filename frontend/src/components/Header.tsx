@@ -84,12 +84,6 @@ const Header = () => {
 
     const userMenuItems: MenuProps['items'] = [
         {
-            key: "/profile",
-            label: "Thông tin cá nhân",
-            icon: <UserOutlined />,
-            disabled: isLogoutPending
-        },
-        {
             key: "/chat",
             label: "Hỏi đáp đề bài",
             icon: <MessageOutlined />,

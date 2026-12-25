@@ -50,7 +50,6 @@ export default function SilderLayout({ children }: { children: React.ReactNode }
     }
 
     const userItems: MenuProps['items'] = [
-        { key: '/info', label: 'Thông tin cá nhân', icon: <UserOutlined /> },
         { key: '/chat', label: 'Chat với AI', icon: <RobotOutlined /> },
         { type: 'divider' },
         { key: '/signout', label: 'Đăng xuất', icon: <LogoutOutlined />, danger: true },

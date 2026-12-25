@@ -50,7 +50,7 @@ describe("Header user menu", () => {
     await waitFor(() => expect(first).toHaveFocus());
     // antd reads `which`, which user-event does not set.
     fireEvent.keyDown(first, { key: "Enter", keyCode: 13, which: 13 });
-    expect(push).toHaveBeenCalledExactlyOnceWith("/profile");
+    expect(push).toHaveBeenCalledExactlyOnceWith("/chat");
     expect(trigger()).toHaveAttribute("aria-expanded", "false");
     // In a browser the rest of this key press would open the menu again.
     expect(trigger()).not.toHaveFocus();
