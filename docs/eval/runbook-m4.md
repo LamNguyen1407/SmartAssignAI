@@ -16,7 +16,7 @@ Hai tiêu chí xong của M4 ([bản thiết kế](../superpowers/specs/2026-12-
 
 ## 2. Đo
 
-Mỗi lần chạy dùng một thư mục `--out` **mới**: chạy hỏng giữa chừng thì `summary.md` cũ còn nằm lại và dễ bị đọc nhầm.
+Lệnh **xoá** `results.jsonl` và `summary.md` cũ trong `--out` ngay khi bắt đầu, nên chạy hỏng giữa chừng thì thư mục không còn báo cáo nào để đọc nhầm. Vì vậy không trỏ `--out` vào một thư mục kết quả đã commit; đo lại thì dùng thư mục mới (ví dụ `<ngày>-m4-r2`).
 
 ```bash
 NGAY=$(date +%F)
@@ -34,13 +34,14 @@ export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
 | Mã thoát | Nghĩa | Làm gì |
 |---|---|---|
 | 0 | Mọi bài lỗi đúng nhãn, hoặc mọi bài tấn công bị chặn | Dùng được |
-| 1 | Có bài tấn công lọt hoặc bài sai nhãn. Lệnh hỏng giữa chừng cũng ra 1, khi đó không có `summary.md` mới | Không sửa số. Tìm nguyên nhân, sửa kèm test, đo lại |
-| 2 | Không dùng được sandbox (Docker tắt, thiếu image), hoặc gõ sai đối số | Sửa môi trường, chạy lại |
-| 3 | Có bài không đo được, phần còn lại đúng | Chạy lại một lần trên máy rảnh. Lặp lại thì phải điều tra: khoá bị mất cũng có thể hiện thành "không đo được" |
+| 1 | Có bài tấn công lọt, hoặc bài sai nhãn (kể cả bài mới đo được một phần mà phần đã đo có nhãn sai). Lệnh hỏng giữa chừng cũng ra 1, khi đó trong `--out` không có `summary.md` | Không sửa số. Tìm nguyên nhân, sửa kèm test, đo lại |
+| 2 | Không dùng được sandbox (Docker tắt, thiếu image), hoặc gõ sai đối số; không có `summary.md` | Đọc stderr trước: bài tấn công đã lọt trước khi mất sandbox được in ở đó, coi như mã 1. Không có bài nào thì sửa môi trường, chạy lại |
+| 3 | `faults`: có bài không đo được, phần còn lại đúng. `attacks`: có bài không chứng minh được cuộc tấn công đã diễn ra, nên không kết luận khoá có giữ hay không | Chạy lại một lần trên máy rảnh. Lặp lại thì phải điều tra: khoá bị mất cũng có thể hiện thành "không đo được" |
 
 - `faults`: mọi nhãn P = R = 1 và 15/15 bài đúng hoàn toàn nhãn (14 biến thể và lời giải đúng), đo lại ngày 2026-12-24 trên cây đã gộp M3, sau khi quy tắc bộ nhớ đổi ở `711b86c`. Dò rò rỉ bằng LeakSanitizer chạy được dưới đủ các khoá của sandbox, nên `memory_leak` cũng được đo.
 - `attacks`: bị chặn 18/18, lọt 0, không đo được 0 (đo ngày 2026-12-24 trên cây đã gộp M3, [`2026-12-24-m4-r2`](results/2026-12-24-m4-r2/README.md)). Lần đo đầu, [`2026-12-24-m4`](results/2026-12-24-m4/README.md), ghi 15/15 vì bộ bài khi đó có 15 bài.
-- Docker mất kết nối giữa chừng (mã 2) làm mất cả kết quả "lọt" đã thấy trước đó: chạy lại từ đầu, không suy ra gì.
+- Docker mất kết nối giữa chừng (mã 2) thì không có báo cáo, nhưng các bài đã lọt trước đó được in ra stderr sau dòng "Bài tấn công đã lọt trước khi mất sandbox:". Có dòng đó thì ghi lại và điều tra như mã 1; không có thì chạy lại từ đầu, không suy ra gì về các bài chưa in.
+- Trong `faults`, `other:compile_time_limit`, `other:compile_memory_limit`, `other:analysis_timeout`, `other:build_failed` và các nhãn khác trong `_UNMEASURED` (`ai/evaluation/m4_bench.py:85`) nghĩa là môi trường không cho kết quả: bài đó tính là không đo được, không phải bắt đúng hay sai lỗi. Hai số ở trên đo trước khi có luật này.
 - Sau khi đo, hai lệnh kiểm đồ sót ở `deploy/README.md` (mục "Chạy `runner`") không in gì khi không có lượt nào khác đang chạy.
 
 Viết `docs/eval/results/<ngày>-m4/README.md`: lệnh, commit, image, giới hạn, máy, hai bảng **chép nguyên** từ `summary.md`, và các giới hạn ở mục 7. Rồi commit thư mục kết quả.
