@@ -25,7 +25,7 @@ describe("LlmConsentCard", () => {
     expect(screen.getAllByText(/gói miễn phí/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/mã số sinh viên/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/không che họ tên/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/chưa có nút xoá toàn bộ dữ liệu/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Xoá tài khoản và dữ liệu của tôi/).length).toBeGreaterThan(0);
     expect(LLM_CONSENT_VI.version).toBe(3);
     for (const point of LLM_CONSENT_VI.points) {
       expect(screen.getByText(point)).toBeInTheDocument();
@@ -34,7 +34,7 @@ describe("LlmConsentCard", () => {
 
   it("says what happens to questions passed to the lecturer and to assessed code", () => {
     expect(LLM_CONSENT_VI.points[3]).toBe(
-      "Câu hỏi và câu trả lời được lưu trong hệ thống (nhóm phát triển xem được để kiểm tra chất lượng) cho tới khi bạn xoá cuộc hội thoại; riêng câu hỏi bạn chuyển cho giảng viên, kèm câu trả lời của bot, vẫn được giữ lại sau khi xoá và có thể trở thành mục FAQ của cả lớp, không kèm tên bạn; hiện chưa có nút xoá toàn bộ dữ liệu.",
+      "Câu hỏi và câu trả lời được lưu trong hệ thống (nhóm phát triển xem được để kiểm tra chất lượng) cho tới khi bạn xoá cuộc hội thoại; riêng câu hỏi bạn chuyển cho giảng viên, kèm câu trả lời của bot, vẫn được giữ lại sau khi xoá và có thể trở thành mục FAQ của cả lớp, không kèm tên bạn; sinh viên xoá được tài khoản và dữ liệu bằng mục “Xoá tài khoản và dữ liệu của tôi” trong menu tài khoản ở góc trên bên phải, một số phần vẫn được giữ lại như hộp xác nhận liệt kê.",
     );
     for (const part of ["chế độ đánh giá", "có thể sót", "Giảng viên duyệt", "Tự kiểm tra"]) {
       expect(LLM_CONSENT_VI.points[4]).toContain(part);
