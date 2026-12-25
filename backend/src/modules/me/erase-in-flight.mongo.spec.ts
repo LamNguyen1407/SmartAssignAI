@@ -353,6 +353,15 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
     return inFlight;
   };
 
+  const expectAccountGone = (res: request.Response) => {
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual({
+      statusCode: 401,
+      code: 'account_gone',
+      message: expect.any(String),
+    });
+  };
+
   const expectNothingLeft = async () => {
     expect(await ctx.traces()).toEqual([]);
     expect(await ctx.unmarkedJobs()).toEqual([]);
@@ -416,8 +425,9 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
 
   it('an old access token writes nothing after the erase', async () => {
     await ctx.api.erase().expect(200);
-    await ctx.api.session().expect(401);
-    await ctx.api.submit('self_check').expect(401);
+    expectAccountGone(await ctx.api.session());
+    expectAccountGone(await ctx.api.submit('self_check'));
+    expectAccountGone(await ctx.api.erase());
     await ctx.api.submit('assessment').expect(409);
     await expectNothingLeft();
     expect(ctx.jobs.size).toBe(0);
@@ -426,8 +436,8 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
   it('an old access token does not touch what an admin deletion keeps', async () => {
     await ctx.api.submit('assessment').expect(201);
     await ctx.api.adminDelete(ctx.a.userId).expect(200);
-    await ctx.api.submit('self_check').expect(401);
-    await ctx.api.session().expect(401);
+    expectAccountGone(await ctx.api.submit('self_check'));
+    expectAccountGone(await ctx.api.session());
     const kept = await ctx.model('Submission').find();
     expect(kept.map(({ mode }) => mode)).toEqual(['assessment']);
     expect(await ctx.storage.read(kept[0].files[0].storageId)).not.toBeNull();
@@ -437,7 +447,7 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
     it('creating a chat session', async () => {
       const g = holdBefore(ctx.model('Assignment'), 'findById');
       const res = await eraseDuring(g, () => ctx.api.session());
-      expect(res.status).toBe(401);
+      expectAccountGone(res);
       await expectNothingLeft();
     });
 
@@ -446,7 +456,7 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
       async (mode) => {
         const g = holdBefore(ctx.storage, 'save');
         const res = await eraseDuring(g, () => ctx.api.submit(mode));
-        expect(res.status).toBe(401);
+        expectAccountGone(res);
         await expectNothingLeft();
         expect(ctx.jobs.size).toBe(0);
       },
@@ -455,7 +465,7 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
     it('a self-check upload that is taking its quota', async () => {
       const g = holdBefore(ctx.model('SelfCheckQuota'), 'updateOne');
       const res = await eraseDuring(g, () => ctx.api.submit('self_check'));
-      expect(res.status).toBe(401);
+      expectAccountGone(res);
       await expectNothingLeft();
     });
 
@@ -473,7 +483,7 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
       const sessionId = (await ctx.api.session()).body.data._id;
       const g = holdBefore(ctx.model('ChatQuota'), 'updateOne');
       const res = await eraseDuring(g, () => ctx.api.ask(sessionId));
-      expect(res.status).toBe(401);
+      expectAccountGone(res);
       await expectNothingLeft();
     });
 
@@ -523,7 +533,7 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
     it('a login', async () => {
       const g = holdBefore(ctx.model('RefreshToken'), 'updateOne');
       const res = await eraseDuring(g, () => ctx.api.login());
-      expect(res.status).toBe(401);
+      expectAccountGone(res);
       expect(res.headers['set-cookie']).toBeUndefined();
       await expectNothingLeft();
     });
@@ -536,14 +546,14 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
       const res = await eraseDuring(g, () =>
         ctx.api.refresh(refreshCookie.split(';')[0]),
       );
-      expect(res.status).toBe(401);
+      expectAccountGone(res);
       await expectNothingLeft();
     });
 
     it('a password reset request', async () => {
       const g = holdBefore(ctx.model('ResetToken'), 'updateOne');
       const res = await eraseDuring(g, () => ctx.api.forgot());
-      expect(res.status).toBe(401);
+      expectAccountGone(res);
       await expectNothingLeft();
     });
   });
@@ -562,6 +572,23 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
         return original(filter).exec();
       },
     }));
+    await ctx.api.erase().expect(200);
+    await expectNothingLeft();
+  });
+
+  it('a student whose erase failed midway can renew the login and try again', async () => {
+    const login = await ctx.api.login().expect(201);
+    await ctx.api.submit('assessment').expect(201);
+    jest
+      .spyOn(ctx.model('Submission'), 'deleteMany')
+      .mockImplementationOnce(() => {
+        throw new Error('mongo down');
+      });
+    await ctx.api.erase().expect(500);
+
+    const cookies = login.headers['set-cookie'] as unknown as string[];
+    const refreshCookie = cookies.find((c) => c.startsWith('refreshToken='));
+    await ctx.api.refresh(refreshCookie.split(';')[0]).expect(201);
     await ctx.api.erase().expect(200);
     await expectNothingLeft();
   });

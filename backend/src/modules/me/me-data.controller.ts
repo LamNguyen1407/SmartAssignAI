@@ -2,10 +2,11 @@ import {
   Controller,
   Delete,
   HttpCode,
+  HttpException,
+  HttpStatus,
   Logger,
   Req,
   Res,
-  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import { Response } from 'express';
@@ -46,7 +47,12 @@ export class MeDataController {
       .erase(req.user.userId)
       .catch((error) => {
         // Tài khoản đã mất ở lần gọi trước: cookie còn lại chỉ dẫn tới lỗi.
-        if (error instanceof UnauthorizedException) clearAuthCookies(response);
+        if (
+          error instanceof HttpException &&
+          error.getStatus() === HttpStatus.UNAUTHORIZED
+        ) {
+          clearAuthCookies(response);
+        }
         throw error;
       });
     const gradingJobs = await this.eraseGradingJobs(
