@@ -214,6 +214,25 @@ def test_static_target_needs_a_failed_rule(memory_clean: bool, targets: list[str
     assert [target.code for target in review_targets(request, scores)] == targets
 
 
+def test_a_passed_static_criterion_is_not_a_target() -> None:
+    raw = static_criterion("sanitizer_clean", "cppcheck_no_errors", threshold=0.5)
+    request = make_request([raw])
+    [criterion] = request.criteria
+    result = make_result(memory_clean=False, static=make_static())
+    scores = {"S1": score_deterministic(criterion, result)}
+    assert scores["S1"].score == 0.5
+    assert review_targets(request, scores) == ()
+
+
+def test_a_function_at_the_limit_is_not_counted() -> None:
+    static = make_static(functions=[make_function("a", 1, 10), make_function("b", 20, 11)])
+    request = make_request([make_criterion("S1", "static", cyclomatic(10))])
+    assert build_evidence_lines(request, make_result(static=static)) == (
+        "S1 max_cyclomatic: không đạt (1 hàm có CCN trên 10)",
+        "charging.cpp:20 CCN 11",
+    )
+
+
 def test_targets_include_failed_deterministic() -> None:
     request = make_request([TESTS, STATIC, REVIEW])
     scores = {

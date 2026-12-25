@@ -74,12 +74,7 @@ async def _cppcheck(
     except SandboxImageMissing:
         logger.warning(
             "static_image_missing",
-            extra={
-                "fields": {
-                    "submissionId": inp.request.submission_id,
-                    "image": static_sandbox.image,
-                }
-            },
+            extra={"fields": {"image": static_sandbox.image}},
         )
         return CppcheckResult(
             status="tool_error",
@@ -108,7 +103,6 @@ async def _measure(inp: CheckInput, settings: RunnerSettings) -> list[FunctionMe
         )
     except ChildFailed as exc:
         fields = {
-            "submissionId": inp.request.submission_id,
             "code": type(exc).__name__,
             "reason": str(exc),  # rỗng, hoặc tên lớp lỗi
         }

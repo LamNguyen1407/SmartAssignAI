@@ -395,7 +395,7 @@ describe('DELETE /me/data', () => {
     const res = await ctx.erase(ctx.a).expect(401);
     expect(res.body).toEqual({
       statusCode: 401,
-      error: 'Unauthorized',
+      code: 'account_gone',
       message: 'Tài khoản không còn tồn tại',
     });
     // Cùng tên và thuộc tính với lần xoá thành công (và `POST /auth/logout`).
@@ -558,8 +558,9 @@ describe('DELETE /me/data', () => {
     },
   );
 
-  it('requires a cookie', async () => {
-    await ctx.erase(null).expect(401);
+  it('requires a cookie, and that 401 does not say the account is gone', async () => {
+    const res = await ctx.erase(null).expect(401);
+    expect(res.body).not.toHaveProperty('code');
   });
 });
 

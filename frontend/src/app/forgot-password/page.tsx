@@ -22,7 +22,7 @@ const ForgotPassword = () => {
         return await forgotPassword(data);
     },
     onSuccess: () => {
-        toast.success("Email reset link has been sent to your email")
+        toast.success("If this email is registered, a password reset link has been sent to it")
     },
     onError: (err: any) => {
         toast.error(err.response?.data?.message || "❌ Email send failed")

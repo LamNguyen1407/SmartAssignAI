@@ -369,6 +369,13 @@ def build_answer_graph(deps: AnswerDeps) -> Any:
                 ),
             )
         write(("final", final))
+        log_event(
+            logger,
+            "answer_finished",
+            status=status,
+            blocksReviewed=state["reviewed"],
+            blocksReplaced=state["replaced"],
+        )
         return {}
 
     async def summarize_memory(state: AnswerState) -> AnswerState:

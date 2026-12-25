@@ -29,7 +29,6 @@ async def create_assessment(body: AssessmentRequest, request: Request) -> Assess
         logger,
         "assessment_enqueued",
         jobId=job.job_id,
-        submissionId=body.submission_id,
         created=created,
     )
     return AssessmentAccepted(job_id=job.job_id)

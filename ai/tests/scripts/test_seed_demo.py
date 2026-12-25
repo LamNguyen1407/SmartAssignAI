@@ -86,6 +86,9 @@ class FakeNest:
         form = _form(request)
         self.calls.append(Call(request.method, path, user and user["role"], form))
         if path == "/auth/signup":
+            # Luật của `UserSignUpDto` ở backend.
+            if not re.fullmatch(r"[a-zA-Z0-9_]{4,20}", form["username"]):
+                return httpx.Response(400, json={"message": ["username"]})
             if any(d["email"] == form["email"] for d in self.api_users):
                 return httpx.Response(400, json={"message": "exists"})
             self.api_users.append({"_id": ObjectId(), "role": "user", **form})

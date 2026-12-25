@@ -50,6 +50,9 @@ describe('findPersonalData', () => {
     'mã số sinh viên của mình là: 12345',
     'Mã SV của tôi: 12345',
     'studentId=12345',
+    'student_id=12345',
+    'student_id: 12345',
+    'student-id 12345',
     '2012345',
   ])('finds a student id in %s', (text) => {
     expect(findPersonalData(text)).toEqual(['student_id']);
@@ -107,6 +110,7 @@ describe('findPersonalData', () => {
     '0) (',
     '84',
     'MSSV của em ',
+    'student_',
   ])('stays fast on 8000 characters of %j', (piece) => {
     const text = piece.repeat(8000 / piece.length);
     const started = performance.now();

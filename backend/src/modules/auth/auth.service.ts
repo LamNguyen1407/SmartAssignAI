@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { UserLoginDto } from 'src/model/dtos/user/userLogin.dto';
@@ -15,8 +15,14 @@ import { ResetToken } from 'src/model/schemas/resetToken.schema';
 import { EmailService } from '../email/email.service';
 import { AccountService } from '../me/account.service';
 import { ResetPasswordDto } from 'src/model/dtos/user/resetPassword.dto';
+
+// Tài khoản không tồn tại vẫn phải so mật khẩu, để thời gian trả lời không cho biết điều đó.
+const DUMMY_HASH = bcrypt.hashSync(nanoid(), 10);
+
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     @InjectModel(User.name) private readonly userModel: Model<User>,
     @InjectModel(RefreshToken.name)
@@ -72,14 +78,14 @@ export class AuthService {
     const user = await this.userModel.findOne({
       $or: [{ username: identifier }, { email: identifier }],
     });
-    if (!user) {
-      throw new BadRequestException('Invalid username or email');
-    }
 
     //compare password
-    const isPasswordValid = await bcrypt.compare(password, user.password);
-    if (!isPasswordValid) {
-      throw new BadRequestException('Invalid password');
+    const isPasswordValid = await bcrypt.compare(
+      password,
+      user?.password ?? DUMMY_HASH,
+    );
+    if (!user || !isPasswordValid) {
+      throw new BadRequestException('Invalid username, email or password');
     }
     const payload = {
       sub: user._id,
@@ -159,10 +165,13 @@ export class AuthService {
   }
 
   async forgotPassword(email: string) {
+    // Có hay không có tài khoản đều trả lời như nhau.
+    const answer = {
+      message:
+        'If this email is registered, a password reset link has been sent to it',
+    };
     const user = await this.userModel.findOne({ email });
-    if (!user) {
-      throw new BadRequestException('Email not found');
-    }
+    if (!user) return answer;
     const resetToken = nanoid(64);
     const expiresAt = new Date();
     expiresAt.setHours(expiresAt.getHours() + 1); // Set expiration to 1 hour from now
@@ -176,11 +185,17 @@ export class AuthService {
     );
 
     const resetLink = `${process.env.FRONTEND_URL}/reset-password?token=${resetToken}`;
-    //send mail with reset link (omitted for brevity)
-    await this.emailService.sendMail(
-      email,
-      'Password Reset Request',
-      `
+    // Không chờ: thời gian gửi và lỗi SMTP cũng cho biết email có tài khoản.
+    void this.sendResetMail(email, resetLink);
+    return answer;
+  }
+
+  private async sendResetMail(email: string, resetLink: string) {
+    try {
+      await this.emailService.sendMail(
+        email,
+        'Password Reset Request',
+        `
             <h2>Reset Your Password</h2>
             <p>We received a request to reset your password.</p>
             <p>Click below to reset it:</p>
@@ -197,8 +212,11 @@ export class AuthService {
             <p>This link will expire in <b>1 hour</b>.</p>
             <p>If you did not request this, ignore this email.</p>
             `,
-    );
-    return { message: 'Link reset password has been sent to your email' };
+      );
+    } catch (error) {
+      // Lỗi của nodemailer chứa địa chỉ người nhận nên chỉ log mã.
+      this.logger.error(`reset_mail_failed code=${error?.code ?? 'unknown'}`);
+    }
   }
 
   async resetPassword(resetPassword: ResetPasswordDto) {

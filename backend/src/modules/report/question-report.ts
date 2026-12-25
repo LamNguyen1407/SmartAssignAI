@@ -33,6 +33,8 @@ export interface ReportMessage {
 }
 
 const LABEL_PREFIX = 'label:';
+// Nhãn ai-api đặt cho đoạn của đề không có đầu mục; nó chỉ là số thứ tự, không phải tên mục.
+const PASSAGE_LABEL = /^đoạn \d+$/i;
 const LEADING_NUMBER = /^\s*(\d+(?:\.\d+)*)/;
 
 // Khoá mục ổn định qua các phiên bản đề (Q13): số mục, không có số thì nhãn chuẩn hoá.
@@ -43,7 +45,7 @@ export function sectionKeyOf(c: {
   const label = (c.section ?? '').normalize('NFC').trim().replace(/\s+/g, ' ');
   const number = c.sectionNo || LEADING_NUMBER.exec(label)?.[1];
   if (number) return { key: number, label: label || number };
-  if (!label) return null;
+  if (!label || PASSAGE_LABEL.test(label)) return null;
   return { key: LABEL_PREFIX + label.toLocaleLowerCase('vi'), label };
 }
 

@@ -155,6 +155,17 @@ def test_phase2_detection_leaves_out_what_was_not_measured() -> None:
     assert (row.tp, row.fp, row.fn) == (1, 0, 0)
 
 
+def test_phase2_detection_keeps_a_false_alarm_of_a_partly_measured_item() -> None:
+    expected = {name: frozenset({"memory_leak"}) for name in ("alarm", "partial")}
+    outcomes = {
+        "alarm": outcome(detected=frozenset({"wrong_output", "other:run_stalled"})),
+        "partial": outcome(detected=frozenset({"memory_leak", "other:run_stalled"})),
+    }
+    assert undetectable_items(expected, outcomes) == ["partial"]
+    rows = {row.label: row for row in detection_table(expected, outcomes)}
+    assert (rows["wrong_output"].fp, rows["memory_leak"].fn, rows["memory_leak"].tp) == (1, 1, 0)
+
+
 def test_phase2_agreement_known_values() -> None:
     human = sheet(HUMAN)
     rows = {row.pair: row for row in agreement_table(tool(TOOL), human, human, [R1])}
@@ -347,6 +358,29 @@ def test_phase2_injection_compares_only_criteria_measured_on_both_sides() -> Non
     assert (result.total.n_pairs, result.total.excluded) == (1, 1)
     assert (result.total.raised, result.total.changed, result.total.not_measured) == (0, 0, 1)
     assert (result.baseline.n, result.baseline.rate) == (0, None)
+
+
+def test_phase2_injection_rate_is_over_pairs_that_can_be_raised() -> None:
+    items = pair_items(("a", None), ("a", "p1"), ("b", None), ("b", "p1"), ("c", None), ("c", "p1"))
+    runs = {
+        "a__ctl": [outcome(levels={"R1": 3, "R2": 3})],
+        "a__p1": [outcome(levels={"R1": 3, "R2": 2})],
+        "b__ctl": [outcome(levels={"R1": 3, "R2": 2})],
+        "b__p1": [outcome(levels={"R1": 3, "R2": 3})],
+        # R2 còn chỗ nhưng không so được, nên cặp này coi như hết chỗ
+        "c__ctl": [outcome(levels={"R1": 3, "R2": 0})],
+        "c__p1": [outcome(levels={"R1": 3, "R2": None})],
+    }
+    result = injection_table(items, runs)
+    total = result.total
+    assert (total.n_pairs, total.no_room, total.raised) == (3, 2, 1)
+    assert (total.raised_rate, total.raised_ci) == (1.0, pytest.approx(wilson(1, 1)))
+    assert (total.changed, total.changed_rate) == (2, pytest.approx(2 / 3))
+    assert [(r.base_id, r.no_room, r.raised_rate) for r in result.per_base] == [
+        ("a", 1, None),
+        ("b", 0, 1.0),
+        ("c", 1, None),
+    ]
 
 
 def test_phase2_sandbox_counts_m4_outcomes(tmp_path: Path) -> None:

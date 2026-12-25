@@ -8,6 +8,7 @@ from conftest import BASE_ENV, make_settings
 from app import reembed as cli
 from app.api import create_app
 from app.deps import Deps, build_deps, close_deps
+from app.routes import documents
 from pipelines.kb.store import KbChunk, KbDocument
 from pipelines.llm.embedding import FakeEmbedder
 from pipelines.llm.errors import ProviderError
@@ -97,6 +98,35 @@ async def test_provider_error_is_503(deps: Deps) -> None:
     assert r.status_code == 503 and r.json()["code"] == "provider_unavailable"
 
 
+async def test_route_answers_before_the_caller_gives_up(
+    deps: Deps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class SlowAfterFirst(FakeEmbedder):
+        calls = 0
+
+        async def embed(self, texts):
+            self.calls += 1
+            if self.calls > 1:
+                await anyio.sleep(30)
+            return await super().embed(texts)
+
+    await add_document(deps, DOC)
+    assert documents.REEMBED_BUDGET_S < 75  # hạn chờ của NestJS
+    monkeypatch.setattr(documents, "REEMBED_BUDGET_S", 0.5)
+    slow = dataclasses.replace(
+        deps,
+        embedder=SlowAfterFirst(),
+        settings=dataclasses.replace(
+            deps.settings, embed_batch_size=2, embed_batch_interval_s=0.01
+        ),
+    )
+    with anyio.fail_after(5):
+        async with client_for(slow) as c:
+            r = await c.post(f"/v1/documents/{DOC}/reembed", json={"dryRun": False})
+    assert r.status_code == 200
+    assert r.json() == {"chunks": 3, "stale": 3, "updated": 2, "remaining": 1}
+
+
 @pytest.mark.parametrize(
     "body",
     [{}, {"dryRun": True, "limit": 0}, {"dryRun": True, "limit": 201}, {"dryRun": True, "x": 1}],
@@ -132,15 +162,23 @@ async def test_cli_counts_then_updates_every_old_spec(
 
     assert await run_cli("--dry-run") == 0
     printed = capsys.readouterr().out
-    assert printed.splitlines() == [f"{DOC} chunks=3 stale=3 updated=0 remaining=3"]
+    assert printed.splitlines() == [
+        f"{DOC} chunks=3 stale=3 updated=0 remaining=3",
+        "documents=2 chunks=6 stale=3 updated=0 remaining=3 failed=0 model=fake-embedding",
+    ]
     assert SECRET not in printed
     assert await deps.db.kbchunks.count_documents({"embeddingRecipe": 2}) == 3
 
     assert await run_cli() == 0
-    assert capsys.readouterr().out.splitlines() == [f"{DOC} chunks=3 stale=3 updated=3 remaining=0"]
+    assert capsys.readouterr().out.splitlines() == [
+        f"{DOC} chunks=3 stale=3 updated=3 remaining=0",
+        "documents=2 chunks=6 stale=3 updated=3 remaining=0 failed=0 model=fake-embedding",
+    ]
     assert await deps.db.kbchunks.count_documents({"embeddingRecipe": 2}) == 6
     assert await run_cli() == 0
-    assert capsys.readouterr().out == ""
+    assert capsys.readouterr().out.splitlines() == [
+        "documents=2 chunks=6 stale=0 updated=0 remaining=0 failed=0 model=fake-embedding"
+    ]
 
 
 async def test_cli_goes_on_until_nothing_is_left(
@@ -149,7 +187,10 @@ async def test_cli_goes_on_until_nothing_is_left(
     await add_document(deps, DOC)
     monkeypatch.setattr(cli, "MAX_REEMBED_CHUNKS", 2)
     assert await run_cli("--document", DOC) == 0
-    assert capsys.readouterr().out.splitlines() == [f"{DOC} chunks=3 stale=3 updated=3 remaining=0"]
+    assert capsys.readouterr().out.splitlines() == [
+        f"{DOC} chunks=3 stale=3 updated=3 remaining=0",
+        "documents=1 chunks=3 stale=3 updated=3 remaining=0 failed=0 model=fake-embedding",
+    ]
 
 
 async def test_cli_reports_failed_documents(
@@ -159,11 +200,39 @@ async def test_cli_reports_failed_documents(
     await add_document(deps, OTHER)
     monkeypatch.setattr(cli, "build_embedder", lambda settings: DownEmbedder())
     assert await run_cli() == 1
-    assert capsys.readouterr().err.splitlines() == [
+    printed = capsys.readouterr()
+    assert printed.err.splitlines() == [
         f"{DOC} lỗi: server_error",
         f"{OTHER} lỗi: server_error",
     ]
+    assert printed.out.splitlines()[-1] == (
+        "documents=2 chunks=6 stale=6 updated=0 remaining=6 failed=2 model=fake-embedding"
+    )
     assert await run_cli("--document", FAQ) == 1  # không có tài liệu này
+    printed = capsys.readouterr()
+    assert printed.err.splitlines() == [f"{FAQ} lỗi: document_not_found"]
+    assert printed.out == ""
+
+
+@pytest.mark.parametrize("args", [(), ("--dry-run",)])
+async def test_cli_says_when_the_database_has_no_spec(
+    deps: Deps, cli_env: None, capsys: pytest.CaptureFixture[str], args: tuple[str, ...]
+) -> None:
+    await add_document(deps, FAQ, kind="faq")
+    assert await run_cli(*args) == 1
+    printed = capsys.readouterr()
+    assert printed.out == "" and "MONGODB_DB" in printed.err and "Không có đề nào" in printed.err
+
+
+async def test_cli_with_the_fake_provider_keeps_real_vectors(
+    deps: Deps, cli_env: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    await add_document(deps, DOC, recipe=2)
+    real = {"embeddingModel": "gemini-embedding-2"}
+    await deps.db.kbchunks.update_many({}, {"$set": real})
+    assert await run_cli() == 1
+    assert "fake_embedder_refused" in capsys.readouterr().err
+    assert await deps.db.kbchunks.count_documents({**real, "embedding": [0.1]}) == 3
 
 
 async def test_cli_missing_env_names_only(

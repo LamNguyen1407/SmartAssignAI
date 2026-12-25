@@ -216,7 +216,7 @@ docker compose -f deploy/compose.dev.yml config --format json \
 - `SPEC_MAX_BYTES=<số byte>` (phải bằng `SPEC_MAX_BYTES` trong `deploy/.env`)
 - `CHAT_MAX_CODE_LINES=<1–200>`, `CHAT_HISTORY_MAX_MESSAGES=<1–40>`
 - `CHAT_DAILY_QUOTA=<số nguyên ≥ 1>` (mặc định 30): số câu hỏi mỗi người mỗi ngày, ngày tính theo giờ Việt Nam
-- `CHAT_IP_LIMIT_PER_MINUTE=<số nguyên ≥ 1>` (mặc định 60): số request hỏi đáp mỗi phút từ một IP, chỉ áp cho route stream
+- `CHAT_IP_LIMIT_PER_MINUTE=<số nguyên ≥ 1>` (mặc định 600): số request hỏi đáp mỗi phút từ một IP, chỉ áp cho route stream
 - `CHAT_QUOTA_EXEMPT_ROLES=<vai trò cách nhau bởi dấu phẩy: user, lecture, admin>` (không đặt = `lecture,admin`). Khác các biến còn lại, đặt chuỗi rỗng (`CHAT_QUOTA_EXEMPT_ROLES=`) nghĩa là **không ai được miễn**, không phải dùng mặc định
 - `TRUST_PROXY_HOPS=<số nguyên không âm>` (0 khi chạy trên máy)
 
@@ -225,6 +225,8 @@ Backend dừng lúc khởi động nếu `AI_SERVICE_TOKEN`, `USER_REF_SECRET` h
 ### Giới hạn theo IP khi triển khai
 
 - IP vượt `CHAT_IP_LIMIT_PER_MINUTE` bị chặn đủ 60 giây (429 `ip_rate_limited`, header `Retry-After`). Cả lớp sau một NAT dùng chung một IP nên dùng chung giới hạn này.
+- Đăng nhập, quên và đặt lại mật khẩu dùng `AUTH_IP_LIMIT_PER_MINUTE`, đăng ký dùng `SIGNUP_IP_LIMIT_PER_HOUR` (429 `auth_rate_limited`). Hai giới hạn này là cửa sổ trượt: lượt cũ nhất hết hạn là có chỗ, không bị chặn thêm. Cả lớp đăng ký trong một buổi từ một NAT thì `SIGNUP_IP_LIMIT_PER_HOUR` phải lớn hơn sĩ số; máy công khai đặt 200.
+- Quên mật khẩu gửi tối đa 5 email mỗi giờ cho một địa chỉ (hằng trong `backend/src/config/auth-limits.ts`).
 - Bộ đếm IP nằm trong bộ nhớ của từng tiến trình backend: khởi động lại thì về 0, chạy N tiến trình thì giới hạn thực tế tới N lần. Quota theo ngày nằm trong MongoDB nên không bị ảnh hưởng.
 - `TRUST_PROXY_HOPS` phải bằng đúng số reverse proxy đứng trước backend. Đặt thấp hơn thì mọi người dùng mang IP của proxy và chung một giới hạn; đặt cao hơn thì client giả được IP qua `X-Forwarded-For`.
 

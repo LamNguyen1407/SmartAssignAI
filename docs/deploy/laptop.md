@@ -126,7 +126,7 @@ read -rs SMOKE_PASSWORD && export SMOKE_PASSWORD   # cùng mật khẩu demo
 Database dev cũ có đề dài nạp trước M6 (chế độ `retrieval`) thì bot từ chối trả lời đề đó cho tới khi nhúng lại; database demo mới dựng không cần:
 
 ```bash
-docker compose -f deploy/compose.dev.yml exec -T ai-api python -m app.reembed --dry-run   # không in gì: không có đề cũ
+docker compose -f deploy/compose.dev.yml exec -T ai-api python -m app.reembed --dry-run   # stale=0: không có đề cũ
 docker compose -f deploy/compose.dev.yml exec -T ai-api python -m app.reembed
 ```
 

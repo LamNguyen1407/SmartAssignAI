@@ -170,7 +170,7 @@ async def test_processes_self_check(world: World, caplog: pytest.LogCaptureFixtu
     assert staged["b0/charging.cpp"] == SOURCE and staged["b0/main.cpp"] == b"int main() {}"
     assert not any(path.endswith("expected") for files in world.sandbox.staged for path in files)
     [started] = events(caplog, "runner_job_started")
-    assert started == {"jobId": job_id, "submissionId": REQUEST["submissionId"]}
+    assert started == {"jobId": job_id}
     [finished] = events(caplog, "runner_job_finished")
     assert finished.pop("durationMs") >= 0
     assert finished == {"jobId": job_id, "compileOk": True, "testsPassed": 2, "testsTotal": 2}
@@ -203,6 +203,20 @@ async def test_bad_group_zip(world: World, data: bytes) -> None:
 async def test_bad_starter_zip(world: World) -> None:
     world.files[STARTER_ID] = b"khong phai zip"
     await assert_rejected(world, await world.enqueue(), "invalid_starter")
+
+
+async def test_starter_too_large_for_every_build_is_rejected(world: World) -> None:
+    # nén tốt: 20 MiB dàn hai lần cho mỗi bản dựng, hai bản dựng là 80 MiB
+    data = {"initial/main.cpp": b"int main() {}", "initial/data.bin": bytes(20_000_000)}
+    world.files[STARTER_ID] = make_zip(data)
+    world.files[SECOND_GROUP_ID] = world.files[GROUP_ID]
+
+    def second_command(body: dict) -> None:
+        two_groups(body)
+        body["testGroups"][1]["compileCommand"] = "g++ -O1 -o other main.cpp charging.cpp"
+
+    await assert_rejected(world, await world.enqueue(second_command), "invalid_starter", "MiB")
+    assert await run_once(world.deps) is False
 
 
 async def test_oversized_submission_is_a_violation(world: World) -> None:

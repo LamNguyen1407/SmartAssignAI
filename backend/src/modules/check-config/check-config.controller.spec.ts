@@ -100,6 +100,7 @@ describe('Check config (HTTP)', () => {
         rules: { allowedIncludes: [], bannedPatterns: [] },
         starter: null,
         ready: false,
+        revision: 0,
       });
     });
 
@@ -107,7 +108,7 @@ describe('Check config (HTTP)', () => {
       const res = await put(
         body({ compileCommand: `  ${contract.compileCommand} ` }),
       ).expect(200);
-      expect(res.body).toEqual({ ...contract, starter: null });
+      expect(res.body).toEqual({ ...contract, starter: null, revision: 1 });
       expect(ctx.assignmentModel.docs[0]).toMatchObject(body());
       expect((await get()).body).toEqual(res.body);
     });
@@ -155,6 +156,46 @@ describe('Check config (HTTP)', () => {
     ])('rejects the malformed body %j with 400', async (change) => {
       const res = await put(body(change)).expect(400);
       expect(res.body.code).toBeUndefined();
+    });
+
+    it('second lecturer with a stale revision gets edit_conflict', async () => {
+      const first = await put(body({ revision: 0 })).expect(200);
+      expect(first.body.revision).toBe(1);
+      const late = await put(
+        body({ revision: 0, submitFiles: ['other.cpp'] }),
+        admin,
+      ).expect(409);
+      expect(late.body).toEqual(err(409, 'edit_conflict'));
+      expect((await get()).body).toEqual(first.body);
+      const next = await put(
+        body({ revision: 1, submitFiles: ['other.cpp'] }),
+        admin,
+      ).expect(200);
+      expect(next.body).toMatchObject({
+        revision: 2,
+        submitFiles: ['other.cpp'],
+      });
+    });
+
+    // Client cũ vẫn làm bản đang mở ở nơi khác thành bản cũ.
+    it('a client without revision still saves', async () => {
+      await put(body()).expect(200);
+      const again = await put(body({ submitFiles: ['b.cpp'] })).expect(200);
+      expect(again.body).toMatchObject({ revision: 2, submitFiles: ['b.cpp'] });
+      const late = await put(body({ revision: 1 })).expect(409);
+      expect(late.body.code).toBe('edit_conflict');
+    });
+
+    it('first save on an old assignment', async () => {
+      delete ctx.assignmentModel.docs[0].checkConfigRevision;
+      expect((await get()).body.revision).toBe(0);
+      const res = await put(body({ revision: 0 })).expect(200);
+      expect(res.body.revision).toBe(1);
+    });
+
+    it.each([-1, 0.5, '0'])('answers 400 to revision %j', async (revision) => {
+      await put(body({ revision })).expect(400);
+      expect(ctx.assignmentModel.docs[0].compileCommand).toBeNull();
     });
 
     it('answers 403 to students and lecturers of other assignments', async () => {

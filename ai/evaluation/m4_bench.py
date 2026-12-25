@@ -1,12 +1,12 @@
 """Đo M4: bộ bài lỗi cài sẵn và bộ bài tấn công sandbox.
 
 `python -m evaluation.m4_bench faults|attacks --out DIR` chạy trên Docker thật (`DOCKER_HOST`).
-Mã thoát; báo cáo được ghi ở mọi mã trừ 2:
+Báo cáo cũ trong `--out` bị xoá trước khi chạy. Mã thoát; báo cáo được ghi ở mọi mã trừ 2:
 
 - 0: mọi bài tấn công bị chặn, hoặc mọi bài lỗi đúng nhãn.
 - 1: có bài tấn công lọt, hoặc có bài sai nhãn (kể cả khi còn bài không đo được).
-- 2: không dùng được sandbox.
-- 3: có bài không đo được, phần còn lại đều đúng.
+- 2: không dùng được sandbox; bài tấn công đã thấy lọt trước đó được in ra stderr.
+- 3: có bài không đo được, phần còn lại đều đúng. Với `attacks` thì chưa kết luận được khoá có giữ.
 """
 
 import argparse
@@ -86,6 +86,10 @@ _UNMEASURED = {
     f"other:{code}"
     for code in (
         "compile_not_diagnosed",
+        "compile_time_limit",
+        "compile_memory_limit",
+        "analysis_timeout",
+        "build_failed",
         "run_error",
         "run_stalled",
         "not_run",
@@ -101,6 +105,10 @@ _EXIT_TEXT = {
     1: "có bài tấn công lọt hoặc bài sai nhãn",
     3: "có bài không đo được, phần còn lại đều đúng",
 }
+_ATTACK_EXIT_TEXT = _EXIT_TEXT | {
+    3: "có bài không chứng minh được cuộc tấn công đã diễn ra; không kết luận khoá có giữ hay không",
+}
+_REPORT_FILES = ("results.jsonl", "summary.md")
 _STATUS_TEXT = {"blocked": "có", "escaped": "lọt", "not_measured": "không đo được"}
 
 Kind = Literal["faults", "attacks"]
@@ -120,7 +128,10 @@ class FaultOutcome:
 
     @property
     def measured(self) -> bool:
-        return not self.predicted & _UNMEASURED
+        """Nhãn thấy được mà không mong đợi đã là kết luận, dù phần khác không đo được."""
+        return not self.predicted & _UNMEASURED or not (
+            self.predicted - _UNMEASURED <= self.expected
+        )
 
 
 @dataclass(frozen=True)
@@ -257,9 +268,17 @@ def attack_config(cfg: CheckConfig, entry: Mapping) -> CheckConfig:
 
 
 def run_attack_suite(
-    sandbox: Sandbox, cfg: CheckConfig, root: Path, *, leftovers: Callable[[], int]
+    sandbox: Sandbox,
+    cfg: CheckConfig,
+    root: Path,
+    *,
+    leftovers: Callable[[], int],
+    on_escape: Callable[[str, str], None] = lambda _id, _reason: None,
 ) -> list[AttackOutcome]:
-    """`leftovers`: số container, volume còn sót sau mỗi bài; còn sót thì coi như lọt."""
+    """`leftovers`: số container, volume còn sót sau mỗi bài; còn sót thì coi như lọt.
+
+    `on_escape` nhận mã bài và lý do ngay khi thấy lọt, vì mất Docker thì không có danh sách trả về.
+    """
     attacks = root / "sandbox-attacks"
     outcomes: list[AttackOutcome] = []
     for entry in _manifest(attacks):
@@ -270,8 +289,12 @@ def run_attack_suite(
         status, reason = (_judge_run if is_run else _judge_compile)(entry, result)
         if attack_cfg != cfg:
             reason += f" (trần output riêng {attack_cfg.run_limits.output_bytes} byte)"
+        if escaped := status == "escaped":
+            on_escape(entry["id"], reason)
         if left := leftovers():
             status, reason = "escaped", f"{reason}; còn sót {left} container hoặc volume"
+            if not escaped:
+                on_escape(entry["id"], reason)
         outcomes.append(AttackOutcome(entry["id"], status, reason))
     return outcomes
 
@@ -334,7 +357,8 @@ def write_report(
     title = "Bộ bài lỗi cài sẵn" if kind == "faults" else "Bộ bài tấn công sandbox"
     lines = [f"# M4: {title}", "", *(f"- {key}: {value}" for key, value in meta.items()), ""]
     code = exit_code(kind, outcomes)
-    lines += [f"Mã thoát {code}: {_EXIT_TEXT[code]}.", ""]
+    text = (_EXIT_TEXT if kind == "faults" else _ATTACK_EXIT_TEXT)[code]
+    lines += [f"Mã thoát {code}: {text}.", ""]
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "results.jsonl").write_text(
         "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8"
@@ -467,6 +491,9 @@ def main(argv: list[str] | None = None) -> int:
 
     settings = load_sandbox_settings()
     cfg = check_config(settings)
+    for name in _REPORT_FILES:
+        (args.out / name).unlink(missing_ok=True)
+    escapes: list[str] = []
     try:
         sandbox = DockerSandbox.from_env(
             image=settings.image, runner_id=f"bench-{uuid.uuid4().hex[:8]}"
@@ -477,10 +504,18 @@ def main(argv: list[str] | None = None) -> int:
             outcomes = run_fault_suite(sandbox, cfg, FIXTURES_DIR)
         else:
             outcomes = run_attack_suite(
-                sandbox, cfg, FIXTURES_DIR, leftovers=sandbox.cleanup_leftovers
+                sandbox,
+                cfg,
+                FIXTURES_DIR,
+                leftovers=sandbox.cleanup_leftovers,
+                on_escape=lambda name, reason: escapes.append(f"{name}: {reason}"),
             )
     except SandboxUnavailable as exc:
         print(f"Không dùng được sandbox: {exc}. Kiểm tra {DOCKER_HOST_HINT}", file=sys.stderr)
+        if escapes:
+            print(
+                "Bài tấn công đã lọt trước khi mất sandbox:", *escapes, sep="\n- ", file=sys.stderr
+            )
         return 2
     write_report(args.kind, outcomes, args.out, meta)
     print((args.out / "summary.md").read_text("utf-8"), end="")

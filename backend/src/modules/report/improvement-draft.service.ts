@@ -25,6 +25,8 @@ import { ReportService } from './report.service';
 const LIST_LIMIT = 20;
 // Giới hạn tiêu đề của C6; tiêu đề mục lấy từ file đề nên có thể dài hơn.
 const MAX_TITLE_LENGTH = 200;
+// Giới hạn số hàng của C6: gửi hơn thì ai-api từ chối cả yêu cầu.
+const MAX_ROWS = 200;
 
 // Hình của C3 (hợp đồng M6).
 export interface ImprovementDraftView {
@@ -56,6 +58,25 @@ const toView = (
   createdAt: doc.createdAt,
   updatedAt: doc.updatedAt,
 });
+
+// Đề có quá nhiều mục: giữ mục được hỏi nhiều, rồi tới mục có tiêu chí hỏng nhiều; thứ tự mục không đổi.
+// Xếp trên số đã che, để việc một hàng có mặt không lộ số của nhóm nhỏ (`null` là "có, dưới 5 người").
+function mostRelevant(
+  rows: ImprovementDraftRequest['rows'],
+): ImprovementDraftRequest['rows'] {
+  const failRate = ({ criteria }: (typeof rows)[number]) =>
+    Math.max(0, ...criteria.map((criterion) => criterion.failRate ?? 0));
+  const kept = new Set(
+    [...rows]
+      .sort(
+        (a, b) =>
+          (b.questionCount ?? 1) - (a.questionCount ?? 1) ||
+          failRate(b) - failRate(a),
+      )
+      .slice(0, MAX_ROWS),
+  );
+  return rows.filter((row) => kept.has(row));
+}
 
 @Injectable()
 export class ImprovementDraftService {
@@ -115,6 +136,7 @@ export class ImprovementDraftService {
     }
 
     const table = suppressSmallGroups(view, groups, outcomes);
+    const rows = mostRelevant(table.rows);
     const startedAt = Date.now();
     const response = await this.requestDraft(
       {
@@ -128,7 +150,7 @@ export class ImprovementDraftService {
           maxCodeLines: this.config.chatMaxCodeLines,
         },
         ...table,
-        rows: table.rows.map((row) => ({
+        rows: rows.map((row) => ({
           ...row,
           title:
             row.title &&
@@ -147,7 +169,7 @@ export class ImprovementDraftService {
       promptVersion: response.promptVersion,
       traceId: response.traceId,
       sourceSnapshot: {
-        rows: view.rows.length,
+        rows: rows.length,
         generatedAt: new Date(view.generatedAt),
       },
     });

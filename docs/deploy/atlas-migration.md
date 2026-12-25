@@ -28,12 +28,12 @@ Việc của **chủ repo**, làm một lần, sau khi đã có số đo A0 (spe
 5. **Nhúng lại đề nạp trước M6.** Đề dài (chế độ `retrieval`) nạp trước M6 bị từ chối trả lời cho tới khi lệnh dưới chạy xong; đề ngắn không bị ảnh hưởng. Lệnh gọi API nhúng **thật** và tính vào hạn mức. Chạy trên VM, vì nó cần đủ biến của `ai` (hàm `dc` ở `vm.md`, bước 7):
 
    ```bash
-   dc exec -T ai-api python -m app.reembed --dry-run   # liệt kê đề còn chunk cũ, không gọi API
+   dc exec -T ai-api python -m app.reembed --dry-run   # đếm chunk cũ, không gọi API
    dc exec -T ai-api python -m app.reembed
-   dc exec -T ai-api python -m app.reembed --dry-run   # không in gì: đã xong
+   dc exec -T ai-api python -m app.reembed --dry-run   # phải có stale=0
    ```
 
-   Mã 1 là còn đề lỗi (thường do hạn mức): chạy lại, phần đã nhúng được giữ. Mã 2 là thiếu biến.
+   Mong đợi ở lệnh đếm: mã 0, dòng cuối có `documents=` đúng số đề đã nạp. `model=` phải trùng `EMBEDDING_MODEL` của `ai-api` (không đặt: `gemini-embedding-2`); khác thì sửa biến rồi đếm lại, chưa chạy thật. Chạy thật tới khi dòng cuối có `remaining=0 failed=0`; đếm lại phải ra `stale=0`. `Không có đề nào đã nạp…` và mã 1: sai `MONGODB_URI` hoặc `MONGODB_DB`, hoặc database chưa có đề nào. Mã 1 kèm tên đề là còn đề lỗi (thường do hạn mức): chạy lại, phần đã nhúng được giữ. Mã 2 là thiếu biến.
 
 ## User MongoDB
 

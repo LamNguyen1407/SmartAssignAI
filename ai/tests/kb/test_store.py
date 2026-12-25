@@ -249,6 +249,14 @@ async def test_previous_run_of_a_fresh_activation_is_kept(db) -> None:
     assert len(await kb.load_active_pages(DOC)) == 1
 
 
+async def test_row_without_a_run_does_not_stop_the_cleanup(db) -> None:
+    await db.kbchunks.insert_one({"documentId": DOC})
+    kb = KbStore(db)
+    await _add_run(kb, DOC, _run_id(8))
+    assert await kb.delete_orphan_runs(set(), WEEK) == 1
+    assert await db.kbchunks.count_documents({}) == 1
+
+
 async def test_run_without_a_readable_age_is_kept(db) -> None:
     kb = KbStore(db)
     await _add_run(kb, DOC, "run-1")

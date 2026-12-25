@@ -10,6 +10,7 @@ import {
 import { AuthService } from './auth.service';
 import { resolveCookieSecure } from 'src/config/cookie';
 import { UserLoginDto } from 'src/model/dtos/user/userLogin.dto';
+import { UserSignUpDto } from 'src/model/dtos/user/userSignUp.dto';
 import { Request, Response } from 'express';
 import { AuthJwtGuard } from '../guards/jwt.guard';
 import { ChangePasswordDto } from 'src/model/dtos/user/changePassword.dto';
@@ -30,7 +31,7 @@ export class AuthController {
 
   @UseGuards(SignupIpThrottlerGuard)
   @Post('signup')
-  async signUp(@Body() userSignUpDto: any) {
+  async signUp(@Body() userSignUpDto: UserSignUpDto) {
     return this.authService.signUp(userSignUpDto);
   }
 

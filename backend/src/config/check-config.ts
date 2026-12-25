@@ -1,4 +1,5 @@
 import { COMPILE_COMMAND_MAX_LENGTH } from 'src/modules/check-config/compile-command';
+import { positiveInt } from './positive-int';
 
 export interface CheckConfigLimits {
   testZipMaxBytes: number;
@@ -15,23 +16,14 @@ export function resolveCheckConfigLimits(
   env: Env = process.env,
 ): CheckConfigLimits {
   const bad: string[] = [];
-
-  const positiveInt = (name: string, fallback: number) => {
-    const raw = env[name]?.trim();
-    if (!raw) return fallback;
-    const value = Number(raw);
-    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(value) || value < 1) {
-      bad.push(name);
-    }
-    return value;
-  };
-
   const limits: CheckConfigLimits = {
-    testZipMaxBytes: positiveInt('TEST_ZIP_MAX_BYTES', 10485760),
-    zipMaxEntries: positiveInt('TEST_ZIP_MAX_ENTRIES', 2000),
+    testZipMaxBytes: positiveInt(env, 'TEST_ZIP_MAX_BYTES', 10485760, bad),
+    zipMaxEntries: positiveInt(env, 'TEST_ZIP_MAX_ENTRIES', 2000, bad),
     zipMaxUncompressedBytes: positiveInt(
+      env,
       'TEST_ZIP_MAX_UNCOMPRESSED_BYTES',
       20971520,
+      bad,
     ),
   };
 

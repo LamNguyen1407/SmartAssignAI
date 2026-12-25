@@ -1,5 +1,6 @@
 """S4, phần cppcheck: chạy trong sandbox và đọc báo cáo XML (spec mục 11.2, D29)."""
 
+import posixpath
 import re
 import shlex
 import xml.etree.ElementTree as ET
@@ -84,7 +85,8 @@ def run_cppcheck(
         name: inp.submitted[name] for name in inp.request.submit_files if name in inp.submitted
     }
     if not sources or any(
-        _poses_as_starter(data) or _asks_the_compiler(data) for data in sources.values()
+        _poses_as_starter(data) or _asks_the_compiler(data) or _includes_outside_work(data)
+        for data in sources.values()
     ):
         return _tool_error("unreadable")
     files = {f"src/{name}": data for name, data in sources.items()}
@@ -176,6 +178,20 @@ def _poses_as_starter(source: bytes) -> bool:
 def _asks_the_compiler(source: bytes) -> bool:
     """cppcheck coi `__has_include(…)`, `__has_builtin(…)`… là sai và im lặng bỏ qua cả nhánh."""
     return any(word.startswith("__has_") for word in Scan(source, lambda: None).words())
+
+
+def _includes_outside_work(source: bytes) -> bool:
+    """`#include "/dev/zero"` làm cppcheck đọc tới hết hạn giờ; đường dẫn `../..` cũng tới được đó.
+
+    Tên file lấy từ macro thì không biết trước được, nên cũng không đọc.
+    """
+    for include in Scan(source, lambda: None).includes():
+        quoted, path = include.path[:1] in ("<", '"'), include.path[1:-1]
+        if not quoted or path.startswith("/"):
+            return True
+        if not posixpath.normpath(f"{_SRC}/{path}").startswith(f"{WORK_ROOT}/"):
+            return True
+    return False
 
 
 def _tool_error(reason: Literal["tool_failed", "unreadable"]) -> CppcheckResult:

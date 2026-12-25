@@ -535,7 +535,7 @@ class RejectingEmbedder(RecordingEmbedder):
 
 
 class FailingSearch(AtlasChunkSearch):
-    async def embedding_model(self, flt) -> str | None:
+    async def embedding_models(self, flt) -> set[str]:
         raise SearchUnavailable("search_failed") from OperationFailure("chi-tiet-rieng", 8000)
 
 
@@ -725,6 +725,28 @@ async def test_gray_block_rejected(kb: KbStore) -> None:
     assert final.answer == shown(events)
     assert final.answer == f"Ý tưởng cho em.\n{CODE_REPLACEMENT_VI}\n\nĐoạn văn sau khối [s7]."
     assert (final.checks.code_blocks_reviewed, final.checks.code_blocks_replaced) == (1, 1)
+
+
+async def test_finished_answer_is_logged_once_without_its_text(
+    kb: KbStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.INFO):
+        await Rig(kb, fixed(GRAY_TEXT), verdict("block")).events()
+    (line,) = logged(caplog, "answer_finished")
+    assert {k: v for k, v in line.items() if k not in ("ts", "level", "event", "requestId")} == {
+        "status": "answered",
+        "blocksReviewed": 1,
+        "blocksReplaced": 1,
+    }
+
+
+async def test_failed_answer_is_not_logged_as_finished(
+    kb: KbStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    error = ProviderError("fake", "server_error", retryable=True, status=503)
+    with caplog.at_level(logging.INFO):
+        await Rig(kb, lambda m, p: FakeReply(chunks=[], fail_before=error)).events()
+    assert logged(caplog, "answer_finished") == []
 
 
 async def test_gray_review_timeout_replaces(kb: KbStore) -> None:

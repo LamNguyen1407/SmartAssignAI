@@ -163,7 +163,7 @@ class DemoSeeder:
                     "/auth/signup",
                     json={
                         "name": _NAMES[account],
-                        "username": email.partition("@")[0],
+                        "username": email.partition("@")[0].replace("-", "_"),
                         "email": email,
                         "password": self._password,
                         "gender": "other",

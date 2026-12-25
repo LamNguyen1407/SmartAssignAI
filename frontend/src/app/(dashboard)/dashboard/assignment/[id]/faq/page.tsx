@@ -5,6 +5,7 @@ import { Alert, Button, Card, Typography } from "antd";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
+import { STACKED_HEADER } from "@/components/dashboard/card-header";
 import { FaqFormModal } from "@/components/dashboard/faq/FaqFormModal";
 import { FaqTable } from "@/components/dashboard/faq/FaqTable";
 import type { FaqView } from "@/interface/lecturerLoop.interface";
@@ -24,6 +25,7 @@ export default function FaqPage() {
     <div className="flex flex-col gap-4">
       <Link href={`/dashboard/assignment/${id}`}>← Bài tập lớn</Link>
       <Card
+        classNames={STACKED_HEADER}
         title={<Typography.Title level={4} className="!m-0">FAQ của bài tập lớn</Typography.Title>}
         extra={
           faq.data && faq.data.length > 0 ? (

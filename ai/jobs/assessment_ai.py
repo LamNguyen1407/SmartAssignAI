@@ -32,7 +32,6 @@ logger = logging.getLogger("ai.assessment")
 
 MESSAGES = {
     "provider_unavailable": "Dịch vụ LLM không khả dụng",
-    "storage_not_found": "Không tìm thấy tệp đã tải lên",
     "internal_error": "Lỗi nội bộ",
 }
 
@@ -67,7 +66,7 @@ async def run_assessment_ai(claimed: ClaimedJob, deps: AssessmentAiDeps) -> None
 
 async def _run(claimed: ClaimedJob, deps: AssessmentAiDeps) -> None:
     job = claimed.job
-    ids = {"jobId": job.job_id, "submissionId": job.submission_id}
+    ids = {"jobId": job.job_id}  # không id bài: log còn lại sau khi sinh viên xoá dữ liệu
     started = time.monotonic()
     try:
         req, result = _parse(job)
@@ -114,8 +113,6 @@ def _frames(err: Exception) -> list[str]:
 def _classify(err: Exception) -> tuple[str, bool]:
     if isinstance(err, LlmUnavailable):
         return "provider_unavailable", True
-    if isinstance(err, StorageNotFound):
-        return "storage_not_found", False
     return "internal_error", not isinstance(err, _InvalidJob)
 
 
@@ -160,7 +157,7 @@ async def _review(
         # chết thêm một lần nữa trong S5 thì job hết lượt và mất luôn kết quả S1–S4
         return ReviewOutcome(status="failed", reason="interrupted")
     try:
-        files = await _read_files(req, deps)
+        files = await _read_files(claimed.job, req, deps)
         if not files:
             return skipped_review("no_room_for_code")  # mọi file đều quá cỡ
         return await deps.review.review(_review_input(claimed.job, req, result, targets, files))
@@ -171,8 +168,9 @@ async def _review(
             "assessment_review_unavailable", extra={"fields": {"jobId": claimed.job.job_id}}
         )
         return ReviewOutcome(status="failed", reason="provider_unavailable")
-    except StorageNotFound:
-        raise
+    except StorageNotFound as err:
+        # thử lại cũng vô ích, và kết quả S1–S4 vẫn đúng
+        return _review_failed(claimed.job, type(err).__name__)
     except Exception as err:
         if not last_attempt:
             raise
@@ -187,17 +185,25 @@ def _review_failed(job: Job, error: str) -> ReviewOutcome:
     return ReviewOutcome(status="failed", reason="internal_error")
 
 
-async def _read_files(req: AssessmentRequest, deps: AssessmentAiDeps) -> dict[str, str]:
+async def _read_files(job: Job, req: AssessmentRequest, deps: AssessmentAiDeps) -> dict[str, str]:
     """Chỉ file nộp (model đã buộc `files` thuộc `submitFiles`), không file khung hay zip test."""
     files: dict[str, str] = {}
+    skipped = 0
     for file in req.files:
         try:
             data = await deps.files.read(
                 file.storage_id, max_bytes=deps.settings.submit_file_max_bytes
             )
         except FileTooLarge:
-            continue  # `runner` đã ghi vi phạm `file_too_large`
+            skipped += 1  # `runner` đã ghi vi phạm `file_too_large`
+            continue
         files[file.name] = data.decode("utf-8", "replace")
+    if skipped:
+        # `linesTotal` không gồm các file này
+        logger.warning(
+            "assessment_review_file_skipped",
+            extra={"fields": {"jobId": job.job_id, "count": skipped}},
+        )
     return files
 
 

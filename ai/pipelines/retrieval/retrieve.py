@@ -67,10 +67,10 @@ async def _search_both(
     if not await search.ready():
         raise SearchUnavailable("index_not_ready")
     flt = chunk_filter(doc)
-    stored_model = await search.embedding_model(flt)
-    if stored_model is None:
+    stored_models = await search.embedding_models(flt)
+    if not stored_models:
         raise SearchUnavailable("index_not_ready")
-    if stored_model != embedder.model:
+    if stored_models != {embedder.model}:
         raise RetrievalUnavailable("embedding_model_mismatch", retryable=False)
     stored_recipe = await search.embedding_recipe(flt)
     if stored_recipe is None:  # lượt vừa bị thay giữa hai lần đọc

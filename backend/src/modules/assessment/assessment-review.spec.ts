@@ -524,6 +524,58 @@ describe('Reviewing assessments', () => {
       },
     );
 
+    const WITHDRAWN = {
+      number: 1,
+      withdrawnAt: new Date('2026-12-24T09:00:00Z'),
+    };
+
+    it('the same withdrawal twice gives the same record', async () => {
+      await boot();
+      await act('review').expect(200);
+      await act('release').expect(200);
+      const first = await act('withdraw', 2).expect(200);
+      expect(first.body).toMatchObject({ status: 'reviewed', revision: 3 });
+      const before = JSON.stringify(stored());
+      expect((await act('withdraw', 2).expect(200)).body).toEqual(first.body);
+      expect(JSON.stringify(stored())).toBe(before);
+    });
+
+    it('withdraw answers the record that a parallel call just withdrew', async () => {
+      await boot({
+        status: 'released',
+        releases: [{ number: 1, withdrawnAt: null }],
+      });
+      changeBeforeWrite({
+        status: 'reviewed',
+        revision: 1,
+        releases: [WITHDRAWN],
+      });
+      const { body } = await act('withdraw', 0).expect(200);
+      expect(body).toMatchObject({ status: 'reviewed', revision: 1 });
+    });
+
+    it('a withdrawal with a stale revision is still refused', async () => {
+      await boot({ status: 'reviewed', revision: 3, releases: [WITHDRAWN] });
+      for (const revision of [0, 1, 3, 999]) {
+        await expectRefused(
+          act('withdraw', revision),
+          409,
+          'assessment_not_released',
+        );
+      }
+    });
+
+    it.each<[string, object[]]>([
+      ['was never released', []],
+      [
+        'has a release that was not withdrawn',
+        [{ number: 1, withdrawnAt: null }],
+      ],
+    ])('withdraw is refused when the record %s', async (_, releases) => {
+      await boot({ status: 'reviewed', revision: 1, releases });
+      await expectRefused(act('withdraw', 0), 409, 'assessment_not_released');
+    });
+
     it('never releases a class upload', async () => {
       await boot({ source: 'bulk' });
       await act('review').expect(200);

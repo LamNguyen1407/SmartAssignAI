@@ -106,6 +106,7 @@ _SANDBOX_SETTINGS = (
     "output_limit_bytes",
     "submit_file_max_bytes",
     "job_timeout_s",
+    "staged_max_bytes",
 )
 _STATIC_SETTINGS = (
     "cppcheck_timeout_s",

@@ -28,6 +28,9 @@ from pipelines.review.verify import verify_review
 
 logger = logging.getLogger("ai.assessment")
 
+# đọc trọn chưa tới phần này của bài thì không cho mức: giảng viên dễ duyệt mà không thấy lý do
+_MIN_READ_RATIO = 0.5
+
 
 class LlmReviewStep:
     """`clock` phải là đồng hồ của `llm`: `LlmClient` so `deadline` với đồng hồ của nó."""
@@ -93,10 +96,14 @@ class LlmReviewStep:
                     **_sizes(code),
                 },
             )
+            items = verified.items
+            if code.whole_lines < code.total_lines * _MIN_READ_RATIO:
+                logger.warning("assessment_review_levels_withheld", extra={"fields": _sizes(code)})
+                items = tuple(replace(item, level=None) for item in items)
             return ReviewOutcome(
                 status="done",
                 reason=None,
-                items=verified.items,
+                items=items,
                 suggestions=verified.suggestions,
                 dropped_comments=verified.dropped,
                 model=model,

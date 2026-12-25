@@ -10,7 +10,7 @@ from app.auth import ApiError, require_service_token
 from app.logging import log_event
 from pipelines.llm.types import DeadlineExceeded, LlmError
 from pipelines.reports.draft_models import ImprovementDraftRequest, ImprovementDraftResponse
-from pipelines.reports.improvement_draft import generate_improvement_draft
+from pipelines.reports.improvement_draft import EmptyDraft, generate_improvement_draft
 
 logger = logging.getLogger("ai.reports")
 
@@ -35,7 +35,7 @@ async def create_improvement_draft(
     deps = request.app.state.deps
     started = time.monotonic()
 
-    def log_outcome(outcome: str, llm_calls: int) -> None:
+    def log_outcome(outcome: str, llm_calls: int, replaced: int, truncated: bool) -> None:
         log_event(
             logger,
             "improvement_draft",
@@ -44,11 +44,13 @@ async def create_improvement_draft(
             rows=len(body.rows),
             llmCalls=llm_calls,
             outcome=outcome,
+            codeBlocksReplaced=replaced,
+            truncated=truncated,
             durationMs=round((time.monotonic() - started) * 1000),
         )
 
     try:
-        response = await generate_improvement_draft(
+        generated = await generate_improvement_draft(
             body, client=deps.llm.answer, tracer=deps.tracer, settings=deps.settings
         )
     except LlmError as error:
@@ -57,7 +59,14 @@ async def create_improvement_draft(
             if isinstance(error, DeadlineExceeded)
             else ApiError(503, "provider_unavailable", "Nhà cung cấp LLM không dùng được")
         )
-        log_outcome(api_error.code, error.usage.llm_calls)
+        replaced = error.code_blocks_replaced if isinstance(error, EmptyDraft) else 0
+        log_outcome(api_error.code, error.usage.llm_calls, replaced, error.usage.truncated)
         raise api_error from error
-    log_outcome("ok", response.usage.llm_calls)
+    response = generated.response
+    log_outcome(
+        "ok",
+        response.usage.llm_calls,
+        response.checks.code_blocks_replaced,
+        generated.truncated,
+    )
     return response

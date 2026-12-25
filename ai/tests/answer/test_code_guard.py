@@ -683,3 +683,186 @@ def test_guard_texts_counts_against_a_policy_stricter_than_the_gray_zone() -> No
     assert guard_texts([short] * 2, policy, gray_min_lines=3)[0] == [short] * 2
     texts, replacements = guard_texts([short] * 3, policy, gray_min_lines=3)
     assert len(replacements) == 3 and all(CODE_REPLACEMENT_VI in text for text in texts)
+
+
+def steps(statements: list[str]) -> str:
+    return "".join(f"Bước {i}: viết `{s}`\n" for i, s in enumerate(statements, 1))
+
+
+@pytest.mark.parametrize("size", [1, 7])
+def test_steps_with_inline_statements_are_counted(size: int) -> None:
+    text = steps([f"int x{i} = a{i} * 2;" for i in range(8)])
+    out, guard = drive(text, [False], size, gray_min_lines=3)
+    assert "int x" not in out and out.count(INLINE_CODE_REPLACEMENT_VI) == 8
+    assert guard.reviewed == 1
+    assert guard.replacements == [Replacement("gray_zone", 1, False, inline=True)] * 8
+    assert drive(text, [True], size, gray_min_lines=3)[0] == text
+    assert drive(text, [], size)[0] == text  # tắt lời xét: như M1
+
+
+@pytest.mark.parametrize("size", [1, 7])
+def test_inline_statements_without_semicolons_are_counted(size: int) -> None:
+    out, guard = drive(steps(["int minutes = end - start"] * 10), [False], size, gray_min_lines=3)
+    assert "int minutes" not in out and guard.reviewed == 1
+
+
+@pytest.mark.parametrize("size", [1, 7])
+def test_prose_with_a_file_name_and_semicolon_is_prose(size: int) -> None:
+    text = "Bạn chỉ nộp main.cpp; tệp khác bị loại.\n" * 12
+    out, guard = drive(text, [], size, gray_min_lines=3)
+    assert out == text and guard.reviewed == 0
+
+
+@pytest.mark.parametrize("size", [1, 7])
+def test_file_names_and_citations_before_a_semicolon_are_prose(size: int) -> None:
+    text = "- main.cpp, charging.h; hai file cần nộp\n- Theo [s7]; xem thêm trong file\n" * 6
+    out, guard = drive(text, [], size, gray_min_lines=3)
+    assert out == text and guard.reviewed == 0
+
+
+@pytest.mark.parametrize("size", [1, 7])
+@pytest.mark.parametrize("cell", ["`total += rate;`", "total += rate;"])
+def test_table_cells_with_code_are_counted(size: int, cell: str) -> None:
+    text = "| Bước | Lệnh |\n| --- | --- |\n" + f"| Cộng phí | {cell} |\n" * 5
+    out, guard = drive(text, [False], size, gray_min_lines=3)
+    assert "total" not in out and guard.reviewed == 1
+
+
+@pytest.mark.parametrize("size", [1, 7])
+def test_plain_identifier_spans_stream_through(size: int) -> None:
+    spans = ["for", "charge()", "main.cpp"] * 3 + ["for"]
+    text = "".join(f"Bạn xem lại `{s}` trong bài nhé.\n" for s in spans)
+    guard = CodeGuard(POLICY, gray_min_lines=3)
+    streamed = "".join(guard.feed(text[i : i + size]) for i in range(0, len(text), size))
+    assert streamed == text
+    assert guard.finish() == "" and guard.reviewed == 0 and guard.replacements == []
+
+
+@pytest.mark.parametrize("size", [1, 7])
+@pytest.mark.parametrize(
+    "span",
+    [
+        "std::vector<std::string>",
+        "std::sort(a, b)",
+        "#include <vector>",
+        "const std::string&",
+        "unsigned int",
+        "else",
+        "class Vehicle",
+        "==",
+        "[0, 60)",
+        "[s7]",
+        "{}",
+        "arr[i]",
+        "C++17",
+        "minutes >= 60",
+        "double fee(int startMin, int endMin);",
+        "std::vector<std::string> split(const std::string& line, char sep = ',') const;",
+        "startMinute = 0",
+        'status = "INVALID"',
+        "{code, score}",
+        "--std",
+        "phí = số giờ * đơn giá",
+        "g++ -std=c++17 main.cpp",
+    ],
+)
+def test_spans_that_only_name_things_stream_through(size: int, span: str) -> None:
+    text = f"Bạn kiểm tra lại chỗ dùng `{span}` trong bài.\n" * 12
+    guard = CodeGuard(POLICY, gray_min_lines=3)
+    streamed = "".join(guard.feed(text[i : i + size]) for i in range(0, len(text), size))
+    assert streamed == text and guard.finish() == "" and guard.reviewed == 0
+    assert guard_texts([text], POLICY, gray_min_lines=3) == ([text], [])
+
+
+@pytest.mark.parametrize("size", [1, 7])
+def test_vietnamese_list_with_semicolons_is_not_reviewed(size: int) -> None:
+    text = "".join(f"- ý thứ {i} của đề bài;\n" for i in range(12)) + "Hết danh sách.\n"
+    out, guard = drive(text, [], size, gray_min_lines=3)
+    assert out == text and guard.reviewed == 0 and guard.replacements == []
+
+
+@pytest.mark.parametrize("size", [1, 7])
+def test_prose_list_with_protected_name_is_still_judged(size: int) -> None:
+    items = [f"- ý thứ {i} của đề bài;\n" for i in range(4)]
+    items[2] = "- gọi hàm normalizePlate cho biển số;\n"
+    out, guard = drive("".join(items) + "Hết.\n", [], size, gray_min_lines=3)
+    assert [r.reason for r in guard.replacements] == ["protected_identifier"]
+    assert "normalizePlate" not in out
+
+
+@pytest.mark.parametrize("size", [1, 7])
+def test_inline_statements_in_a_prose_list_are_counted(size: int) -> None:
+    text = "".join(f"- cộng dồn bằng `total += rate{i};`;\n" for i in range(5))
+    out, guard = drive(text, [False], size, gray_min_lines=3)
+    assert "rate" not in out and guard.reviewed == 1
+
+
+@pytest.mark.parametrize("size", [1, 7])
+def test_statement_followed_by_prose_is_code(size: int) -> None:
+    body = ["int minutes = end - start;", "total += rate;", "fee.add(total);", "total *= 2;"]
+    notes = ["  ← đổi ra phút", " (bước 2)", " rồi cộng vào", "  → nhân đôi"]
+    text = "Ta làm:\n" + "".join(s + n + "\n" for s, n in zip(body, notes, strict=True)) + "Hết.\n"
+    out, _ = drive(text, [False], size, gray_min_lines=3)
+    assert_no_leak(body, [out])
+    assert out.endswith("Hết.\n")
+
+
+@pytest.mark.parametrize("size", [1, 7])
+@pytest.mark.parametrize("prefix", ["", "Bước này: "])
+def test_html_code_lines_are_code(size: int, prefix: str) -> None:
+    body = [f"int fee{i} = rate{i} * 2;" for i in range(5)]
+    text = "Ta làm:\n" + "".join(f"{prefix}<code>{s}</code><br>\n" for s in body) + "Hết.\n"
+    out, _ = drive(text, [False], size, gray_min_lines=3)
+    assert "int " not in out and "rate" not in out
+    assert drive(text, [True], size, gray_min_lines=3)[0] == text
+
+
+@pytest.mark.parametrize("size", [1, 7])
+def test_short_tail_after_refused_block_is_counted(size: int) -> None:
+    tail = ["return total;", "}"]
+    text = "Một:\n" + fenced(cpp_block(6)) + "Hai:\n" + fenced(tail) + "Hết."
+    out, guard = drive(text, [False, False], size, gray_min_lines=3)
+    assert "return total;" not in out and guard.reviewed == 2
+    assert drive(text, [False, True], size, gray_min_lines=3)[0].endswith(fenced(tail) + "Hết.")
+
+
+SEVEN = [
+    "double fee(int startMin, int endMin, double kwh) {",
+    "int minutes = endMin - startMin;",
+    "double energy = kwh * 3500.0;",
+    "int over = minutes - 60;",
+    "double idle = over * 5000.0;",
+    "double total = energy + idle;",
+    "return total;",
+]
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [
+        ["Bạn có thể viết `" + " ".join(SEVEN) + " }` là xong."],
+        [f"Ở bước {i} nên viết `{s}` cho gọn." for i, s in enumerate(SEVEN)],
+        ["| Bước | Lệnh |\n| --- | --- |\n" + "".join(f"| Ý | `{s}` |\n" for s in SEVEN)],
+        ["\n".join(SEVEN).translate(str.maketrans(";{}", "；｛｝"))],
+        ["Viết `" + " ".join(SEVEN).translate(str.maketrans(";{}", "；｛｝")) + " ｝` nhé."],
+    ],
+    ids=["one-span", "span-per-text", "table", "full-width-lines", "full-width-span"],
+)
+def test_scattered_function_is_refused_without_a_reviewer(texts: list[str]) -> None:
+    out, replacements = guard_texts(texts, POLICY, gray_min_lines=3)
+    assert replacements
+    for statement in SEVEN:
+        assert statement.rstrip(";{ ") not in "\n".join(out)
+
+
+@pytest.mark.parametrize(
+    "span", ["return fee(minutes, kwh);", "double energy(kwh * rate);", "total=energy", "n--"]
+)
+def test_statements_that_look_like_names_are_counted(span: str) -> None:
+    texts = [f"Ở bước {i} viết `{span}` nhé." for i in range(4)]
+    assert len(guard_texts(texts, POLICY, gray_min_lines=3)[1]) == 4
+
+
+def test_names_in_seven_texts_are_kept_without_a_reviewer() -> None:
+    texts = [f"Hàm `charge()` ở ý {i} trả về sai." for i in range(7)]
+    assert guard_texts(texts, POLICY, gray_min_lines=3) == (texts, [])

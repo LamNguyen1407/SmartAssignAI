@@ -240,6 +240,39 @@ describe('/assignments/:id/reports/improvement-drafts', () => {
     expect(Array.from(sent[0].rows[0].title)).toHaveLength(200);
   });
 
+  it('sends the 200 rows with the most questions, then the highest fail rate', async () => {
+    const quiet = Array.from({ length: 205 }, (_, i) => `1.${i + 1}`);
+    await boot({
+      change: ({ criteria, assessments }) => {
+        const [c2] = criteria;
+        c2.specSections = [...quiet, '3.2'];
+        criteria.push({
+          ...c2,
+          _id: newId(),
+          code: 'C3',
+          specSections: ['2.7'],
+        });
+        for (const assessment of assessments) {
+          assessment.criteria.push({
+            ...assessment.criteria[0],
+            code: 'C3',
+            score: 0,
+            lecturerScore: null,
+            lecturerLevel: null,
+          });
+        }
+      },
+    });
+    expect((await create()).status).toBe(201);
+    // 3.2 có câu hỏi, 2.7 không ai đạt; hàng gửi đi vẫn theo thứ tự mục.
+    expect(sent[0].rows.map(({ section }) => section)).toEqual([
+      ...quiet.slice(0, 198),
+      '2.7',
+      '3.2',
+    ]);
+    expect(stored()[0].sourceSnapshot.rows).toBe(200);
+  });
+
   it('times out to 503 without saving', async () => {
     await boot({ answer: null, draftTimeoutMs: 200 });
     const startedAt = Date.now();

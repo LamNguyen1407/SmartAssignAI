@@ -365,14 +365,19 @@ async def test_lease_lost_during_review_writes_nothing(
 
 @pytest.mark.parametrize("error", [None, LlmUnavailable("x"), RuntimeError("x")])
 async def test_erased_during_review_writes_nothing_back(
-    world: World, error: Exception | None
+    world: World, error: Exception | None, caplog: pytest.LogCaptureFixture
 ) -> None:
+    caplog.set_level(logging.INFO)
     await world.handed_off()
     world.review.during = lambda: world.queue.delete_for_submission(REQUEST["submissionId"])
     world.review.error = error
     assert await world.run_once() is True
     assert await world.db.jobs.count_documents({}) == 0
     assert await world.run_once() is False
+    assert events(caplog, "assessment_ai_started")
+    assert len(events(caplog, "lease_lost")) == (error is None)
+    logged = "".join(JsonFormatter().format(r) for r in caplog.records)
+    assert REQUEST["submissionId"] not in logged
 
 
 async def test_lease_lost_before_review_asks_nothing(world: World) -> None:
@@ -443,13 +448,28 @@ async def test_oversized_file_is_left_out(world: World) -> None:
     assert world.review.inputs == []
 
 
-async def test_missing_file_fails_without_retry(world: World) -> None:
+async def test_a_missing_file_keeps_the_deterministic_result(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
     job_id = await world.handed_off()
-    world.files.error = StorageNotFound("x")
-    await world.run_once()
+    world.files.error = StorageNotFound("ten-tep-cua-sinh-vien")
+    assert await world.run_once() is True
     job = await world.job(job_id)
-    assert job.status == "failed" and job.error is not None
-    assert (job.error.code, job.attempts) == ("storage_not_found", 1)
+    assert_ends_without_review(job, "internal_error")
+    assert job.attempts == 1 and world.review.inputs == []
+    [failed] = events(caplog, "assessment_review_failed")
+    assert failed == {"jobId": job_id, "error": "StorageNotFound"}
+    assert "ten-tep" not in caplog.text
+
+
+async def test_skipped_files_are_counted_in_the_log(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    job_id = await world.handed_off()
+    world.files.error = FileTooLarge("ten-tep-cua-sinh-vien")
+    await world.run_once()
+    assert events(caplog, "assessment_review_file_skipped") == [{"jobId": job_id, "count": 1}]
+    assert "ten-tep" not in caplog.text and "charging.cpp" not in caplog.text
 
 
 async def test_unexpected_error_is_logged_once_and_retried(
@@ -505,7 +525,6 @@ async def test_logs_carry_request_id(world: World) -> None:
     assert {request_id for _, request_id, _ in seen} == {REQUEST_ID}
     assert seen[0][2] == {
         "jobId": job_id,
-        "submissionId": REQUEST["submissionId"],
         "studentRef": REQUEST["studentRef"],
     }
     assert (seen[1][2]["reviewStatus"], seen[1][2]["criteria"]) == ("done", 3)
@@ -514,6 +533,8 @@ async def test_logs_carry_request_id(world: World) -> None:
 
 async def test_worker_uses_llm_review_step(world: World, caplog: pytest.LogCaptureFixture) -> None:
     deps, provider = llm_review(world)
+    # hai dòng đầu bị ẩn; đọc trọn chưa tới một nửa bài thì không có mức nào
+    world.files.data = SOURCE_BYTES + b"int a;\n" * 3
     job_id = await world.handed_off()
     with caplog.at_level(logging.INFO):
         assert await run_once(world.ingestion, deps) is True

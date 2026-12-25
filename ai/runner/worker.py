@@ -37,7 +37,7 @@ from runner.archive import (
 from runner.docker_sandbox import DockerSandbox
 from runner.health import check_health
 from runner.models import AssessmentRequest, AssessmentResultView
-from runner.pipeline import CheckInput, GroupInput, LeaseLost
+from runner.pipeline import CheckInput, GroupInput, LeaseLost, StagedFilesTooLarge
 from runner.sandbox import Sandbox, SandboxUnavailable
 from runner.settings import RunnerSettings, load_runner_settings, zip_limits
 from runner.static_stage import run_assessment_checks
@@ -141,7 +141,7 @@ async def process_job(claimed: ClaimedJob, deps: RunnerDeps) -> None:
 
 async def _process(claimed: ClaimedJob, deps: RunnerDeps) -> None:
     job = claimed.job
-    ids = {"jobId": job.job_id, "submissionId": job.submission_id}
+    ids = {"jobId": job.job_id}  # không id bài: log còn lại sau khi sinh viên xoá dữ liệu
     started = time.monotonic()
     deps.activity.touch(job.job_id)
     log_event(logger, "runner_job_started", **ids)
@@ -183,6 +183,8 @@ async def _process(claimed: ClaimedJob, deps: RunnerDeps) -> None:
 def _classify(exc: Exception) -> tuple[JobError, bool]:
     if isinstance(exc, _Rejected):
         return exc.error, False
+    if isinstance(exc, StagedFilesTooLarge):
+        return JobError("invalid_starter", str(exc)), False
     if isinstance(exc, StorageNotFound):
         return JobError("storage_not_found", MESSAGES["storage_not_found"]), False
     code = "sandbox_unavailable" if isinstance(exc, SandboxUnavailable) else "internal_error"

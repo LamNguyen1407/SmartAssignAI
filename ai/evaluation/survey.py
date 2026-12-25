@@ -16,7 +16,9 @@ from evaluation.phase2.stats import paired_bootstrap_ci
 
 QUESTIONS = 10
 _ANSWERS = {str(value): value for value in range(1, 6)}
-_UNDEFINED = "không xác định"
+# Ít người hơn thì trung bình và khoảng tin cậy để lộ điểm của từng người.
+MIN_PUBLISHED = 5
+_TOO_FEW = "quá ít người trả lời để công bố"
 
 
 @dataclass(frozen=True)
@@ -43,9 +45,14 @@ def summarize_sus(csv_path: Path, columns: Sequence[str]) -> SusSummary:
     excluded = 0
     with csv_path.open(encoding="utf-8-sig", newline="") as source:
         reader = csv.DictReader(source)
-        if missing := [name for name in columns if name not in (reader.fieldnames or ())]:
+        header = reader.fieldnames or ()
+        if missing := [name for name in columns if name not in header]:
             raise ValueError(f"{csv_path}: thiếu cột {', '.join(missing)}")
-        for row in reader:
+        if repeated := [name for name in columns if header.count(name) > 1]:
+            raise ValueError(f"{csv_path}: cột {', '.join(repeated)} có hơn một lần")
+        for number, row in enumerate(reader, start=2):
+            if any(row.get(None, ())):
+                raise ValueError(f"{csv_path}: dòng {number} có ô nằm ngoài các cột có tên")
             answers = [_ANSWERS.get((row[name] or "").strip()) for name in columns]
             valid = [answer for answer in answers if answer is not None]
             if len(valid) == QUESTIONS:
@@ -61,8 +68,10 @@ def summarize_sus(csv_path: Path, columns: Sequence[str]) -> SusSummary:
 
 
 def render_sus(summary: SusSummary) -> str:
-    mean = _UNDEFINED if summary.mean is None else f"{summary.mean:.1f}"
-    ci = _UNDEFINED if summary.ci is None else f"[{summary.ci[0]:.1f}; {summary.ci[1]:.1f}]"
+    mean = ci = _TOO_FEW
+    if summary.n >= MIN_PUBLISHED and summary.mean is not None and summary.ci is not None:
+        mean = f"{summary.mean:.1f}"
+        ci = f"[{summary.ci[0]:.1f}; {summary.ci[1]:.1f}]"
     return "\n".join(
         [
             "# Kết quả khảo sát SUS",
@@ -74,7 +83,8 @@ def render_sus(summary: SusSummary) -> str:
             (
                 "Giới hạn: khoảng tin cậy bằng bootstrap percentile, lấy mẫu lại 2.000 lần theo người, "
                 "seed 42; ít người thì khoảng này hẹp hơn thực tế. Dòng có câu trống hoặc ngoài 1–5 bị "
-                "loại. Điểm SUS không phải phần trăm người hài lòng."
+                "loại. Điểm SUS không phải phần trăm người hài lòng. "
+                f"Dưới {MIN_PUBLISHED} người thì không in điểm, để không lộ điểm của từng người."
             ),
             "",
         ]
