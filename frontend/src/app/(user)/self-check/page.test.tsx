@@ -246,6 +246,13 @@ describe("SelfCheckPage", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
+  it("429 is retried by the query", async () => {
+    vi.mocked(submissions.fetchSubmission).mockRejectedValue(axiosError(429, {}));
+    await submitWithFakeTimers();
+    await act(async () => vi.advanceTimersByTimeAsync(600_000));
+    expect(submissions.fetchSubmission).toHaveBeenCalledTimes(4);
+  });
+
   it("backs off on server errors, gives up, and polls again after Thử lại", async () => {
     vi.mocked(submissions.fetchSubmission).mockRejectedValue(axiosError(503, {}));
     await submitWithFakeTimers();
@@ -256,8 +263,18 @@ describe("SelfCheckPage", () => {
     expect(screen.getByRole("alert")).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
 
+    // The retry button shows progress, and a second click asks for nothing more.
+    let answer = (_: SubmissionView) => {};
+    vi.mocked(submissions.fetchSubmission).mockReturnValue(
+      new Promise((resolve) => (answer = resolve)),
+    );
+    const retry = screen.getByRole("button", { name: "Thử lại" });
+    fireEvent.click(retry);
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+    expect(retry).toBeDisabled();
+    expect(retry.querySelector(".animate-spin")).toBeInTheDocument();
     vi.mocked(submissions.fetchSubmission).mockResolvedValue(running);
-    fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
+    await act(async () => answer(running));
     await act(async () => vi.advanceTimersByTimeAsync(100));
     expect(screen.getByRole("status")).toHaveTextContent("Chạy test");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();

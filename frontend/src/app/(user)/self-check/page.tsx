@@ -111,7 +111,9 @@ function SubmissionSection({ id, assignmentId }: { id: string; assignmentId: str
       className="flex scroll-mt-40 flex-col gap-4 rounded-xl outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
     >
       {submission.isPending && <Skeleton className="h-40 w-full" />}
-      {showError && <LoadError error={submission.error} onRetry={retry} />}
+      {showError && (
+        <LoadError error={submission.error} retrying={submission.isFetching} onRetry={retry} />
+      )}
       {submission.data && !showError && (
         <SelfCheckResult submission={submission.data} longWait={longWait} onAsk={askChatbot} />
       )}
