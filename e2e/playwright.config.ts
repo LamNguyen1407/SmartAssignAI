@@ -10,7 +10,12 @@ export default defineConfig({
   // Mặc định 30 s không đủ: seed một bài đang mở chờ nạp đề tới 60 s, rồi test còn chờ câu trả lời.
   timeout: 180_000,
   // Mỗi lần chạy, kể cả ngoài CI, ghi báo cáo HTML vào playwright-report/ cho `npx playwright show-report`.
-  reporter: [['list'], ['html', { open: 'never' }]],
+  reporter: [
+    ['list'],
+    ['html', { open: 'never' }],
+    // Trên GitHub Actions, test lỗi thành chú thích công khai: log của job cần đăng nhập mới xem được.
+    ...(process.env.GITHUB_ACTIONS ? [['github'] as ['github']] : []),
+  ],
   use: {
     baseURL: 'http://localhost:3000',
     trace: 'retain-on-failure',

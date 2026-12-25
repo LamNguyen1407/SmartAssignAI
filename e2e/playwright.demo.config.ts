@@ -8,7 +8,12 @@ export default defineConfig({
   retries: 0,
   // Cùng mức với playwright.config.ts: bước tự kiểm tra chờ sandbox thật.
   timeout: 180_000,
-  reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report-demo' }]],
+  reporter: [
+    ['list'],
+    ['html', { open: 'never', outputFolder: 'playwright-report-demo' }],
+    // Trên GitHub Actions, test lỗi thành chú thích công khai: log của job cần đăng nhập mới xem được.
+    ...(process.env.GITHUB_ACTIONS ? [['github'] as ['github']] : []),
+  ],
   use: {
     baseURL: process.env.DEMO_BASE_URL ?? 'http://127.0.0.1:8080',
     trace: 'retain-on-failure',
