@@ -1,8 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  // matcher: ["/", "/login", "/register", "/files", "/chat", "/profile", "/:path*"],
+  output: "standalone",
 };
 
 export default nextConfig;
