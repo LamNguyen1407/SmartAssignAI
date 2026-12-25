@@ -123,6 +123,63 @@ describe("AssessmentReviewPanel saving", () => {
     });
   });
 
+  it("a dropped comment can be copied from the notice", async () => {
+    vi.mocked(assessments.patchAssessment).mockRejectedValueOnce(conflict);
+    vi.mocked(assessments.fetchAssessment).mockResolvedValue(
+      withCriteria(
+        { S1: { lecturerComment: "Của đồng nghiệp" } },
+        {
+          revision: 5,
+          suggestions: [{ ...view.suggestions[0], lecturerText: "Gợi ý của đồng nghiệp" }],
+        },
+      ),
+    );
+    renderPanel();
+    const comment = "Dòng một\n  <b>dòng hai</b>";
+    fireEvent.change(screen.getByLabelText("Nhận xét của S1"), { target: { value: comment } });
+    fireEvent.change(screen.getByLabelText("Sửa gợi ý 1"), { target: { value: "Gợi ý của tôi" } });
+    await userEvent.type(screen.getByLabelText("Nhận xét của T1"), "Còn đây");
+    await userEvent.click(button("Lưu"));
+    expect(await screen.findByText(/Phần bạn đang sửa ở S1, gợi ý 1 đã bị bỏ/)).toBeInTheDocument();
+    const dropped = () => [...document.querySelectorAll("pre")].map((pre) => pre.textContent);
+    expect(dropped()).toEqual([comment, "Gợi ý của tôi"]);
+    expect(screen.getByLabelText("Nhận xét của S1")).toHaveValue("Của đồng nghiệp");
+
+    // Saving the rest must not take it away before it is copied.
+    vi.mocked(assessments.patchAssessment).mockResolvedValue({ ...view, revision: 6 });
+    await userEvent.click(button("Lưu"));
+    await screen.findByText("Đã lưu");
+    expect(dropped()).toEqual([comment, "Gợi ý của tôi"]);
+    await userEvent.click(button("Bỏ chữ này"));
+    expect(dropped()).toEqual([]);
+  });
+
+  it("a dropped level names the criterion only", async () => {
+    vi.mocked(assessments.patchAssessment).mockRejectedValueOnce(conflict);
+    vi.mocked(assessments.fetchAssessment).mockResolvedValue(
+      withCriteria({ R1: { lecturerLevel: 1 } }, { revision: 5 }),
+    );
+    renderPanel();
+    await chooseLevel3();
+    await userEvent.click(button("Lưu"));
+    expect(await screen.findByText(/Phần bạn đang sửa ở R1 đã bị bỏ/)).toBeInTheDocument();
+    expect(document.querySelector("pre")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Bỏ chữ này" })).not.toBeInTheDocument();
+  });
+
+  it("does not offer a text that is stored after all", async () => {
+    vi.mocked(assessments.patchAssessment).mockRejectedValueOnce(conflict);
+    vi.mocked(assessments.fetchAssessment).mockResolvedValue(
+      withCriteria({ T1: { lecturerComment: "Đã gõ", lecturerScore: 0.9 } }, { revision: 5 }),
+    );
+    renderPanel();
+    await userEvent.type(screen.getByLabelText("Điểm của T1 (0–1)"), "0.5");
+    await userEvent.type(screen.getByLabelText("Nhận xét của T1"), "Đã gõ");
+    await userEvent.click(button("Lưu"));
+    expect(await screen.findByText(/Phần bạn đang sửa ở T1 đã bị bỏ/)).toBeInTheDocument();
+    expect(document.querySelector("pre")).toBeNull();
+  });
+
   const saveAgainAfterALostAnswer = async (stored: AssessmentView) => {
     vi.mocked(assessments.patchAssessment)
       .mockRejectedValueOnce(axiosError(503, {}))
@@ -231,6 +288,82 @@ describe("AssessmentReviewPanel saving", () => {
       revision: 2,
       suggestions: [{ index: 0, hidden: true }],
     });
+  });
+});
+
+describe("AssessmentReviewPanel after an action", () => {
+  const reviewed: AssessmentView = { ...view, status: "reviewed" };
+  const released: AssessmentView = { ...view, status: "released" };
+  const confirm = async () => {
+    await screen.findByText(/^Sinh viên sẽ/);
+    await userEvent.click(Swal.getConfirmButton() as HTMLElement);
+  };
+
+  it.each([
+    [
+      "Đã lưu",
+      view,
+      async () => {
+        vi.mocked(assessments.patchAssessment).mockResolvedValue({ ...view, revision: 1 });
+        await userEvent.type(screen.getByLabelText("Nhận xét của S1"), "Gõ");
+        await userEvent.click(button("Lưu"));
+      },
+    ],
+    [
+      "Đã duyệt",
+      view,
+      async () => {
+        vi.mocked(assessments.reviewAssessment).mockResolvedValue(reviewed);
+        await userEvent.click(button("Đánh dấu đã duyệt"));
+      },
+    ],
+    [
+      "Đã công bố",
+      reviewed,
+      async () => {
+        vi.mocked(assessments.releaseAssessment).mockResolvedValue(released);
+        await userEvent.click(button("Công bố"));
+        await confirm();
+      },
+    ],
+    [
+      "Đã rút lại",
+      released,
+      async () => {
+        vi.mocked(assessments.withdrawAssessment).mockResolvedValue(reviewed);
+        await userEvent.click(button("Rút lại công bố"));
+        await confirm();
+      },
+    ],
+  ])("the new state is announced and focused: %s", async (text, start, act) => {
+    renderPanel(start);
+    await act();
+    // Not by role: the question hides the page until its closing animation, which jsdom never ends.
+    const title = await screen.findByText(text, { selector: "[role=status] *" });
+    await waitFor(() => expect(title.closest("[role=status]")).toHaveFocus());
+  });
+});
+
+describe("AssessmentReviewPanel leaving the page", () => {
+  const leave = () => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  it("leaving with unsaved edits asks", async () => {
+    vi.mocked(assessments.patchAssessment).mockResolvedValue({ ...view, revision: 1 });
+    renderPanel();
+    await userEvent.type(screen.getByLabelText("Nhận xét của S1"), "Gõ");
+    expect(leave()).toBe(true);
+    await userEvent.click(button("Lưu"));
+    await screen.findByText("Đã lưu");
+    expect(leave()).toBe(false);
+  });
+
+  it("leaving without edits does not ask", () => {
+    renderPanel();
+    expect(leave()).toBe(false);
   });
 });
 

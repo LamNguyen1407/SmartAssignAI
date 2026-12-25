@@ -156,6 +156,17 @@ describe('CourseController (HTTP)', () => {
   });
 
   describe('DELETE /course/file', () => {
+    it('does not take a query operator as the id', async () => {
+      fileModel.docs.push({ _id: newId(), courseId });
+      const res = await http()
+        .delete('/course/file?id[$ne]=665f00000000000000000001')
+        .set('Cookie', authCookie(admin))
+        .expect(200);
+      expect(res.body.message).toBe('File not found');
+      expect(fileModel.findById).not.toHaveBeenCalled();
+      expect(fileModel.docs).toHaveLength(1);
+    });
+
     const fileId = newId();
     const del = (id: string) =>
       http()

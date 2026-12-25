@@ -187,7 +187,95 @@ describe('GET /assignments/:id/submissions', () => {
     ctx.ai.handler = (req, res) => sendJson(res, 503, {});
     const res = await list().expect(200);
     expect(res.body.map((s: any) => s.status)).toEqual(Array(3).fill('queued'));
-    expect(ctx.requestsTo('/v1/assessments')).toHaveLength(1);
+    expect(ctx.requestsTo('/v1/assessments')).toHaveLength(2);
+  });
+
+  it('a closed port stops at the first submission', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    await boot(classOf(3));
+    await ctx.stopAi();
+    const { body } = await readClass();
+    expect(body.map((s: any) => s.status)).toEqual(Array(3).fill('queued'));
+    // Mỗi lần gửi hỏng để lại một dòng.
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('a wrong token stops at the first submission', async () => {
+    jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    await boot(classOf(3));
+    ctx.ai.handler = (req, res) => sendJson(res, 401, {});
+    await readClass();
+    expect(sentIds()).toHaveLength(1);
+  });
+
+  // `answers[i]` là mã trả cho bài thứ i; 202 thì trả lời như thường.
+  const answerSends = (ids: string[], answers: number[]) => {
+    const respond = ctx.ai.handler;
+    ctx.ai.handler = (req, res) => {
+      const status = answers[ids.indexOf(req.json.submissionId)] ?? 202;
+      return req.url !== '/v1/assessments' || status === 202
+        ? respond(req, res)
+        : sendJson(res, status, {});
+    };
+  };
+
+  it.each([
+    [413, 'failed'],
+    [500, 'queued'],
+  ])(
+    'one refused submission does not hold back the class (%i)',
+    async (status, expected) => {
+      const all = classOf(3);
+      const ids = all.map((s) => s._id);
+      await boot(all);
+      answerSends(ids, [status]);
+      await readClass();
+      expect(sentIds()).toEqual(ids);
+      const [oldest, ...others] = ctx.submissionModel.docs;
+      expect(oldest).toMatchObject({ status: expected, jobId: null });
+      for (const doc of others) {
+        expect(doc).toMatchObject({
+          status: 'queued',
+          jobId: expect.any(String),
+        });
+      }
+    },
+  );
+
+  it('two 5xx answers in a row stop the read', async () => {
+    const all = classOf(5);
+    const ids = all.map((s) => s._id);
+    await boot(all);
+    answerSends(ids, [500, 202, 500, 503]);
+    await readClass();
+    expect(sentIds()).toEqual(ids.slice(0, 4));
+  });
+
+  it('a null job does not break the list', async () => {
+    const [waiting] = classOf(1, () => ({ jobId: newId() }));
+    await boot([waiting]);
+    ctx.ai.handler = (req, res) =>
+      sendJson(res, 200, {
+        jobs: [
+          null,
+          { ...ASSESSED, jobId: waiting.jobId, submissionId: waiting._id },
+        ],
+      });
+    const { body } = await readClass();
+    expect(body).toMatchObject([{ id: waiting._id, status: 'done' }]);
+  });
+
+  it('a 4xx from the job query keeps the stored state', async () => {
+    const all = classOf(2, (i) =>
+      i === 0 ? { jobId: newId(), status: 'running', stage: 'rules' } : {},
+    );
+    await boot(all);
+    const respond = ctx.ai.handler;
+    ctx.ai.handler = (req, res) =>
+      req.url === '/v1/jobs/query' ? sendJson(res, 422, {}) : respond(req, res);
+    const { body } = await readClass();
+    expect(body[1]).toMatchObject({ status: 'running', stage: 'rules' });
+    expect(sentIds()).toEqual([all[1]._id]);
   });
 
   it('sends at most 5 waiting submissions per read', async () => {

@@ -10,6 +10,7 @@ import { Course, CourseDocument } from 'src/model/schemas/course.schema';
 import { Criterion } from 'src/model/schemas/criterion.schema';
 import { DocumentFile } from 'src/model/schemas/document.schema';
 import { Submission } from 'src/model/schemas/submission.schema';
+import { Role, User } from 'src/model/schemas/user.schema';
 import { outlineTitles } from './report-math';
 import { OutcomeReportInput, ReportAssessment } from './report.types';
 
@@ -27,7 +28,21 @@ export class ReportSourceService {
     private readonly assessmentModel: Model<Assessment>,
     @InjectModel(DocumentFile.name)
     private readonly documentModel: Model<DocumentFile>,
+    @InjectModel(User.name) private readonly userModel: Model<User>,
   ) {}
+
+  // Giảng viên và admin trong số người hỏi: họ hỏi thử, không phải sinh viên của nhóm (P51).
+  async loadStaff(userIds: string[]): Promise<Set<string>> {
+    const staff = await this.userModel
+      .find({
+        _id: { $in: [...new Set(userIds)] },
+        role: { $in: [Role.LECTURE, Role.ADMIN] },
+      })
+      .select('_id')
+      .lean()
+      .exec();
+    return new Set(staff.map(({ _id }) => String(_id)));
+  }
 
   // Luôn `select`: bản chụp, bằng chứng và các lần công bố của cả lớp có thể tới hàng chục MB.
   async loadOutcomeInput(

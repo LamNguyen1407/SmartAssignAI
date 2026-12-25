@@ -165,6 +165,14 @@ describe("the dashboard on a narrow screen", () => {
   });
 });
 
+it("the table of courses names the course on a narrow screen", async () => {
+  vi.spyOn(courses, "getCourseWithFiles").mockResolvedValue([
+    { _id: "1", id: "MAU1", name: "Môn mẫu", fileList: [] },
+  ] as never);
+  renderShell(<CoursePage />);
+  expect(await screen.findByRole("cell", { name: "Môn mẫu" })).toBeInTheDocument();
+});
+
 describe("the STT column", () => {
   it.each([
     ["users", <UserPage key="u" />],

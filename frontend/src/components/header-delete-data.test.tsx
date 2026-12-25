@@ -160,6 +160,8 @@ describe("deleting my data", () => {
     await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
     await confirm(await openChatDialog());
     expect(await screen.findByRole("status")).toHaveTextContent(text);
+    // The form is below the fold on a phone: the focus scrolls there.
+    expect(screen.getByRole("status")).toHaveFocus();
     expect(push).toHaveBeenCalledExactlyOnceWith("/login");
     expect(deleteMyData).toHaveBeenCalledTimes(1);
     expect(list).toHaveBeenCalledTimes(1);

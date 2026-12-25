@@ -182,6 +182,7 @@ def test_phase2_agreement_interval_is_the_kappa_bootstrap() -> None:
         kappas.append(1 - observed / (sum((x - y) ** 2 for x in a for y in b) / 24**2))
     kappas.sort()
     assert row.ci == pytest.approx((kappas[100], kappas[3899]), abs=0.015)
+    assert (row.undefined_resamples, row.n_resamples) == (0, 2000)
 
 
 def test_phase2_agreement_of_identical_levels_is_undefined() -> None:
@@ -189,6 +190,18 @@ def test_phase2_agreement_of_identical_levels_is_undefined() -> None:
     row = agreement_table(tool([2, 2, 2]), human, human, [R1])[0]
     assert (row.kappa_quadratic, row.kappa_linear, row.ci) == (None, None, None)
     assert row.raw_agreement == 1.0
+
+
+def test_phase2_agreement_counts_undefined_resamples() -> None:
+    human = sheet(HUMAN)
+    row = agreement_table(tool(TOOL), human, human, [R1])[0]
+    assert row.ci is not None
+    assert (row.undefined_resamples, row.n_resamples) == (1, 2000)
+    # Bảy trong tám bài cùng một mức: (7/8)^8 ≈ 34% mẫu lại không xác định.
+    human = sheet([2] * 7 + [1])
+    row = agreement_table(tool([2] * 7 + [1]), human, human, [R1])[0]
+    assert (row.kappa_quadratic, row.ci) == (pytest.approx(1.0), None)
+    assert row.undefined_resamples == pytest.approx(687, abs=100)
 
 
 def test_phase2_failed_review_is_not_measured() -> None:

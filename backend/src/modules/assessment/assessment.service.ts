@@ -95,6 +95,14 @@ export class AssessmentService {
       // Lần đọc chạy song song đã chèn trước.
       if (error.code !== MONGO_DUPLICATE_KEY) throw error;
     }
+    // Bài bị xoá trong lúc chờ kết quả: bỏ luôn bản đánh giá vừa ghi.
+    if (!(await this.submissionModel.exists({ _id: submission._id }).exec())) {
+      await this.deleteBySubmission(String(submission._id));
+    }
+  }
+
+  async deleteBySubmission(submissionId: string): Promise<void> {
+    await this.assessmentModel.deleteMany({ submissionId }).exec();
   }
 
   // Id sai dạng, không có, hoặc bài không do người gọi quản lý: cùng một 404, để không dò được id.

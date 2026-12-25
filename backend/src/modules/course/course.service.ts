@@ -120,7 +120,10 @@ export class CourseService {
   }
 
   async deleteFile(id: string) {
-    const file = await this.fileModel.findById(id).exec();
+    // Query `?id[$ne]=…` tới đây là object.
+    const file = isObjectIdOrHexString(id)
+      ? await this.fileModel.findById(id).exec()
+      : null;
     if (!file) {
       return false;
     }

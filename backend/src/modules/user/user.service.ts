@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { Model } from 'mongoose';
+import { isObjectIdOrHexString, Model } from 'mongoose';
 import { InjectModel } from '@nestjs/mongoose';
 import { User } from 'src/model/schemas/user.schema';
 import { ResetToken } from 'src/model/schemas/resetToken.schema';
@@ -9,6 +9,13 @@ import { Message } from 'src/model/schemas/message.schema';
 import { Notification } from 'src/model/schemas/notification.schema';
 import { HttpService } from '@nestjs/axios';
 import * as bcrypt from 'bcrypt';
+
+// Body không qua DTO: `{"$ne": null}` làm id sẽ khớp mọi người dùng.
+function requireUserId(id: unknown): asserts id is string {
+  if (typeof id !== 'string' || !isObjectIdOrHexString(id)) {
+    throw new BadRequestException('id người dùng không hợp lệ');
+  }
+}
 
 @Injectable()
 export class UserService {
@@ -58,6 +65,7 @@ export class UserService {
   // nên route này không đổi mật khẩu.
   async editUser(userEditDto: any) {
     const { id, name, gender, phoneNumber, dateOfBirth, role } = userEditDto;
+    requireUserId(id);
     return await this.userModel.findByIdAndUpdate(
       id,
       { name, gender, phoneNumber, dateOfBirth, role },
@@ -69,6 +77,7 @@ export class UserService {
   // Bài nộp, bản đánh giá, câu chuyển là dữ liệu lớp học nên ở lại.
   async deleteUser(userData: any) {
     const { id } = userData;
+    requireUserId(id);
     try {
       const sessions = await this.chatSessionModel
         .find({ userId: id })

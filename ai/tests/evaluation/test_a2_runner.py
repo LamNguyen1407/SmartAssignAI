@@ -1,6 +1,7 @@
 import hashlib
 import itertools
 import json
+import os
 from pathlib import Path
 
 import httpx
@@ -585,3 +586,146 @@ def test_cli_partial_directory_is_not_relabelled(
     (out / "run.json").unlink()
     assert main(full, transport=cli_transport()) == 2
     assert "run.json" in capsys.readouterr().err
+
+
+NEW_KEYS = ("auxModel", "auxThinking", "retrieval", "specSha256")
+DEFAULT_RETRIEVAL = {
+    "branchK": 20,
+    "numCandidates": 100,
+    "rrfK": 60,
+    "topK": 8,
+    "contextTokenBudget": 4000,
+    "changeLogMaxTokens": 600,
+}
+
+
+@pytest.fixture
+def only_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Máy chỉ có token của ai-api: không Mongo, không key, không biến cấu hình nào."""
+    for name in list(os.environ):
+        if name != "PATH":
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("AI_SERVICE_TOKEN", TOKEN)
+
+
+def run_meta(tmp_path: Path) -> dict:
+    return json.loads((tmp_path / "out" / "run.json").read_text("utf-8"))
+
+
+def test_run_json_records_aux_and_retrieval(
+    tmp_path: Path, only_token: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name, value in {
+        "AUX_MODEL_PRIMARY": "gemini:aux-a",
+        "AUX_MODEL_FALLBACK": "groq:aux-b",
+        "AUX_THINKING": "medium",
+        "RETRIEVAL_BRANCH_K": "21",
+        "RETRIEVAL_NUM_CANDIDATES": "101",
+        "RETRIEVAL_RRF_K": "61",
+        "RETRIEVAL_TOP_K": "9",
+        "RETRIEVAL_CONTEXT_TOKEN_BUDGET": "4001",
+        "RETRIEVAL_CHANGE_LOG_MAX_TOKENS": "601",
+    }.items():
+        monkeypatch.setenv(name, value)
+    args = cli_args(tmp_path, write_dataset(tmp_path), "--format", "md")
+    assert main(args, transport=cli_transport()) == 0
+    meta = run_meta(tmp_path)
+    assert meta["auxModel"] == {"primary": "gemini:aux-a", "fallback": "groq:aux-b"}
+    assert meta["auxThinking"] == "medium"
+    assert meta["retrieval"] == {key: value + 1 for key, value in DEFAULT_RETRIEVAL.items()}
+
+
+def test_metadata_does_not_need_mongo_or_keys(tmp_path: Path, only_token: None) -> None:
+    args = cli_args(tmp_path, write_dataset(tmp_path), "--format", "md")
+    assert main(args, transport=cli_transport()) == 0
+    meta = run_meta(tmp_path)
+    assert meta["retrieval"] == DEFAULT_RETRIEVAL
+    assert meta["specSha256"] is None
+
+
+def test_metadata_has_no_secret(
+    tmp_path: Path, only_token: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("GEMINI_API_KEY", "GROQ_API_KEY", "MONGODB_URI"):
+        monkeypatch.setenv(name, "bi-mat-khong-duoc-ghi")
+    args = cli_args(tmp_path, write_dataset(tmp_path), "--format", "md")
+    assert main(args, transport=cli_transport()) == 0
+    text = (tmp_path / "out" / "run.json").read_text("utf-8")
+    assert "bi-mat" not in text and TOKEN not in text
+
+
+def test_bad_setting_stops_before_any_question(
+    tmp_path: Path,
+    only_token: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("RETRIEVAL_TOP_K", "tam")
+    args = cli_args(tmp_path, write_dataset(tmp_path), "--format", "md")
+    assert main(args, transport=cli_transport()) == 2
+    err = capsys.readouterr().err
+    assert "RETRIEVAL_TOP_K" in err and "tam" not in err
+    assert not (tmp_path / "out" / "results.jsonl").exists()
+
+
+def test_spec_hash_comes_from_the_given_file(
+    tmp_path: Path, only_token: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    spec = tmp_path / "de bai.md"
+    spec.write_bytes("# Đề\n".encode())
+    args = cli_args(tmp_path, write_dataset(tmp_path), "--format", "md")
+    assert main([*args, "--spec-file", str(spec)], transport=cli_transport()) == 0
+    assert run_meta(tmp_path)["specSha256"] == hashlib.sha256(spec.read_bytes()).hexdigest()
+
+    # đề khác thì không chạy tiếp vào cùng thư mục
+    spec.write_bytes(b"# khac\n")
+    assert main([*args, "--spec-file", str(spec)], transport=cli_transport()) == 2
+    assert "specSha256" in capsys.readouterr().err
+
+    assert main([*args, "--spec-file", str(tmp_path / "x.md")], transport=cli_transport()) == 2
+    assert "x.md" in capsys.readouterr().err
+
+
+def test_resume_command_keeps_the_spec_file(
+    tmp_path: Path, only_token: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.startswith("/v1/jobs"):
+            return httpx.Response(200, json=job_response())
+        return sse([("error", {"code": "provider_unavailable", "message": "q", "retryable": True})])
+
+    dataset = write_dataset(tmp_path)
+    one = dataset.read_text("utf-8")
+    dataset.write_text("".join(one.replace("Q1", f"Q{i}") for i in range(3)), encoding="utf-8")
+    spec = tmp_path / "de bai.md"
+    spec.write_bytes(b"x")
+    args = cli_args(tmp_path, dataset, "--format", "md", "--spec-file", str(spec))
+    assert main(args, transport=httpx.MockTransport(handler)) == 4
+    assert f"--spec-file '{spec}'" in capsys.readouterr().err
+
+
+def test_resume_accepts_old_meta_without_new_keys(
+    tmp_path: Path, only_token: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    args = cli_args(tmp_path, write_dataset(tmp_path), "--format", "md")
+    assert main(args, transport=cli_transport()) == 0
+    run_json = tmp_path / "out" / "run.json"
+    old = {key: value for key, value in run_meta(tmp_path).items() if key not in NEW_KEYS}
+    run_json.write_text(json.dumps(old), "utf-8")
+    monkeypatch.setenv("RETRIEVAL_TOP_K", "9")
+    assert main(args, transport=cli_transport()) == 0
+    # câu trả lời cũ chạy bằng cấu hình không ai ghi lại: không gán cho nó cấu hình hôm nay
+    assert not set(NEW_KEYS) & set(run_meta(tmp_path))
+
+
+def test_resume_refuses_another_retrieval_setting(
+    tmp_path: Path,
+    only_token: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = cli_args(tmp_path, write_dataset(tmp_path), "--format", "md")
+    assert main(args, transport=cli_transport()) == 0
+    monkeypatch.setenv("RETRIEVAL_TOP_K", "9")
+    assert main(args, transport=cli_transport()) == 2
+    assert "retrieval" in capsys.readouterr().err

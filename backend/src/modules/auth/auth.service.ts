@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Model } from 'mongoose';
 import { UserLoginDto } from 'src/model/dtos/user/userLogin.dto';
 import { UserSignUpDto } from 'src/model/dtos/user/userSignUp.dto';
 import { User } from 'src/model/schemas/user.schema';
@@ -13,6 +13,7 @@ import { RefreshTokenDto } from 'src/model/dtos/user/refreshToken.dto';
 import { ChangePasswordDto } from 'src/model/dtos/user/changePassword.dto';
 import { ResetToken } from 'src/model/schemas/resetToken.schema';
 import { EmailService } from '../email/email.service';
+import { AccountService } from '../me/account.service';
 import { ResetPasswordDto } from 'src/model/dtos/user/resetPassword.dto';
 @Injectable()
 export class AuthService {
@@ -24,6 +25,7 @@ export class AuthService {
     private readonly resetTokenModel: Model<ResetToken>,
     private readonly jwtService: JwtService,
     private readonly emailService: EmailService,
+    private readonly accounts: AccountService,
   ) {}
 
   // async validateUser(userLoginDto: UserLoginDto): Promise<any> {
@@ -92,6 +94,11 @@ export class AuthService {
 
   async refreshTokens(refreshTokenDto: RefreshTokenDto) {
     const { token } = refreshTokenDto;
+    // Token lấy từ cookie, không qua DTO; cookie-parser đổi `j:{"$ne":null}` thành object, và
+    // object đó khớp token của người khác.
+    if (typeof token !== 'string') {
+      throw new BadRequestException('Invalid refresh token');
+    }
     const storedToken = await this.refreshTokenModel.findOne({
       token,
       expiresAt: { $gt: new Date() },
@@ -127,12 +134,13 @@ export class AuthService {
       { $set: { token, expiresAt } },
       { upsert: true },
     ); // Use upsert option to create a new document if it doesn't exist({token, userId, expiresAt})
+    await this.accounts.confirmWrite(userId, () =>
+      this.refreshTokenModel.deleteMany({ userId }).exec(),
+    );
   }
 
   async logout(userId: string) {
-    await this.refreshTokenModel.deleteOne({
-      userId: new Types.ObjectId(userId),
-    });
+    await this.refreshTokenModel.deleteOne({ userId });
   }
 
   async changePassword(userid: string, changePasswordDto: ChangePasswordDto) {
@@ -162,6 +170,9 @@ export class AuthService {
       { userId: user._id },
       { $set: { token: resetToken, expiresAt } },
       { upsert: true },
+    );
+    await this.accounts.confirmWrite(String(user._id), () =>
+      this.resetTokenModel.deleteMany({ userId: user._id }).exec(),
     );
 
     const resetLink = `${process.env.FRONTEND_URL}/reset-password?token=${resetToken}`;

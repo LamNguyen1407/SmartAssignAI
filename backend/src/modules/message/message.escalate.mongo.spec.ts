@@ -1,6 +1,7 @@
 import { MongooseModule, getConnectionToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Connection, Types } from 'mongoose';
+import { AI_SERVICE_CONFIG } from 'src/config/ai-service';
 import {
   Assignment,
   AssignmentSchema,
@@ -38,6 +39,10 @@ describeMongo('MessageActionsService.escalate (MongoDB)', (uri) => {
       providers: [
         MessageActionsService,
         { provide: AiClientService, useValue: {} },
+        {
+          provide: AI_SERVICE_CONFIG,
+          useValue: { userRefSecret: 'S'.repeat(32) },
+        },
       ],
     }).compile();
     connection = moduleRef.get<Connection>(getConnectionToken());

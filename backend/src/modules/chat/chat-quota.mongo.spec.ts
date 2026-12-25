@@ -5,6 +5,7 @@ import {
   ChatQuotaSchema,
 } from 'src/model/schemas/chatQuota.schema';
 import { Role } from 'src/model/schemas/user.schema';
+import { everyAccountExists } from '../../../test/helpers/accounts';
 import { newId } from '../../../test/helpers/fake-model';
 import { describeMongo, randomDbName } from '../../../test/helpers/mongo-test';
 import { ChatQuotaService } from './chat-quota.service';
@@ -54,6 +55,7 @@ describeMongo('ChatQuotaService on MongoDB', (uri) => {
         exemptRoles: [],
       },
       () => new Date(),
+      everyAccountExists.useValue,
     );
     const user = { userId: newId(), role: Role.USER };
     const results = await Promise.allSettled(

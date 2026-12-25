@@ -43,7 +43,7 @@ from evaluation.phase2.sheets import (
     review_criteria,
     sheet_digest,
 )
-from evaluation.phase2.stats import LEVELS
+from evaluation.phase2.stats import LEVELS, MAX_UNDEFINED_SHARE
 from evaluation.phase2.tables import (
     MAX_LEVEL,
     AgreementRow,
@@ -91,7 +91,13 @@ _SHA = re.compile(r"[0-9a-f]{7,40}")
 _WILSON = "Khoảng tin cậy 95%: Wilson."
 _BOOTSTRAP = (
     "Khoảng tin cậy 95%: bootstrap percentile, lấy mẫu lại 2.000 lần theo bài, seed 42; "
-    f'"{UNDEFINED}" khi có dưới hai bài hoặc có mẫu lại không tính được.'
+    f'"{UNDEFINED}" khi có dưới hai bài.'
+)
+_UNDEFINED_RESAMPLES = (
+    "Mẫu lại có mọi mức của cả hai bên trùng nhau thì kappa không xác định: các mẫu đó bị bỏ khỏi "
+    "khoảng tin cậy, số lượng và tỉ lệ in cạnh khoảng; quá "
+    f'{MAX_UNDEFINED_SHARE:.0%} số mẫu lại thì khoảng là "{UNDEFINED}". Quy tắc này được chốt trước '
+    "lần đo đầu tiên."
 )
 
 
@@ -476,6 +482,16 @@ def _with_ci(value: float | None, ci: Interval) -> str:
     return UNDEFINED if value is None else f"{_number(value)} {_interval(ci)}"
 
 
+def _kappa(row: AgreementRow) -> str:
+    if row.kappa_quadratic is None:
+        return UNDEFINED
+    left_out = f"{row.undefined_resamples}/{row.n_resamples}"
+    share = row.undefined_resamples / row.n_resamples
+    return (
+        f"{_with_ci(row.kappa_quadratic, row.ci)}; mẫu lại không xác định: {left_out} ({share:.2%})"
+    )
+
+
 def _rate(successes: int, n: int, ci: Interval) -> str:
     return (
         f"{UNDEFINED} (0/0)" if n == 0 else f"{successes / n:.3f} ({successes}/{n}) {_interval(ci)}"
@@ -615,7 +631,7 @@ def _agreement_section(summary: Phase2Summary) -> list[str]:
                 row.pair,
                 row.n,
                 row.not_measured,
-                _with_ci(row.kappa_quadratic, row.ci),
+                _kappa(row),
                 _number(row.kappa_linear),
                 UNDEFINED
                 if row.raw_agreement is None
@@ -638,9 +654,9 @@ def _agreement_section(summary: Phase2Summary) -> list[str]:
     lines += _listed("AI chỉ đọc một phần (số dòng đọc/tổng)", found.partly_read)
     lines += [
         (
-            f"Giới hạn: {_BOOTSTRAP} Người chấm cũng là tác giả đề và bài, nên đồng thuận A–B có thể "
-            "cao hơn giữa hai giảng viên độc lập; A–B là mức trần để so. Kappa phụ thuộc phân bố mức, "
-            "nên đọc kèm tỉ lệ trùng thô và bảng số bài theo mức."
+            f"Giới hạn: {_BOOTSTRAP} {_UNDEFINED_RESAMPLES} Người chấm cũng là tác giả đề và bài, "
+            "nên đồng thuận A–B có thể cao hơn giữa hai giảng viên độc lập; A–B là mức trần để so. "
+            "Kappa phụ thuộc phân bố mức, nên đọc kèm tỉ lệ trùng thô và bảng số bài theo mức."
         ),
         "",
     ]

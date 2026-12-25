@@ -36,6 +36,8 @@ function Escalations() {
 
   return (
     <Card
+      // On a phone the controls go below the title.
+      classNames={{ header: "max-md:!py-3 max-md:[&>div]:!flex-col max-md:[&>div]:!items-start max-md:[&>div]:gap-2", extra: "max-md:!ms-0" }}
       title={<Typography.Title level={4} className="!m-0">Câu hỏi chuyển tới</Typography.Title>}
       extra={
         <Segmented<EscalationStatus>

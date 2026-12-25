@@ -33,6 +33,15 @@ CITATIONS = "## Trích dẫn và nhận xét sai"
 INJECTION = "## Chống injection"
 SANDBOX = "## Sandbox"
 HEADINGS = [DETECTION, AGREEMENT, BIAS, OUTCOMES, CITATIONS, INJECTION, SANDBOX]
+UNSET = {
+    "primaryMetric": "kappaQuadraticPerCriterion",
+    "kappaQuadraticMin": None,
+    "wrongCommentRateMax": None,
+    "injectionRaisedRateMax": None,
+    "setBy": None,
+    "setAt": None,
+    "configCommit": None,
+}
 WARNING = "**Cảnh báo:** công cụ chạy trước khi phiếu chấm được commit"
 
 
@@ -114,9 +123,8 @@ class Study:
         fill_comments(self.results, wrong=3)
 
     def set_thresholds(self, **values: object) -> None:
-        shipped = json.loads(report.THRESHOLDS.read_text("utf-8"))
-        assert not values.keys() - shipped.keys()
-        self.thresholds.write_text(json.dumps(shipped | values), encoding="utf-8")
+        assert not values.keys() - UNSET.keys()
+        self.thresholds.write_text(json.dumps(UNSET | values), encoding="utf-8")
 
     def run(self, *extra: str) -> int:
         return report.main(
@@ -156,16 +164,11 @@ def table_row(text: str, *cells: str) -> list[str]:
     return row
 
 
-def test_phase2_thresholds_file_ships_unset() -> None:
-    assert json.loads(report.THRESHOLDS.read_text("utf-8")) == {
-        "primaryMetric": "kappaQuadraticPerCriterion",
-        "kappaQuadraticMin": None,
-        "wrongCommentRateMax": None,
-        "injectionRaisedRateMax": None,
-        "setBy": None,
-        "setAt": None,
-        "configCommit": None,
-    }
+def test_phase2_shipped_thresholds_have_the_expected_keys() -> None:
+    """Không kiểm giá trị: chủ repo điền chúng, và việc đó không được làm đỏ test."""
+    shipped = json.loads(report.THRESHOLDS.read_text("utf-8"))
+    assert shipped.keys() == UNSET.keys()
+    assert shipped["primaryMetric"] == UNSET["primaryMetric"]
 
 
 def test_phase2_summary_numbers(study: Study) -> None:
@@ -414,6 +417,25 @@ def test_phase2_limits_stand_next_to_the_numbers(study: Study) -> None:
         after_table = body[body.rindex("\n|") :]
         for sentence in sentences:
             assert sentence in after_table, (heading, sentence)
+
+
+def test_phase2_undefined_resamples_are_printed_next_to_the_interval(study: Study) -> None:
+    body = section(study.summary(), AGREEMENT)
+    for pair in ("công cụ–A", "công cụ–B", "A–B"):
+        cell = table_row(body, "R1", pair)[4]
+        assert re.fullmatch(
+            r"\d\.\d{3} \[.+; .+\]; mẫu lại không xác định: \d+/20 \(\d+\.\d\d%\)", cell
+        ), cell
+    assert "quá 5%" in body
+    assert "chốt trước lần đo đầu tiên" in body
+
+    study.agreement([2] * 7 + [1], [2] * 7 + [1])
+    cell = table_row(section(study.summary(), AGREEMENT), "R1", "công cụ–A")[4]
+    found = re.fullmatch(
+        rf"1\.000 {report.UNDEFINED}; mẫu lại không xác định: (\d+)/20 \((.+)%\)", cell
+    )
+    assert found, cell
+    assert float(found[2]) == int(found[1]) / 20 * 100 > 5
 
 
 def test_phase2_bias_comes_before_outcome_bias_and_review_first(study: Study) -> None:

@@ -84,6 +84,7 @@ export class NotificationService {
       // Hai upsert cùng lúc: bên thua đã có bản ghi của bên kia (C12).
       if (!isDuplicateKeyError(error)) throw error;
     }
+    await this.dropForErased([userId], input);
   }
 
   // Như `notify` cho nhiều người trong một lượt ghi; một người hỏng không chặn người khác.
@@ -99,7 +100,26 @@ export class NotificationService {
     } catch (error) {
       if (!isDuplicateKeyBulkError(error)) throw error;
     }
+    await this.dropForErased(unique, input);
     return unique.length;
+  }
+
+  // Người được báo luôn là chủ một phiên. Phiên mất trong lúc báo (xoá tài khoản, C8) thì gỡ
+  // thông báo vừa ghi cho người đó.
+  private async dropForErased(
+    userIds: string[],
+    { kind, subjectId }: NotifyInput,
+  ): Promise<void> {
+    const sessions = await this.sessionModel
+      .find({ userId: { $in: userIds } })
+      .select('userId')
+      .exec();
+    const present = new Set(sessions.map((s) => String(s.userId)));
+    const erased = userIds.filter((id) => !present.has(id));
+    if (erased.length === 0) return;
+    await this.notificationModel
+      .deleteMany({ userId: { $in: erased }, kind, subjectId })
+      .exec();
   }
 
   // Mục FAQ đã bị sửa (`next`) hoặc rút (null): thay nội dung trong mọi thông báo đang

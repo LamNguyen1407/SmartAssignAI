@@ -1,8 +1,9 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, isObjectIdOrHexString } from 'mongoose';
 import { apiError } from 'src/common/api-error';
 import { isDuplicateKeyError } from 'src/common/mongo-errors';
+import { AI_SERVICE_CONFIG, AiServiceConfig } from 'src/config/ai-service';
 import { FeedbackDto } from 'src/model/dtos/message/feedback.dto';
 import {
   ChatSession,
@@ -22,6 +23,7 @@ import {
   AiServiceRejectedError,
   AiServiceUnavailableError,
 } from '../ai/ai-client.service';
+import { toUserRef } from '../chat/user-ref';
 import {
   deriveEscalationReason,
   EscalationStudentView,
@@ -31,6 +33,9 @@ import {
 // Chỉ câu trả lời v2 có `status`; tin cũ không có traceId, citations (C1).
 const isAnswer = (message: Message) =>
   message.type === 'assistant' && !!message.status;
+
+const messageNotFound = () =>
+  apiError('message_not_found', 'Không tìm thấy tin nhắn');
 
 // Việc của chủ phiên trên một tin nhắn.
 @Injectable()
@@ -45,6 +50,7 @@ export class MessageActionsService {
     @InjectModel(Escalation.name)
     private readonly escalationModel: Model<EscalationDocument>,
     private readonly ai: AiClientService,
+    @Inject(AI_SERVICE_CONFIG) private readonly config: AiServiceConfig,
   ) {}
 
   // Tin của phiên người khác cũng là 404: người lạ không biết tin có tồn tại.
@@ -60,9 +66,7 @@ export class MessageActionsService {
           .findOne({ _id: message.sessionId, userId })
           .exec()
       : null;
-    if (!session) {
-      throw apiError('message_not_found', 'Không tìm thấy tin nhắn');
-    }
+    if (!session) throw messageNotFound();
     return { message, session };
   }
 
@@ -122,22 +126,29 @@ export class MessageActionsService {
       this.escalationModel.findOne({ messageId: message._id }).exec();
     const existing = await find();
     if (existing) return { view: toStudentView(existing), created: false };
+    let escalation: EscalationDocument;
     try {
-      const escalation = await this.escalationModel.create({
+      escalation = await this.escalationModel.create({
         assignmentId: session.assignmentId,
         messageId: message._id,
         sessionId: message.sessionId,
+        askerRef: toUserRef(userId, this.config.userRefSecret),
         question: question.content,
         botAnswer: message.content,
         botStatus: message.status,
         reason: deriveEscalationReason(message.status),
         status: 'open',
       });
-      return { view: toStudentView(escalation), created: true };
     } catch (error) {
       if (!isDuplicateKeyError(error)) throw error;
       return { view: toStudentView(await find()), created: false };
     }
+    // Phiên (hoặc cả tài khoản) bị xoá trong lúc ghi: không để lại câu chuyển mồ côi.
+    if (!(await this.sessionModel.exists({ _id: message.sessionId }).exec())) {
+      await this.escalationModel.deleteMany({ _id: escalation._id }).exec();
+      throw messageNotFound();
+    }
+    return { view: toStudentView(escalation), created: true };
   }
 
   async listForSession(

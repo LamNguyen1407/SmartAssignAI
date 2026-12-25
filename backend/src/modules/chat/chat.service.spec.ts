@@ -4,6 +4,7 @@ import { ChatService } from './chat.service';
 import { AssignmentAccess } from '../assignment/assignment-access';
 import { ChatSession } from 'src/model/schemas/chatSession.schema';
 import { Message } from 'src/model/schemas/message.schema';
+import { everyAccountExists } from '../../../test/helpers/accounts';
 import { fakeModel } from '../../../test/helpers/fake-model';
 
 describe('ChatService', () => {
@@ -17,6 +18,7 @@ describe('ChatService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ChatService,
+        everyAccountExists,
         { provide: AssignmentAccess, useValue: {} },
         ...Object.entries(models).map(([name, model]) => ({
           provide: getModelToken(name),

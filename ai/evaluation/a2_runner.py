@@ -18,8 +18,9 @@ from typing import Literal
 
 import httpx
 
+from app.settings import SettingsError, load_settings
 from evaluation.a0_runner import AuthError, _drop_partial_tail, _out_dir
-from evaluation.dataset import Question, load_dataset
+from evaluation.dataset import Question, file_sha256, load_dataset
 from evaluation.sse import SseParser
 
 ENV_TOKEN = "AI_SERVICE_TOKEN"
@@ -300,11 +301,38 @@ RESUME_KEYS = (
     "format",
     "maxCodeLines",
 )
+# Thư mục đo từ trước khi có các khoá này thì không có gì để so.
+SETTING_KEYS = ("auxModel", "auxThinking", "retrieval", "specSha256")
+
+
+def _service_settings() -> dict:
+    """Cấu hình `ai-api` đọc từ cùng biến môi trường; là giá trị của tiến trình đo, không hỏi service.
+
+    Biến không dùng ở đây được điền chỗ trống: lệnh đo không cần Mongo hay key của nhà cung cấp.
+    """
+    unused = {"AI_SERVICE_TOKEN": "-" * 32, "MONGODB_URI": "-", "MONGODB_DB": "-"}
+    settings = load_settings({**os.environ, **unused, "LLM_PROVIDER": "fake"})
+    return {
+        "auxModel": {
+            "primary": settings.aux_model_primary,
+            "fallback": settings.aux_model_fallback,
+        },
+        "auxThinking": settings.aux_thinking,
+        "retrieval": {
+            "branchK": settings.retrieval_branch_k,
+            "numCandidates": settings.retrieval_num_candidates,
+            "rrfK": settings.retrieval_rrf_k,
+            "topK": settings.retrieval_top_k,
+            "contextTokenBudget": settings.retrieval_context_token_budget,
+            "changeLogMaxTokens": settings.retrieval_change_log_max_tokens,
+        },
+    }
 
 
 def _started_meta(out_dir: Path, meta: dict) -> dict:
     """Thông tin lần chạy: thư mục đã có câu trả lời giữ commit và ngày bắt đầu của nó.
 
+    Khoá của `SETTING_KEYS` mà file cũ không có thì bỏ ra, không gán cho câu trả lời đã có.
     Chỉ có dòng lỗi thì coi như chưa chạy, vì câu lỗi được chạy lại.
     """
     results = load_a2_results(out_dir / "results.jsonl").values()
@@ -314,17 +342,19 @@ def _started_meta(out_dir: Path, meta: dict) -> dict:
     if not path.exists():
         raise ResumeMismatch(f"{out_dir} đã có câu trả lời nhưng thiếu run.json")
     started = json.loads(path.read_text("utf-8"))
+    unknown = set(SETTING_KEYS) - set(started)
     changed = [
         f"{key}: {started.get(key)} → {meta[key]}"
-        for key in RESUME_KEYS
-        if started.get(key) != meta[key]
+        for key in (*RESUME_KEYS, *SETTING_KEYS)
+        if key not in unknown and started.get(key) != meta[key]
     ]
     if changed:
         raise ResumeMismatch(
             f"{out_dir} đã chạy bằng cấu hình khác ({'; '.join(changed)}); "
             "chạy lại đúng cấu hình cũ hoặc dùng --out-dir mới"
         )
-    return {**meta, "date": started["date"]}
+    kept = {key: value for key, value in meta.items() if key not in unknown}
+    return {**kept, "date": started["date"]}
 
 
 def _served_models(results: dict[str, A2Result]) -> list[str]:
@@ -351,6 +381,8 @@ def _resume_command(args: argparse.Namespace) -> str:
         parts.append(f"--mode {args.mode}")
     if args.combo:
         parts.append(f"--combo {shlex.quote(args.combo)}")
+    if args.spec_file:
+        parts.append(f"--spec-file {shlex.quote(str(args.spec_file))}")
     if args.limit:
         parts.append(f"--limit {args.limit}")
     if args.allow_fake:
@@ -368,7 +400,10 @@ async def _fetch_job(http: httpx.AsyncClient, token: str, job_id: str) -> dict:
 
 
 async def _cmd_run_async(
-    args: argparse.Namespace, token: str, transport: httpx.AsyncBaseTransport | None
+    args: argparse.Namespace,
+    token: str,
+    settings: dict,
+    transport: httpx.AsyncBaseTransport | None,
 ) -> int:
     questions, dataset_sha = _select(args.dataset, args.split, args.limit)
     out_dir: Path = args.out_dir
@@ -409,6 +444,7 @@ async def _cmd_run_async(
             "mode": args.mode,
             "combo": args.combo,
             "outline": result.get("outline") or [],
+            **settings,
         }
         try:
             meta = _started_meta(out_dir, meta)
@@ -454,7 +490,13 @@ def _cmd_run(args: argparse.Namespace, transport: httpx.AsyncBaseTransport | Non
         print(f"Thiếu biến môi trường: {ENV_TOKEN}", file=sys.stderr)
         return 2
     try:
-        return asyncio.run(_cmd_run_async(args, token, transport))
+        settings = _service_settings()
+        settings["specSha256"] = file_sha256(args.spec_file) if args.spec_file else None
+    except (SettingsError, OSError) as err:
+        print(str(err), file=sys.stderr)
+        return 2
+    try:
+        return asyncio.run(_cmd_run_async(args, token, settings, transport))
     except AuthError as err:
         print(str(err), file=sys.stderr)
         return 2
@@ -480,6 +522,7 @@ def main(
     run.add_argument("--max-code-lines", type=int, default=10)
     run.add_argument("--mode", choices=["full_context", "retrieval"], default=None)
     run.add_argument("--combo", default=None, help="nhãn tổ hợp model và mức thinking đang đo")
+    run.add_argument("--spec-file", type=Path, default=None, help="file đề đã nạp, để ghi SHA-256")
     run.add_argument("--allow-fake", action="store_true")
     args = parser.parse_args(argv)
     return _cmd_run(args, transport)

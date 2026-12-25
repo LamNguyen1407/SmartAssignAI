@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Card, Tag, Tooltip, Typography } from "antd";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import Swal from "sweetalert2";
 import { SOURCE_LABELS } from "@/const/assessment-labels";
@@ -71,6 +71,13 @@ function releaseText(missing: MissingEvidence[]): string {
   return `${question}\n\nCác tiêu chí sau chưa đủ bằng chứng:\n${lines.join("\n")}`;
 }
 
+// `done`: the action worked; the button that was pressed is now disabled or gone.
+interface Notice {
+  title: string;
+  description?: string;
+  done?: boolean;
+}
+
 // `view` is the version the page opened with. The panel then keeps the version its
 // drafts started from and replaces it only with the answer of an action or, after a
 // 409, with a merged reload: a newer version taken in silently would let a save undo
@@ -80,13 +87,29 @@ export function AssessmentReviewPanel({ view: opened }: { view: AssessmentView }
   const [view, setView] = useState(opened);
   const [drafts, setDrafts] = useState<CriterionDrafts>({});
   const [suggestionDrafts, setSuggestionDrafts] = useState<SuggestionDrafts>({});
-  const [notice, setNotice] = useState<{ title: string; description?: string } | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  // Texts of the lecturer that a conflict took out of the form, until they say it can go.
+  const [dropped, setDropped] = useState<{ where: string; text: string }[]>([]);
+  const statusRef = useRef<HTMLDivElement>(null);
   const [code, setCode] = useState<CodeTarget | null>(null);
   const saving = useRef(false); // blocks a second save before the disabled state renders
 
   const patch = buildAssessmentPatch(view, drafts, suggestionDrafts);
   const actions = reviewActions(view);
   const missing = missingEvidence(view);
+
+  // The pressed button lost the focus. No scrolling: "Lưu" is at the other end of the page.
+  useEffect(() => {
+    if (notice?.done) statusRef.current?.focus({ preventScroll: true });
+  }, [notice]);
+
+  const hasUnsaved = patch !== null;
+  useEffect(() => {
+    if (!hasUnsaved) return;
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [hasUnsaved]);
 
   const show = (next: AssessmentView) => {
     setView(next);
@@ -102,17 +125,30 @@ export function AssessmentReviewPanel({ view: opened }: { view: AssessmentView }
     const keptSuggestions = mergeSuggestionDraftsAfterReload(view, latest, suggestionDrafts);
     const unsaved = patch && unsavedAfterReload(patch, latest);
     const lost = [
-      ...(unsaved?.criteria ?? []).filter((c) => !(c.code in kept)).map((c) => c.code),
+      ...(unsaved?.criteria ?? [])
+        .filter((c) => !(c.code in kept))
+        .map((c) => ({
+          where: c.code,
+          text: c.lecturerComment,
+          saved: latest.criteria.find(({ code }) => code === c.code)?.lecturerComment,
+        })),
       ...(unsaved?.suggestions ?? [])
         .filter((s) => !(s.index in keptSuggestions))
-        .map((s) => `gợi ý ${s.index + 1}`),
+        .map((s) => ({
+          where: `gợi ý ${s.index + 1}`,
+          text: s.lecturerText,
+          saved: latest.suggestions[s.index]?.lecturerText,
+        })),
     ];
+    const lostTexts = lost.flatMap(({ where, text, saved }) =>
+      text && text !== saved ? [{ where, text }] : [],
+    );
     const unsavedInReleased =
       latest.status === "released" &&
       buildAssessmentPatch(latest, kept, keptSuggestions) !== null;
     const description = [
       lost.length > 0 &&
-        `Phần bạn đang sửa ở ${lost.join(", ")} đã bị bỏ vì giá trị ở đó vừa đổi. Các chỗ khác còn nguyên.`,
+        `Phần bạn đang sửa ở ${lost.map(({ where }) => where).join(", ")} đã bị bỏ vì giá trị ở đó vừa đổi. Các chỗ khác còn nguyên.`,
       unsavedInReleased &&
         "Phần bạn đang sửa chưa được lưu và không có trong báo cáo đã công bố.",
     ]
@@ -120,6 +156,7 @@ export function AssessmentReviewPanel({ view: opened }: { view: AssessmentView }
       .join(" ");
     setDrafts(kept);
     setSuggestionDrafts(keptSuggestions);
+    setDropped((all) => [...all, ...lostTexts]);
     show(latest);
     const alreadySaved = unsaved?.criteria.length === 0 && unsaved.suggestions.length === 0;
     setNotice({
@@ -158,21 +195,28 @@ export function AssessmentReviewPanel({ view: opened }: { view: AssessmentView }
       onSuccess: (saved) => {
         setDrafts({});
         setSuggestionDrafts({});
-        if (view.status === "reviewed" && saved.status === "draft") {
-          setNotice({ title: "Bản đánh giá trở về nháp, cần duyệt lại" });
-        }
+        setNotice({
+          title: "Đã lưu",
+          description:
+            view.status === "reviewed" && saved.status === "draft"
+              ? "Bản đánh giá trở về nháp, cần duyệt lại"
+              : undefined,
+          done: true,
+        });
       },
     });
   };
+  const change = (request: () => Promise<AssessmentView>, title: string) =>
+    act.mutate(request, { onSuccess: () => setNotice({ title, done: true }) });
   const release = async () => {
     if (await confirmed("Công bố báo cáo?", releaseText(missing), "Công bố báo cáo")) {
-      act.mutate(() => releaseAssessment(view.id, view.revision));
+      change(() => releaseAssessment(view.id, view.revision), "Đã công bố");
     }
   };
   const withdraw = async () => {
     const text = "Sinh viên sẽ không còn thấy báo cáo cho tới khi bạn công bố lại.";
     if (await confirmed("Rút lại công bố?", text, "Rút lại")) {
-      act.mutate(() => withdrawAssessment(view.id, view.revision));
+      change(() => withdrawAssessment(view.id, view.revision), "Đã rút lại");
     }
   };
 
@@ -210,7 +254,9 @@ export function AssessmentReviewPanel({ view: opened }: { view: AssessmentView }
             <div className="flex flex-wrap gap-2">
               <Button
                 disabled={!actions.canReview || patch !== null || busy}
-                onClick={() => act.mutate(() => reviewAssessment(view.id, view.revision))}
+                onClick={() =>
+                  change(() => reviewAssessment(view.id, view.revision), "Đã duyệt")
+                }
               >
                 Đánh dấu đã duyệt
               </Button>
@@ -237,11 +283,43 @@ export function AssessmentReviewPanel({ view: opened }: { view: AssessmentView }
         </div>
       </Card>
 
-      <div role="status" className="empty:hidden">
+      <div
+        ref={statusRef}
+        role="status"
+        tabIndex={-1}
+        className="rounded-lg outline-none empty:hidden focus-visible:ring-2 focus-visible:ring-blue-500"
+      >
         {notice && (
-          <Alert type="warning" showIcon title={notice.title} description={notice.description} />
+          <Alert
+            type={notice.done && !notice.description ? "success" : "warning"}
+            showIcon
+            title={notice.title}
+            description={notice.description}
+          />
         )}
       </div>
+      {dropped.length > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          title="Chữ của bạn chưa được lưu. Chép lại phần còn cần."
+          description={
+            <div className="flex flex-col items-start gap-2">
+              {dropped.map(({ where, text }, i) => (
+                <div key={i} className="w-full">
+                  <p className="m-0">Phần bạn đã viết ở {where}:</p>
+                  <pre className="m-0 max-h-60 overflow-auto font-sans wrap-anywhere whitespace-pre-wrap">
+                    {text}
+                  </pre>
+                </div>
+              ))}
+              <Button size="small" onClick={() => setDropped([])}>
+                Bỏ chữ này
+              </Button>
+            </div>
+          }
+        />
+      )}
       <ReviewNotices view={view} />
 
       <Card

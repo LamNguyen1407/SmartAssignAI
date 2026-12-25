@@ -25,6 +25,7 @@ describe('Notifications', () => {
   const alice = { userId: newId(), role: Role.USER };
   const bob = { userId: newId(), role: Role.USER };
   const sessionId = newId();
+  let sessions: any;
 
   const input = (extra: Partial<NotifyInput> = {}): NotifyInput => ({
     kind: 'spec_updated',
@@ -37,6 +38,10 @@ describe('Notifications', () => {
   beforeEach(async () => {
     process.env.JWT_SECRET = TEST_JWT_SECRET;
     notifications = fakeModel();
+    sessions = fakeModel([
+      { _id: sessionId, userId: alice.userId },
+      { _id: newId(), userId: bob.userId },
+    ]);
     const moduleRef = await Test.createTestingModule({
       imports: [ConfigModule.forRoot({ ignoreEnvFile: true })],
       controllers: [NotificationController],
@@ -44,10 +49,7 @@ describe('Notifications', () => {
         NotificationService,
         JwtStrategy,
         { provide: getModelToken(Notification.name), useValue: notifications },
-        {
-          provide: getModelToken(ChatSession.name),
-          useValue: fakeModel([{ _id: sessionId, userId: alice.userId }]),
-        },
+        { provide: getModelToken(ChatSession.name), useValue: sessions },
       ],
     }).compile();
     service = moduleRef.get(NotificationService);
@@ -115,6 +117,7 @@ describe('Notifications', () => {
 
   it('notifyMany reaches everyone else when some writes fail, and reports only real failures', async () => {
     const carol = newId();
+    sessions.docs.push({ _id: newId(), userId: carol });
     const everyone = [alice.userId, bob.userId, carol];
     const failNext = (error: Error) =>
       notifications.updateOne.mockReturnValueOnce({
@@ -135,6 +138,21 @@ describe('Notifications', () => {
       carol,
       carol,
     ]);
+  });
+
+  it('keeps no notice for an account that was erased meanwhile', async () => {
+    const notice = input();
+    await service.notify(bob.userId, input());
+    sessions.docs.splice(1, 1);
+    await service.notify(bob.userId, notice);
+    await service.notifyMany([alice.userId, bob.userId], notice);
+    // Thông báo cũ của người đã mất không thuộc lần ghi này.
+    expect(notifications.docs.map((n: any) => [n.userId, n.subjectId])).toEqual(
+      [
+        [bob.userId, expect.any(String)],
+        [alice.userId, notice.subjectId],
+      ],
+    );
   });
 
   it('finds the asker of a session, or null when it was deleted', async () => {

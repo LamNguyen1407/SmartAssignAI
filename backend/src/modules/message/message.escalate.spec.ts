@@ -4,6 +4,7 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import * as cookieParser from 'cookie-parser';
 import { AddressInfo } from 'net';
+import { AI_SERVICE_CONFIG } from 'src/config/ai-service';
 import { requestIdMiddleware } from 'src/common/request-id.middleware';
 import { ChatSession } from 'src/model/schemas/chatSession.schema';
 import { Escalation } from 'src/model/schemas/escalation.schema';
@@ -88,6 +89,10 @@ describe('Escalating an answer (HTTP)', () => {
         MessageActionsService,
         JwtStrategy,
         { provide: AiClientService, useValue: {} },
+        {
+          provide: AI_SERVICE_CONFIG,
+          useValue: { userRefSecret: 'S'.repeat(32) },
+        },
         {
           provide: getModelToken(Message.name),
           useValue: fakeModel(turns.flat().map((m) => ({ ...m }))),

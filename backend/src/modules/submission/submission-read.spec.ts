@@ -215,6 +215,18 @@ describe('GET /submissions/:id', () => {
     expect(ctx.quotaModel.docs.map((d: any) => d.count)).toEqual([2, 3]);
   });
 
+  it('a late job id does not touch a failed submission', async () => {
+    await boot({ status: 'queued', stage: null, jobId: null });
+    const respond = ctx.ai.handler;
+    ctx.ai.handler = (req, res) => {
+      stored().status = 'failed';
+      return respond(req, res);
+    };
+    expect((await read().expect(200)).body.status).toBe('failed');
+    expect(ctx.requestsTo('/v1/assessments')).toHaveLength(1);
+    expect(stored().jobId).toBeNull();
+  });
+
   it('does not hide a database error behind the ai-api handling', async () => {
     jest.spyOn(Logger.prototype, 'error').mockImplementation();
     await boot({ status: 'queued', stage: null, jobId: null });

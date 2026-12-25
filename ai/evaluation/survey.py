@@ -56,7 +56,7 @@ def summarize_sus(csv_path: Path, columns: Sequence[str]) -> SusSummary:
         n=len(scores),
         excluded=excluded,
         mean=statistics.fmean(scores) if scores else None,
-        ci=paired_bootstrap_ci([scores], statistics.fmean),
+        ci=paired_bootstrap_ci([scores], statistics.fmean).ci,
     )
 
 

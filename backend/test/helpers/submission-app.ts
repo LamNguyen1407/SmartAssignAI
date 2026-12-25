@@ -22,6 +22,7 @@ import { Assignment } from 'src/model/schemas/assignment.schema';
 import { Course } from 'src/model/schemas/course.schema';
 import { Criterion } from 'src/model/schemas/criterion.schema';
 import { DocumentFile } from 'src/model/schemas/document.schema';
+import { PendingErasure } from 'src/model/schemas/pendingErasure.schema';
 import { SelfCheckQuota } from 'src/model/schemas/selfCheckQuota.schema';
 import { Submission } from 'src/model/schemas/submission.schema';
 import { TestGroup } from 'src/model/schemas/testGroup.schema';
@@ -38,6 +39,7 @@ import { BulkController } from 'src/modules/bulk/bulk.controller';
 import { CheckConfigService } from 'src/modules/check-config/check-config.service';
 import { TestGroupService } from 'src/modules/check-config/test-group.service';
 import { CriterionService } from 'src/modules/criterion/criterion.service';
+import { AiErasureService } from 'src/modules/me/ai-erasure.service';
 import { ConsentService } from 'src/modules/me/consent.service';
 import { FileStorage } from 'src/modules/storage/file-storage';
 import { JwtStrategy } from 'src/modules/strategies/jwt.strategy';
@@ -50,6 +52,7 @@ import {
   SubmissionService,
   submitUploadLimits,
 } from 'src/modules/submission/submission.service';
+import { everyAccountExists } from './accounts';
 import { listenLocal, TEST_JWT_SECRET } from './auth';
 import { FakeAiHandler, sendJson, startFakeAiServer } from './fake-ai-server';
 import { FakeFileStorage } from './fake-file-storage';
@@ -149,6 +152,8 @@ export async function bootSubmissionApp(
       BulkUploadService,
       CriterionService,
       ConsentService,
+      everyAccountExists,
+      AiErasureService,
       SelfCheckQuotaService,
       CheckConfigService,
       TestGroupService,
@@ -161,6 +166,7 @@ export async function bootSubmissionApp(
       { provide: getModelToken(Criterion.name), useValue: criterionModel },
       { provide: getModelToken(Course.name), useValue: courseModel },
       { provide: getModelToken(User.name), useValue: userModel },
+      { provide: getModelToken(PendingErasure.name), useValue: fakeModel() },
       { provide: getModelToken(Submission.name), useValue: submissionModel },
       { provide: getModelToken(Assessment.name), useValue: assessmentModel },
       { provide: getModelToken(SelfCheckQuota.name), useValue: quotaModel },

@@ -12,6 +12,7 @@ import {
   SelfCheckQuotaSchema,
 } from 'src/model/schemas/selfCheckQuota.schema';
 import { Role } from 'src/model/schemas/user.schema';
+import { everyAccountExists } from '../../../test/helpers/accounts';
 import {
   authCookie,
   listenLocal,
@@ -44,7 +45,12 @@ describe('SelfCheckQuotaService', () => {
   beforeEach(() => {
     now = new Date('2026-12-11T10:00:00Z');
     model = fakeModel();
-    service = new SelfCheckQuotaService(model, config(2), () => now);
+    service = new SelfCheckQuotaService(
+      model,
+      config(2),
+      () => now,
+      everyAccountExists.useValue,
+    );
   });
   afterEach(() => jest.restoreAllMocks());
 
@@ -139,6 +145,7 @@ describe('GET /self-check/quota', () => {
       imports: [ConfigModule.forRoot({ ignoreEnvFile: true })],
       controllers: [SelfCheckController],
       providers: [
+        everyAccountExists,
         SelfCheckQuotaService,
         JwtStrategy,
         { provide: getModelToken(SelfCheckQuota.name), useValue: model },
@@ -242,6 +249,7 @@ describeMongo('SelfCheckQuotaService on MongoDB', (uri) => {
       model,
       config(5),
       () => new Date(),
+      everyAccountExists.useValue,
     );
     const results = await Promise.allSettled(
       Array.from({ length: 20 }, () => service.consume(student)),

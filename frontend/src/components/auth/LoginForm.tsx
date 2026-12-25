@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card";
@@ -24,6 +24,10 @@ export default function LoginForm() {
   const queryClient = useQueryClient();
   const checkAuth = useAuthStore((state) => state.checkAuth);
   const [deletion] = useState(readDeletion);
+  const resultRef = useRef<HTMLDivElement>(null);
+
+  // Below the fold on a phone: the focus scrolls to it.
+  useEffect(() => resultRef.current?.focus(), []);
 
   // The account before is gone from this tab only once its pages are: wiping under a mounted
   // page makes it load its data again.
@@ -73,7 +77,7 @@ export default function LoginForm() {
       </CardHeader>
       <CardContent>
         {deletion && (
-          <Alert role="status" className="mb-5">
+          <Alert ref={resultRef} role="status" tabIndex={-1} className="mb-5 outline-none">
             <AlertDescription>{DELETION_RESULTS[deletion]}</AlertDescription>
           </Alert>
         )}

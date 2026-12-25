@@ -1,6 +1,8 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
+import { apiError } from 'src/common/api-error';
+import { AI_SERVICE_CONFIG, AiServiceConfig } from 'src/config/ai-service';
 import { Assessment } from 'src/model/schemas/assessment.schema';
 import { ChatQuota } from 'src/model/schemas/chatQuota.schema';
 import { ChatSession } from 'src/model/schemas/chatSession.schema';
@@ -11,8 +13,10 @@ import { RefreshToken } from 'src/model/schemas/refreshToken.schema';
 import { ResetToken } from 'src/model/schemas/resetToken.schema';
 import { SelfCheckQuota } from 'src/model/schemas/selfCheckQuota.schema';
 import { Submission } from 'src/model/schemas/submission.schema';
-import { User } from 'src/model/schemas/user.schema';
+import { Role, User } from 'src/model/schemas/user.schema';
+import { toUserRef } from '../chat/user-ref';
 import { FileStorage } from '../storage/file-storage';
+import { accountGone } from './account.service';
 import { AiErasureService } from './ai-erasure.service';
 
 export type DeletedCounts = {
@@ -27,6 +31,14 @@ export type DeletedCounts = {
   files: number;
   account: number;
 };
+
+type OwnedCounts = Omit<DeletedCounts, 'account'>;
+
+export const roleNotSupported = () =>
+  apiError(
+    'role_not_supported',
+    'Chỉ tài khoản sinh viên tự xoá được dữ liệu của mình',
+  );
 
 // Xoá dữ liệu của một sinh viên (C8). Bản ghi con luôn mất trước bản ghi cho biết khoá của nó và
 // tài khoản mất sau cùng, nên lỗi giữa chừng thì gọi lại xoá nốt.
@@ -55,6 +67,7 @@ export class UserDataService {
     private readonly resetTokenModel: Model<ResetToken>,
     private readonly storage: FileStorage,
     private readonly erasure: AiErasureService,
+    @Inject(AI_SERVICE_CONFIG) private readonly config: AiServiceConfig,
   ) {}
 
   // Job ở ai-api chỉ được đánh dấu ở đây; người gọi chạy `AiErasureService.drain` sau đó.
@@ -62,12 +75,30 @@ export class UserDataService {
   async erase(
     userId: string,
   ): Promise<{ deleted: DeletedCounts; submissionIds: string[] }> {
-    // JwtStrategy không đọc `User`: cookie của tài khoản đã xoá vẫn qua guard.
-    if (!(await this.userModel.exists({ _id: userId }).exec())) {
-      throw new UnauthorizedException('Tài khoản không còn tồn tại');
+    const user = await this.userModel.findById(userId).select('role').exec();
+    if (!user) throw accountGone();
+    // Vai trong token có thể đã cũ.
+    if (user.role !== Role.USER) throw roleNotSupported();
+
+    const first = await this.eraseOwned(userId);
+    const account = (await this.userModel.deleteMany({ _id: userId }).exec())
+      .deletedCount;
+    // Request đang bay kiểm tài khoản sau khi ghi (`AccountService.confirmWrite`). Request nào còn
+    // thấy tài khoản thì đã ghi xong trước dòng trên, nên lượt này dọn nốt.
+    const late = await this.eraseOwned(userId);
+    const deleted = { ...first.deleted, account };
+    for (const [key, count] of Object.entries(late.deleted)) {
+      deleted[key as keyof OwnedCounts] += count;
     }
-    const { submissionIds, ...submissions } =
-      await this.eraseSubmissions(userId);
+    return {
+      deleted,
+      submissionIds: [...first.submissionIds, ...late.submissionIds],
+    };
+  }
+
+  private async eraseOwned(
+    userId: string,
+  ): Promise<{ deleted: OwnedCounts; submissionIds: string[] }> {
     const chat = await this.eraseChat(userId);
     const count = async (model: Model<any>) =>
       (await model.deleteMany({ userId }).exec()).deletedCount;
@@ -78,17 +109,11 @@ export class UserDataService {
     const tokens =
       (await count(this.refreshTokenModel)) +
       (await count(this.resetTokenModel));
-    const account = (await this.userModel.deleteMany({ _id: userId }).exec())
-      .deletedCount;
+    // Sau cùng: lỗi ở các bước trên thì lần gọi lại vẫn còn bài để biết phải xoá job nào.
+    const { submissionIds, ...submissions } =
+      await this.eraseSubmissions(userId);
     return {
-      deleted: {
-        ...chat,
-        notifications,
-        quotas,
-        tokens,
-        ...submissions,
-        account,
-      },
+      deleted: { ...chat, notifications, quotas, tokens, ...submissions },
       submissionIds,
     };
   }
@@ -143,8 +168,10 @@ export class UserDataService {
     const eraseMessages = async () =>
       (await this.messageModel.deleteMany(ofSessions).exec()).deletedCount;
 
+    // Theo cả `askerRef`: xoá phiên không xoá câu đã chuyển cho giảng viên.
+    const askerRef = toUserRef(userId, this.config.userRefSecret);
     const escalations = await this.escalationModel
-      .deleteMany(ofSessions)
+      .deleteMany({ $or: [ofSessions, { askerRef }] })
       .exec();
     const messages = await eraseMessages();
     const { deletedCount } = await this.sessionModel

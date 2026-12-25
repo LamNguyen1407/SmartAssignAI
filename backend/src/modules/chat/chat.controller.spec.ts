@@ -14,6 +14,7 @@ import { JwtStrategy } from '../strategies/jwt.strategy';
 import { ChatSession } from 'src/model/schemas/chatSession.schema';
 import { Message } from 'src/model/schemas/message.schema';
 import { Role } from 'src/model/schemas/user.schema';
+import { everyAccountExists } from '../../../test/helpers/accounts';
 import { fakeModel, newId } from '../../../test/helpers/fake-model';
 import {
   authCookie,
@@ -48,6 +49,7 @@ describe('ChatController (HTTP)', () => {
       controllers: [ChatController],
       providers: [
         ChatService,
+        everyAccountExists,
         JwtStrategy,
         { provide: AssignmentAccess, useValue: {} },
         { provide: ChatStreamService, useValue: {} },
