@@ -117,7 +117,7 @@ Xong thì trả `LLM_PROVIDER` về `fake` và tạo lại `ai-worker`.
 
 - File nằm ở gốc zip, ngoài mọi thư mục, bị bỏ qua. Không có thư mục nào thì lỗi `no_student_folders`.
 - Tên thư mục nên là họ tên và mã số viết như trong code: hệ thống tìm danh tính để che dựa vào tên này. Tối đa 100 ký tự. Đừng ghép tên đề vào tên thư mục (`…_ChargingStation`): mọi dòng code có chữ đó sẽ bị che và AI không đọc được.
-- Giới hạn mặc định: zip 20 MiB, 2.000 mục, 50 MiB sau giải nén, 200 sinh viên, 256 KiB mỗi file (`backend/src/config/assessment.ts:49-56`).
+- Giới hạn mặc định: zip 20 MiB, 2.000 mục, 50 MiB sau giải nén, 200 sinh viên, 256 KiB mỗi file (`backend/src/config/assessment.ts:50-57`).
 - Bài tải theo cách này không công bố về tài khoản sinh viên được. Mặc định không gửi cho AI; chỉ chọn cho phép khi giảng viên thực sự có quyền đó.
 
 ## 5. Dữ liệu chính thức (I22, chủ repo)
@@ -140,7 +140,7 @@ Bài đã nộp giữ bản chụp cấu hình lúc nộp: đổi tiêu chí kh�
 `LLM_CONSENT_VERSION` là 3 (`backend/src/modules/me/consent.service.ts:8`). **Chưa duyệt câu chữ thì chưa phát hành cho sinh viên.**
 
 1. Chủ repo đọc và duyệt ý 4 và ý 5 của câu đồng ý hiện trên giao diện.
-2. Báo trước cho lớp: khi phát hành, **mọi người, kể cả giảng viên, phải đồng ý lại**. Trước lúc đồng ý lại, sinh viên không chat và không nộp để đánh giá được; giảng viên không tải đề và không trả lời FAQ được (`LlmConsentGuard`: `backend/src/modules/assignment/assignment.controller.ts:68`, `backend/src/modules/faq/faq.controller.ts:36`, `backend/src/modules/escalation/escalation.controller.ts:37`).
+2. Báo trước cho lớp: khi phát hành, **mọi người, kể cả giảng viên, phải đồng ý lại**. Trước lúc đồng ý lại, sinh viên không chat và không nộp để đánh giá được; giảng viên không tải đề và không trả lời FAQ được (`LlmConsentGuard`: `backend/src/modules/assignment/assignment.controller.ts:80`, `backend/src/modules/faq/faq.controller.ts:36`, `backend/src/modules/escalation/escalation.controller.ts:37`).
 3. Sau khi phát hành, thử một tài khoản giảng viên và một tài khoản sinh viên.
 
 Ngày duyệt: ____ Ngày phát hành: ____
@@ -173,11 +173,11 @@ Trong MongoDB, `assessments.releases` có hai phần tử; phần tử đầu c�
 
 ### Phần AI đọc
 
-- **Bài dài chỉ được đọc một phần.** Prompt tối đa 5.000 token ước lượng và 800 dòng code. Khi có cắt, màn duyệt và báo cáo ghi số dòng AI đã đọc (`linesSent`/`linesTotal`).
+- **Bài dài chỉ được đọc một phần.** Prompt tối đa 5.000 token ước lượng và 800 dòng code. Khi có cắt, màn duyệt và báo cáo ghi số dòng AI đã đọc (`linesSent`/`linesTotal`). AI đọc trọn chưa tới một nửa số dòng thì không đề xuất mức, chỉ có nhận xét, và giảng viên phải chọn mức (`ai/pipelines/review/run.py:32`, `:100-102`).
 - **Dòng dài hơn 300 ký tự bị cắt và không được đếm là đã gửi** (`ai/pipelines/review/code_view.py:17`), nên `linesSent < linesTotal` cả khi bài ngắn. AI vẫn thấy phần đầu của dòng và có thể trích dòng đó. Bài chỉ gồm các dòng như vậy có `linesSent` là 0 dù AI vẫn chấm.
 - **Dòng bị che danh tính cũng không được đếm là đã gửi**, vì AI chỉ thấy `[đã ẩn]`. Bài có họ tên hay mã số ở đầu file vì vậy thường có thông báo AI chỉ đọc một phần, dù bài ngắn. Thông báo nêu cả hai lý do, bị che hoặc vượt giới hạn, vì hệ thống không tách hai số này.
 - Nhận xét không trích đúng dòng code thì bị bỏ, đếm ở `droppedComments`.
-- Khi file của bài không còn trong kho ở bước S5, job hỏng với `storage_not_found` và **mất cả kết quả S1–S4** (`ai/jobs/assessment_ai.py:118`). Các lỗi khác của S5 giữ S1–S4.
+- Khi file của bài không còn trong kho ở bước S5, phần AI đọc thất bại với `internal_error`, không thử lại, và kết quả S1–S4 vẫn giữ (`ai/jobs/assessment_ai.py:171-173`).
 
 ### Che danh tính trước khi gửi code cho AI
 
@@ -200,7 +200,7 @@ Hệ thống chỉ tìm danh tính trong 10.000 dòng đầu của mỗi file, n
 
 ### Bằng chứng bộ nhớ (`sanitizer_clean`)
 
-- **Không chống được bài cố ý lừa.** Bài có thể ghi giả file báo cáo, nhận ra sanitizer lúc chạy, giấu lỗi qua `dlsym`, `weakref`, tên ghép bằng `##`, các hàm đặt handler ít gặp (`ssignal`, `sigset`), hoặc để lỗi xảy ra ở tiến trình khác bằng `clone`, `system`, `popen`. Danh sách tên bị nghi không thể đầy đủ (`ai/runner/sanitizer.py:39-49`). Thấy code lạ thì giảng viên đọc.
+- **Không chống được bài cố ý lừa.** Bài có thể ghi giả file báo cáo, nhận ra sanitizer lúc chạy, giấu lỗi qua `dlsym`, `weakref`, tên ghép bằng `##`, các hàm đặt handler ít gặp (`ssignal`, `sigset`), hoặc để lỗi xảy ra ở tiến trình khác bằng `clone`, `system`, `popen`. Danh sách tên bị nghi không thể đầy đủ (`ai/runner/sanitizer.py:40-50`). Thấy code lạ thì giảng viên đọc.
 - **Bài trung thực cũng có thể bị "chưa xác nhận được".** `fork`, `exec*`, `asm`, `_Pragma`, kể cả một biến tên `fork`, làm luật không đạt cho tới khi giảng viên sửa. Bài tự `raise(SIGFPE)` hay `raise(SIGSEGV)` để thử handler của mình bị báo là lỗi bộ nhớ.
 - **M4-FR-A8, mã thoát trùng nhau.** Lượt sanitizer hỏng lúc khởi động có thể thoát cùng mã với lượt thường. Ở chế độ đánh giá, thiếu dòng kết thúc của ASan thì bằng chứng bị coi là không tin được, nên **không bài nào được điểm "sạch" nhờ mã thoát trùng**. Khe hở chỉ còn ở tự kiểm tra, nơi không có điểm. Mặt trái: nếu ASan không khởi động được trên một máy, mọi bài trung thực trượt luật này cho tới khi giảng viên sửa. Thấy cả lớp cùng trượt thì nghi môi trường trước.
 - **M4-RR-S1, `time_limit` hay `runtime_error`.** Một case bị dừng có thể mang nhãn này hoặc nhãn kia. **S3 và S6 không cho điểm khác nhau**: tiêu chí `tests` chỉ đếm số case đạt trên tổng (`ai/pipelines/assessment/scoring.py:64`), cả hai nhãn đều là không đạt. Khác nhau chỉ ở ba chỗ: chữ hiện cho giảng viên; case `time_limit` không được chạy lại với sanitizer, nên luật bộ nhớ thành "có case không chạy hết" thay cho có lỗi, cả hai đều không đạt; và S5 chỉ viết giải thích cho luật có kết quả "không đạt", không viết cho luật chưa đánh giá được. Case bị kẹt còn tốn thêm thời gian, tới hạn cứng của container.
