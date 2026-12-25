@@ -1,0 +1,25 @@
+# Giá trị của SITE_ADDRESS, ACME_EMAIL, ACME_CA đến từ compose (mặc định ở compose.base.yml).
+{
+	email {$ACME_EMAIL}
+	acme_ca {$ACME_CA}
+}
+
+{$SITE_ADDRESS} {
+	# Không `encode`: nén có thể gom SSE lại thành cục.
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		Content-Security-Policy "frame-ancestors 'none'"
+	}
+	@https protocol https
+	header @https Strict-Transport-Security "max-age=31536000"
+
+	handle_path /api/* {
+		reverse_proxy api:3001 {
+			flush_interval -1
+		}
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}

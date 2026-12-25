@@ -1,6 +1,19 @@
 # Môi trường dev bằng Docker Compose
 
-`deploy/compose.dev.yml` (project `smartassign-dev`) chạy MongoDB và service AI khi dev. Backend và frontend vẫn chạy trên máy.
+`deploy/compose.dev.yml` (project `smartassign-dev`) chạy MongoDB và service AI khi dev. Backend và frontend vẫn chạy trên máy, trừ khi bật profile `stack`.
+
+## Runbook triển khai
+
+| Việc | Tài liệu |
+| --- | --- |
+| Cả hệ thống sau một Caddy trên laptop (`--profile stack`, `http://localhost:8080`), dữ liệu demo | [laptop.md](../docs/deploy/laptop.md) |
+| Trang công khai trên một VM (`compose.prod.yml`, `scripts/deploy.sh`), quay lại bản trước | [vm.md](../docs/deploy/vm.md) |
+| Chuyển index trên Atlas, user ít quyền của `runner` | [atlas-migration.md](../docs/deploy/atlas-migration.md) |
+| Xuất và khôi phục dữ liệu (`scripts/export-db.sh`) | [backup.md](../docs/deploy/backup.md) |
+
+Sửa file compose thì chạy `bash deploy/scripts/check-compose.sh` (cần `jq`): kiểm cổng, profile, tên biến và lớp khoá của bản prod mà không chạm container, không đọc `.env`.
+
+## Compose dev
 
 | Service | Cổng | Vai trò | Giới hạn RAM | RAM đo được (2026-12-11) |
 | --- | --- | --- | --- | --- |
