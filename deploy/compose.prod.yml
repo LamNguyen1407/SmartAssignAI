@@ -1,0 +1,120 @@
+# Bản chạy trên VM (docs/deploy/vm.md). Chạy qua scripts/deploy.sh, không gõ `up` tay.
+# Biến nội suy: .env.prod; biến của từng service: env/*.env, mỗi service một file để không ai nhận secret của service khác.
+name: smartassign
+
+services:
+  # Service duy nhất mở cổng ra ngoài.
+  caddy:
+    extends:
+      file: compose.base.yml
+      service: caddy
+    environment:
+      # Bắt buộc: mặc định `:80` của compose.base.yml là HTTP trần, chỉ dành cho laptop.
+      SITE_ADDRESS: ${SITE_ADDRESS:?thiếu SITE_ADDRESS trong .env.prod}
+      ACME_EMAIL: ${ACME_EMAIL:?thiếu ACME_EMAIL trong .env.prod}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+
+  api:
+    extends:
+      file: compose.base.yml
+      service: api
+    image: ${IMAGE_REGISTRY:?thiếu IMAGE_REGISTRY trong .env.prod}/smartassign-api:${IMAGE_TAG:?thiếu IMAGE_TAG}
+    env_file:
+      - env/api.env
+    # Hằng, không đưa vào env/api.env: để trống thì cookie mất Secure, cả trang chung một IP. `environment` thắng `env_file`.
+    environment:
+      NODE_ENV: production
+      COOKIE_SECURE: "true"
+      TRUST_PROXY_HOPS: "1"
+      CHAT_QUOTA_EXEMPT_ROLES: lecture,admin
+      AUTH_IP_LIMIT_PER_MINUTE: "30"
+      SIGNUP_IP_LIMIT_PER_HOUR: "30"
+      AUTH_ACCOUNT_LIMIT_PER_MINUTE: "10"
+      CHAT_USER_LIMIT_PER_MINUTE: "20"
+      CHAT_IP_LIMIT_PER_MINUTE: "600"
+      AI_SERVICE_URL: http://ai-api:8100
+    depends_on:
+      ai-api:
+        condition: service_healthy
+
+  web:
+    extends:
+      file: compose.base.yml
+      service: web
+    image: ${IMAGE_REGISTRY:?thiếu IMAGE_REGISTRY trong .env.prod}/smartassign-web:${IMAGE_TAG:?thiếu IMAGE_TAG}
+
+  # Ba service dưới giữ đúng giới hạn và lớp khoá của compose.dev.yml; scripts/check-compose.sh so hai file.
+  ai-api:
+    image: ${IMAGE_REGISTRY:?thiếu IMAGE_REGISTRY trong .env.prod}/smartassign-ai:${IMAGE_TAG:?thiếu IMAGE_TAG}
+    restart: unless-stopped
+    mem_limit: 768m
+    env_file:
+      - env/ai.env
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  ai-worker:
+    image: ${IMAGE_REGISTRY:?thiếu IMAGE_REGISTRY trong .env.prod}/smartassign-ai:${IMAGE_TAG:?thiếu IMAGE_TAG}
+    command: ["python", "-m", "jobs.worker"]
+    restart: unless-stopped
+    # Dài hơn REVIEW_DEADLINE_S cộng 60; tăng biến đó thì tăng cả số này.
+    stop_grace_period: 180s
+    mem_limit: 1536m
+    env_file:
+      - env/ai.env
+    depends_on:
+      # Chỉ lifespan của ai-api tạo index; worker chờ ai-api healthy.
+      ai-api:
+        condition: service_healthy
+
+  # Mặc định KHÔNG chạy ở đây: ai chiếm được runner là chiếm cả VM qua socket Docker (docs/deploy/vm.md, bước 9).
+  runner:
+    profiles: ["runner"]
+    image: ${IMAGE_REGISTRY:?thiếu IMAGE_REGISTRY trong .env.prod}/smartassign-ai:${IMAGE_TAG:?thiếu IMAGE_TAG}
+    command: ["python", "-m", "runner"]
+    user: "0:0"
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    env_file:
+      - env/runner.env
+    environment:
+      DOCKER_HOST: unix:///var/run/docker.sock
+      # Cố định: đổi thì runner không nhận ra đồ cũ của chính nó để dọn. Phải khác RUNNER_ID của runner trên laptop.
+      RUNNER_ID: vm
+      # Từ .env.prod vì scripts/deploy.sh cũng phải kéo hai image này.
+      SANDBOX_IMAGE: ${SANDBOX_IMAGE:-}
+      STATIC_IMAGE: ${STATIC_IMAGE:-}
+    restart: unless-stopped
+    # Dài hơn SHUTDOWN_S (100 s) của runner.
+    stop_grace_period: 120s
+    mem_limit: 768m
+    depends_on:
+      ai-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-m", "runner", "health"]
+      interval: 15s
+      timeout: 10s
+      retries: 6
+      start_period: 20s
+
+volumes:
+  # Chứng chỉ nằm ở caddy_data: mất volume là phải xin lại, có hạn mức mỗi tuần.
+  caddy_data:
+  caddy_config:

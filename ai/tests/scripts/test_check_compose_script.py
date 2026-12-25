@@ -1,6 +1,5 @@
 """`deploy/scripts/check-compose.sh`: chạy script thật với `docker` giả trên PATH, cần `bash` và `jq`."""
 
-import copy
 import json
 import os
 import re
@@ -82,6 +81,24 @@ def good_dev() -> dict[str, Any]:
     }
 
 
+def good_prod() -> dict[str, Any]:
+    found: dict[str, Any] = ai_services()
+    for service in found.values():
+        service["image"] = "ghcr.io/example/smartassign-ai:check"
+    volumes = [
+        {"type": "bind", "source": "/x/caddy", "target": "/etc/caddy"},
+        {"type": "volume", "source": "caddy_data", "target": "/data"},
+    ]
+    ports = [port(80, "80"), port(443, "443"), port(443, "443") | {"protocol": "udp"}]
+    found["caddy"] = {"image": "caddy:2.11.9", "ports": ports, "volumes": volumes}
+    found["api"] = {
+        "image": "ghcr.io/example/smartassign-api:check",
+        "environment": {"NODE_ENV": MARKER},
+    }
+    found["web"] = {"image": "ghcr.io/example/smartassign-web:check"}
+    return {"name": "smartassign", "services": found}
+
+
 class Bench:
     def __init__(self, tmp: Path) -> None:
         self.logs = tmp / "logs"
@@ -89,6 +106,7 @@ class Bench:
         self.logs.mkdir()
         self.bin.mkdir()
         self.dev = good_dev()
+        self.prod = good_prod()
         self.flag = "--no-env-resolution"
 
     def run(self) -> subprocess.CompletedProcess[str]:
@@ -98,6 +116,7 @@ class Bench:
         )
         docker.chmod(0o755)
         (self.logs / "compose.dev.yml.json").write_text(json.dumps(self.dev))
+        (self.logs / "compose.prod.yml.json").write_text(json.dumps(self.prod))
         env = os.environ | {"PATH": f"{self.bin}:{os.environ['PATH']}", "JWT_SECRET": MARKER}
         return subprocess.run(
             ["bash", str(SCRIPT)], check=False, env=env, capture_output=True, text=True, timeout=60
@@ -156,6 +175,35 @@ def test_an_env_file_on_the_dev_api_fails(bench: Bench) -> None:
     assert result.returncode == 1 and "api" in result.stderr
 
 
+def test_a_runner_without_cap_drop_fails(bench: Bench) -> None:
+    del bench.prod["services"]["runner"]["cap_drop"]
+    result = bench.run()
+    assert result.returncode == 1
+    assert "runner" in result.stderr and "cap_drop" in result.stderr
+
+
+def test_a_second_public_service_fails(bench: Bench) -> None:
+    bench.prod["services"]["ai-api"]["ports"] = [port(8100, "8100")]
+    result = bench.run()
+    assert result.returncode == 1 and "ai-api" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("service", "change"),
+    [
+        ("web", {"image": "ghcr.io/example/smartassign-web:latest"}),
+        ("web", {"image": "localhost:5000/smartassign-web"}),
+        ("api", {"build": {"context": "../backend"}}),
+        ("caddy", {"volumes": []}),
+        ("runner", {"profiles": []}),
+    ],
+)
+def test_an_unsafe_prod_service_fails(bench: Bench, service: str, change: dict[str, Any]) -> None:
+    bench.prod["services"][service] |= change
+    result = bench.run()
+    assert result.returncode == 1 and f"prod: {service} " in result.stderr
+
+
 def test_old_compose_exits_2(bench: Bench) -> None:
     bench.flag = "--no-interpolate"
     result = bench.run()
@@ -164,7 +212,6 @@ def test_old_compose_exits_2(bench: Bench) -> None:
 
 
 def test_a_failing_compose_fails_the_check(bench: Bench) -> None:
-    bench.dev = copy.deepcopy(bench.dev)
     bench.run()
     (bench.bin / "docker").write_text(
         '#!/bin/bash\n[[ "$*" == *--help* ]] && echo --no-env-resolution && exit 0\nexit 15\n'
