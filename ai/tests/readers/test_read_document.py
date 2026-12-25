@@ -102,6 +102,16 @@ def test_memory_limit_is_limit_exceeded():
     assert err.code == "limit_exceeded"
 
 
+def test_reader_libraries_are_loaded_before_the_memory_limit_applies():
+    # Nạp sau khi đặt trần thì trần thấp chạm ngay lúc nạp, và lỗi tuỳ máy: MemoryError hoặc ImportError.
+    err = error_of(
+        lambda: read_document_isolated(
+            "md", b"x", ReaderLimits(timeout_s=20), target=slow_reader.loaded_reader_libraries
+        )
+    )
+    assert err.detail == "pypdf,docx"
+
+
 def _docx_with_many_paragraphs(count: int) -> bytes:
     """Thay document.xml của một DOCX nhỏ bằng bản có `count` đoạn (dựng bằng python-docx thì chậm)."""
     source = zipfile.ZipFile(io.BytesIO(make_docx([("p", "x")])))
@@ -117,18 +127,15 @@ def _docx_with_many_paragraphs(count: int) -> bytes:
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="RLIMIT_AS chỉ đặt trên Linux")
-# trần chọn sao cho vượt trong lúc thư viện đang đọc, không phải lúc nạp module
+# Dữ liệu cần trên 100 MB để đọc (đo trên Linux arm64), nên trần bị vượt trong lúc thư viện đang đọc.
 @pytest.mark.parametrize(("fmt", "max_memory_mb"), [("pdf", 40), ("docx", 70)])
 def test_memory_limit_reached_inside_real_reader_is_limit_exceeded(fmt, max_memory_mb):
     if fmt == "pdf":
-        data = make_pdf([[f"dong {i}" for i in range(40)]] * 300)
+        data = make_pdf([[f"dong {i}" for i in range(2000)]] * 300)
     else:
         data = _docx_with_many_paragraphs(20_000)
-    err = error_of(
-        lambda: read_document_isolated(
-            fmt, data, ReaderLimits(max_memory_mb=max_memory_mb, timeout_s=60)
-        )
-    )
+    limits = ReaderLimits(max_memory_mb=max_memory_mb, timeout_s=60, max_chars=10**9)
+    err = error_of(lambda: read_document_isolated(fmt, data, limits))
     assert (err.code, err.detail) == ("limit_exceeded", "memory")
 
 

@@ -50,12 +50,15 @@ def _serve(conn: Connection, target: Callable[..., Any], max_memory_mb: int | No
                 # Sau khi nhận yêu cầu đầu: yêu cầu lớn hơn trần thì `target` mới là chỗ báo hết RAM.
                 limit_memory(max_memory_mb)
                 limited = True
+            reply: tuple[str, Any]
             try:
-                conn.send(("ok", target(*args)))
+                reply = ("ok", target(*args))
             except MemoryError:
-                conn.send(("memory", None))
+                reply = ("memory", None)
             except Exception as err:  # noqa: BLE001
-                conn.send(("raised", type(err).__name__))
+                reply = ("raised", type(err).__name__)
+            # Gửi sau khối except: trong khối, traceback còn giữ bộ nhớ của lần gọi hỏng nên gửi cũng hết RAM.
+            conn.send(reply)
     finally:
         conn.close()
 

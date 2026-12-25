@@ -1,6 +1,7 @@
 """Bộ đọc giả cho test cách ly; hàm cấp module để tiến trình `spawn` import được."""
 
 import os
+import sys
 import time
 
 from pipelines.readers.types import ReaderError, ReaderLimits, ReadResult
@@ -26,3 +27,8 @@ def exit_hard(fmt: str, data: bytes, limits: ReaderLimits) -> ReadResult:
 def allocate_huge(fmt: str, data: bytes, limits: ReaderLimits) -> ReadResult:
     blob = bytearray(4 * 1024**3)
     return ReadResult(units=(), warnings=(str(len(blob)),))  # type: ignore[arg-type]
+
+
+def loaded_reader_libraries(fmt: str, data: bytes, limits: ReaderLimits) -> ReadResult:
+    """Chạy sau khi trần bộ nhớ đã đặt: báo thư viện đọc nào đã nạp trước lúc đó."""
+    raise ReaderError("parse_failed", ",".join(n for n in ("pypdf", "docx") if n in sys.modules))

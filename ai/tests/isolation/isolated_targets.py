@@ -36,3 +36,15 @@ def allocate(size: int) -> int:
 
 def size_of(data: bytes) -> int:
     return len(data)
+
+
+def fill_memory() -> None:
+    """Giữ mọi khối đã cấp trong biến cục bộ cho tới khi khối nhỏ cũng không cấp được nữa."""
+    held = []
+    for size in (1024**2, 64 * 1024, 4096, 512, 64):
+        try:
+            while True:
+                held.append(bytearray(size))
+        except MemoryError:
+            pass
+    raise MemoryError

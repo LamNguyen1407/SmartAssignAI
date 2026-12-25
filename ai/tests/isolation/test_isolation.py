@@ -81,6 +81,15 @@ def test_child_runs_under_the_limit() -> None:
 
 
 @LINUX_ONLY
+def test_memory_error_is_reported_even_when_the_failed_call_still_holds_all_memory() -> None:
+    with (
+        IsolatedCalls(isolated_targets.fill_memory, max_memory_mb=256) as child,
+        pytest.raises(ChildMemoryError),
+    ):
+        child.call(timeout_s=60)
+
+
+@LINUX_ONLY
 def test_first_request_is_received_before_the_limit_applies() -> None:
     # Nhận yêu cầu mà hết RAM thì con sập không kèm lý do; dữ liệu này do cha gửi, đã có trần cỡ.
     with IsolatedCalls(isolated_targets.size_of, max_memory_mb=64) as child:
