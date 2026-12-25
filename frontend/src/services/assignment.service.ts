@@ -109,6 +109,18 @@ export const confirmSpecVersion = async (
   return res.data;
 };
 
+// C11: the confirmed summary becomes a draft again; nothing else of the version changes.
+export const withdrawChangeSummary = async (
+  id: string,
+  documentId: string,
+): Promise<AssignmentView> => {
+  const res = await axiosClient.post(
+    `/assignments/${id}/spec-versions/${documentId}/confirm`,
+    { withdrawChangeSummary: true },
+  );
+  return res.data;
+};
+
 export const retrySpecVersion = async (
   id: string,
   documentId: string,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Descriptions, Drawer, List, Select, Spin } from "antd";
+import { Alert, Button, Descriptions, Drawer, List, Modal, Select, Spin } from "antd";
 import { useState } from "react";
 import { describeIngestCode } from "@/const/ingest-codes";
 import type { SpecVersionDetail } from "@/interface/assignment.interface";
@@ -12,7 +12,7 @@ import {
   specDiffQueryOptions,
   specVersionQueryOptions,
 } from "@/services/assignment.keys";
-import { confirmSpecVersion } from "@/services/assignment.service";
+import { confirmSpecVersion, withdrawChangeSummary } from "@/services/assignment.service";
 import { CHANGE_SUMMARY_MAX, SpecVersionDiff } from "./SpecVersionDiff";
 
 // K7: the response's protectedIdentifiers when not empty, else the suggestions.
@@ -63,6 +63,24 @@ function PreviewBody({
       onClose();
     },
   });
+
+  const withdraw = useMutation({
+    mutationFn: () => withdrawChangeSummary(assignmentId, detail.documentId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: assignmentKeys.all });
+      // Shows the withdrawn text as the draft again, unless something else was typed.
+      setEditedChanges((typed) => (typed?.trim() ? typed : null));
+    },
+  });
+  const confirmWithdraw = () =>
+    Modal.confirm({
+      title: "Rút tóm tắt đã gửi?",
+      content: "Sinh viên sẽ không còn thấy tóm tắt này, kể cả trong thông báo đã nhận.",
+      okText: "Rút tóm tắt",
+      okButtonProps: { danger: true },
+      cancelText: "Huỷ",
+      onOk: () => withdraw.mutate(),
+    });
 
   return (
     <div className="flex flex-col gap-4">
@@ -117,14 +135,24 @@ function PreviewBody({
         documentId={detail.documentId}
         value={changes}
         onChange={setEditedChanges}
+        onWithdraw={confirmWithdraw}
+        withdrawDisabled={confirm.isPending}
+        withdrawing={withdraw.isPending}
       />
 
+      {withdraw.isError && (
+        <Alert type="error" showIcon message={getErrorMessage(withdraw.error)} />
+      )}
       {confirm.isError && <Alert type="error" showIcon message={getErrorMessage(confirm.error)} />}
 
       <Button
         type="primary"
         loading={confirm.isPending}
-        disabled={detail.ingestStatus !== "ready" || charCount(changeSummary) > CHANGE_SUMMARY_MAX}
+        disabled={
+          detail.ingestStatus !== "ready" ||
+          charCount(changeSummary) > CHANGE_SUMMARY_MAX ||
+          withdraw.isPending
+        }
         onClick={() => confirm.mutate()}
       >
         Xác nhận phiên bản này

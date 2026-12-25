@@ -4,6 +4,7 @@ import type { AssignmentView } from "@/interface/assignment.interface";
 import { readJsonFixture } from "@/test/fixtures";
 import {
   confirmSpecVersion,
+  withdrawChangeSummary,
   createAssignment,
   deleteSpecVersion,
   fetchAssignment,
@@ -74,6 +75,14 @@ describe("assignment.service (K7)", () => {
     expect((body as FormData).get("file")).toBe(file);
     expect((body as FormData).get("language")).toBe("en");
     expect(cfg).toEqual({ headers: { "Content-Type": "multipart/form-data" } });
+  });
+
+  it("withdraws a summary with the flag alone (C11)", async () => {
+    const post = vi.spyOn(axiosClient, "post").mockResolvedValue({ data: { id: "a1" } } as never);
+    await expect(withdrawChangeSummary("a1", "d1")).resolves.toEqual({ id: "a1" });
+    expect(post).toHaveBeenCalledExactlyOnceWith("/assignments/a1/spec-versions/d1/confirm", {
+      withdrawChangeSummary: true,
+    });
   });
 
   it("confirm, retry and delete use the K7 routes", async () => {

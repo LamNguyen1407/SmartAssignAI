@@ -1,9 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ConfigProvider, Modal } from "antd";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AssignmentView, SpecVersionDetail } from "@/interface/assignment.interface";
 import type { SpecVersionDiffView, VersionDiffSection } from "@/interface/lecturerLoop.interface";
+import { ApiError } from "@/lib/api-error";
 import { specDiffQueryOptions } from "@/services/assignment.keys";
 import * as assignments from "@/services/assignment.service";
 import { readJsonFixture } from "@/test/fixtures";
@@ -57,7 +59,13 @@ beforeEach(() => {
   vi.spyOn(assignments, "fetchSpecVersion").mockResolvedValue(f7);
   confirm = spyConfirm();
 });
-afterEach(() => vi.restoreAllMocks());
+// jsdom fires no animationend, so an animated dialog would never close.
+beforeAll(() => ConfigProvider.config({ theme: { token: { motion: false } } }));
+afterEach(async () => {
+  Modal.destroyAll();
+  await waitFor(() => expect(document.querySelector(".ant-modal-confirm")).toBeNull());
+  vi.restoreAllMocks();
+});
 
 function renderDrawer(view: SpecVersionDiffView | Error) {
   const fetch = vi.spyOn(assignments, "fetchSpecVersionDiff");
@@ -200,6 +208,72 @@ describe("SpecPreviewDrawer with a previous version", () => {
     expect(screen.getByText(note)).toBeInTheDocument();
     fireEvent.change(box, { target: { value: "Ví dụ 2 đổi kết quả." } });
     expect(screen.queryByText(note)).not.toBeInTheDocument();
+  });
+
+  const confirmed: SpecVersionDiffView = {
+    ...diff,
+    changeSummary: { text: DRAFT, source: "llm", status: "confirmed" },
+  };
+  const withdrawButton = () => screen.findByRole("button", { name: "Rút tóm tắt" });
+  // The drawer is a dialog too.
+  const dialog = async () =>
+    (
+      await screen.findByText("Rút tóm tắt đã gửi?", { selector: ".ant-modal-confirm-title" })
+    ).closest<HTMLElement>(".ant-modal-confirm")!;
+
+  it("withdraw asks first", async () => {
+    const withdraw = vi.spyOn(assignments, "withdrawChangeSummary").mockResolvedValue(f8);
+    renderDrawer(confirmed);
+    await userEvent.click(await withdrawButton());
+    expect(await dialog()).toHaveTextContent(
+      "Sinh viên sẽ không còn thấy tóm tắt này, kể cả trong thông báo đã nhận.",
+    );
+    await userEvent.click(within(await dialog()).getByRole("button", { name: "Huỷ" }));
+    expect(withdraw).not.toHaveBeenCalled();
+  });
+
+  it("withdraw sends the flag and refills the box", async () => {
+    const withdraw = vi.spyOn(assignments, "withdrawChangeSummary");
+    const fetch = renderDrawer(confirmed);
+    withdraw.mockImplementation(async () => {
+      fetch.mockResolvedValue(diff);
+      return f8;
+    });
+    fireEvent.change(await summaryBox(), { target: { value: "" } });
+    await userEvent.click(await withdrawButton());
+    await userEvent.click(within(await dialog()).getByRole("button", { name: "Rút tóm tắt" }));
+    await waitFor(async () => expect(await summaryBox()).toHaveValue(DRAFT));
+    expect(withdraw).toHaveBeenCalledExactlyOnceWith("a1", f7.documentId);
+    expect(confirm).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Rút tóm tắt" })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("keeps what the lecturer typed when the summary is withdrawn", async () => {
+    const withdraw = vi.spyOn(assignments, "withdrawChangeSummary").mockResolvedValue(f8);
+    renderDrawer(confirmed);
+    fireEvent.change(await summaryBox(), { target: { value: "Bản viết lại" } });
+    await userEvent.click(await withdrawButton());
+    await userEvent.click(within(await dialog()).getByRole("button", { name: "Rút tóm tắt" }));
+    await waitFor(() => expect(withdraw).toHaveBeenCalled());
+    await waitFor(() => expect(confirmButton()).toBeEnabled());
+    expect(await summaryBox()).toHaveValue("Bản viết lại");
+  });
+
+  it("explains a failed withdrawal", async () => {
+    vi.spyOn(assignments, "withdrawChangeSummary").mockRejectedValue(new ApiError(403));
+    renderDrawer(confirmed);
+    await userEvent.click(await withdrawButton());
+    await userEvent.click(within(await dialog()).getByRole("button", { name: "Rút tóm tắt" }));
+    expect(await screen.findByText("Bạn không có quyền thực hiện thao tác này")).toBeInTheDocument();
+    expect(await withdrawButton()).toBeEnabled();
+  });
+
+  it("no withdraw button for a draft", async () => {
+    renderDrawer(diff);
+    await summaryBox();
+    expect(screen.queryByRole("button", { name: "Rút tóm tắt" })).not.toBeInTheDocument();
   });
 
   it("does not say so for a draft that was never confirmed", async () => {

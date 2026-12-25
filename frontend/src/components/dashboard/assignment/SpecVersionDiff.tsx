@@ -106,11 +106,17 @@ export function SpecVersionDiff({
   documentId,
   value,
   onChange,
+  onWithdraw,
+  withdrawDisabled,
+  withdrawing,
 }: {
   assignmentId: string;
   documentId: string;
   value: string;
   onChange: (value: string) => void;
+  onWithdraw: () => void;
+  withdrawDisabled: boolean;
+  withdrawing: boolean;
 }) {
   const id = useId();
   const diff = useQuery(specDiffQueryOptions(assignmentId, documentId));
@@ -202,9 +208,21 @@ export function SpecVersionDiff({
         </p>
         {changeSummary?.status === "confirmed" && value.trim() === "" && (
           <p role="status" className="m-0 text-sm text-amber-600">
-            Không thể thu hồi tóm tắt đã xác nhận: để trống ô này thì nội dung đã xác nhận được giữ
-            nguyên.
+            Xác nhận khi để trống ô này thì nội dung đã xác nhận được giữ nguyên. Muốn bỏ nội dung
+            đó, hãy bấm “Rút tóm tắt”.
           </p>
+        )}
+        {changeSummary?.status === "confirmed" && (
+          <Button
+            danger
+            size="small"
+            className="self-start"
+            disabled={withdrawDisabled}
+            loading={withdrawing}
+            onClick={onWithdraw}
+          >
+            Rút tóm tắt
+          </Button>
         )}
       </FormField>
     </div>
