@@ -42,7 +42,8 @@ export function ChatPanel({
       </div>
     );
   }
-  if (consent.isError) {
+  // A failed refresh keeps the composer: it may hold a typed question.
+  if (consent.isError && !consent.data) {
     return (
       <Alert variant="destructive" className="mx-auto max-w-3xl">
         <AlertDescription className="flex flex-col items-start gap-2">

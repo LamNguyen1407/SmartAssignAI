@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import axiosClient from "@/config/axios.config";
@@ -19,6 +19,32 @@ function session(assignment?: { status: string }): ChatSession {
     assignmentId: assignment ? { _id: "a1", title: "BTL 1", status: assignment.status } : undefined,
   };
 }
+
+it("keeps the typed question when a refresh of the consent fails", async () => {
+  const get = vi
+    .spyOn(axiosClient, "get")
+    .mockResolvedValue({ data: { consentedAt: "2026-12-11T00:00:00Z", version: 1 } } as never);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ChatPanel
+        session={session({ status: "open" })}
+        extraDisabledReason={null}
+        streaming={false}
+        saving={false}
+        onSend={() => true}
+        onStop={() => {}}
+      />
+    </QueryClientProvider>,
+  );
+  await userEvent.type(await screen.findByRole("textbox"), "Câu đang gõ");
+  get.mockRejectedValue(new Error("down"));
+  await act(async () => {
+    await client.invalidateQueries();
+    await new Promise((done) => setTimeout(done));
+  });
+  expect(screen.getByRole("textbox")).toHaveValue("Câu đang gõ");
+});
 
 function setup(s: ChatSession | null, consent: "error" | "none" | "given", saving = false) {
   const get = vi.spyOn(axiosClient, "get");
