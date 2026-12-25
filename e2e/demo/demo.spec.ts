@@ -245,7 +245,7 @@ test.describe.serial('demo 10 phút', () => {
   });
 
   test('8. sinh viên phụ xoá tài khoản và dữ liệu', async ({ page, request }) => {
-    const username = `demo-xoa-${RUN.toString(36)}`;
+    const username = `demo_xoa_${RUN.toString(36)}`;
     const email = `${username}@example.invalid`;
     const { baseURL } = test.info().project.use;
     const signup = await request.post(`${baseURL}/api/auth/signup`, {
@@ -265,7 +265,7 @@ test.describe.serial('demo 10 phút', () => {
     await expect(page.getByRole('status').getByText(/^Đã xoá tài khoản\./)).toBeVisible();
 
     await logIn(page, email);
-    await expect(page.getByText('Invalid username or email')).toBeVisible();
+    await expect(page.getByText('Invalid username, email or password')).toBeVisible();
     await expect(page).toHaveURL(/\/login$/);
   });
 });
