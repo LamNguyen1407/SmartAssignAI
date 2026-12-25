@@ -7,6 +7,7 @@ import { useAuthStore } from "@/stores/useAuthStore";
 import { DELETION_UNFINISHED, ERASURE_NOTICE } from "@/const/erasure-notice";
 import { noteDeletion, type DeletionResult } from "@/lib/account-deletion";
 import { getErrorCode, getErrorMessage, getErrorStatus } from "@/lib/api-error";
+import { ENDED_SESSION_LOGIN } from "@/lib/routes";
 import { LogoutUser } from "@/services/auth.service";
 import { deleteMyData } from "@/services/me-data.service";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -58,7 +59,8 @@ const Header = () => {
     // The login page tells the result and wipes what this tab keeps of the account.
     const leaveAfterDeletion = (result: DeletionResult) => {
         noteDeletion(result);
-        router.push("/login");
+        // Not confirmed: the server has cleared no cookies.
+        router.push(result === "unconfirmed" ? ENDED_SESSION_LOGIN : "/login");
     };
 
     // The server has already cleared the cookies, so there is no logout request.

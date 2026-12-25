@@ -22,6 +22,12 @@ export function middleware(req: NextRequest) {
   const publicRoutes = ["/login", "/register"];
   const adminRoutes = ["/dashboard"];
 
+  if (pathname === "/login" && req.nextUrl.searchParams.has("ended")) {
+    const res = NextResponse.next();
+    res.cookies.delete("accessToken");
+    return res;
+  }
+
   if (publicRoutes.some((path) => pathname.startsWith(path))) {
     // Not with an expired token: the session may be over, and /login is the way back in.
     if (decode?.exp && decode.exp * 1000 > Date.now()) {
@@ -38,8 +44,8 @@ export function middleware(req: NextRequest) {
   }
 
   if (adminRoutes.some((path) => pathname.startsWith(path))) {
-    const check = decode && (decode.role === 'admin' || decode.role === 'lecture');
-    if (!check) {
+    // Without a readable token the session is renewed first, then the dashboard layout looks at the role.
+    if (decode && decode.role !== 'admin' && decode.role !== 'lecture') {
       const errorUrl = new URL("/403", req.url);
       return NextResponse.redirect(errorUrl);
     }

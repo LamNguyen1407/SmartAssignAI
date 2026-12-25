@@ -31,14 +31,41 @@ describe("middleware", () => {
       expect(visit("/login", cookie)).toBeNull();
       expect(visit("/chat", cookie)).toBe("http://localhost:3000/login");
       expect(visit("/chat", `${cookie}; refreshToken=x`)).toBeNull();
-      expect(visit("/dashboard", cookie)).toBe("http://localhost:3000/403");
     },
   );
 
-  // The page renews the session itself.
-  it("opens the dashboard for a lecturer whose access token has expired", () => {
-    const cookie = `accessToken=${token(-60, "lecture")}; refreshToken=x`;
-    expect(visit("/dashboard", cookie)).toBeNull();
+  // The page renews the session itself; the role of a token that cannot be read is known only then.
+  describe.each(["/dashboard", "/dashboard/assignment/a1"])("%s", (path) => {
+    const LOGIN = "http://localhost:3000/login";
+    const FORBIDDEN = "http://localhost:3000/403";
+    const REFRESH = "refreshToken=x";
+    it.each([
+      ["no token", "", LOGIN],
+      ["a refresh token only", REFRESH, null],
+      ["an unreadable token", "accessToken=rubbish", LOGIN],
+      ["an unreadable token and a refresh token", `accessToken=rubbish; ${REFRESH}`, null],
+      ...["lecture", "admin"].flatMap((role) => [
+        [`a valid token of ${role}`, `accessToken=${token(60, role)}`, null],
+        [`an expired token of ${role}`, `accessToken=${token(-60, role)}; ${REFRESH}`, null],
+      ]),
+      ["a valid token of a student", `accessToken=${token(60)}; ${REFRESH}`, FORBIDDEN],
+      ["an expired token of a student", `accessToken=${token(-60)}; ${REFRESH}`, FORBIDDEN],
+    ] as [string, string, string | null][])("with %s", (_, cookie, target) => {
+      expect(visit(path, cookie)).toBe(target);
+    });
+  });
+
+  it.each(["", `accessToken=${token(60)}`, "refreshToken=x"])("keeps /403 open: %s", (cookie) => {
+    expect(visit("/403", cookie)).toBeNull();
+  });
+
+  // The server refused a token that has not expired. Kept, it would lead back to / and round again.
+  it("drops the access token of a session that has ended", () => {
+    const url = new URL("/login?ended", "http://localhost:3000");
+    const headers = { cookie: `accessToken=${token(60)}` };
+    const res = middleware(new NextRequest(url, { headers }));
+    expect(res.headers.get("location")).toBeNull();
+    expect(res.headers.get("set-cookie")).toMatch(/^accessToken=;.*Expires=Thu, 01 Jan 1970/);
   });
 
   it("lets a signed-in user open /self-check", () => {

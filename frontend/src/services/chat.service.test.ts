@@ -167,8 +167,22 @@ describe("streamMessage", () => {
     await expect(
       streamMessage("s1", "q", { signal: new AbortController().signal, onEvent }),
     ).rejects.toMatchObject({ status: 401 });
-    expect(loc.href).toBe("/login");
+    expect(loc.href).toBe("/login?ended");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("signs out and says so when the account is gone", async () => {
+    const loc = { href: "/chat/s1", pathname: "/chat/s1" };
+    vi.stubGlobal("location", loc);
+    fetchMock.mockResolvedValueOnce(jsonResponse(401, { statusCode: 401, code: "account_gone" }));
+    const { onEvent } = collect();
+    await expect(
+      streamMessage("s1", "q", { signal: new AbortController().signal, onEvent }),
+    ).rejects.toMatchObject({ status: 401, code: "account_gone" });
+    expect(refreshMock).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem("account-deletion")).toBe("erased");
+    expect(loc.href).toBe("/login?ended");
+    sessionStorage.clear();
   });
 
   it("JSON error before stream", async () => {

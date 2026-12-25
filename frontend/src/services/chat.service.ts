@@ -3,6 +3,7 @@ import type { ChatSession, ChatStreamEvent } from "@/interface/chat.interface";
 import { ApiError } from "@/lib/api-error";
 import type { ApiErrorDetails } from "@/lib/quota-message";
 import { refreshAccessToken } from "@/lib/refresh";
+import { leaveDeletedAccount, leaveForLogin } from "@/lib/session";
 import { createSseParser } from "@/lib/sse";
 
 const KNOWN_EVENTS = new Set(["step", "delta", "final", "error"]);
@@ -64,10 +65,15 @@ export async function streamMessage(
 
   let res = await postStream(url, body, signal);
   if (res.status === 401) {
+    const refused = await toApiError(res);
+    if (refused.code === "account_gone") {
+      leaveDeletedAccount();
+      throw refused;
+    }
     try {
       await refreshAccessToken();
     } catch {
-      window.location.href = "/login";
+      leaveForLogin();
       throw new ApiError(401);
     }
     res = await postStream(url, body, signal);
