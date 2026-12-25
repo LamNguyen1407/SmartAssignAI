@@ -188,8 +188,11 @@ def test_deploy_reports_the_result(runner: Runner, code: str) -> None:
     ]
     failed, output = runner.run()
     assert failed == (None if code == "0" else "Deploy")
-    assert runner.calls()[-2].startswith("scp ") and "scripts/" in runner.calls()[-2]
-    assert runner.calls()[-1].endswith(f"IMAGE_TAG={SHA} ./scripts/deploy.sh")
+    copy, deploy = runner.calls()[-2:]
+    # bash đọc script đang chạy từ chính file đó: chép đè làm hỏng một lượt deploy tay đang chạy dở.
+    assert copy.startswith("scp ") and copy.endswith(":smartassign/scripts/deploy.sh.new")
+    assert "mv scripts/deploy.sh.new scripts/deploy.sh && " in deploy
+    assert deploy.endswith(f"IMAGE_TAG={SHA} ./scripts/deploy.sh")
     assert "made-up-key" not in output + "".join(runner.calls())
     assert not (runner.home / ".ssh" / "id_deploy").exists()
 

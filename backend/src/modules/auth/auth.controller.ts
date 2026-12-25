@@ -90,7 +90,6 @@ export class AuthController {
   @UseGuards(AuthJwtGuard)
   @Get('profile')
   async protectedRoute(@Req() req) {
-    console.log('Accessing protected route with user:', req.user);
     return { user: req.user, message: 'You have accessed a protected route' };
   }
 

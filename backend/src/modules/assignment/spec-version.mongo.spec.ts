@@ -258,6 +258,16 @@ describeMongo('Confirming a new spec version (MongoDB)', (uri) => {
     }
   });
 
+  it('finds the notices of a version through an index', async () => {
+    const model = loop.model(Notification);
+    await model.init();
+    const updateMany = jest.spyOn(model, 'updateMany');
+    await loop.get(NotificationService).clearSummary(next);
+    const [filter] = updateMany.mock.calls[0];
+    const plan = await model.find(filter as object).explain('queryPlanner');
+    expect(JSON.stringify(plan)).not.toContain('COLLSCAN');
+  });
+
   it('sending the notices keeps a mark set meanwhile', async () => {
     const newer = new Date(Date.now() + 1000);
     const setMark = () =>

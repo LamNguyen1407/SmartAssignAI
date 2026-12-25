@@ -58,8 +58,6 @@ export class CourseController {
   @Delete('/file')
   @Roles(Role.ADMIN, Role.LECTURE)
   async deleteFile(@Query('id') id: string) {
-    console.log('here');
-    console.log(id);
     const deletedFile = await this.courseService.deleteFile(id);
     if (!deletedFile) {
       return {

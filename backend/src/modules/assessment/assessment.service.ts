@@ -128,6 +128,8 @@ export class AssessmentService {
       .findById(doc.submissionId)
       .select('studentLabel files')
       .exec();
+    // Sinh viên vừa xoá dữ liệu của mình.
+    if (!submission) throw new NotFoundException('Assessment not found');
     return toAssessmentView(doc, submission);
   }
 

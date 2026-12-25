@@ -47,10 +47,13 @@ export class ChatService {
     if (!session) {
       return false;
     }
-    await Promise.all([
-      this.chatSessionModel.findByIdAndDelete(chatSessionID).exec(),
-      this.messageModel.deleteMany({ sessionId: chatSessionID }).exec(),
-    ]);
+    // Tin chỉ tìm được qua phiên: xoá tin trước để lỗi giữa chừng thì xoá lại được, và xoá lần nữa
+    // khi phiên đã mất vì một câu trả lời có thể vừa được lưu.
+    const eraseMessages = () =>
+      this.messageModel.deleteMany({ sessionId: chatSessionID }).exec();
+    await eraseMessages();
+    await this.chatSessionModel.findByIdAndDelete(chatSessionID).exec();
+    await eraseMessages();
     return true;
   }
 

@@ -120,8 +120,9 @@ jobs:
           TARGET: ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}
           IMAGE_TAG: ${{ github.event.workflow_run.head_sha }}
         run: |
-          scp -p deploy/scripts/deploy.sh "$TARGET:smartassign/scripts/"
-          ssh "$TARGET" "cd ~/smartassign && IMAGE_TAG=$IMAGE_TAG ./scripts/deploy.sh"
+          # Đổi tên chứ không chép đè: bash đọc script đang chạy từ file, chép đè làm hỏng lượt deploy tay đang dở.
+          scp -p deploy/scripts/deploy.sh "$TARGET:smartassign/scripts/deploy.sh.new"
+          ssh "$TARGET" "cd ~/smartassign && mv scripts/deploy.sh.new scripts/deploy.sh && IMAGE_TAG=$IMAGE_TAG ./scripts/deploy.sh"
       - name: Remove the key
         if: always()
         run: rm -f ~/.ssh/id_deploy

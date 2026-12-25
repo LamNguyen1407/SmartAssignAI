@@ -54,6 +54,10 @@ export class User extends Document {
 
   @Prop({ type: Number, default: null })
   llmConsentVersion?: number | null;
+
+  // Có khi một lần xoá dữ liệu (C8) đã bắt đầu mà chưa xong. Không route nào trả ra.
+  @Prop({ type: Date, select: false })
+  eraseStartedAt?: Date;
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);

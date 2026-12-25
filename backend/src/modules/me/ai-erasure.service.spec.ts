@@ -92,6 +92,18 @@ describe('AiErasureService', () => {
     expect(marks.docs[0].submissionId).toBe(submissions[0]);
   });
 
+  it('a mark renewed while its job is being erased stays', async () => {
+    await erasure.mark([submissions[0]]);
+    handler = async (req, res) => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await erasure.mark([submissions[0]]);
+      gone(req, res);
+    };
+    expect(await erasure.drain(REQUEST_ID)).toMatchObject({ left: 1 });
+    handler = gone;
+    expect(await erasure.drain(REQUEST_ID)).toEqual({ done: 1, left: 0 });
+  });
+
   it('marking twice keeps one mark', async () => {
     await erasure.mark(submissions);
     await erasure.mark(submissions);

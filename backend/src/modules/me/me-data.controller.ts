@@ -43,7 +43,7 @@ export class MeDataController {
     @Res({ passthrough: true }) response: Response,
   ): Promise<{ deleted: DeletedCounts; gradingJobs: 'erased' | 'pending' }> {
     if (req.user.role !== Role.USER) throw roleNotSupported();
-    const { deleted, submissionIds } = await this.userData
+    const { deleted, submissionIds, retried } = await this.userData
       .erase(req.user.userId)
       .catch((error) => {
         // Tài khoản đã mất ở lần gọi trước: cookie còn lại chỉ dẫn tới lỗi.
@@ -57,6 +57,7 @@ export class MeDataController {
       });
     const gradingJobs = await this.eraseGradingJobs(
       submissionIds,
+      retried,
       req.requestId,
     );
     clearAuthCookies(response);
@@ -71,11 +72,14 @@ export class MeDataController {
   // Chỉ dọn dấu của chính người gọi: dấu của người khác do lịch lo, sinh viên không phải chờ.
   private async eraseGradingJobs(
     submissionIds: string[],
+    retried: boolean,
     requestId: string,
   ): Promise<'erased' | 'pending'> {
     try {
       const { left } = await this.erasure.drain(requestId, submissionIds);
-      return left > 0 ? 'pending' : 'erased';
+      if (left > 0) return 'pending';
+      // Không biết hết bài của lần trước, nên còn dấu nào cũng có thể là của người này.
+      return retried && (await this.erasure.hasMarks()) ? 'pending' : 'erased';
     } catch (error) {
       this.logger.error(
         `ai_erasure lỗi requestId=${requestId} ${(error as Error).name}`,

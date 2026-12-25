@@ -17,15 +17,22 @@ refuse() {
 
 # Hai lượt cùng lúc (CD và lùi bản bằng tay) thì ghi sai bản tốt. Khoá gắn với fd 9 nên mất theo tiến trình này;
 # dùng python3 thay cho lệnh flock để script chạy được cả trên macOS.
+command -v python3 >/dev/null || refuse "Máy thiếu python3: cài rồi chạy lại"
 exec 9> .deploy.lock
+locked=0
 python3 -c '
 import fcntl, sys
 
 try:
     fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
 except BlockingIOError:
-    sys.exit(1)
-' || refuse "Một lượt deploy khác đang chạy: đợi nó xong rồi chạy lại"
+    sys.exit(75)
+' || locked=$?
+case "$locked" in
+  0) ;;
+  75) refuse "Một lượt deploy khác đang chạy: đợi nó xong rồi chạy lại" ;;
+  *) refuse "Không khoá được .deploy.lock (python3 thoát mã $locked)" ;;
+esac
 
 # Biến shell thắng .env.prod, như compose.
 setting() {

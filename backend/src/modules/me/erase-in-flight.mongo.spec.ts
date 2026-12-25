@@ -45,6 +45,7 @@ type Who = { userId: string; role: Role };
 async function bootApp(uri: string, cleanups: (() => Promise<unknown>)[]) {
   const jobs = new Map<string, any>();
   const gates: Record<string, () => Promise<void>> = {};
+  const ai = { loseAnswer: false, down: false };
   const server = await startFakeAiServer(async (req, res) => {
     if (req.url === '/v1/answers/stream') {
       sseHeaders(res);
@@ -70,10 +71,12 @@ async function bootApp(uri: string, cleanups: (() => Promise<unknown>)[]) {
       return sendJson(res, 200, { jobs: found.filter(Boolean) });
     }
     if (req.method === 'DELETE') {
+      if (ai.down) return sendJson(res, 503, {});
       const submissionId = req.url.split('/').pop();
       for (const [id, job] of jobs) {
         if (job.submissionId === submissionId) jobs.delete(id);
       }
+      await gates.erased?.();
       res.writeHead(204);
       return void res.end();
     }
@@ -81,6 +84,7 @@ async function bootApp(uri: string, cleanups: (() => Promise<unknown>)[]) {
     const jobId = newId();
     const { submissionId } = req.json;
     jobs.set(jobId, { ...SUCCEEDED, jobId, submissionId });
+    if (ai.loseAnswer) return void res.destroy();
     return sendJson(res, 202, { jobId });
   });
   cleanups.push(() => server.close());
@@ -99,9 +103,10 @@ async function bootApp(uri: string, cleanups: (() => Promise<unknown>)[]) {
   const { configureApp } = await import('../../app.setup');
   const { EmailService } = await import('../email/email.service');
   const { FileStorage } = await import('../storage/file-storage');
+  const sendMail = jest.fn();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(EmailService)
-    .useValue({ sendMail: jest.fn() })
+    .useValue({ sendMail })
     .compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>();
   cleanups.push(() => app.close());
@@ -184,6 +189,16 @@ async function bootApp(uri: string, cleanups: (() => Promise<unknown>)[]) {
         .send({ identifier: 'user0', password: PASSWORD }),
     refresh: (cookie: string) =>
       http().post('/auth/refresh').set('Cookie', cookie),
+    changePassword: () =>
+      as(http().post('/auth/change-password'), a).send({
+        oldPassword: PASSWORD,
+        newPassword: 'Moi-mat-khau1!',
+      }),
+    resetPassword: (token: string) =>
+      http()
+        .post('/auth/reset-password')
+        .send({ token, password: 'Moi-mat-khau1!' }),
+    review: (id: string) => as(http().get(`/assessments/${id}`), lecturer),
     logout: () => as(http().post('/auth/logout'), a),
     forgot: () =>
       http()
@@ -229,6 +244,7 @@ async function bootApp(uri: string, cleanups: (() => Promise<unknown>)[]) {
 
   return {
     api,
+    ai,
     a,
     admin,
     assignmentId,
@@ -236,6 +252,7 @@ async function bootApp(uri: string, cleanups: (() => Promise<unknown>)[]) {
     jobs,
     model,
     connection,
+    sendMail,
     answered,
     storage: moduleRef.get(FileStorage, { strict: false }),
     // Mọi dấu vết của A ở mọi collection, kể cả file GridFS. Dấu chờ xoá job được phép ở lại.
@@ -289,8 +306,12 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
     for (const level of ['log', 'warn', 'error'] as const) {
       jest.spyOn(Logger.prototype, level).mockImplementation();
     }
-    cleanups = [];
-    ctx = await bootApp(uri, cleanups);
+    const own: typeof cleanups = (cleanups = []);
+    const booted = await bootApp(uri, own);
+    // Jest không dừng được hook quá hạn: app lên trễ mà thay `ctx` thì test sau xoá ở app này, hỏi ở
+    // app kia.
+    if (cleanups === own) ctx = booted;
+    else for (const cleanup of own.reverse()) await cleanup();
   }, 30_000);
 
   afterEach(async () => {
@@ -326,11 +347,13 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
       };
       let running: Promise<unknown>;
       const start = () => (running ??= run());
-      return {
+      const held = {
+        select: () => held,
         exec: start,
         then: (ok: any, bad: any) => start().then(ok, bad),
         catch: (bad: any) => start().catch(bad),
       };
+      return held;
     });
     return g;
   };
@@ -362,6 +385,18 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
     });
   };
 
+  // Yêu cầu đặt lại mật khẩu làm nốt phần việc của nó sau khi đã trả lời.
+  const eventually = async (check: () => boolean) => {
+    for (let i = 0; i < 500 && !check(); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(check()).toBe(true);
+  };
+  const forgotAndMailed = async () => {
+    await ctx.api.forgot().expect(201);
+    await eventually(() => ctx.sendMail.mock.calls.length === 1);
+  };
+
   const expectNothingLeft = async () => {
     expect(await ctx.traces()).toEqual([]);
     expect(await ctx.unmarkedJobs()).toEqual([]);
@@ -369,7 +404,7 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
 
   it('erases everything the real routes wrote, both tokens included', async () => {
     await ctx.api.login().expect(201);
-    await ctx.api.forgot().expect(201);
+    await forgotAndMailed();
     const { messageId } = await ctx.answered();
     await ctx.api.escalate(messageId).expect(201);
     await ctx.api.submit('self_check').expect(201);
@@ -397,7 +432,7 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
 
   it('admin deletion removes both tokens', async () => {
     await ctx.api.login().expect(201);
-    await ctx.api.forgot().expect(201);
+    await forgotAndMailed();
     await ctx.api.adminDelete(ctx.a.userId).expect(200);
     expect(await ctx.model('RefreshToken').countDocuments({})).toBe(0);
     expect(await ctx.model('ResetToken').countDocuments({})).toBe(0);
@@ -462,6 +497,59 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
       },
     );
 
+    it.each(['self_check', 'assessment'])(
+      'a %s submission whose answer from ai-api is lost',
+      async (mode) => {
+        ctx.ai.loseAnswer = true;
+        const g = holdAi('assess');
+        await eraseDuring(g, () => ctx.api.submit(mode));
+        expect(ctx.jobs.size).toBe(1);
+        await expectNothingLeft();
+      },
+    );
+
+    it('an assessment upload that is counting the earlier ones', async () => {
+      const g = holdBefore(ctx.model('Submission'), 'countDocuments');
+      const res = await eraseDuring(g, () => ctx.api.submit('assessment'));
+      expectAccountGone(res);
+      await expectNothingLeft();
+    });
+
+    it("the lecturer's view of an assessment", async () => {
+      await ctx.api.submit('assessment').expect(201);
+      await ctx.api.list().expect(200);
+      const { _id } = await ctx.model('Assessment').findOne();
+      const g = holdBefore(ctx.model('Submission'), 'findById');
+      const res = await eraseDuring(g, () => ctx.api.review(String(_id)));
+      expect(res.status).toBe(404);
+    });
+
+    it('a lecturer who is closing an escalation', async () => {
+      const { messageId } = await ctx.answered();
+      const { body } = await ctx.api.escalate(messageId).expect(201);
+      const g = holdBefore(ctx.model('Escalation'), 'updateOne');
+      const res = await eraseDuring(g, () => ctx.api.close(body.id));
+      expect(res.status).toBe(404);
+      expect(res.body.code).toBe('escalation_not_found');
+      await expectNothingLeft();
+    });
+
+    it('a password change', async () => {
+      const g = holdBefore(bcrypt, 'hash');
+      const res = await eraseDuring(g, () => ctx.api.changePassword());
+      expectAccountGone(res);
+      await expectNothingLeft();
+    });
+
+    it('a password reset', async () => {
+      await ctx.api.forgot().expect(201);
+      const { token } = await ctx.model('ResetToken').findOne();
+      const g = holdBefore(bcrypt, 'hash');
+      const res = await eraseDuring(g, () => ctx.api.resetPassword(token));
+      expect(res.status).toBe(400);
+      await expectNothingLeft();
+    });
+
     it('a self-check upload that is taking its quota', async () => {
       const g = holdBefore(ctx.model('SelfCheckQuota'), 'updateOne');
       const res = await eraseDuring(g, () => ctx.api.submit('self_check'));
@@ -484,6 +572,32 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
       const g = holdBefore(ctx.model('ChatQuota'), 'updateOne');
       const res = await eraseDuring(g, () => ctx.api.ask(sessionId));
       expectAccountGone(res);
+      await expectNothingLeft();
+    });
+
+    // Câu thứ hai không tự tạo bộ đếm: câu thứ nhất vừa tạo lại nó và chưa kịp gỡ.
+    it('two questions that are taking the same quota', async () => {
+      const ids = [await ctx.api.session(), await ctx.api.session()].map(
+        ({ body }) => body.data._id,
+      );
+      const asked = jest.fn(async () => undefined);
+      ctx.gates.answer = asked;
+      const quota = ctx.model('ChatQuota');
+      const [first, second] = [0, 1].map(() => holdBefore(quota, 'updateOne'));
+      const firstAnswer = ctx.api.ask(ids[0]).then((res) => res);
+      await first.reached;
+      const secondAnswer = ctx.api.ask(ids[1]).then((res) => res);
+      await second.reached;
+      await ctx.api.erase().expect(200);
+
+      const confirm = holdBefore(ctx.model('User'), 'exists');
+      first.release();
+      await confirm.reached;
+      second.release();
+      expectAccountGone(await secondAnswer);
+      confirm.release();
+      expectAccountGone(await firstAnswer);
+      expect(asked).not.toHaveBeenCalled();
       await expectNothingLeft();
     });
 
@@ -526,7 +640,8 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
       const { messageId } = await ctx.answered();
       const { body } = await ctx.api.escalate(messageId).expect(201);
       const g = holdBefore(ctx.model('Notification'), 'updateOne');
-      await eraseDuring(g, () => ctx.api.close(body.id));
+      const res = await eraseDuring(g, () => ctx.api.close(body.id));
+      expect(res.status).toBe(404);
       await expectNothingLeft();
     });
 
@@ -553,7 +668,12 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
     it('a password reset request', async () => {
       const g = holdBefore(ctx.model('ResetToken'), 'updateOne');
       const res = await eraseDuring(g, () => ctx.api.forgot());
-      expectAccountGone(res);
+      expect(res.status).toBe(201);
+      const errors = jest.mocked(Logger.prototype.error).mock.calls;
+      await eventually(() =>
+        JSON.stringify(errors).includes('reset_mail_failed'),
+      );
+      expect(ctx.sendMail).not.toHaveBeenCalled();
       await expectNothingLeft();
     });
   });
@@ -591,6 +711,129 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
     await ctx.api.refresh(refreshCookie.split(';')[0]).expect(201);
     await ctx.api.erase().expect(200);
     await expectNothingLeft();
+  });
+
+  // Bài được gửi lại đúng lúc job cũ của nó vừa bị xoá ở ai-api.
+  it('a job made while its mark is being drained keeps a mark', async () => {
+    const sending = holdAi('assess');
+    const submit = ctx.api.submit('assessment').then((res) => res);
+    await sending.reached;
+    const draining = holdAi('erased');
+    const erase = ctx.api.erase().then((res) => res);
+    await draining.reached;
+    sending.release();
+    await submit;
+    expect(ctx.jobs.size).toBe(1);
+    draining.release();
+    const { body } = await erase;
+    expect(body.gradingJobs).toBe('pending');
+    await expectNothingLeft();
+  });
+
+  it('a retry answers pending while marks of the first call may remain', async () => {
+    await ctx.api.submit('assessment').expect(201);
+    ctx.ai.down = true;
+    jest
+      .spyOn(ctx.model('RefreshToken'), 'deleteMany')
+      .mockImplementationOnce(() => {
+        throw new Error('mongo down');
+      });
+    await ctx.api.erase().expect(500);
+    expect(await ctx.model('Submission').countDocuments({})).toBe(0);
+    const { body } = await ctx.api.erase().expect(200);
+    expect(body.gradingJobs).toBe('pending');
+    expect(ctx.jobs.size).toBe(1);
+    await expectNothingLeft();
+  });
+
+  it('a retry answers erased when no mark remains', async () => {
+    jest
+      .spyOn(ctx.model('RefreshToken'), 'deleteMany')
+      .mockImplementationOnce(() => {
+        throw new Error('mongo down');
+      });
+    await ctx.api.erase().expect(500);
+    const login = await ctx.api.login().expect(201);
+    expect(login.text).not.toContain('eraseStartedAt');
+    const { body } = await ctx.api.erase().expect(200);
+    expect(body.gradingJobs).toBe('erased');
+  });
+
+  // Dữ liệu cá nhân mà lượt xoá của admin phải dọn; bài nộp và câu chuyển thì ở lại.
+  const personalRows = async () => {
+    const names = [
+      'ChatSession',
+      'Message',
+      'Notification',
+      'RefreshToken',
+      'ResetToken',
+    ];
+    const counts: Record<string, number> = {};
+    for (const name of names) {
+      const count = await ctx.model(name).countDocuments({});
+      if (count > 0) counts[name] = count;
+    }
+    return counts;
+  };
+
+  it('admin deletion erases what was written just before the account disappeared', async () => {
+    const users = ctx.model('User');
+    const original = users.findByIdAndDelete.bind(users);
+    const write = async () => {
+      await ctx.api.login().expect(201);
+      await ctx.api.forgot().expect(201);
+      const { messageId } = await ctx.answered();
+      const { body } = await ctx.api.escalate(messageId).expect(201);
+      await ctx.api.close(body.id).expect(200);
+      expect(Object.keys(await personalRows())).toHaveLength(5);
+    };
+    jest.spyOn(users, 'findByIdAndDelete').mockImplementationOnce(
+      (id: any, options: any) =>
+        ({
+          exec: async () => {
+            await write();
+            return original(id, options).exec();
+          },
+        }) as any,
+    );
+    await ctx.api.adminDelete(ctx.a.userId).expect(200);
+    expect(await personalRows()).toEqual({});
+  });
+
+  it.each(['student', 'admin'])(
+    'a question saved while its session is being deleted (%s) leaves no message',
+    async (who) => {
+      const { sessionId } = await ctx.answered();
+      const g = holdBefore(ctx.model('ChatSession'), 'findByIdAndDelete');
+      const all = holdBefore(ctx.model('ChatSession'), 'deleteMany');
+      const deleting = (
+        who === 'student'
+          ? ctx.api.deleteSession(sessionId)
+          : ctx.api.adminDelete(ctx.a.userId)
+      ).then((res) => res);
+      await Promise.race([g.reached, all.reached]);
+      // Lượt xoá tin chạy song song (nếu có) đã xong trước khi câu hỏi được lưu.
+      while ((await ctx.model('Message').countDocuments({ sessionId })) > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      await ctx.api.ask(sessionId).expect(200);
+      g.release();
+      all.release();
+      expect((await deleting).status).toBe(200);
+      expect(await ctx.model('Message').countDocuments({})).toBe(0);
+    },
+  );
+
+  it('a session whose deletion failed can be deleted again', async () => {
+    const { sessionId } = await ctx.answered();
+    jest
+      .spyOn(ctx.model('Message'), 'deleteMany')
+      .mockImplementationOnce(() => {
+        throw new Error('mongo down');
+      });
+    await ctx.api.deleteSession(sessionId).expect(500);
+    await ctx.api.deleteSession(sessionId).expect(200);
+    expect(await ctx.model('Message').countDocuments({})).toBe(0);
   });
 
   it('refuses an account that is no longer a student', async () => {

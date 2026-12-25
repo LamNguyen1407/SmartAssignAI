@@ -64,6 +64,14 @@ cd e2e && npx playwright test --repeat-each 3    # kiểm chập chờn
 
 `E2E_MONGODB_URI` đổi database mà test đọc và seed (mặc định `mongodb://127.0.0.1:27017/smartassign_e2e?directConnection=true`); phải trùng `MONGODB_URI` của backend và `MONGODB_DB` của compose. Tên database trong URI phải bắt đầu bằng `smartassign_e2e` (ví dụ `smartassign_e2e_2`): `global-setup.ts` xoá sạch mọi collection của database đó, nên nó từ chối chạy với database khác, kể cả URI không ghi database (driver dùng `test`). Không trỏ `E2E_MONGODB_URI` vào database dev (`smartassign`) để dùng lại backend dev đang chạy: đổi backend sang database E2E rồi mới chạy test. Ngoài CI, Playwright dùng lại backend/frontend đang nghe ở cổng 3001/3000 nếu có (`reuseExistingServer`): khi đó chính các tiến trình đó phải chạy với biến ở trên. Mỗi lần chạy ghi báo cáo HTML vào `playwright-report/` (`reporter` trong `playwright.config.ts`, không tự mở); test fail thì xem `npx playwright show-report` và trace trong `test-results/`.
 
+## Kịch bản demo
+
+`demo/demo.spec.ts` chạy tám bước của [`docs/demo/script.md`](../docs/demo/script.md) và không nằm trong `npx playwright test`. Nó không tự khởi động gì, không dọn database: cần stack sau Caddy và dữ liệu demo đã nạp theo [`docs/deploy/laptop.md`](../docs/deploy/laptop.md), cùng `DEMO_PASSWORD` trong terminal. `DEMO_BASE_URL` đổi địa chỉ (mặc định `http://127.0.0.1:8080`).
+
+```bash
+cd e2e && npx playwright test --config playwright.demo.config.ts
+```
+
 ## Dọn
 
 ```bash
