@@ -223,21 +223,32 @@ describe("deleting my data", () => {
     await userEvent.click(screen.getByRole("button", { name: "Đã hiểu" }));
 
     // The first request did finish on the server: there is no account left to delete.
-    deleteMyData.mockRejectedValueOnce(new ApiError(401));
+    deleteMyData.mockRejectedValueOnce(new ApiError(401, "account_gone"));
     await confirm(await openDialog());
     await waitFor(() => expect(push).toHaveBeenCalledExactlyOnceWith("/login"));
     expect(readDeletion()).toBe("erased");
     expect(toasts.error).not.toHaveBeenCalled();
   });
 
-  it("does not claim a deletion when only the session has ended", async () => {
-    deleteMyData.mockRejectedValue(new ApiError(401));
+  // Only the server knows whether the account is gone; an earlier attempt proves nothing.
+  it.each([
+    ["the first attempt", []],
+    ["an attempt after a lost one", [new AxiosError("SECRET", "ERR_NETWORK")]],
+    ["an attempt after a server error", [new ApiError(500)]],
+  ])("neither claims nor denies the deletion when the session has ended: %s", async (_, before) => {
     renderHeader();
+    for (const error of before) {
+      deleteMyData.mockRejectedValueOnce(error);
+      await confirm(await openDialog());
+      await userEvent.click(await screen.findByRole("button", { name: "Đã hiểu" }));
+    }
+    deleteMyData.mockRejectedValueOnce(new ApiError(401));
     await confirm(await openDialog());
     await waitFor(() => expect(push).toHaveBeenCalledExactlyOnceWith("/login"));
     render(<LoginForm />, { wrapper: Wrapper });
-    expect(screen.getByRole("status")).toHaveTextContent(/Phiên đăng nhập đã kết thúc/);
-    expect(screen.getByRole("status")).not.toHaveTextContent(/Đã xoá tài khoản/);
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent(/Chưa xác nhận được việc xoá tài khoản\. Hãy đăng nhập lại/);
+    expect(status).not.toHaveTextContent(/Đã xoá tài khoản|chưa được thực hiện/);
   });
 
   it("stays and explains when the server refuses", async () => {

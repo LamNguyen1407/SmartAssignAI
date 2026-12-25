@@ -4,9 +4,9 @@ import React, { useRef, useState } from "react";
 import { Dropdown, Avatar, Modal } from "antd";
 import { MenuOutlined, UserOutlined, LogoutOutlined, MessageOutlined, FileDoneOutlined, DeleteOutlined } from "@ant-design/icons";
 import { useAuthStore } from "@/stores/useAuthStore";
-import { DELETION_RESULTS, ERASURE_NOTICE } from "@/const/erasure-notice";
-import { noteDeletion, readDeletion, type DeletionResult } from "@/lib/account-deletion";
-import { getErrorMessage, getErrorStatus } from "@/lib/api-error";
+import { DELETION_UNFINISHED, ERASURE_NOTICE } from "@/const/erasure-notice";
+import { noteDeletion, type DeletionResult } from "@/lib/account-deletion";
+import { getErrorCode, getErrorMessage, getErrorStatus } from "@/lib/api-error";
 import { LogoutUser } from "@/services/auth.service";
 import { deleteMyData } from "@/services/me-data.service";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -67,15 +67,16 @@ const Header = () => {
         onSuccess: ({ gradingJobs }) => leaveAfterDeletion(gradingJobs),
         onError: (err) => {
             const status = getErrorStatus(err) ?? 0;
-            if (status === 401) {
-                // No account any more, if an attempt before this one ended without an answer.
-                leaveAfterDeletion(readDeletion() === "unfinished" ? "erased" : "session_ended");
+            if (getErrorCode(err) === "account_gone") {
+                leaveAfterDeletion("erased"); // by an attempt whose answer was lost
+            } else if (status === 401) {
+                leaveAfterDeletion("unconfirmed");
             } else if (status === 0 || status >= 500) {
-                noteDeletion("unfinished");
+                noteDeletion("unconfirmed"); // for /login, should the session end now
                 void queryClient.invalidateQueries();
                 Modal.error({
                     title: "Chưa xoá xong",
-                    content: DELETION_RESULTS.unfinished,
+                    content: DELETION_UNFINISHED,
                     okText: "Đã hiểu",
                 });
             } else {
