@@ -23,6 +23,7 @@ CONTEXT_WORDS = 12
 PREFACE_KEY = "pre:"
 PREFACE_TITLE = "(Phần đầu, không có tiêu đề)"
 ELLIPSIS = "…"
+EMPTY_CELL = "(trống)"
 
 _NUMBER = re.compile(r"^\s*(\d+(?:\.\d+)*)")
 _NUMBER_PREFIX = re.compile(r"^\s*\d+(?:\.\d+)*[.)]?\s*")
@@ -71,6 +72,7 @@ class SectionChange:
     old_title: str | None
     new_title: str | None
     ops: tuple[DiffOp, ...]
+    truncated: bool = False  # chính mục này mất chữ
 
 
 @dataclass(frozen=True)
@@ -92,6 +94,7 @@ def to_json(diff: VersionDiff, previous_document_id: str, previous_version: int)
                 "oldTitle": s.old_title,
                 "newTitle": s.new_title,
                 "ops": [{"tag": op.tag, "old": op.old, "new": op.new} for op in s.ops],
+                "truncated": s.truncated,
             }
             for s in diff.sections
         ],
@@ -159,8 +162,13 @@ def diff_tokens(text: str, fmt: str = "md", other: str = "docx") -> list[str]:
             continue
         if fmt != "pdf" and _TABLE_ROW.match(line):
             flush()
-            for cell in _CELL_BORDER.split(line):
-                words += inline(cell.replace("\\|", "|")).split()
+            cells = _CELL_BORDER.split(line.strip())[1:]
+            if not cells[-1].strip():  # sau viền phải, không phải ô
+                cells.pop()
+            for cell in cells:
+                texts = inline(cell.replace("\\|", "|")).split()
+                # bỏ ô trống thì giá trị chuyển sang cột khác đọc như không đổi
+                words += texts or ([EMPTY_CELL] if same_format else [])
             item_can_start = True
             continue
         if not same_format:
@@ -468,7 +476,8 @@ def diff_versions(
         kept, cut = _fit(ops, max_section_chars)
         texts = [was.key, was.title] if was else []
         texts += [now.key, now.title] if now else []
-        truncated = truncated or cut or any(len(text) > MAX_TITLE_CHARS for text in texts)
+        cut = cut or any(len(text) > MAX_TITLE_CHARS for text in texts)
+        truncated = truncated or cut
         changed.append(
             SectionChange(
                 status="removed" if now is None else "added" if was is None else "changed",
@@ -477,6 +486,7 @@ def diff_versions(
                 old_title=_cut(was.title) if was else None,
                 new_title=_cut(now.title) if now else None,
                 ops=kept,
+                truncated=cut,
             )
         )
     return VersionDiff(tuple(changed), unchanged, truncated)

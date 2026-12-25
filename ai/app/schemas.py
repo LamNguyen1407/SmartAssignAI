@@ -119,6 +119,7 @@ class VersionDiffSectionView(_Model):
     old_title: str | None
     new_title: str | None
     ops: list[DiffOpView]
+    truncated: bool | None = None  # job cũ không có: dùng cờ chung của `VersionDiffView`
 
 
 class VersionDiffView(_Model):

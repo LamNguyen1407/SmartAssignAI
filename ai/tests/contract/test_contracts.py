@@ -120,6 +120,20 @@ async def test_real_job_response_has_the_keys_of_fixture_f_m5_4(db, mongo_uri: s
         await close_deps(deps)
 
 
+def test_diff_section_flag_is_optional() -> None:
+    raw = json.loads((CONTRACTS / "examples" / "job-succeeded-with-diff.json").read_text("utf-8"))
+    sections = raw["result"]["versionDiff"]["sections"]
+    assert sections and all("truncated" not in s for s in sections)  # job trước khi có cờ
+
+    def flags() -> list[bool | None]:
+        job = CONTRACT_MODELS["job"].model_validate(raw).model_dump(mode="json", by_alias=True)
+        return [s["truncated"] for s in job["result"]["versionDiff"]["sections"]]
+
+    assert flags() == [None] * len(sections)
+    sections[0]["truncated"] = True
+    assert flags() == [True, *[None] * (len(sections) - 1)]
+
+
 def test_reembed_contract_of_c19() -> None:
     request, response = (
         json.loads((CONTRACTS / f"reembed-{name}.schema.json").read_text("utf-8"))

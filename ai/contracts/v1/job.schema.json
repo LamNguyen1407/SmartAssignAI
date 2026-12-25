@@ -1557,6 +1557,18 @@
           ],
           "title": "Status",
           "type": "string"
+        },
+        "truncated": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Truncated"
         }
       },
       "required": [
