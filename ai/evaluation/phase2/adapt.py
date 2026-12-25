@@ -1,0 +1,159 @@
+"""Đọc `results.jsonl` của lệnh chấm m6k thành dữ liệu cho các bảng của giai đoạn 2."""
+
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+from evaluation.assessment_config import LocalAssessmentConfig
+from evaluation.assessment_runner import STATUS_FAILED, STATUS_OK
+from evaluation.m4_bench import predicted_labels
+from pipelines.assessment.aggregate import ScoredCriterion, aggregate_outcomes
+from runner.models import CodeRef, CriterionResult, OutcomeResultView
+
+_STALLED = "other:run_stalled"
+
+
+@dataclass(frozen=True)
+class ToolComment:
+    criterion: str
+    text: str
+    refs: tuple[tuple[str, int], ...]
+
+
+@dataclass(frozen=True)
+class ToolOutcome:
+    label: str
+    status: Literal["succeeded", "failed"]
+    error: str | None
+    detected: frozenset[str]
+    levels: dict[str, int | None]
+    scores: dict[str, float | None]
+    comments: list[ToolComment]
+    dropped_comments: int
+    outcomes: dict[str, float | None]
+    review_status: str | None
+    model: str | None
+    lines_sent: int | None
+    lines_total: int | None
+
+    @property
+    def partly_read(self) -> bool:
+        if self.lines_sent is None or self.lines_total is None:
+            return False
+        return self.lines_sent < self.lines_total
+
+
+def parse_result_line(line: Mapping) -> ToolOutcome:
+    label, status = line["label"], line["status"]
+    if status == STATUS_FAILED:
+        return ToolOutcome(
+            label=label,
+            status="failed",
+            error=line["error"],
+            detected=frozenset(),
+            levels={},
+            scores={},
+            comments=[],
+            dropped_comments=0,
+            outcomes={},
+            review_status=None,
+            model=None,
+            lines_sent=None,
+            lines_total=None,
+        )
+    if status != STATUS_OK:
+        raise ValueError(f"{label}: status lạ {status!r}")
+    view = OutcomeResultView.model_validate(line["result"])
+    review = view.review
+    return ToolOutcome(
+        label=label,
+        status="succeeded",
+        error=None,
+        detected=_detected(view),
+        levels={item.code: item.ai_level for item in view.criteria if item.evidence == "review"},
+        scores={item.code: item.score for item in view.criteria},
+        comments=[_comment(item) for item in view.criteria if item.ai_comment],
+        dropped_comments=review.dropped_comments if review else 0,
+        outcomes={row.code: row.attainment for row in view.outcomes if row.level == "assignment"},
+        review_status=review.status if review else None,
+        model=review.model if review else None,
+        lines_sent=review.lines_sent if review else None,
+        lines_total=review.lines_total if review else None,
+    )
+
+
+def _comment(item: CriterionResult) -> ToolComment:
+    refs = tuple((ref.file, ref.line) for ref in item.evidence_refs if isinstance(ref, CodeRef))
+    return ToolComment(criterion=item.code, text=item.ai_comment or "", refs=refs)
+
+
+def _detected(view: OutcomeResultView) -> frozenset[str]:
+    """Nhãn của M4; quá giờ ở nhóm ẩn mất mã thoát nên M4 không phân biệt được với chương trình treo."""
+    hidden_timeouts = [
+        case
+        for group in view.tests.groups
+        if group.visibility == "hidden"
+        for case in group.cases
+        if case.verdict == "time_limit" and case.exit_code is None
+    ]
+    if not hidden_timeouts:
+        return frozenset(predicted_labels(view))
+    # Bỏ đúng các case đó rồi hỏi lại M4: nhãn treo do case khác sinh ra vẫn còn.
+    rest = view.model_copy(deep=True)
+    for group in rest.tests.groups:
+        if group.visibility == "hidden":
+            group.cases = [
+                case
+                for case in group.cases
+                if case.verdict != "time_limit" or case.exit_code is not None
+            ]
+    labels = predicted_labels(view) - {_STALLED}
+    return frozenset(labels | (predicted_labels(rest) & {_STALLED}) | {"time_limit"})
+
+
+def load_runs(set_dir: Path) -> dict[str, list[ToolOutcome]]:
+    """Kết quả của từng bài theo thứ tự `run-1`, `run-2`, …"""
+    folders = sorted(set_dir.glob("run-*"), key=lambda path: (len(path.name), path.name))
+    if not folders:
+        raise FileNotFoundError(f"không có thư mục run-* trong {set_dir}")
+    runs: dict[str, list[ToolOutcome]] = {}
+    for folder in folders:
+        for outcome in load_results(folder / "results.jsonl"):
+            runs.setdefault(outcome.label, []).append(outcome)
+    return runs
+
+
+def load_results(path: Path) -> list[ToolOutcome]:
+    outcomes: list[ToolOutcome] = []
+    for number, line in enumerate(path.read_text("utf-8").split("\n"), start=1):
+        if not line:
+            continue
+        try:
+            outcomes.append(parse_result_line(json.loads(line)))
+        except (KeyError, ValueError) as exc:
+            raise ValueError(f"{path}: dòng {number}: {exc}") from exc
+    return outcomes
+
+
+def citation_valid(ref: tuple[str, int], files: Mapping[str, str]) -> bool:
+    name, line = ref
+    if name not in files:
+        return False
+    source = files[name]
+    # đếm như `pipelines/review/code_view.py`: chỉ `\n` mở dòng mới
+    total = source.count("\n") + (source != "" and not source.endswith("\n"))
+    return 1 <= line <= total
+
+
+def outcome_attainment(
+    scores: Mapping[str, float | None], config: LocalAssessmentConfig
+) -> dict[str, float | None]:
+    """Mức đạt từng chuẩn đầu ra của đề, tính bằng chính luật của M5."""
+    criteria = [
+        ScoredCriterion(item.code, item.weight, tuple(item.outcome_codes), scores.get(item.code))
+        for item in config.criteria
+    ]
+    rows = aggregate_outcomes(criteria, config.outcomes, config.outcome_threshold)
+    return {row.code: row.attainment for row in rows if row.level == "assignment"}
