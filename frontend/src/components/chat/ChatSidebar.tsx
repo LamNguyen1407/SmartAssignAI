@@ -345,7 +345,6 @@ export default function ChatSidebar() {
         centered
         closable={false}
         width={340}
-        className="dark-modal"
       >
         <div className="flex flex-col items-center p-2 text-center">
           <div className="w-12 h-12 bg-red-500/10 rounded-full flex items-center justify-center mb-4">
@@ -376,10 +375,6 @@ export default function ChatSidebar() {
       </Modal>
 
       <style jsx global>{`
-        .dark-modal .ant-modal-content {
-          border-radius: 24px !important;
-          padding: 24px !important;
-        }
         .scrollbar-hide::-webkit-scrollbar { display: none; }
       `}</style>
     </>
