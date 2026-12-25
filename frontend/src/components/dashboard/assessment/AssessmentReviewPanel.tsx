@@ -98,9 +98,10 @@ export function AssessmentReviewPanel({ view: opened }: { view: AssessmentView }
   const actions = reviewActions(view);
   const missing = missingEvidence(view);
 
-  // The pressed button lost the focus. No scrolling: "Lưu" is at the other end of the page.
+  // The pressed button lost the focus. "Lưu" is at the other end of the page: only a
+  // conflict, which may have taken typed text away, is worth scrolling to.
   useEffect(() => {
-    if (notice?.done) statusRef.current?.focus({ preventScroll: true });
+    if (notice) statusRef.current?.focus({ preventScroll: notice.done });
   }, [notice]);
 
   const hasUnsaved = patch !== null;
@@ -287,7 +288,7 @@ export function AssessmentReviewPanel({ view: opened }: { view: AssessmentView }
         ref={statusRef}
         role="status"
         tabIndex={-1}
-        className="rounded-lg outline-none empty:hidden focus-visible:ring-2 focus-visible:ring-blue-500"
+        className="rounded-lg outline-none empty:hidden scroll-mt-24 focus-visible:ring-2 focus-visible:ring-blue-500"
       >
         {notice && (
           <Alert
