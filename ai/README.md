@@ -56,7 +56,7 @@ export MONGODB_URI='mongodb://127.0.0.1:27017/?directConnection=true' MONGODB_DB
 ```
 
 - Tên biến môi trường: `ai/.env.example` (chỉ tên). `LLM_PROVIDER=fake` dùng embedding giả, không cần key; mặc định `real` đòi `GEMINI_API_KEY`.
-- `ai-api` tạo index thường và hai search index khi khởi động (index thường lỗi thì không chạy; search index lỗi thì chỉ ghi log `search_index_ensure_failed`, chế độ `full_context` vẫn dùng được); `ai-worker` khởi động sau đó.
+- `ai-api` tạo index thường và hai search index khi khởi động (index thường lỗi thì không chạy; search index lỗi thì chỉ ghi log `search_index_ensure_failed`, chế độ `full_context` vẫn dùng được; index có sẵn mà khác định nghĩa của code thì log `search_index_mismatch` kèm tên index, không tự sửa); `ai-worker` khởi động sau đó.
 - Mọi route `/v1/*` cần `Authorization: Bearer <AI_SERVICE_TOKEN>` và `X-Request-Id`; `GET /health` không cần. Token được kiểm trước khi đọc body (sai token → 401 `unauthorized` kể cả khi body hỏng); body có `Content-Length` quá 6 MiB → 413 `payload_too_large`.
 - Hợp đồng JSON Schema: `contracts/v1/` (sinh lại bằng `.venv/bin/python -m app.contracts --write`, kiểm bằng `--check`).
 - Test cần MongoDB: `MONGODB_TEST_URI='mongodb://127.0.0.1:27017/?directConnection=true' REQUIRE_MONGO_TESTS=1 .venv/bin/pytest`. Thiếu `MONGODB_TEST_URI` thì test mang marker `mongo` bị bỏ qua, trừ khi `REQUIRE_MONGO_TESTS=1`.
@@ -76,7 +76,7 @@ Stream SSE các sự kiện `step`, `delta`, `final`, `memory`, `error` (hợp �
 - Chế độ `real` cần `GEMINI_API_KEY` và `GROQ_API_KEY` (route dự phòng mặc định của model phụ); `python -m app.llm_probe` thăm dò hai nhà cung cấp.
 - Langfuse tuỳ chọn: thiếu `LANGFUSE_PUBLIC_KEY`/`LANGFUSE_SECRET_KEY` thì không trace và `traceId` là `null`.
 - `POST /v1/feedback` (`contracts/v1/feedback-request.schema.json`) ghi điểm `user-feedback` đúng/sai lên trace `traceId`, trả `202 {scored}`; `scored: false` khi Langfuse tắt. Request không nhận chữ tự do; lỗi gửi điểm chỉ thấy trong log của SDK Langfuse.
-- Lỗi trước khi stream trả JSON 4xx (`invalid_request`, `unauthorized`); lỗi sau đó là sự kiện `error` cuối luồng. `retrieval_unavailable` với `retryable: true` thường do search index chưa nạp xong chunk mới; `false` là thử lại không giúp gì; xem `reason` và `causeType`, `causeCode`, `causeStatus` ở dòng log `retrieval_unavailable`: `embedding_model_mismatch` là chunk đã embed bằng model khác model hiện tại (tải lên phiên bản đề mới), `embedding_failed` là nhà cung cấp embedding từ chối request (ví dụ API key sai).
+- Lỗi trước khi stream trả JSON 4xx (`invalid_request`, `unauthorized`); lỗi sau đó là sự kiện `error` cuối luồng. `retrieval_unavailable` với `retryable: true` thường do search index chưa nạp xong chunk mới; `false` là thử lại không giúp gì; xem `reason` và `causeType`, `causeCode`, `causeStatus` ở dòng log `retrieval_unavailable`: `embedding_model_mismatch` là chunk đã embed bằng model khác model hiện tại (tải lên phiên bản đề mới), `embedding_recipe_mismatch` là chunk được embed từ chuỗi dựng theo công thức cũ (`EMBEDDING_RECIPE` của `pipelines/retrieval/embedding_text.py`), `embedding_failed` là nhà cung cấp embedding từ chối request (ví dụ API key sai).
 
 ## Đánh giá bài nộp trong `ai-worker`
 

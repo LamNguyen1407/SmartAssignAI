@@ -34,7 +34,7 @@ from pipelines.readers import (
     read_document_isolated,
 )
 from pipelines.readers.headings import section_no
-from pipelines.retrieval.embedding_text import document_embedding_text
+from pipelines.retrieval.embedding_text import EMBEDDING_RECIPE, document_embedding_text
 
 logger = logging.getLogger("ai.ingestion")
 
@@ -258,6 +258,7 @@ async def run_ingestion(claimed: ClaimedJob, deps: IngestionDeps) -> None:
                     context_note=d.context_note,
                     embedding=v,
                     embedding_model=deps.embedder.model,
+                    embedding_recipe=EMBEDDING_RECIPE,
                     run_id=run_id,
                 )
                 for d, v in zip(drafts, vectors, strict=True)

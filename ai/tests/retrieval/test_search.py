@@ -59,6 +59,22 @@ async def test_embedding_model_of_active_run(search_db: SearchFixture) -> None:
     assert await search.embedding_model({"documentId": "x", "ingestRunId": "y"}) is None
 
 
+async def test_smallest_recipe_wins(db) -> None:
+    run = {"documentId": "d", "ingestRunId": "r"}
+    await db["kbchunks"].insert_many(
+        [
+            {**run, "embeddingRecipe": 2},
+            {**run, "embeddingRecipe": 2},
+            {**run, "ingestRunId": "other"},
+        ]
+    )
+    search = AtlasChunkSearch(db["kbchunks"], num_candidates=100)
+    assert await search.embedding_recipe(run) == 2
+    await db["kbchunks"].insert_one(dict(run))  # nạp trước khi có field
+    assert await search.embedding_recipe(run) == 0
+    assert await search.embedding_recipe({**run, "documentId": "x"}) is None
+
+
 async def test_bad_vector_maps_to_search_failed(search_db: SearchFixture) -> None:
     with pytest.raises(SearchUnavailable) as exc:
         await _search(search_db).vector([0.1, 0.2, 0.3], chunk_filter(search_db.doc), 5)

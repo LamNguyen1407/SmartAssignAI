@@ -44,6 +44,8 @@ class ChunkSearch(Protocol):
 
     async def embedding_model(self, flt: Mapping[str, str]) -> str | None: ...
 
+    async def embedding_recipe(self, flt: Mapping[str, str]) -> int | None: ...
+
 
 class AtlasChunkSearch:
     def __init__(
@@ -98,6 +100,18 @@ class AtlasChunkSearch:
         except PyMongoError as err:
             raise SearchUnavailable("search_failed") from err
         return raw["embeddingModel"] if raw else None
+
+    async def embedding_recipe(self, flt: Mapping[str, str]) -> int | None:
+        """Số nhỏ nhất trong các chunk khớp: một chunk cũ là đủ để kết quả tìm lệch."""
+        oldest = {"$min": {"$ifNull": ["$embeddingRecipe", 0]}}
+        try:
+            cursor = await self._coll.aggregate(
+                [{"$match": dict(flt)}, {"$group": {"_id": None, "oldest": oldest}}]
+            )
+            rows = await cursor.to_list()
+        except PyMongoError as err:
+            raise SearchUnavailable("search_failed") from err
+        return rows[0]["oldest"] if rows else None
 
     async def _hits(self, stages: list[dict[str, Any]], score_meta: str) -> list[ChunkHit]:
         project = {

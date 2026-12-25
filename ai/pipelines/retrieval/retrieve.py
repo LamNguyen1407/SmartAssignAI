@@ -10,7 +10,7 @@ from pipelines.kb.store import KbDocument, KbPage
 from pipelines.kb.tokens import estimate_tokens
 from pipelines.llm.embedding import Embedder
 from pipelines.llm.errors import ProviderError
-from pipelines.retrieval.embedding_text import query_embedding_text
+from pipelines.retrieval.embedding_text import EMBEDDING_RECIPE, query_embedding_text
 from pipelines.retrieval.expand import expand_units
 from pipelines.retrieval.fusion import rrf
 from pipelines.retrieval.search import ChunkHit, ChunkSearch, SearchUnavailable, chunk_filter
@@ -47,7 +47,8 @@ class RetrievalResult:
 
 
 class RetrievalUnavailable(Exception):
-    """`reason`: `index_not_ready`, `search_failed`, `embedding_failed`, `embedding_model_mismatch`."""
+    """`reason`: `index_not_ready`, `search_failed`, `embedding_failed`, `embedding_model_mismatch`,
+    `embedding_recipe_mismatch`."""
 
     def __init__(self, reason: str, *, retryable: bool) -> None:
         super().__init__(reason)
@@ -71,6 +72,11 @@ async def _search_both(
         raise SearchUnavailable("index_not_ready")
     if stored_model != embedder.model:
         raise RetrievalUnavailable("embedding_model_mismatch", retryable=False)
+    stored_recipe = await search.embedding_recipe(flt)
+    if stored_recipe is None:  # lượt vừa bị thay giữa hai lần đọc
+        raise SearchUnavailable("index_not_ready")
+    if stored_recipe != EMBEDDING_RECIPE:
+        raise RetrievalUnavailable("embedding_recipe_mismatch", retryable=False)
     (query_vector,) = await embedder.embed([query_embedding_text(query)])
     vector_hits, text_hits = await asyncio.gather(
         search.vector(query_vector, flt, branch_k), search.text(query, flt, branch_k)

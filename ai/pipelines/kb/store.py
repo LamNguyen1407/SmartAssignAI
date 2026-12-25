@@ -48,6 +48,7 @@ class KbChunk:
     context_note: str
     embedding: list[float]
     embedding_model: str
+    embedding_recipe: int
     run_id: str
 
 
@@ -160,6 +161,7 @@ class KbStore:
                     "contextNote": c.context_note,
                     "embedding": c.embedding,
                     "embeddingModel": c.embedding_model,
+                    "embeddingRecipe": c.embedding_recipe,
                     "ingestRunId": c.run_id,
                 }
                 for c in chunks

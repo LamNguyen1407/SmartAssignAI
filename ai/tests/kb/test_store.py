@@ -3,6 +3,7 @@ from dataclasses import replace
 import pytest
 
 from pipelines.kb.store import KbChunk, KbDocument, KbPage, KbStore
+from pipelines.retrieval.embedding_text import EMBEDDING_RECIPE
 
 DOC = "665f00000000000000000101"
 pytestmark = [pytest.mark.mongo, pytest.mark.anyio]
@@ -36,6 +37,7 @@ def _chunk(run: str, order: int) -> KbChunk:
         context_note="n",
         embedding=[0.1, 0.2],
         embedding_model="m",
+        embedding_recipe=EMBEDDING_RECIPE,
         run_id=run,
     )
 
@@ -103,6 +105,12 @@ async def test_chunk_has_all_spec_keys(db) -> None:
     }  # fmt: skip
     assert expected <= set(raw)
     assert raw["page"] is None and raw["sectionNo"] is None
+
+
+async def test_chunks_carry_the_recipe(db) -> None:
+    await KbStore(db).insert_chunks([_chunk("A", 1)])
+    raw = await db.kbchunks.find_one({"documentId": DOC})
+    assert raw["embeddingRecipe"] == EMBEDDING_RECIPE == 2
 
 
 async def test_delete_document_is_idempotent(db) -> None:

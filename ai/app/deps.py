@@ -97,10 +97,14 @@ async def _scrub_canceled_faq(queue: JobQueue) -> None:
 async def _ensure_search_indexes(db: AsyncDatabase) -> None:
     """Atlas từ chối (hết hạn mức index) không chặn khởi động: `full_context` không cần index."""
     try:
-        await ensure_search_indexes(db["kbchunks"], dims=EMBEDDING_DIMS)
+        states = await ensure_search_indexes(db["kbchunks"], dims=EMBEDDING_DIMS)
     except PyMongoError as error:
         code = getattr(error, "code", None) or type(error).__name__
         log_event(logger, "search_index_ensure_failed", code=code)
+        return
+    for state in states:
+        if state.matches is False:  # không tự sửa index: chỉ báo để người vận hành dựng lại
+            log_event(logger, "search_index_mismatch", name=state.name)
 
 
 async def close_deps(deps: Deps) -> None:
