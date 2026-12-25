@@ -104,7 +104,7 @@ Khối Python sinh secret tại chỗ, không in, chỉ điền chỗ trống. C
 - **Đổi ba secret đã lộ** (spec mục 12.1) trước khi điền: không dùng lại giá trị cũ ở đây.
 - Mỗi service chỉ nhận file của nó. Không gộp ba file, không thêm key LLM hay `JWT_SECRET` vào `runner.env`.
 - Trong ba file `env/`, compose lấy nguyên văn mọi thứ sau dấu `=`: không bọc nháy, không ghi chú thích cùng dòng.
-- Bốn biến mail của `api.env` (`SMTP_HOST`, `SMTP_PORT`, `MAIL_USER`, `MAIL_PASS`) phải điền cả bốn. Trống `SMTP_HOST` thì backend gửi tài khoản mail tới `smtp.ethereal.email`, một dịch vụ thử nghiệm của bên khác. Backend dùng STARTTLS, thường là cổng 587; cổng 465 không chạy được.
+- Bốn biến mail của `api.env` (`SMTP_HOST`, `SMTP_PORT`, `MAIL_USER`, `MAIL_PASS`) phải điền cả bốn. Trống `SMTP_HOST` thì backend gửi tài khoản mail tới `smtp.ethereal.email`, một dịch vụ thử nghiệm của bên khác. Backend dùng STARTTLS, thường là cổng 587; cổng 465 không chạy được. `MAIL_FROM` là địa chỉ người gửi: điền khi `MAIL_USER` không phải địa chỉ mail, hoặc nhà cung cấp bắt gửi từ địa chỉ khác.
 - Tên database trong `MONGODB_URI` của `api.env` phải trùng `MONGODB_DB` của `ai.env`.
 - `.env.prod`: lần đầu đặt `ACME_CA=https://acme-staging-v02.api.letsencrypt.org/directory` (bước 6).
 
@@ -142,7 +142,7 @@ Từ laptop (IP của nhóm):
 
 - `curl -s https://<IP>.sslip.io/api/health` → `{"status":"ok"}`.
 - Tạo tài khoản kiểm bằng form đăng ký của trang, dùng ở bước 8.
-- Mail: ở trang quên mật khẩu, nhập email của tài khoản kiểm → thư tới, link trong thư mở đúng `https://<IP>.sslip.io` và đổi được mật khẩu. Trang quên mật khẩu luôn báo như nhau, kể cả khi gửi thư hỏng. Thư không tới thì tìm `reset_mail_failed code=…` trong `dc logs --no-color --tail 100 api`: `EAUTH` là sai `MAIL_USER`/`MAIL_PASS`, `EDNS` là sai tên máy `SMTP_HOST`, `ESOCKET` hoặc `ETIMEDOUT` là không nối được `SMTP_HOST`/`SMTP_PORT`. Không có dòng đó thì email chưa đăng ký, hoặc thư nằm trong mục spam.
+- Mail: ở trang quên mật khẩu, nhập email của tài khoản kiểm → thư tới, link trong thư mở đúng `https://<IP>.sslip.io` và đổi được mật khẩu. Trang quên mật khẩu luôn báo như nhau, kể cả khi gửi thư hỏng. Thư không tới thì đợi hai phút (máy chủ mail không trả lời thì tới lúc đó mới có log), rồi tìm `reset_mail_failed code=…` trong `dc logs --no-color --tail 100 api`: `EAUTH` là sai `MAIL_USER`/`MAIL_PASS`, `EDNS` là sai tên máy `SMTP_HOST`, `ESOCKET` hoặc `ETIMEDOUT` là không nối được `SMTP_HOST`/`SMTP_PORT`, `EENVELOPE` là máy chủ từ chối người gửi (`MAIL_FROM`) hoặc người nhận, `MAIL_FROM_INVALID` là `MAIL_FROM` (trống thì `MAIL_USER`) không phải một địa chỉ mail. Không có dòng đó thì email chưa đăng ký, hoặc thư nằm trong mục spam.
 
 ## 8. CỔNG CỨNG
 

@@ -153,4 +153,4 @@ Dòng `mongo` đo riêng, trên một container thử của cùng image với gi
 
 Các service còn lại: chạy lại phần tải nặng với giới hạn ở cột cuối: không service nào bị giết hay khởi động lại. Mẫu cách nhau khoảng hai giây nên có thể sót một đỉnh rất ngắn.
 
-VM Colima phải đủ cho tổng cột "Đang chấm" cộng các project khác đang chạy trong đó (`docker stats --no-stream` cho thấy cả hai). Đổi CPU hay RAM của VM là việc của **chủ repo**, vì nó dừng mọi container của mọi project.
+VM Colima phải đủ cho tổng cột "Tải nặng" (3.184 MiB), thêm tối đa 1.024 MiB cho container sandbox, cộng các project khác đang chạy trong đó (`docker stats --no-stream` cho thấy cả hai). Các giới hạn cộng lại là 8.704 MiB, lớn hơn RAM của VM 8 GiB: giới hạn chặn một service ăn hết RAM, không chặn được mọi service cùng chạm trần. Đổi CPU hay RAM của VM là việc của **chủ repo**, vì nó dừng mọi container của mọi project.

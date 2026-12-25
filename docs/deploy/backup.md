@@ -65,7 +65,7 @@ Cả phần này dùng user MongoDB **của ứng dụng** (`atlas-migration.md`
 
    ```bash
    read -rs RESTORE_URI
-   (umask 077 && printf "uri: '%s'\n" "$RESTORE_URI" > deploy/backups/restore.yml); unset RESTORE_URI
+   (umask 077 && printf "uri: '%s'\n" "$(printf '%s' "$RESTORE_URI" | sed "s/'/''/g")" > deploy/backups/restore.yml); unset RESTORE_URI
    mongorestore --config deploy/backups/restore.yml --archive=deploy/backups/<tên file> --gzip \
      --nsInclude '<database cũ>.*' --nsFrom '<database cũ>.*' --nsTo '<database mới>.*'
    rm deploy/backups/restore.yml
@@ -74,9 +74,9 @@ Cả phần này dùng user MongoDB **của ứng dụng** (`atlas-migration.md`
    Mong đợi, đủ cả ba: lệnh không báo `Failed:`, dòng cuối có `0 document(s) failed to restore`, số document lớn hơn 0. Mã thoát không đủ để tin: có document lỗi nó vẫn là 0. Số document bằng 0 là sai tên database cũ. **Đứt giữa chừng thì xoá `<database mới>` ở Atlas UI rồi mới chạy lại:** document đã về từ lần trước bị tính là lỗi, không phân biệt được với lỗi thật.
 5. Tạo search index cho database mới (`mongodump` có giữ search index hay không: chưa kiểm chứng). Atlas Free cho tối đa ba index trên cả cluster, nên xoá hai index của database cũ ở Atlas UI trước, rồi chạy `atlas-migration.md`, bước 2 với `MONGODB_DB=<database mới>` và user của ứng dụng → mã 0.
 6. **Chuyển sang database mới:** đổi tên database trong `MONGODB_URI` của `env/api.env`, `MONGODB_DB` của `env/ai.env`, `MONGODB_DB` của `runner` (`ai/runner/.env` trên laptop hoặc `env/runner.env`). VM mới thì điền lại `STUDENT_REF_SECRET` và `USER_REF_SECRET` cũ.
-7. Trên VM: `IMAGE_TAG=$(cat .last-good-tag) ./scripts/deploy.sh` → mã 0. Bật lại `runner`. Nhúng lại đề cũ nếu có: `atlas-migration.md`, bước 5. Đăng nhập thử, mở một bài cũ, nộp một bài tự kiểm tra và thấy nó có kết quả.
+7. Trên VM: `cd ~/smartassign && IMAGE_TAG=$(cat .last-good-tag) ./scripts/deploy.sh` → mã 0. VM mới chưa có `.last-good-tag`: thay `$(cat .last-good-tag)` bằng SHA đủ 40 ký tự của commit CI đã xanh (`vm.md`, bước 7). Bật lại `runner`. Nhúng lại đề cũ nếu có: `atlas-migration.md`, bước 5. Đăng nhập thử, mở một bài cũ, nộp một bài tự kiểm tra và thấy nó có kết quả.
 8. **Làm lại các lần xoá dữ liệu: chưa làm được**, xem khung ở trên. Không mở 443 cho mọi người.
 
-Đã diễn tập ngày 2026-12-25 từ bước 2 tới bước 7 và việc xoá database cũ, với dữ liệu bịa trên MongoDB 8.0 có xác thực và hai user ở trên. Chưa thử: Atlas UI, search index (bước 5), `deploy.sh` và trang thật trên VM.
+Đã diễn tập ngày 2026-12-25 từ bước 2 (bằng `docker stop`) tới bước 7 và việc xoá database cũ, với dữ liệu bịa trên MongoDB 8.0 có xác thực và hai user ở trên. Chưa thử: Atlas UI, search index (bước 5), `deploy.sh` và trang thật trên VM.
 
 Kiểm xong bản mới thì gỡ quyền trên database cũ và xoá nó ở Atlas UI.
