@@ -120,6 +120,7 @@ export async function bootSubmissionApp(
     token: 'T'.repeat(40),
     requestTimeoutMs: 2000,
     streamIdleTimeoutMs: 1000,
+    draftTimeoutMs: 2000,
     specMaxBytes: 1024,
     chatMaxCodeLines: 10,
     chatHistoryMaxMessages: 40,

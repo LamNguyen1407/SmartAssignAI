@@ -10,6 +10,8 @@ import {
   AssessmentJobView,
   AssessmentRequest,
   FeedbackRequest,
+  ImprovementDraftRequest,
+  ImprovementDraftResponse,
   JobStatsView,
   JobView,
 } from './ai-contract';
@@ -161,6 +163,24 @@ export class AiClientService {
     return this.request('post', '/v1/feedback', requestId, body);
   }
 
+  // Đồng bộ và chờ LLM viết xong nên có hạn chờ riêng.
+  async createImprovementDraft(
+    body: ImprovementDraftRequest,
+    requestId: string,
+  ): Promise<ImprovementDraftResponse> {
+    const data = await this.request<ImprovementDraftResponse>(
+      'post',
+      '/v1/reports/improvement-draft',
+      requestId,
+      body,
+      this.config.draftTimeoutMs,
+    );
+    if (typeof data?.draft !== 'string' || !data.draft) {
+      throw new AiServiceUnavailableError('unavailable');
+    }
+    return data;
+  }
+
   // Resolve khi ai-api trả header 2xx. Timeout của axios tắt (nó là bộ đếm socket
   // rảnh, sẽ cắt câu trả lời im lặng lâu, spike backend.md B10): tự đếm hai đồng
   // hồ, tới header (`requestTimeoutMs`) và rảnh giữa các sự kiện có tên
@@ -302,13 +322,14 @@ export class AiClientService {
     path: string,
     requestId: string,
     data?: unknown,
+    timeoutMs = this.config.requestTimeoutMs,
   ): Promise<T> {
     try {
       const response = await this.http.axiosRef.request<T>({
         method,
         url: `${this.config.baseUrl}${path}`,
         data,
-        timeout: this.config.requestTimeoutMs,
+        timeout: timeoutMs,
         headers: {
           Authorization: `Bearer ${this.config.token}`,
           'X-Request-Id': requestId,

@@ -39,6 +39,10 @@ import {
   EscalationSchema,
 } from 'src/model/schemas/escalation.schema';
 import { FaqEntry, FaqEntrySchema } from 'src/model/schemas/faqEntry.schema';
+import {
+  ImprovementDraft,
+  ImprovementDraftSchema,
+} from 'src/model/schemas/improvementDraft.schema';
 import { Message, MessageSchema } from 'src/model/schemas/message.schema';
 import {
   Notification,
@@ -83,6 +87,7 @@ const SCHEMAS = [
   { name: DocumentFile.name, schema: DocumentFileSchema },
   { name: Escalation.name, schema: EscalationSchema },
   { name: FaqEntry.name, schema: FaqEntrySchema },
+  { name: ImprovementDraft.name, schema: ImprovementDraftSchema },
   { name: Message.name, schema: MessageSchema },
   { name: Notification.name, schema: NotificationSchema },
   { name: Submission.name, schema: SubmissionSchema },
@@ -128,6 +133,7 @@ function fakeAi() {
 export async function bootLecturerLoop(
   parts: Required<Pick<ModuleMetadata, 'controllers' | 'providers'>>,
   uri?: string,
+  overrides: Partial<AiServiceConfig> = {},
 ) {
   process.env.JWT_SECRET = TEST_JWT_SECRET;
   const { state: ai, handler } = fakeAi();
@@ -137,10 +143,12 @@ export async function bootLecturerLoop(
     token: 'T'.repeat(40),
     requestTimeoutMs: 2000,
     streamIdleTimeoutMs: 1000,
+    draftTimeoutMs: 2000,
     specMaxBytes: 1024,
     chatMaxCodeLines: 10,
     chatHistoryMaxMessages: 40,
     userRefSecret: 'S'.repeat(32),
+    ...overrides,
   };
   const moduleRef = await Test.createTestingModule({
     imports: [

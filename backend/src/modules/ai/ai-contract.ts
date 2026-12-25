@@ -455,3 +455,49 @@ export interface JobStatsView {
     oldestCreatedAt: string;
   }[];
 }
+
+// Request và response của C6 (hợp đồng M6). `null` ở hai số đếm nghĩa là "dưới 5 sinh viên".
+export interface ImprovementDraftRequest {
+  requestId: string;
+  assignmentId: string;
+  userRef: string;
+  assignmentTitle: string;
+  specVersion: number;
+  policy: { protectedIdentifiers: string[]; maxCodeLines: number };
+  rows: {
+    section: string;
+    title: string | null;
+    questionCount: number | null;
+    escalationCount: number | null;
+    wrongFeedbackRate: number | null;
+    criteria: {
+      code: string;
+      title: string;
+      failRate: number | null;
+      meanScore: number | null;
+    }[];
+  }[];
+  unmapped: { questionCount: number | null; escalationCount: number | null };
+  outcomes: {
+    code: string;
+    description: string;
+    meanAttainment: number | null;
+    passRate: number | null;
+  }[];
+}
+
+export interface ImprovementDraftResponse {
+  draft: string;
+  usage: {
+    inputTokens: number;
+    outputTokens: number;
+    cachedTokens: number;
+    thinkingTokens: number;
+    llmCalls: number;
+    model: string;
+    provider: string;
+  };
+  traceId: string | null;
+  promptVersion: string;
+  checks: { codeBlocksReplaced: number };
+}

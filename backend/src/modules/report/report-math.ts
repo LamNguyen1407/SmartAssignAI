@@ -1,3 +1,4 @@
+import { ImprovementDraftRequest } from '../ai/ai-contract';
 import { effectiveScore, passedOf } from '../assessment/aggregation';
 import {
   compareKeys,
@@ -340,5 +341,58 @@ export function buildBridgeReport(input: {
       escalationCount: unsectioned.escalations,
     },
     codeRequestCount: hidesCodeAskers ? null : totals.declinedCode,
+  };
+}
+
+// Che số của nhóm 1–4 sinh viên trước khi bảng ra khỏi máy (P51); số 0 không chỉ ra ai nên giữ.
+export function suppressSmallGroups(
+  view: BridgeReportView,
+  groups: ReturnType<typeof groupSizes>,
+  outcomes: OutcomeReportView,
+): Pick<ImprovementDraftRequest, 'rows' | 'unmapped' | 'outcomes'> {
+  const countOf = (count: number, people = 0) =>
+    people > 0 && people < MIN_GROUP_SIZE ? null : count;
+  const largeCriteria = new Set(
+    outcomes.criteria
+      .filter(({ assessedCount }) => assessedCount >= MIN_GROUP_SIZE)
+      .map(({ code }) => code),
+  );
+  return {
+    rows: view.rows.map((row) => {
+      const sizes = groups.sections.get(row.section);
+      return {
+        section: row.section,
+        title: row.title,
+        questionCount: countOf(row.questionCount, sizes?.askers),
+        escalationCount: countOf(row.escalationCount, sizes?.escalators),
+        wrongFeedbackRate:
+          (sizes?.raters ?? 0) < MIN_GROUP_SIZE ? null : row.wrongFeedbackRate,
+        criteria: row.criteria.map(({ code, title, failRate, meanScore }) => ({
+          code,
+          title,
+          failRate: largeCriteria.has(code) ? failRate : null,
+          meanScore: largeCriteria.has(code) ? meanScore : null,
+        })),
+      };
+    }),
+    unmapped: {
+      questionCount: countOf(
+        view.unmapped.questionCount,
+        groups.unmapped.askers,
+      ),
+      escalationCount: countOf(
+        view.unmapped.escalationCount,
+        groups.unmapped.escalators,
+      ),
+    },
+    outcomes: outcomes.outcomes.map((outcome) => {
+      const large = outcome.submissionCount >= MIN_GROUP_SIZE;
+      return {
+        code: outcome.code,
+        description: outcome.description,
+        meanAttainment: large ? outcome.meanAttainment : null,
+        passRate: large ? outcome.passRate : null,
+      };
+    }),
   };
 }

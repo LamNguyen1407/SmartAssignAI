@@ -14,6 +14,8 @@ describe('resolveAiServiceConfig', () => {
       requestTimeoutMs: 10000,
       // Lớn hơn ANSWER_DEADLINE_S (90 s) của ai: ai có thể im lặng tới hạn của nó.
       streamIdleTimeoutMs: 100000,
+      // Lớn hơn IMPROVEMENT_DRAFT_DEADLINE_S (60 s) của ai.
+      draftTimeoutMs: 75000,
       specMaxBytes: 10485760,
       chatMaxCodeLines: 10,
       chatHistoryMaxMessages: 40,
@@ -49,6 +51,12 @@ describe('resolveAiServiceConfig', () => {
     expect(() =>
       resolveAiServiceConfig({ ...valid, SPEC_MAX_BYTES: 'abc' }),
     ).toThrow(/SPEC_MAX_BYTES/);
+  });
+
+  it('rejects AI_DRAFT_TIMEOUT_MS=0 by name', () => {
+    expect(() =>
+      resolveAiServiceConfig({ ...valid, AI_DRAFT_TIMEOUT_MS: '0' }),
+    ).toThrow(/AI_DRAFT_TIMEOUT_MS/);
   });
 
   it('accepts CHAT_MAX_CODE_LINES 1..200 only', () => {

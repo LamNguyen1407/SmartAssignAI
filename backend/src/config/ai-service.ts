@@ -3,6 +3,7 @@ export interface AiServiceConfig {
   token: string;
   requestTimeoutMs: number;
   streamIdleTimeoutMs: number;
+  draftTimeoutMs: number;
   specMaxBytes: number;
   chatMaxCodeLines: number;
   chatHistoryMaxMessages: number;
@@ -50,6 +51,8 @@ export function resolveAiServiceConfig(
     requestTimeoutMs: int('AI_REQUEST_TIMEOUT_MS', 10000, 1),
     // Phải lớn hơn ANSWER_DEADLINE_S (90 s) của ai: ai có thể im lặng tới hạn của nó.
     streamIdleTimeoutMs: int('AI_STREAM_IDLE_TIMEOUT_MS', 100000, 1),
+    // Phải lớn hơn IMPROVEMENT_DRAFT_DEADLINE_S (60 s) của ai, để ai tự trả 504 có mã.
+    draftTimeoutMs: int('AI_DRAFT_TIMEOUT_MS', 75000, 1),
     specMaxBytes: int('SPEC_MAX_BYTES', 10485760, 1),
     chatMaxCodeLines: int('CHAT_MAX_CODE_LINES', 10, 1, 200),
     chatHistoryMaxMessages: int('CHAT_HISTORY_MAX_MESSAGES', 40, 1, 40),

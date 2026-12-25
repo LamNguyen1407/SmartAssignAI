@@ -5,6 +5,7 @@ import { Course } from 'src/model/schemas/course.schema';
 import { Criterion } from 'src/model/schemas/criterion.schema';
 import { DocumentFile } from 'src/model/schemas/document.schema';
 import { Escalation } from 'src/model/schemas/escalation.schema';
+import { ImprovementDraft } from 'src/model/schemas/improvementDraft.schema';
 import { Message } from 'src/model/schemas/message.schema';
 import { Submission } from 'src/model/schemas/submission.schema';
 import { newId } from '../../../test/helpers/fake-model';
@@ -16,6 +17,8 @@ import {
   seedLecturerLoop,
 } from '../../../test/helpers/lecturer-loop-app';
 import { describeMongo } from '../../../test/helpers/mongo-test';
+import { ImprovementDraftController } from './improvement-draft.controller';
+import { ImprovementDraftService } from './improvement-draft.service';
 import { ReportSourceService } from './report-source.service';
 import { ReportController } from './report.controller';
 import { ReportService } from './report.service';
@@ -27,8 +30,12 @@ describeMongo('GET /assignments/:id/reports (MongoDB)', (uri) => {
   beforeAll(async () => {
     loop = await bootLecturerLoop(
       {
-        controllers: [ReportController],
-        providers: [ReportService, ReportSourceService],
+        controllers: [ReportController, ImprovementDraftController],
+        providers: [
+          ReportService,
+          ReportSourceService,
+          ImprovementDraftService,
+        ],
       },
       uri,
     );
@@ -260,5 +267,39 @@ describeMongo('GET /assignments/:id/reports (MongoDB)', (uri) => {
       unmapped: { questionCount: 5, escalationCount: 0 },
       codeRequestCount: 5,
     });
+  });
+
+  it('improvement drafts keep every field through save, edit and list', async () => {
+    const path = `/assignments/${seed.assignmentA}/reports/improvement-drafts`;
+    const created = await loop.model(ImprovementDraft).create({
+      assignmentId: seed.assignmentA,
+      createdBy: seed.lecturer.userId,
+      aiText: 'Bản của AI',
+      model: 'fake-answer',
+      promptVersion: 'v1',
+      sourceSnapshot: { rows: 1, generatedAt: new Date() },
+    });
+    // `model` trùng tên một hàm của Document: đọc trên tài liệu vừa tạo phải ra giá trị đã lưu.
+    expect(created.model).toBe('fake-answer');
+    const id = String(created._id);
+    const edited = await loop.call(seed.lecturer, 'PATCH', `${path}/${id}`, {
+      editedText: 'Bản sửa',
+    });
+    expect(edited.status).toBe(200);
+    expect(edited.json).toEqual({
+      id,
+      assignmentId: seed.assignmentA,
+      aiGenerated: true,
+      status: 'edited',
+      aiText: 'Bản của AI',
+      editedText: 'Bản sửa',
+      model: 'fake-answer',
+      promptVersion: 'v1',
+      traceId: null,
+      createdAt: expect.any(String),
+      updatedAt: expect.any(String),
+    });
+    const list = await loop.call(seed.lecturer, 'GET', path);
+    expect(list.json).toEqual([edited.json]);
   });
 });

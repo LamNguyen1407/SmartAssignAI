@@ -144,6 +144,7 @@ describe('Spec versions (HTTP)', () => {
       token: TOKEN,
       requestTimeoutMs: 2000,
       streamIdleTimeoutMs: 1000,
+      draftTimeoutMs: 2000,
       specMaxBytes,
       chatMaxCodeLines: 10,
       chatHistoryMaxMessages: 40,

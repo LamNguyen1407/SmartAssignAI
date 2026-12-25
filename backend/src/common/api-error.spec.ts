@@ -82,9 +82,15 @@ const H6: Record<string, number> = {
   file_too_large: 413,
 };
 
+// Mã mới của M6 (hợp đồng M6, mục "Mã lỗi mới").
+const M6: Record<string, number> = {
+  bridge_empty: 409,
+  class_too_small: 409,
+};
+
 describe('api-error', () => {
-  it('lists exactly the K8, K13, K23, C10 and H6 codes with their HTTP status', () => {
-    const all = { ...CODES, ...K23, ...C10, ...H6 };
+  it('lists exactly the K8, K13, K23, C10, H6 and M6 codes with their HTTP status', () => {
+    const all = { ...CODES, ...K23, ...C10, ...H6, ...M6 };
     expect(Object.keys(ERROR_CODES).sort()).toEqual(Object.keys(all).sort());
     expect(Object.keys(CODES)).toHaveLength(15);
     for (const [code, status] of Object.entries(all)) {

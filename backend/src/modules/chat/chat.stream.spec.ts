@@ -183,6 +183,7 @@ describe('POST /chat/sessions/:id/messages/stream', () => {
       token: TOKEN,
       requestTimeoutMs: 2000,
       streamIdleTimeoutMs: opts.idleMs ?? 1000,
+      draftTimeoutMs: 2000,
       specMaxBytes: 1024,
       chatMaxCodeLines: 10,
       chatHistoryMaxMessages: 40,

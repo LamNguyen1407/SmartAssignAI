@@ -18,12 +18,18 @@ import {
   Escalation,
   EscalationSchema,
 } from 'src/model/schemas/escalation.schema';
+import {
+  ImprovementDraft,
+  ImprovementDraftSchema,
+} from 'src/model/schemas/improvementDraft.schema';
 import { Message, MessageSchema } from 'src/model/schemas/message.schema';
 import {
   Submission,
   SubmissionSchema,
 } from 'src/model/schemas/submission.schema';
 import { AssignmentModule } from '../assignment/assignment.module';
+import { ImprovementDraftController } from './improvement-draft.controller';
+import { ImprovementDraftService } from './improvement-draft.service';
 import { ReportSourceService } from './report-source.service';
 import { ReportController } from './report.controller';
 import { ReportService } from './report.service';
@@ -39,10 +45,12 @@ import { ReportService } from './report.service';
       { name: Submission.name, schema: SubmissionSchema },
       { name: Assessment.name, schema: AssessmentSchema },
       { name: DocumentFile.name, schema: DocumentFileSchema },
+      { name: ImprovementDraft.name, schema: ImprovementDraftSchema },
     ]),
+    // Export AssignmentAccess và AiModule.
     AssignmentModule,
   ],
-  controllers: [ReportController],
-  providers: [ReportService, ReportSourceService],
+  controllers: [ReportController, ImprovementDraftController],
+  providers: [ReportService, ReportSourceService, ImprovementDraftService],
 })
 export class ReportModule {}

@@ -1,6 +1,6 @@
 import { HttpException } from '@nestjs/common';
 
-// Mã lỗi nghiệp vụ của hợp đồng K8 (chỉ mục M1), K13 (chỉ mục M2), K23 (phụ lục M3), C10 (M4) và H6 (M5). Frontend đọc `code`.
+// Mã lỗi nghiệp vụ của hợp đồng K8 (chỉ mục M1), K13 (chỉ mục M2), K23 (phụ lục M3), C10 (M4), H6 (M5) và hợp đồng M6. Frontend đọc `code`.
 export const ERROR_CODES = {
   assignment_exists: 409,
   spec_not_confirmed: 409,
@@ -70,6 +70,9 @@ export const ERROR_CODES = {
   assessment_not_reviewed: 409,
   bulk_not_releasable: 409,
   file_too_large: 413,
+  // M6
+  bridge_empty: 409,
+  class_too_small: 409,
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

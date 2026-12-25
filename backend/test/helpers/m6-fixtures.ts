@@ -68,6 +68,7 @@ export function buildClassFixture(
     status: 'open',
     lecturerIds: [users.lecturer.userId],
     currentSpecId: spec._id,
+    protectedIdentifiers: ['normalizePlate', 'calculateFee', 'totalFeeByPlate'],
     outcomes: [
       {
         code: 'CĐR1',
@@ -286,4 +287,22 @@ export async function insertBridgeMessages(
   await loop.model(ChatSession).insertMany(sessions);
   await loop.model(Message).insertMany(messages);
   await loop.model(Escalation).insertMany(escalations);
+}
+
+// Đường dẫn mọi khoá lồng của một JSON, phần tử mảng ghi `[]` (`rows[].criteria[].code`).
+export function keyPaths(obj: unknown): string[] {
+  const paths = new Set<string>();
+  const walk = (value: unknown, prefix: string) => {
+    if (Array.isArray(value)) {
+      value.forEach((item) => walk(item, `${prefix}[]`));
+    } else if (value !== null && typeof value === 'object') {
+      for (const [key, child] of Object.entries(value)) {
+        const path = prefix ? `${prefix}.${key}` : key;
+        paths.add(path);
+        walk(child, path);
+      }
+    }
+  };
+  walk(obj, '');
+  return [...paths].sort();
 }

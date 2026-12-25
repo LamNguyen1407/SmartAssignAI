@@ -14,6 +14,7 @@ import {
   rollUpCitations,
   sectionKey,
   selectLatest,
+  suppressSmallGroups,
   topIssues,
 } from './report-math';
 import {
@@ -604,6 +605,107 @@ describe('buildBridgeReport', () => {
         criteria: [
           { code: 'C2', title: c2.title, failRate: null, meanScore: null },
         ],
+      },
+    ]);
+  });
+});
+
+describe('suppressSmallGroups', () => {
+  const row = (section: string) => ({
+    section,
+    title: null,
+    questionCount: 12,
+    escalationCount: 9,
+    wrongFeedbackRate: 0.25,
+    criteria: [
+      { code: 'C1', title: 'Tiêu chí 1', failRate: 0.5, meanScore: 0.4 },
+      { code: 'C2', title: 'Tiêu chí 2', failRate: 0.2, meanScore: 0.7 },
+    ],
+  });
+  const sizes = (askers: number, escalators: number, raters: number) => ({
+    askers,
+    escalators,
+    raters,
+  });
+  // Lớp 6 bài: C1, CĐR1 chỉ có điểm ở 4 bài.
+  const outcomes = {
+    ...report([]),
+    outcomes: [4, 5].map((submissionCount, i) => ({
+      code: `CĐR${i + 1}`,
+      description: 'Mô tả',
+      courseOutcomeCodes: [],
+      submissionCount,
+      meanAttainment: 0.5,
+      passRate: 0.6,
+      distribution: [0, 0, 0, 0, 0],
+    })),
+    criteria: [4, 5].map((assessedCount, i) => ({
+      ...report([]).criteria[0],
+      code: `C${i + 1}`,
+      assessedCount,
+      missingCount: 6 - assessedCount,
+    })),
+  };
+  const suppressed = suppressSmallGroups(
+    {
+      ...bridge(),
+      rows: [
+        row('1'),
+        row('2'),
+        { ...row('3'), questionCount: 0, escalationCount: 0 },
+      ],
+      unmapped: { questionCount: 7, escalationCount: 3 },
+    },
+    {
+      sections: new Map([
+        ['1', sizes(4, 1, 4)],
+        ['2', sizes(5, 5, 5)],
+      ]),
+      unmapped: sizes(5, 2, 0),
+      codeAskers: 0,
+    },
+    outcomes,
+  );
+
+  it('small groups leave as null', () => {
+    const [small, large, silent] = suppressed.rows;
+    expect(small).toMatchObject({
+      questionCount: null,
+      escalationCount: null,
+      wrongFeedbackRate: null,
+    });
+    expect(large).toMatchObject({
+      questionCount: 12,
+      escalationCount: 9,
+      wrongFeedbackRate: 0.25,
+    });
+    expect(silent).toMatchObject({
+      questionCount: 0,
+      escalationCount: 0,
+      wrongFeedbackRate: null,
+    });
+    expect(suppressed.unmapped).toEqual({
+      questionCount: 7,
+      escalationCount: null,
+    });
+  });
+
+  it('hides scores held by fewer than five submissions', () => {
+    const { criteria } = suppressed.rows[1];
+    expect(criteria[0]).toMatchObject({ failRate: null, meanScore: null });
+    expect(criteria[1]).toMatchObject({ failRate: 0.2, meanScore: 0.7 });
+    expect(suppressed.outcomes).toEqual([
+      {
+        code: 'CĐR1',
+        description: 'Mô tả',
+        meanAttainment: null,
+        passRate: null,
+      },
+      {
+        code: 'CĐR2',
+        description: 'Mô tả',
+        meanAttainment: 0.5,
+        passRate: 0.6,
       },
     ]);
   });
