@@ -4,3 +4,6 @@ export const STACKED_HEADER = {
     "max-md:!py-3 max-md:[&>div]:!flex-col max-md:[&>div]:!items-start max-md:[&>div]:gap-2",
   extra: "max-md:!ms-0",
 };
+
+// `classNames` of a Card whose title may be longer than a phone is wide.
+export const WRAPPED_TITLE = { title: "!whitespace-normal break-words !py-3" };

@@ -12,6 +12,7 @@ import {
   SpecVersionTable,
   specVersionsRefetchInterval,
 } from "@/components/dashboard/assignment/SpecVersionTable";
+import { WRAPPED_TITLE } from "@/components/dashboard/card-header";
 import { CheckConfigForm } from "@/components/dashboard/self-check/CheckConfigForm";
 import { StarterUpload } from "@/components/dashboard/self-check/StarterUpload";
 import { TestGroupTable } from "@/components/dashboard/self-check/TestGroupTable";
@@ -91,7 +92,10 @@ export default function AssignmentDetailPage() {
   return (
     <div className="flex flex-col gap-4">
       <Link href="/dashboard/assignment">← Danh sách bài tập lớn</Link>
-      <Card title={<Typography.Title level={4} className="!m-0">{a.title}</Typography.Title>}>
+      <Card
+        classNames={WRAPPED_TITLE}
+        title={<Typography.Title level={4} className="!m-0">{a.title}</Typography.Title>}
+      >
         <Descriptions column={2} size="small">
           <Descriptions.Item label="Môn học">{a.courseName}</Descriptions.Item>
           <Descriptions.Item label="Học kỳ">{a.semester}</Descriptions.Item>

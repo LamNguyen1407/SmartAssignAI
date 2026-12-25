@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { AssignmentOutcomesForm } from "@/components/dashboard/assessment/AssignmentOutcomesForm";
 import { CourseOutcomesForm } from "@/components/dashboard/assessment/CourseOutcomesForm";
+import { WRAPPED_TITLE } from "@/components/dashboard/card-header";
 import { QueryErrorAlert } from "@/components/dashboard/QueryErrorAlert";
 import {
   assignmentOutcomesQueryOptions,
@@ -60,7 +61,10 @@ export default function AssignmentOutcomesPage() {
       <p className="m-0 text-gray-500">
         Thay đổi ở đây chỉ áp dụng cho bài nộp sau đó; bài đã nộp giữ cấu hình lúc nộp.
       </p>
-      <Card title={`Chuẩn đầu ra môn${assignment.data ? ` ${assignment.data.courseName}` : ""}`}>
+      <Card
+        classNames={WRAPPED_TITLE}
+        title={`Chuẩn đầu ra môn${assignment.data ? ` ${assignment.data.courseName}` : ""}`}
+      >
         {courseCard}
       </Card>
       <Card title="Chuẩn đầu ra của đề">{assignmentCard}</Card>

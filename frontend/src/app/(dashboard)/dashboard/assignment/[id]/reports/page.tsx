@@ -5,6 +5,7 @@ import { Button, Card, Result, Skeleton, Switch, Tabs, Typography } from "antd";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
+import { WRAPPED_TITLE } from "@/components/dashboard/card-header";
 import { BridgeTable } from "@/components/dashboard/report/BridgeTable";
 import { ImprovementDrafts } from "@/components/dashboard/report/ImprovementDrafts";
 import { DraftsIncludedAlert, OutcomeReport } from "@/components/dashboard/report/OutcomeReport";
@@ -31,7 +32,10 @@ function BasisReport<T>({
   children: (view: T) => ReactNode;
 }) {
   return (
-    <Card title={<Typography.Title level={4} className="!m-0">{title}</Typography.Title>}>
+    <Card
+      classNames={WRAPPED_TITLE}
+      title={<Typography.Title level={4} className="!m-0">{title}</Typography.Title>}
+    >
       <div className="flex flex-col gap-6">
         <label className="flex w-fit cursor-pointer items-center gap-2">
           <Switch checked={includeDraft} onChange={onIncludeDraftChange} />
