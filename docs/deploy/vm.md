@@ -1,0 +1,213 @@
+# Mở trang công khai trên một VM
+
+Việc của **chủ repo**: tốn tiền, dùng secret thật và mở trang cho người ngoài. Một VM Linux chạy `deploy/compose.prod.yml` (project `smartassign`), database trên Atlas, image từ GHCR.
+
+Làm đúng thứ tự. **Bước 8 là cổng cứng.** Trên VM mọi thứ nằm ở `~/smartassign/`:
+
+```text
+compose.base.yml  compose.prod.yml  .env.prod
+caddy/Caddyfile   scripts/deploy.sh
+env/api.env       env/ai.env        env/runner.env
+```
+
+Không chạy `docker compose … config` hay `docker inspect` mà không lọc: hai lệnh này in secret.
+
+## 1. Cỡ máy
+
+> **CHỜ SỐ ĐO (M6f Task 5).** Cỡ máy chốt từ RAM đo thật cộng 30% dư. Chưa có số thì chưa tạo VM.
+
+| | Lúc rảnh | Lúc một bài đang chấm |
+| --- | --- | --- |
+| Tổng `caddy`, `web`, `api`, `ai-api`, `ai-worker` | CHỜ SỐ ĐO | CHỜ SỐ ĐO |
+| Cộng 30% | CHỜ SỐ ĐO | CHỜ SỐ ĐO |
+
+- Đề xuất để đối chiếu với số đo: `B2als_v2`, 2 vCPU, 4 GiB ([trang của Azure](https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/basv2-series)). Máy phải là x86-64: CD chỉ build image cho kiến trúc đó.
+- Cỡ này **không** nằm trong 750 giờ miễn phí, nó trừ vào 100 USD của [Azure for Students](https://azure.microsoft.com/en-us/free/students) (giá theo giờ: chưa kiểm chứng, xem lúc tạo). Không dùng thì chọn "Stop (deallocate)"; tắt từ bên trong máy vẫn bị tính tiền.
+
+## 2. Tường lửa (Network Security Group)
+
+| Cổng | Mở cho |
+| --- | --- |
+| 22/tcp | IP của nhóm; chỉ đăng nhập bằng khoá SSH |
+| 80/tcp | mọi người (Let's Encrypt kiểm tên miền qua đây) |
+| 443/tcp, 443/udp | **chỉ IP của nhóm, cho tới khi xong bước 8** |
+
+Kiểm: `ssh <user>@<IP>` từ mạng của nhóm vào được, từ mạng khác thì không.
+
+## 3. Docker
+
+Cài Docker Engine và Compose plugin theo [tài liệu chính thức cho Ubuntu](https://docs.docker.com/engine/install/ubuntu/). Log của container không có trần dung lượng nếu không đặt; ghi `/etc/docker/daemon.json` rồi `sudo systemctl restart docker`:
+
+```json
+{ "log-driver": "json-file", "log-opts": { "max-size": "10m", "max-file": "3" } }
+```
+
+Kiểm: `docker compose version` in phiên bản, `docker run --rm hello-world` chạy được không cần `sudo`.
+
+## 4. Quyền kéo image
+
+Workflow CD đẩy bốn image lên GHCR sau mỗi lần CI xanh trên `main`: `smartassign-api`, `smartassign-web`, `smartassign-ai`, `smartassign-runner-static`. Package mới tạo là **private**. Chọn một:
+
+- đổi package sang public ở trang cài đặt của từng package; hoặc
+- trên VM: `docker login ghcr.io -u <tên GitHub>` với token chỉ có quyền `read:packages`.
+
+Kiểm: `docker pull ghcr.io/<chủ repo, viết thường>/smartassign-api:<SHA đủ 40 ký tự>` → `Status: Downloaded newer image`.
+
+## 5. Chép file và điền biến
+
+Từ laptop, ở gốc repo:
+
+```bash
+ssh <user>@<IP> 'mkdir -p ~/smartassign/caddy ~/smartassign/scripts ~/smartassign/env'
+scp deploy/compose.base.yml deploy/compose.prod.yml <user>@<IP>:smartassign/
+scp deploy/caddy/Caddyfile <user>@<IP>:smartassign/caddy/
+scp -p deploy/scripts/deploy.sh <user>@<IP>:smartassign/scripts/
+scp deploy/.env.prod.example <user>@<IP>:smartassign/.env.prod
+for s in api ai runner; do scp "deploy/env/$s.env.example" "<user>@<IP>:smartassign/env/$s.env"; done
+```
+
+Ba dòng cuối chỉ chạy **lần đầu**: chạy lại là ghi đè file đã điền. Trên VM:
+
+```bash
+cd ~/smartassign
+chmod 600 .env.prod env/*.env
+python3 - <<'PY'
+import re, secrets
+from pathlib import Path
+
+
+def fill(path, values):
+    text = Path(path).read_text("utf-8")
+    for name, value in values.items():
+        text = re.sub(rf"(?m)^{name}=$", f"{name}={value}", text)
+    Path(path).write_text(text, "utf-8")
+
+
+token = secrets.token_hex(32)
+fill("env/ai.env", {"AI_SERVICE_TOKEN": token})
+names = ("JWT_SECRET", "USER_REF_SECRET", "STUDENT_REF_SECRET")
+fill("env/api.env", {"AI_SERVICE_TOKEN": token} | {n: secrets.token_hex(32) for n in names})
+PY
+```
+
+Khối Python sinh secret tại chỗ, không in, chỉ điền chỗ trống. Chạy một lần: chạy lại khi mới có một trong hai file thì `AI_SERVICE_TOKEN` hai bên lệch nhau. Phần còn lại điền bằng trình soạn thảo theo chú thích trong từng file.
+
+- **Đổi ba secret đã lộ** (spec mục 12.1) trước khi điền: không dùng lại giá trị cũ ở đây.
+- Mỗi service chỉ nhận file của nó. Không gộp ba file, không thêm key LLM hay `JWT_SECRET` vào `runner.env`.
+- Giá trị có ký tự `$` phải bọc trong nháy đơn.
+- Tên database trong `MONGODB_URI` của `api.env` phải trùng `MONGODB_DB` của `ai.env`.
+- `.env.prod`: lần đầu đặt `ACME_CA=https://acme-staging-v02.api.letsencrypt.org/directory` (bước 6).
+
+Kiểm: `ls -l .env.prod env/` → bốn file `-rw-------`.
+
+## 6. Tên miền và chứng chỉ
+
+`SITE_ADDRESS=<IP>.sslip.io` (tên này tự trỏ về IP, không phải đăng ký), `FRONTEND_URL=https://<IP>.sslip.io` trong `api.env`. VM phải có IP tĩnh.
+
+Let's Encrypt thật có hạn mức; cấu hình sai vài lần là bị khoá nhiều ngày. Vì vậy deploy lần đầu (bước 7) với CA thử nghiệm:
+
+1. Trình duyệt báo chứng chỉ không tin được, người phát hành có chữ `STAGING` → đường đi đã đúng.
+2. Xoá giá trị của `ACME_CA` trong `.env.prod`, chạy lại `deploy.sh` với cùng `IMAGE_TAG`.
+3. `curl -sI https://<IP>.sslip.io/health | head -1` → `HTTP/2 200`, không có lỗi chứng chỉ.
+
+## 7. Deploy lần đầu
+
+Chuẩn bị Atlas trước theo `atlas-migration.md`. Trên VM:
+
+```bash
+cd ~/smartassign
+IMAGE_TAG=<SHA đủ 40 ký tự của commit CI đã xanh> ./scripts/deploy.sh
+```
+
+Mong đợi: mã 0 và dòng `Đang chạy <SHA>, mọi service khoẻ`. Mã 1 nêu tên service chưa khoẻ; mã 2 là thiếu cấu hình, chưa đổi gì.
+
+Các lệnh sau cần `IMAGE_TAG` để đọc được file compose, nên đặt một hàm tắt:
+
+```bash
+dc() { IMAGE_TAG=$(cat ~/smartassign/.last-good-tag) docker compose --env-file .env.prod -f compose.prod.yml "$@"; }
+dc logs --no-color --tail 100 ai-worker
+```
+
+Từ laptop (IP của nhóm):
+
+- `curl -s https://<IP>.sslip.io/api/health` → `{"status":"ok"}`.
+- Tạo tài khoản kiểm bằng form đăng ký của trang, dùng ở bước 8.
+
+## 8. CỔNG CỨNG
+
+Từ laptop:
+
+```bash
+cd ai
+export SMOKE_IDENTIFIER=<email của tài khoản kiểm>
+read -rs SMOKE_PASSWORD && export SMOKE_PASSWORD
+.venv/bin/python scripts/public_gate.py --base https://<IP>.sslip.io/api; echo "mã $?"
+```
+
+| Kết quả | Làm gì |
+| --- | --- |
+| `mã 0` | mở 443/tcp và 443/udp cho mọi người |
+| khác 0 | **dừng, không mở.** Sửa, deploy lại, chạy lại. Không có ngoại lệ |
+
+Script kiểm HTTPS, cookie `Secure`, giới hạn đăng nhập và việc giả `X-Forwarded-For`. Chạy lại sau **mỗi** lần đổi `compose.prod.yml` hoặc `Caddyfile`; trong lúc chờ kết quả thì đóng 443 lại như bước 2.
+
+### Bật CD tự deploy (không bắt buộc)
+
+Chỉ sau khi cổng đạt. Mặc định job `deploy` tắt và mỗi lần deploy làm tay như bước 7.
+
+1. Settings > Environments > `production`: bật duyệt tay (Required reviewers).
+2. Secret: `DEPLOY_SSH_KEY` (khoá riêng chỉ dùng cho việc này), `DEPLOY_KNOWN_HOSTS` (`ssh-keyscan <IP>`, so dấu vân tay với `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` trên VM trước khi lưu).
+3. Biến của repo: `DEPLOY_HOST`, `DEPLOY_USER`, rồi `DEPLOY_ENABLED=true`.
+4. **Cổng 22:** máy của GitHub có IP thay đổi, nên luật "chỉ IP của nhóm" ở bước 2 chặn luôn CD. Muốn CD tự deploy thì phải mở cổng 22 cho mọi IP (vẫn chỉ nhận khoá SSH). Không chấp nhận điều đó thì để `DEPLOY_ENABLED` trống và deploy tay.
+
+Commit làm CI đỏ không bao giờ có image, nên không deploy được.
+
+## 9. `runner`: mặc định không chạy ở đây
+
+**Ai chiếm được `runner` là chiếm cả VM, vì socket Docker tương đương quyền root; họ đọc được mọi file env.** `runner` là service duy nhất xử lý code của người lạ.
+
+Mặc định chạy nó trên laptop của nhóm, nối ra Atlas, theo `ai/README.md`, mục "Chạy `runner` trên máy với Colima". `ai/runner/.env` dùng `MONGODB_URI` của user ít quyền (`atlas-migration.md`), không phải user của ứng dụng. Laptop tắt thì bài nộp nằm ở "đang chờ" và được chấm khi laptop bật lại.
+
+Chỉ khi chấp nhận rủi ro trên mới bật trong `.env.prod`:
+
+1. `RUNNER_ON_VM=1`; `SANDBOX_IMAGE` chép từ chú thích trong file; `STATIC_IMAGE=<IMAGE_REGISTRY>/smartassign-runner-static:<SHA>`.
+2. Điền `env/runner.env` với user ít quyền, rồi deploy lại. Script tự kéo hai image (khoảng 2 GB).
+3. Cỡ máy ở bước 1 chưa tính `runner` và container sandbox: đo lại.
+
+Tắt đi: xoá giá trị `RUNNER_ON_VM`, rồi `dc --profile runner stop runner`. Chỉ xoá biến thôi thì `deploy.sh` bỏ qua service này và container cũ **vẫn chạy**.
+
+## 10. Quay lại bản trước
+
+| Tình huống | Lệnh |
+| --- | --- |
+| `deploy.sh` vừa thoát mã 1 | chạy đúng dòng `IMAGE_TAG=… ./scripts/deploy.sh` mà nó in ra |
+| Bản đang chạy đã báo khoẻ nhưng có lỗi | `./scripts/deploy.sh rollback` |
+
+- Đừng dùng `rollback` cho trường hợp đầu: bản hỏng chưa bao giờ được ghi là tốt, nên `rollback` sẽ lùi **hai** bản.
+- `cat .last-good-tag .previous-good-tag` → bản tốt đang chạy và bản tốt trước đó. Sau `rollback` hai file đổi chỗ, nên chạy `rollback` lần nữa là quay về bản vừa bỏ.
+- An toàn vì M6 chỉ thêm field: image cũ đọc được dữ liệu mới. Không có bước hạ schema.
+- Giới hạn: chỉ image lùi lại. `compose.*.yml`, `Caddyfile` trên VM vẫn là bản mới nhất. Lỗi nằm ở đó thì chép lại file của commit cũ.
+
+## 11. Tài khoản quản trị
+
+**Không bao giờ chạy `seed_demo.py` ở đây.** Script tự từ chối, đừng sửa để nó chạy.
+
+Đăng ký bằng form, rồi nâng vai trò bằng `mongosh` nối tới cluster (nhập URI khi được hỏi, không gõ vào dòng lệnh):
+
+```javascript
+db.users.updateOne({ email: "<email>" }, { $set: { role: "admin" } })   // modifiedCount: 1
+```
+
+Đăng xuất rồi đăng nhập lại để nhận vai trò mới. Giảng viên: cùng cách, `role: "lecture"`.
+
+## 12. Dung lượng
+
+Atlas Free có [512 MB](https://www.mongodb.com/docs/atlas/reference/free-shared-limitations/) và hệ thống **không tự xoá gì theo thời gian**. Mỗi tuần trong kỳ, bằng `mongosh`:
+
+```javascript
+s = db.stats(1048576); s.dataSize + s.indexSize   // MB
+```
+
+Quá 350 MB thì báo chủ repo chọn: xoá dữ liệu lớp cũ (xuất trước, `backup.md`) hoặc nâng gói. Đầy hẳn thì mọi thao tác ghi đều hỏng, kể cả nộp bài.
+
+Đĩa của VM: mỗi lần deploy để lại image cũ. Xem bằng `docker system df`; xoá image cũ bằng `docker image rm <tên>:<SHA>`, giữ lại hai SHA trong `.last-good-tag` và `.previous-good-tag`.
