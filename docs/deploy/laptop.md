@@ -145,8 +145,12 @@ Với `LLM_PROVIDER=real` lệnh thứ hai gọi API nhúng thật và tính và
 | `ai-worker` | 96 | 105 | 105 | 1.536 |
 | `runner` | 69 | 138 | 143 | 768 |
 | container sandbox | không chạy | 86 | không đo | 1.024 mỗi container biên dịch |
-| `mongo` | 3.800 | 3.900 | 3.900 | không đặt |
+| `mongo` | 569 | không đo | 2.036 | 3.072 |
 
-`mongo` lúc đo đã chạy 45 giờ và giữ cache của nhiều lượt test; mới khởi động nó cần ít hơn nhiều (`deploy/README.md`). Chạy lại phần tải nặng với giới hạn ở cột cuối: không service nào bị giết hay khởi động lại. Mẫu cách nhau khoảng hai giây nên có thể sót một đỉnh rất ngắn.
+Dòng `mongo` đo riêng, trên một container thử của cùng image với giới hạn ở cột cuối: 856 MiB sau các test MongoDB của backend, 2.036 MiB sau khi ghi và đọc lại 2 GB dữ liệu; không bị giết. MongoDB tự tính cache từ `mem_limit`: 1 GiB. Trước đó, không có giới hạn, nó lên tới 3.900 MiB và bị kernel của VM giết vì hết RAM.
+
+**Sau khi lấy bản code có thay đổi này** chạy `docker compose -f deploy/compose.dev.yml up -d --wait mongo` một lần, lúc không có test hay demo nào đang chạy: compose tạo lại container, dữ liệu trong volume còn nguyên, search index dùng được lại ngay. Kiểm: `docker stats --no-stream smartassign-dev-mongo-1` → cột giới hạn là `3GiB`.
+
+Các service còn lại: chạy lại phần tải nặng với giới hạn ở cột cuối: không service nào bị giết hay khởi động lại. Mẫu cách nhau khoảng hai giây nên có thể sót một đỉnh rất ngắn.
 
 VM Colima phải đủ cho tổng cột "Đang chấm" cộng các project khác đang chạy trong đó (`docker stats --no-stream` cho thấy cả hai). Đổi CPU hay RAM của VM là việc của **chủ repo**, vì nó dừng mọi container của mọi project.
