@@ -54,7 +54,7 @@ Tổng khoảng 160 lời gọi trả lời và 150–290 lời gọi người c
 
 - VM Colima theo `deploy/README.md` (mục "Yêu cầu: Colima").
 - `deploy/.env` có `LLM_PROVIDER=real`, `AI_SERVICE_TOKEN`, `GEMINI_API_KEY`, `GROQ_API_KEY` (và `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` nếu dùng Langfuse). Điền bằng trình soạn thảo; key thật là đầu vào O3 của chỉ mục M1.
-- Kiểm tên database của backend và `ai-*` trùng nhau bằng lệnh `grep -c` ở mục "Tên database phải trùng nhau" của `deploy/README.md` (lệnh in `1` là khớp).
+- Kiểm tên database của backend và `ai-*` trùng nhau bằng lệnh `grep -c` ở mục "Tên database và giới hạn file phải trùng nhau" của `deploy/README.md` (lệnh in `1` là khớp).
 - Nạp biến theo (a).
 
 ## 2. Gọi thử model
@@ -132,7 +132,7 @@ Mọi lần A2 khác dùng đúng dạng lệnh `a2_runner run` này, chỉ đ�
 Điền `citationValidRateMin` và `setFromRun: "docs/eval/results/<ngày>-m1-a2-md-dev"` trong `ai/evaluation/thresholds/m1.json` (giải thích ở `ai/evaluation/thresholds/README.md`; đầu vào O4 của chỉ mục M1), rồi commit kèm lý do, người đặt, ngày đặt trong thông điệp:
 
 ```bash
-git add -- ai/evaluation/thresholds/m1.json && git commit -m "chore(eval): set the M1 citation threshold from the dev run" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- ai/evaluation/thresholds/m1.json
+git add -- ai/evaluation/thresholds/m1.json && git commit -m "chore(eval): set the M1 citation threshold from the dev run" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>" -- ai/evaluation/thresholds/m1.json
 ```
 
 Từ đây không bước nào được sửa file ngưỡng: `dev` dùng để chỉnh ngưỡng, `test` chỉ để lấy số báo cáo (`docs/eval/plan.md:46`).
@@ -269,7 +269,7 @@ grep -rnE "AIza|AQ\.[A-Za-z0-9_-]{20,}|gsk_|sk-lf-|pk-lf-|mongodb\+srv" docs/eva
 Commit mọi thư mục kết quả thẳng trên `main` (chủ repo chọn 2026-12-12/13; bước 8 thêm file vào thư mục A0 thì thêm thư mục đó vào cả hai danh sách; gặp `index.lock: File exists` thì đợi 2 giây, chạy lại, tối đa 10 lần):
 
 ```bash
-git add -- docs/eval/results/<ngày>-m1-calib docs/eval/results/<ngày>-m1-a2-md-dev docs/eval/results/<ngày>-m1-a2-md-r1 docs/eval/results/<ngày>-m1-a2-md-r2 docs/eval/results/<ngày>-m1-a2-md-r3 docs/eval/results/<ngày>-m1-a2-pdf docs/eval/results/<ngày>-m1-a2-docx docs/eval/results/<ngày>-m1-a2-txt && git commit -m "docs(eval): record the M1 evaluation on the sample assignment" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- docs/eval/results/<ngày>-m1-calib docs/eval/results/<ngày>-m1-a2-md-dev docs/eval/results/<ngày>-m1-a2-md-r1 docs/eval/results/<ngày>-m1-a2-md-r2 docs/eval/results/<ngày>-m1-a2-md-r3 docs/eval/results/<ngày>-m1-a2-pdf docs/eval/results/<ngày>-m1-a2-docx docs/eval/results/<ngày>-m1-a2-txt
+git add -- docs/eval/results/<ngày>-m1-calib docs/eval/results/<ngày>-m1-a2-md-dev docs/eval/results/<ngày>-m1-a2-md-r1 docs/eval/results/<ngày>-m1-a2-md-r2 docs/eval/results/<ngày>-m1-a2-md-r3 docs/eval/results/<ngày>-m1-a2-pdf docs/eval/results/<ngày>-m1-a2-docx docs/eval/results/<ngày>-m1-a2-txt && git commit -m "docs(eval): record the M1 evaluation on the sample assignment" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>" -- docs/eval/results/<ngày>-m1-calib docs/eval/results/<ngày>-m1-a2-md-dev docs/eval/results/<ngày>-m1-a2-md-r1 docs/eval/results/<ngày>-m1-a2-md-r2 docs/eval/results/<ngày>-m1-a2-md-r3 docs/eval/results/<ngày>-m1-a2-pdf docs/eval/results/<ngày>-m1-a2-docx docs/eval/results/<ngày>-m1-a2-txt
 ```
 
 Dọn: `docker compose -f deploy/compose.dev.yml stop ai-api ai-worker` (không xoá volume), dừng backend/frontend, đóng terminal đã nạp biến.

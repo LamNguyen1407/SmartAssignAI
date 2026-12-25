@@ -119,7 +119,7 @@ MODEL_BAM_NGUON="$EVAL_JUDGE_MODEL"      # hoặc <nhà cung cấp>:<model> khá
 Khi hết hạn mức:
 
 - `a2_runner` thoát mã 4 sau 3 câu liên tiếp `provider_unavailable` và in lệnh chạy tiếp (chạy từ `ai/`, bằng `.venv/bin/python`). Gọi lại đúng hàm vừa chạy cũng như vậy: **cùng tham số, cùng thư mục kết quả**; câu đã xong giữ nguyên, câu lỗi được hỏi lại.
-- `a2_runner` thoát mã 2, không hỏi câu nào, khi thư mục đã có câu trả lời của commit, `combo`, `mode`, bộ câu hỏi, `split`, tài liệu, định dạng hoặc `maxCodeLines` khác; thông báo nêu khoá bị lệch. Khác commit: quay về commit đo (bước 1). Khác cấu hình: đặt lại đúng cấu hình cũ, hoặc dùng thư mục mới nếu thật sự đo cấu hình khác.
+- `a2_runner` thoát mã 2, không hỏi câu nào, khi thư mục đã có câu trả lời của commit, `combo`, `mode`, bộ câu hỏi, `split`, tài liệu, định dạng, `maxCodeLines`, `auxModel`, `auxThinking`, `retrieval` hoặc `specSha256` khác; thông báo nêu khoá bị lệch. Khác commit: quay về commit đo (bước 1). Khác cấu hình: đặt lại đúng cấu hình cũ, hoặc dùng thư mục mới nếu thật sự đo cấu hình khác.
 - `judge` và `faithfulness` thoát mã 4; chạy lại cùng lệnh thì chấm tiếp.
 - `code_guard_eval` **không dừng giữa chừng**: nó chạy hết, ghi file rồi thoát mã 4 khi có lời xét hỏng. Chạy lại là xét lại **mọi** khối vùng xám, không chỉ khối hỏng.
 
