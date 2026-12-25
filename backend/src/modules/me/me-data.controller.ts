@@ -5,6 +5,7 @@ import {
   Logger,
   Req,
   Res,
+  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import { Response } from 'express';
@@ -14,6 +15,12 @@ import { Role } from 'src/model/schemas/user.schema';
 import { AuthJwtGuard } from '../guards/jwt.guard';
 import { AiErasureService } from './ai-erasure.service';
 import { DeletedCounts, UserDataService } from './user-data.service';
+
+// Như `AuthController.logout`.
+function clearAuthCookies(response: Response): void {
+  response.clearCookie('accessToken');
+  response.clearCookie('refreshToken');
+}
 
 @Controller('me')
 @UseGuards(AuthJwtGuard)
@@ -37,15 +44,18 @@ export class MeDataController {
         'Chỉ tài khoản sinh viên tự xoá được dữ liệu của mình',
       );
     }
-    const { deleted, submissionIds } = await this.userData.erase(
-      req.user.userId,
-    );
+    const { deleted, submissionIds } = await this.userData
+      .erase(req.user.userId)
+      .catch((error) => {
+        // Tài khoản đã mất ở lần gọi trước: cookie còn lại chỉ dẫn tới lỗi.
+        if (error instanceof UnauthorizedException) clearAuthCookies(response);
+        throw error;
+      });
     const gradingJobs = await this.eraseGradingJobs(
       submissionIds,
       req.requestId,
     );
-    response.clearCookie('accessToken');
-    response.clearCookie('refreshToken');
+    clearAuthCookies(response);
     // Không ghi id người: chỉ số đếm.
     this.logger.log(
       `me_data xoá xong requestId=${req.requestId} gradingJobs=${gradingJobs} ${JSON.stringify(deleted)}`,

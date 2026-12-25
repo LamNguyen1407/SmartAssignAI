@@ -388,10 +388,21 @@ describe('DELETE /me/data', () => {
     expect(await ctx.counts()).toEqual(LEFT_AFTER_A);
   });
 
-  it('gives 401 to a second call and deletes nothing', async () => {
-    await ctx.erase(ctx.a).expect(200);
+  it('gives 401 to a second call, clears both cookies and deletes nothing', async () => {
+    const first = await ctx.erase(ctx.a).expect(200);
     SCHEMAS.forEach((entity) => ctx.model(entity).deleteMany.mockClear());
-    await ctx.erase(ctx.a).expect(401);
+    const res = await ctx.erase(ctx.a).expect(401);
+    expect(res.body).toEqual({
+      statusCode: 401,
+      error: 'Unauthorized',
+      message: 'Tài khoản không còn tồn tại',
+    });
+    // Cùng tên và thuộc tính với lần xoá thành công (và `POST /auth/logout`).
+    expect(res.headers['set-cookie']).toEqual(first.headers['set-cookie']);
+    expect(res.headers['set-cookie']).toEqual([
+      'accessToken=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT',
+      'refreshToken=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT',
+    ]);
     for (const entity of SCHEMAS) {
       expect(ctx.model(entity).deleteMany).not.toHaveBeenCalled();
     }
