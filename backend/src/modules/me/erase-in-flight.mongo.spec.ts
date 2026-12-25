@@ -542,7 +542,7 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
     });
 
     it('a password reset', async () => {
-      await ctx.api.forgot().expect(201);
+      await forgotAndMailed();
       const { token } = await ctx.model('ResetToken').findOne();
       const g = holdBefore(bcrypt, 'hash');
       const res = await eraseDuring(g, () => ctx.api.resetPassword(token));
@@ -781,7 +781,7 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
     const original = users.findByIdAndDelete.bind(users);
     const write = async () => {
       await ctx.api.login().expect(201);
-      await ctx.api.forgot().expect(201);
+      await forgotAndMailed();
       const { messageId } = await ctx.answered();
       const { body } = await ctx.api.escalate(messageId).expect(201);
       await ctx.api.close(body.id).expect(200);
