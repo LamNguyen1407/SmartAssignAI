@@ -31,12 +31,14 @@ def chunk(
     thought: bool = False,
     usage: dict | None = None,
     model_version: str | None = None,
+    finish_reason: str | None = None,
 ) -> types.GenerateContentResponse:
     body: dict = {}
     if text is not None:
         body["candidates"] = [
             {"content": {"role": "model", "parts": [{"text": text, "thought": thought or None}]}}
         ]
+        body["candidates"][0]["finish_reason"] = finish_reason
     if usage is not None:
         body["usage_metadata"] = usage
     if model_version is not None:
@@ -177,3 +179,9 @@ async def test_closing_the_provider_stream_cancels_the_sdk_iteration_task() -> N
     assert isinstance(first, TextDelta)
     await iterator.aclose()  # type: ignore[attr-defined]
     await asyncio.wait_for(models.stream_finished.wait(), 1)
+
+
+@pytest.mark.parametrize(("reason", "truncated"), [("MAX_TOKENS", True), ("STOP", False)])
+async def test_token_limit_marks_the_usage_as_truncated(reason: str, truncated: bool) -> None:
+    items = await run(provider_for(FakeModels([chunk("Trả"), chunk(" lời", finish_reason=reason)])))
+    assert isinstance(items[-1], Completion) and items[-1].usage.truncated is truncated

@@ -96,6 +96,7 @@ class GeminiProvider:
         ]
         usage_metadata = None
         served = model
+        truncated = False
         source = _stream_in_task(self._client, model=model, contents=contents, config=config)
         try:
             async for chunk in source:
@@ -104,6 +105,8 @@ class GeminiProvider:
                 if chunk.model_version:
                     served = chunk.model_version
                 candidate = chunk.candidates[0] if chunk.candidates else None
+                if candidate and candidate.finish_reason is types.FinishReason.MAX_TOKENS:
+                    truncated = True
                 parts = (candidate.content.parts if candidate and candidate.content else None) or []
                 for part in parts:
                     if part.text and not part.thought:
@@ -127,5 +130,6 @@ class GeminiProvider:
                 llm_calls=1,
                 model=served,
                 provider=PROVIDER,
+                truncated=truncated,
             )
         )
