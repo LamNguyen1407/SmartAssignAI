@@ -9,7 +9,8 @@ import pytest
 REPO = Path(__file__).resolve().parents[3]
 DEMO_SCRIPT = REPO / "docs" / "demo" / "script.md"
 SURVEY = REPO / "docs" / "eval" / "survey" / "README.md"
-EVAL_RUNBOOKS = sorted((REPO / "docs" / "eval").glob("runbook-*.md"))
+PHASE2 = REPO / "docs" / "eval" / "runbook-phase2.md"
+EVAL_RUNBOOKS = sorted({*PHASE2.parent.glob("runbook-*.md"), PHASE2})
 RUNBOOKS = [DEMO_SCRIPT, SURVEY, *EVAL_RUNBOOKS]
 
 
@@ -48,6 +49,36 @@ def test_demo_script_uses_the_demo_database() -> None:
     assert [line for line in commands if "MONGODB_DB=smartassign_demo " not in line] == []
 
 
+def test_phase2_steps_are_in_order() -> None:
+    commands = "\n".join(bash_commands(PHASE2))
+    marks = (
+        "thresholds/phase2.json",
+        "phase2.sheets grader",
+        "sheets.sha256",
+        "SHEETS=",
+        "--out-dir $R/agreement/",
+        "--out-dir $R/injection/",
+        "phase2.report",
+    )
+    positions = [commands.index(mark) for mark in marks]
+    assert positions == sorted(positions)
+
+
+def test_phase2_stops_stand_before_what_they_block() -> None:
+    text = PHASE2.read_text("utf-8")
+    marks = ("**DỪNG 1", "submissions.sha256", "**DỪNG 2", "--set injection", "**DỪNG 3")
+    positions = [text.index(mark) for mark in marks]
+    assert positions == sorted(positions)
+
+
+def test_phase2_real_reviews_only_touch_the_trial_or_the_measured_sets() -> None:
+    commands = [line for line in bash_commands(PHASE2) if "--review real" in line]
+    assert commands
+    trial = "--submissions evaluation/fixtures/phase2/agreement "
+    measured = re.compile(r"--submissions \$W/(agreement|injection)/submissions ")
+    assert [line for line in commands if trial not in line and not measured.search(line)] == []
+
+
 @pytest.mark.parametrize("path", EVAL_RUNBOOKS, ids=lambda path: path.name)
 def test_runbook_never_suggests_allow_fake(path: Path) -> None:
     sentences = re.split(r"(?<=[.;:|])\s", path.read_text("utf-8"))
@@ -57,7 +88,6 @@ def test_runbook_never_suggests_allow_fake(path: Path) -> None:
 
 @pytest.mark.parametrize("name", ["runbook-m1.md", "runbook-m2.md"])
 def test_a2_runs_record_the_spec_file(name: str) -> None:
-    path = REPO / "docs" / "eval" / name
-    runs = [line for line in bash_commands(path) if "a2_runner run" in line]
+    runs = [line for line in bash_commands(PHASE2.with_name(name)) if "a2_runner run" in line]
     assert runs
     assert [line for line in runs if "--spec-file" not in line] == []
