@@ -170,7 +170,7 @@ read -rs SMOKE_PASSWORD && export SMOKE_PASSWORD
 | `mã 0` | làm ngay phần c, trong vòng 30 giây |
 | khác 0 | **dừng, không mở.** Sửa, deploy lại, chạy lại |
 
-Script kiểm HTTPS, cookie `Secure`, giới hạn đăng nhập và việc giả `X-Forwarded-For`. Nó dùng hết lượt đăng nhập của IP này: chạy lại hay đăng nhập từ cùng mạng thì đợi một phút. Đổi `AUTH_ACCOUNT_LIMIT_PER_MINUTE` (10) hay `AUTH_IP_LIMIT_PER_MINUTE` (30) trong `compose.prod.yml` thì đổi cả hai hằng ở đầu script.
+Script kiểm HTTPS, cookie `Secure`, giới hạn đăng nhập và việc giả `X-Forwarded-For`. Nó dùng hết lượt đăng nhập của IP này: chạy lại hay đăng nhập từ cùng mạng thì đợi một phút. Đổi `AUTH_ACCOUNT_LIMIT_PER_MINUTE` (10) hay `AUTH_IP_LIMIT_PER_MINUTE` (120) trong `compose.prod.yml` thì đổi cả hai hằng ở đầu script.
 
 **c. Mỗi khách có một IP riêng.** Script chạy từ một địa chỉ nên không thấy lỗi này; mắc lỗi thì một người gõ sai mật khẩu làm cả lớp bị khoá đăng nhập.
 

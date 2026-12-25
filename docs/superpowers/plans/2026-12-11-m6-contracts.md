@@ -59,7 +59,7 @@ Mọi field request dưới đây tuỳ chọn; vắng thì xử lý như trư�
 |---|---|---|---|---|---|
 | hỏi đáp theo IP, trước xác thực | chat | `CHAT_IP_LIMIT_PER_MINUTE` | 600 (cũ 60) | 600 | `ip_rate_limited` |
 | hỏi đáp theo tài khoản, sau xác thực | chat, mọi vai trò | `CHAT_USER_LIMIT_PER_MINUTE` | 20 | 20 | `user_rate_limited` |
-| đăng nhập, quên, đặt lại mật khẩu theo IP | `login`, `forgot-password`, `reset-password` | `AUTH_IP_LIMIT_PER_MINUTE` | 120 | 30 | `auth_rate_limited` |
+| đăng nhập, quên, đặt lại mật khẩu theo IP | `login`, `forgot-password`, `reset-password` | `AUTH_IP_LIMIT_PER_MINUTE` | 120 | 120 (cũ 30: chặn một lớp chung địa chỉ mạng) | `auth_rate_limited` |
 | đăng nhập theo định danh | `login` | `AUTH_ACCOUNT_LIMIT_PER_MINUTE` | 10 | 10 | `auth_rate_limited` |
 | quên mật khẩu theo email | `forgot-password` | hằng 5 mỗi giờ | 5 | 5 | `auth_rate_limited` |
 | đăng ký theo IP | `signup` | `SIGNUP_IP_LIMIT_PER_HOUR` | 200 | 200 (cũ 30: chặn một lớp chung địa chỉ mạng) | `auth_rate_limited` |
