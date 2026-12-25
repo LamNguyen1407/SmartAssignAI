@@ -71,3 +71,28 @@ it("home greets the signed-in user", () => {
   renderShell(<HomeLayout>nội dung</HomeLayout>);
   expect(screen.getByText(/Welcome back/)).toHaveTextContent(`Welcome back, ${NAME}`);
 });
+
+describe("current page is marked", () => {
+  const current = () =>
+    [...document.querySelectorAll("[aria-current=page]")].map((item) => item.textContent);
+
+  it.each([
+    ["/dashboard", ["Tổng quan"]],
+    ["/dashboard/assignment", ["Bài tập lớn"]],
+    ["/dashboard/assignment/a1/faq", ["Bài tập lớn"]],
+    ["/dashboard/escalations", ["Câu hỏi chuyển tới"]],
+    ["/dashboard/assessment/s1", []], // the review page is in no menu
+  ])("in the dashboard at %s", (pathname, expected) => {
+    nav.pathname = pathname;
+    renderShell(<DashboardLayout>nội dung</DashboardLayout>);
+    expect(current()).toEqual(expected);
+    const selected = [...document.querySelectorAll(".ant-menu-item-selected")];
+    expect(selected.map((item) => item.textContent)).toEqual(expected);
+  });
+
+  it("on the home page", () => {
+    nav.pathname = "/";
+    renderShell(<HomeLayout>nội dung</HomeLayout>);
+    expect(current()).toEqual(["Dashboard"]);
+  });
+});

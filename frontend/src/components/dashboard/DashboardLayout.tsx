@@ -15,7 +15,7 @@ import {
 } from '@ant-design/icons';
 import { Layout, Menu, Button, Dropdown, Avatar, Space, theme } from 'antd';
 import type { MenuProps } from 'antd';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { LogoutUser } from '@/services/auth.service';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -28,6 +28,7 @@ export default function SilderLayout({ children }: { children: React.ReactNode }
     const [collapsed, setCollapsed] = useState(false);
     const { name, role } = useAuthStore();
     const router = useRouter();
+    const pathname = usePathname();
     const queryClient = useQueryClient();
 
     const {
@@ -55,6 +56,18 @@ export default function SilderLayout({ children }: { children: React.ReactNode }
         { key: '/signout', label: 'Đăng xuất', icon: <LogoutOutlined />, danger: true },
     ];
 
+    const menuItems = [
+        { key: '/dashboard', icon: <DashboardOutlined />, label: 'Tổng quan' },
+        ...(role === 'admin' ? [{ key: '/dashboard/user', icon: <TeamOutlined />, label: 'Quản lý người dùng' }] : []),
+        { key: '/dashboard/course', icon: <ReadOutlined />, label: 'Quản lý môn học' },
+        { key: '/dashboard/assignment', icon: <FileTextOutlined />, label: 'Bài tập lớn' },
+        ...(role === 'lecture' || role === 'admin' ? [{ key: '/dashboard/escalations', icon: <QuestionCircleOutlined />, label: 'Câu hỏi chuyển tới' }] : []),
+    ];
+    // Every page lies under /dashboard, so that item stands only for its own page.
+    const currentKey = menuItems.find(({ key }) =>
+        pathname === key || (key !== '/dashboard' && pathname.startsWith(`${key}/`))
+    )?.key;
+
     return (
         <Layout className="min-h-screen bg-[#F0F2F5]">
             {/* sidebar and header stay below antd modals and drawers (z-index 1000) */}
@@ -81,16 +94,10 @@ export default function SilderLayout({ children }: { children: React.ReactNode }
                 <Menu
                     theme="dark"
                     mode="inline"
-                    defaultSelectedKeys={['/dashboard']}
+                    selectedKeys={currentKey ? [currentKey] : []}
                     onClick={handleSlider}
                     className="!bg-transparent border-none"
-                    items={[
-                        { key: '/dashboard', icon: <DashboardOutlined />, label: 'Tổng quan' },
-                        ...(role === 'admin' ? [{ key: '/dashboard/user', icon: <TeamOutlined />, label: 'Quản lý người dùng' }] : []),
-                        { key: '/dashboard/course', icon: <ReadOutlined />, label: 'Quản lý môn học' },
-                        { key: '/dashboard/assignment', icon: <FileTextOutlined />, label: 'Bài tập lớn' },
-                        ...(role === 'lecture' || role === 'admin' ? [{ key: '/dashboard/escalations', icon: <QuestionCircleOutlined />, label: 'Câu hỏi chuyển tới' }] : []),
-                    ]}
+                    items={menuItems.map((item) => (item.key === currentKey ? { ...item, 'aria-current': 'page' } : item))}
                 />
             </Sider>
 

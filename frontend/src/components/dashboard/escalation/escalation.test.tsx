@@ -24,6 +24,7 @@ const nav = vi.hoisted(() => ({ search: "", replace: vi.fn(), push: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: nav.push, replace: nav.replace }),
   useSearchParams: () => new URLSearchParams(nav.search),
+  usePathname: () => "/dashboard/escalations",
 }));
 
 const f8 = readJsonFixture<AssignmentView>("assignment-view.json");

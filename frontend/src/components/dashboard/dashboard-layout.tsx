@@ -69,6 +69,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
                     <SidebarMenuButton asChild>
                       <Link
                         href={item.href}
+                        aria-current={isActive ? "page" : undefined}
                         className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
                           isActive
                             ? "bg-blue-100 text-blue-700 font-medium"
