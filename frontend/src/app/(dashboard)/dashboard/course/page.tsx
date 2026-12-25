@@ -126,14 +126,14 @@ const CourseManager = () => {
             title: 'STT',
             key: 'stt',
             className: 'whitespace-nowrap',
-            width: '4%',
+            width: 70,
             render: (_: any, __: any, index: number) => index + 1
         },
         {
             title: 'Mã MH',
             dataIndex: 'id',
             key: 'title',
-            width: '10%',
+            width: 130,
             render: (text) => (
                 <div className="max-w-[300px] md:max-w-none">
                     <Text strong className="block truncate">{text}</Text>
@@ -144,7 +144,6 @@ const CourseManager = () => {
             title: 'Môn học',
             dataIndex: 'name',
             key: 'name',
-            responsive: ['md'],
         },
         {
             title: 'Thao tác',
