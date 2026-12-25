@@ -29,8 +29,20 @@ render() {
     }'
 }
 
+# Các file env của prod chỉ có trên VM, mà có bản Compose vẫn đòi chúng tồn tại dù đã có --no-env-resolution:
+# bỏ `env_file` của prod khi kiểm, vì script không đọc file env nào.
+no_env_files=$(mktemp)
+trap 'rm -f "$no_env_files"' EXIT
+cat > "$no_env_files" <<'YAML'
+services:
+  api: {env_file: !reset []}
+  ai-api: {env_file: !reset []}
+  ai-worker: {env_file: !reset []}
+  runner: {env_file: !reset []}
+YAML
+
 dev=$(render compose.dev.yml --profile stack --profile runner)
-prod=$(render compose.prod.yml --profile runner)
+prod=$(render compose.prod.yml -f "$no_env_files" --profile runner)
 
 DEV="$dev" PROD="$prod" python3 - <<'PY'
 import json
