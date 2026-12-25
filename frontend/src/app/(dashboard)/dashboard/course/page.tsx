@@ -125,6 +125,7 @@ const CourseManager = () => {
         {
             title: 'STT',
             key: 'stt',
+            className: 'whitespace-nowrap',
             width: '4%',
             render: (_: any, __: any, index: number) => index + 1
         },
@@ -176,7 +177,7 @@ const CourseManager = () => {
             }).format(new Date(date));
         };
         const commentColumns = [
-            { title: 'STT', key: 'stt', width: '5%', render: (_: any, __: any, index: number) => index + 1, },
+            { title: 'STT', key: 'stt', className: 'whitespace-nowrap', width: '5%', render: (_: any, __: any, index: number) => index + 1, },
             { title: 'File', dataIndex: 'filename', key: 'filename' },
             {
                 title: 'Chỉnh sửa', dataIndex: 'updatedAt', key: 'updatedAt', width: '15%', render: (date: string) => (
@@ -213,6 +214,7 @@ const CourseManager = () => {
                     dataSource={record.fileList}
                     pagination={false}
                     rowKey="Aid"
+                    scroll={{ x: 600 }}
                     size="small"
                     locale={{
                         emptyText: (

@@ -5,8 +5,16 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import CoursePage from "@/app/(dashboard)/dashboard/course/page";
+import UserPage from "@/app/(dashboard)/dashboard/user/page";
 import Header from "@/components/Header";
+import type { AssignmentView, SpecVersionView } from "@/interface/assignment.interface";
+import * as courses from "@/services/course.service";
+import * as users from "@/services/user.service";
 import { useAuthStore } from "@/stores/useAuthStore";
+import { readJsonFixture } from "@/test/fixtures";
+import { AssignmentTable } from "./assignment/AssignmentTable";
+import { SpecVersionTable } from "./assignment/SpecVersionTable";
 import { DashboardLayout as HomeLayout } from "./dashboard-layout";
 import DashboardLayout from "./DashboardLayout";
 
@@ -32,7 +40,10 @@ beforeEach(() => {
     removeListener: () => {},
   }));
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 const renderShell = (ui: ReactElement) =>
   render(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
@@ -123,5 +134,51 @@ describe("the dashboard on a narrow screen", () => {
     await userEvent.click((await openMenu()).getByText("Bài tập lớn"));
     expect(nav.push).toHaveBeenCalledExactlyOnceWith("/dashboard/assignment");
     await waitFor(() => expect(document.querySelector(".ant-drawer-open")).toBeNull());
+  });
+
+  it.each([
+    [
+      "assignments",
+      <AssignmentTable
+        key="a"
+        query={{
+          data: [readJsonFixture<AssignmentView>("assignment-view.json")],
+          isLoading: false,
+          isError: false,
+          refetch: vi.fn(),
+        }}
+      />,
+    ],
+    [
+      "spec versions",
+      <SpecVersionTable
+        key="v"
+        assignmentId="a1"
+        versions={[readJsonFixture<SpecVersionView>("spec-version-detail.json")]}
+        loading={false}
+        onPreview={vi.fn()}
+      />,
+    ],
+  ])("the table of %s scrolls in its own frame", (_, table) => {
+    renderShell(table);
+    expect(document.querySelector(".ant-table-content")).toHaveStyle({ overflowX: "auto" });
+  });
+});
+
+describe("the STT column", () => {
+  it.each([
+    ["users", <UserPage key="u" />],
+    ["courses", <CoursePage key="c" />],
+  ])("does not break its title or numbers in the table of %s", async (_, page) => {
+    vi.spyOn(users, "getAllUser").mockResolvedValue([{ _id: "1", name: NAME }] as never);
+    vi.spyOn(courses, "getCourseWithFiles").mockResolvedValue([
+      { _id: "1", id: "MAU1", name: "Môn mẫu", fileList: [{ Aid: "f1", filename: "de.pdf" }] },
+    ] as never);
+    renderShell(page);
+    expect(await screen.findByRole("cell", { name: "1" })).toHaveClass("whitespace-nowrap");
+    const expand = screen.queryByRole("button", { name: "Expand row" });
+    if (expand) await userEvent.click(expand);
+    for (const title of screen.getAllByRole("columnheader", { name: "STT" }))
+      expect(title).toHaveClass("whitespace-nowrap");
   });
 });

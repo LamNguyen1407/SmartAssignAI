@@ -149,6 +149,7 @@ export function SpecVersionTable({
         dataSource={versions}
         loading={loading}
         pagination={false}
+        scroll={{ x: 860 }}
         // antd shows emptyText under the spinner when dataSource is [], so hide it while loading.
         locale={{
           emptyText: loading ? null : "Chưa có phiên bản đề nào. Tải tệp đề lên để bắt đầu.",

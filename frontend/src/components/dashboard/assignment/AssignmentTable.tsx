@@ -69,6 +69,7 @@ export function AssignmentTable({
       dataSource={query.data ?? []}
       loading={query.isLoading}
       pagination={false}
+      scroll={{ x: 760 }}
       locale={{
         emptyText: "Chưa có bài tập lớn nào. Bấm “Tạo bài tập lớn” để bắt đầu.",
       }}

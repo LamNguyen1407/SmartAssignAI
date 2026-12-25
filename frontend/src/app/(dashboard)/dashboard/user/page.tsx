@@ -76,6 +76,7 @@ const UserManager = () => {
         {
             title: 'STT',
             key: 'stt',
+            className: 'whitespace-nowrap',
             width: 70,
             align: 'center',
             render: (_: any, __: any, index: number) => index + 1

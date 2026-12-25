@@ -51,6 +51,7 @@ function UploadResult({ result }: { result: BulkUploadResult }) {
           // Long labels come shortened, so two folders can look the same.
           dataSource={result.skipped.map((row, key) => ({ ...row, key }))}
           pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          scroll={{ x: 400 }}
           columns={[
             { title: "Thư mục", dataIndex: "label", className: "break-all" },
             {
