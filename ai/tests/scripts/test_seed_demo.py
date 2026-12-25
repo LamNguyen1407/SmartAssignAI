@@ -553,9 +553,11 @@ def test_seed_refuses_a_remote_api(
 
 def test_seed_stops_when_the_api_uses_another_database(nest: FakeNest) -> None:
     nest.api_users = []
-    with pytest.raises(seed_demo.SeedError, match="MONGODB_DB"):
+    with pytest.raises(seed_demo.SeedError, match="MONGODB_DB") as refused:
         seed(nest)
     assert len(nest.api_users) == 1  # dừng sau tài khoản đầu, chưa ai được nâng quyền
+    # Tài khoản đó nằm lại ở database kia: người chạy phải biết để xoá.
+    assert DEMO_ACCOUNTS["admin"] in str(refused.value)
     assert nest.users.updates == []
 
     # Hai database cùng có tài khoản demo: id khác nhau.

@@ -171,7 +171,9 @@ class DemoSeeder:
                 )
                 user = self._find_user(email)
                 if user is None:
-                    raise _other_database()
+                    raise _other_database(
+                        f"; tài khoản {email} vừa được tạo ở database đó, hãy xoá"
+                    )
             # Trước khi đăng nhập: vai trò nằm trong JWT.
             if user.get("role") != _ROLES[account]:
                 self._users.update_one({"email": email}, {"$set": {"role": _ROLES[account]}})
@@ -465,8 +467,8 @@ def _error_code(response: httpx.Response) -> str:
     return str(body.get("code", "")) if isinstance(body, dict) else ""
 
 
-def _other_database() -> SeedError:
-    return SeedError("API ở --base không dùng database trong MONGODB_DB")
+def _other_database(leftover: str = "") -> SeedError:
+    return SeedError(f"API ở --base không dùng database trong MONGODB_DB{leftover}")
 
 
 def _with_missing(current: list[dict], wanted: list[dict]) -> list[dict] | None:
