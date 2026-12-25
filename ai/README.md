@@ -77,6 +77,13 @@ Stream SSE các sự kiện `step`, `delta`, `final`, `memory`, `error` (hợp �
 - `POST /v1/feedback` (`contracts/v1/feedback-request.schema.json`) ghi điểm `user-feedback` đúng/sai lên trace `traceId`, trả `202 {scored}`; `scored: false` khi Langfuse tắt. Request không nhận chữ tự do; lỗi gửi điểm chỉ thấy trong log của SDK Langfuse.
 - Lỗi trước khi stream trả JSON 4xx (`invalid_request`, `unauthorized`); lỗi sau đó là sự kiện `error` cuối luồng. `retrieval_unavailable` với `retryable: true` thường do search index chưa nạp xong chunk mới; `false` là thử lại không giúp gì; xem `reason` và `causeType`, `causeCode`, `causeStatus` ở dòng log `retrieval_unavailable`: `embedding_model_mismatch` là chunk đã embed bằng model khác model hiện tại (tải lên phiên bản đề mới), `embedding_failed` là nhà cung cấp embedding từ chối request (ví dụ API key sai).
 
+## Nháp gợi ý cải tiến đề (`POST /v1/reports/improvement-draft`)
+
+Nhận số liệu tổng hợp của cả lớp (`contracts/v1/improvement-draft-request.schema.json`), gọi model trả lời một lần và trả nháp Markdown cho giảng viên sửa (`improvement-draft-response.schema.json`). Đồng bộ, không ghi MongoDB. Số `null` nghĩa là "dưới 5 sinh viên"; code giống lời giải trong nháp bị thay và đếm ở `checks.codeBlocksReplaced`.
+
+- Biến môi trường: `IMPROVEMENT_DRAFT_DEADLINE_S`, `IMPROVEMENT_DRAFT_MAX_TOKENS`.
+- Lỗi: 422 `invalid_request`, `empty_table`; 503 `provider_unavailable` (kể cả khi model trả về rỗng); 504 `deadline_exceeded`. Log `improvement_draft` chỉ có id, số hàng, số lời gọi, kết quả và thời gian.
+
 ## Đánh giá bài nộp trong `ai-worker`
 
 Sau S1–S4 của `runner`, job `assessment` trở lại hàng đợi ở stage `review`. `ai-worker` gọi LLM một lần cho mỗi bài (S5, `pipelines/review/`) để chấm tiêu chí `review` theo 4 mức và giải thích tiêu chí tất định chưa đạt, rồi tổng hợp chuẩn đầu ra (S6). JSON sai định dạng thì gọi lại đúng một lần; vẫn sai thì `review.status = "failed"`, `reason = "invalid_output"`. Lỗi nhà cung cấp hay lỗi bất ngờ ở S5 thì job thử lại; ở lần cuối S6 vẫn chạy, tiêu chí `review` không có điểm và `reason` là `provider_unavailable` hoặc `internal_error` (log `assessment_review_failed`). Tiến trình chết ở lần cuối thì job được nhận thêm một lần, không chạy S5, để giữ kết quả S1–S4 (`internal_error`).

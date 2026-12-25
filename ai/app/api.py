@@ -19,6 +19,7 @@ from app.routes import (
     ingestions,
     job_stats,
     jobs,
+    reports,
 )
 from app.settings import Settings, load_settings
 
@@ -53,6 +54,7 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
     app.include_router(feedback.router)
     app.include_router(assessments.router)
     app.include_router(job_stats.router)
+    app.include_router(reports.router)
 
     @app.exception_handler(ApiError)
     async def api_error(request: Request, exc: ApiError) -> JSONResponse:
