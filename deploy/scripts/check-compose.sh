@@ -24,7 +24,8 @@ render() {
     jq '{
       name,
       services: (.services | map_values(if .environment then .environment |= keys else . end)),
-      volumes_with_options: [.volumes // {} | to_entries[] | select(.value.driver_opts) | .key]
+      volumes_with_options: [.volumes // {} | to_entries[] | select(.value.driver_opts) | .key],
+      socket_files: [(.secrets, .configs) // {} | to_entries[] | select(.value.file // "" | endswith(".sock")) | .key]
     }'
 }
 
@@ -79,8 +80,10 @@ BINDS = {"caddy": {str(Path("caddy").resolve())}, "runner": {"/var/run/docker.so
 CAPABILITIES = {"caddy": {"NET_BIND_SERVICE"}}
 for name in prod["volumes_with_options"]:
     errors.append(f"prod: volume {name} không được có driver_opts: nó nối được đường dẫn của máy chủ")
+for name in prod["socket_files"]:
+    errors.append(f"prod: secret hay config {name} trỏ vào một socket của máy chủ")
 for name, service in services.items():
-    for key in ("privileged", "network_mode", "pid", "ipc", "devices", "volumes_from"):
+    for key in ("privileged", "network_mode", "pid", "ipc", "devices", "volumes_from", "use_api_socket"):
         check(not service.get(key), f"prod: {name} không được đặt {key}")
     extra = set(service.get("cap_add") or []) - CAPABILITIES.get(name, set())
     check(not extra, f"prod: {name} có cap_add ngoài danh sách cho phép")

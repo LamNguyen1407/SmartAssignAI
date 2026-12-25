@@ -266,6 +266,7 @@ describe('AuthController (HTTP)', () => {
       await forgot(email).expect(201);
       await eventually(() => logged().includes('reset_mail_failed'));
       expect(logged()).not.toContain(email);
+      expect(logged()).not.toMatch(/no answer|cannot reach/);
     });
   });
 

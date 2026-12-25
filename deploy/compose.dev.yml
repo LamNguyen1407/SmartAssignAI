@@ -92,6 +92,9 @@ services:
       nofile:
         soft: 65536
         hard: 65536
+    # mongod tính cache từ giới hạn này: (3 GiB - 1) / 2 = 1 GiB, và mongot lấy heap một phần tư. Image không nhận
+    # tuỳ chọn nào của mongod. Bỏ giới hạn thì cache bằng nửa RAM của VM, kernel hết RAM là giết mongod.
+    mem_limit: 3g
     volumes:
       - mongo-data:/data/db
       - mongo-config:/data/configdb
@@ -239,6 +242,7 @@ services:
       SMTP_PORT: ${SMTP_PORT:-}
       MAIL_USER: ${MAIL_USER:-}
       MAIL_PASS: ${MAIL_PASS:-}
+      MAIL_FROM: ${MAIL_FROM:-}
       AI_SERVICE_URL: http://ai-api:8100
       AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-}
       AI_REQUEST_TIMEOUT_MS: ${AI_REQUEST_TIMEOUT_MS:-}

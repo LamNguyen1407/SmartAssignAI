@@ -213,6 +213,7 @@ def test_a_second_public_service_fails(bench: Bench) -> None:
         ("caddy", {"cap_add": ["NET_BIND_SERVICE", "SYS_ADMIN"]}),
         ("web", {"security_opt": ["seccomp:unconfined"]}),
         ("web", {"volumes_from": ["runner"]}),
+        ("web", {"use_api_socket": True}),
     ],
 )
 def test_an_unsafe_prod_service_fails(bench: Bench, service: str, change: dict[str, Any]) -> None:
@@ -226,6 +227,23 @@ def test_a_named_volume_cannot_hide_a_host_path(bench: Bench) -> None:
     bench.prod["volumes"] = {"caddy_data": {"driver_opts": options}}
     result = bench.run()
     assert result.returncode == 1 and "caddy_data" in result.stderr
+    assert MARKER not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("kind", ["secrets", "configs"])
+@pytest.mark.parametrize("path", ["/var/run/docker.sock", "/run/docker.sock", "/run/podman.sock"])
+def test_a_secret_or_config_cannot_be_a_socket(bench: Bench, kind: str, path: str) -> None:
+    bench.prod[kind] = {"hidden": {"file": path}, "plain": {"file": "/x/plain.txt"}}
+    result = bench.run()
+    assert result.returncode == 1 and "hidden" in result.stderr
+    assert "plain" not in result.stderr
+
+
+def test_a_config_value_is_never_printed(bench: Bench) -> None:
+    bench.prod["configs"] = {"inline": {"content": MARKER}}
+    bench.prod["services"]["web"]["privileged"] = True
+    result = bench.run()
+    assert result.returncode == 1
     assert MARKER not in result.stdout + result.stderr
 
 
@@ -279,6 +297,12 @@ def test_the_public_services_are_bounded() -> None:
     # Caddy là service duy nhất nhận kết nối từ ngoài và chạy bằng root.
     assert base["caddy"]["cap_drop"] == ["ALL"]
     assert base["caddy"]["cap_add"] == ["NET_BIND_SERVICE"]
+
+
+def test_the_dev_mongo_leaves_room_for_the_others() -> None:
+    # Không đặt thì cache của mongod bằng nửa RAM của VM: kernel từng giết nó ngày 2026-12-25.
+    mongo = yaml.safe_load((DEPLOY / "compose.dev.yml").read_text("utf-8"))["services"]["mongo"]
+    assert mongo["mem_limit"] == "3g"
 
 
 def test_the_api_runs_behind_an_init_process() -> None:
