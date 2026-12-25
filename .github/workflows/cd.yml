@@ -1,0 +1,106 @@
+name: CD
+
+# Chỉ chạy sau khi CI xanh trên main. Job `deploy` tắt cho tới khi chủ repo đặt biến DEPLOY_ENABLED=true
+# (docs/deploy/vm.md, bước 8).
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+# Không huỷ lượt đang chạy: ngắt giữa chừng thì VM ở trạng thái dở dang.
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+# `github.sha` ở đây là đầu nhánh main lúc chạy, không phải commit vừa qua CI: mọi chỗ dùng workflow_run.head_sha.
+jobs:
+  images:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - image: api
+            context: backend
+            file: backend/Dockerfile
+          - image: web
+            context: frontend
+            file: frontend/Dockerfile
+            build-args: NEXT_PUBLIC_API_BASE_URL=/api
+          # ai-api, ai-worker và runner chạy chung image này.
+          - image: ai
+            context: ai
+            file: ai/Dockerfile
+          - image: runner-static
+            context: ai/runner
+            file: ai/runner/static.Dockerfile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Name the image
+        id: name
+        env:
+          IMAGE: ${{ matrix.image }}
+        # Tên image phải viết thường, tên chủ repo thì không chắc.
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/smartassign-$IMAGE" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          build-args: ${{ matrix.build-args }}
+          push: true
+          tags: |
+            ${{ steps.name.outputs.image }}:${{ github.event.workflow_run.head_sha }}
+            ${{ steps.name.outputs.image }}:main
+
+  deploy:
+    needs: images
+    if: vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Chủ repo bật duyệt tay ở Settings > Environments > production.
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Prepare SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          (umask 077 && printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy)
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Copy the compose files and deploy
+        env:
+          TARGET: ${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}
+          IMAGE_TAG: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          options=(-i ~/.ssh/id_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes)
+          ssh "${options[@]}" "$TARGET" 'mkdir -p ~/smartassign/caddy ~/smartassign/scripts'
+          scp "${options[@]}" deploy/compose.base.yml deploy/compose.prod.yml "$TARGET:smartassign/"
+          scp "${options[@]}" deploy/caddy/Caddyfile "$TARGET:smartassign/caddy/"
+          scp "${options[@]}" -p deploy/scripts/deploy.sh "$TARGET:smartassign/scripts/"
+          ssh "${options[@]}" "$TARGET" "cd ~/smartassign && IMAGE_TAG=$IMAGE_TAG ./scripts/deploy.sh"
+      - name: Remove the key
+        if: always()
+        run: rm -f ~/.ssh/id_deploy
