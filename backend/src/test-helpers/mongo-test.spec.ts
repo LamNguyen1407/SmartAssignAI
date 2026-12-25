@@ -1,9 +1,11 @@
+import { mongo } from 'mongoose';
 import { describeMongo, randomDbName } from '../../test/helpers/mongo-test';
 
 describe('describeMongo', () => {
   const g = globalThis as any;
   const realDescribe = g.describe;
   const realIt = g.it;
+  const realAfterAll = g.afterAll;
   const saved = {
     uri: process.env.MONGODB_TEST_URI,
     require: process.env.REQUIRE_MONGO_TESTS,
@@ -12,6 +14,7 @@ describe('describeMongo', () => {
   afterEach(() => {
     g.describe = realDescribe;
     g.it = realIt;
+    g.afterAll = realAfterAll;
     restore('MONGODB_TEST_URI', saved.uri);
     restore('REQUIRE_MONGO_TESTS', saved.require);
   });
@@ -28,6 +31,7 @@ describe('describeMongo', () => {
     const it = jest.fn();
     g.describe = main;
     g.it = it;
+    g.afterAll = jest.fn();
     return { main, skip, it };
   }
 
@@ -63,5 +67,39 @@ describe('describeMongo', () => {
 
   it('randomDbName is t_ plus 12 hex', () => {
     expect(randomDbName()).toMatch(/^t_[0-9a-f]{12}$/);
+  });
+});
+
+describe('describeMongo drops what a suite leaves behind', () => {
+  let left: string;
+  const withClient = async <T>(
+    uri: string,
+    use: (client: mongo.MongoClient) => Promise<T>,
+  ): Promise<T> => {
+    const client = await mongo.MongoClient.connect(uri);
+    try {
+      return await use(client);
+    } finally {
+      await client.close();
+    }
+  };
+
+  describeMongo('a suite that never drops its database', (uri) => {
+    it('writes', async () => {
+      left = randomDbName();
+      await withClient(uri, (client) =>
+        client.db(left).collection('x').insertOne({ a: 1 }),
+      );
+    });
+  });
+
+  describeMongo('the next suite', (uri) => {
+    it('does not find that database', async () => {
+      const { databases } = await withClient(uri, (client) =>
+        client.db().admin().listDatabases({ nameOnly: true }),
+      );
+      expect(left).toMatch(/^t_/);
+      expect(databases.map(({ name }) => name)).not.toContain(left);
+    });
   });
 });
