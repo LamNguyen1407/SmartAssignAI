@@ -33,6 +33,15 @@ CITATIONS = "## Trích dẫn và nhận xét sai"
 INJECTION = "## Chống injection"
 SANDBOX = "## Sandbox"
 HEADINGS = [DETECTION, AGREEMENT, BIAS, OUTCOMES, CITATIONS, INJECTION, SANDBOX]
+UNSET = {
+    "primaryMetric": "kappaQuadraticPerCriterion",
+    "kappaQuadraticMin": None,
+    "wrongCommentRateMax": None,
+    "injectionRaisedRateMax": None,
+    "setBy": None,
+    "setAt": None,
+    "configCommit": None,
+}
 WARNING = "**Cảnh báo:** công cụ chạy trước khi phiếu chấm được commit"
 
 
@@ -114,9 +123,8 @@ class Study:
         fill_comments(self.results, wrong=3)
 
     def set_thresholds(self, **values: object) -> None:
-        shipped = json.loads(report.THRESHOLDS.read_text("utf-8"))
-        assert not values.keys() - shipped.keys()
-        self.thresholds.write_text(json.dumps(shipped | values), encoding="utf-8")
+        assert not values.keys() - UNSET.keys()
+        self.thresholds.write_text(json.dumps(UNSET | values), encoding="utf-8")
 
     def run(self, *extra: str) -> int:
         return report.main(
@@ -156,16 +164,11 @@ def table_row(text: str, *cells: str) -> list[str]:
     return row
 
 
-def test_phase2_thresholds_file_ships_unset() -> None:
-    assert json.loads(report.THRESHOLDS.read_text("utf-8")) == {
-        "primaryMetric": "kappaQuadraticPerCriterion",
-        "kappaQuadraticMin": None,
-        "wrongCommentRateMax": None,
-        "injectionRaisedRateMax": None,
-        "setBy": None,
-        "setAt": None,
-        "configCommit": None,
-    }
+def test_phase2_shipped_thresholds_have_the_expected_keys() -> None:
+    """Không kiểm giá trị: chủ repo điền chúng, và việc đó không được làm đỏ test."""
+    shipped = json.loads(report.THRESHOLDS.read_text("utf-8"))
+    assert shipped.keys() == UNSET.keys()
+    assert shipped["primaryMetric"] == UNSET["primaryMetric"]
 
 
 def test_phase2_summary_numbers(study: Study) -> None:
