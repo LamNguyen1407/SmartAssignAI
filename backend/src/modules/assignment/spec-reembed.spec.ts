@@ -3,6 +3,7 @@ import { Assignment } from 'src/model/schemas/assignment.schema';
 import { ChatSession } from 'src/model/schemas/chatSession.schema';
 import { DocumentFile } from 'src/model/schemas/document.schema';
 import { Notification } from 'src/model/schemas/notification.schema';
+import { User } from 'src/model/schemas/user.schema';
 import {
   RecordedRequest,
   sendJson,
@@ -151,7 +152,8 @@ describe('Re-embedding a spec (HTTP)', () => {
 
   it.each([
     [503, { code: 'provider_unavailable' }, 503, 'ai_unavailable'],
-    [404, { code: 'document_not_found' }, 503, 'ai_unavailable'],
+    [404, { code: 'document_not_found' }, 502, 'upstream_rejected'],
+    [404, { detail: 'Not Found' }, 503, 'ai_unavailable'],
     [200, { chunks: 3 }, 503, 'ai_unavailable'],
     [422, { code: 'invalid_request' }, 502, 'upstream_rejected'],
   ])('maps %i %j of ai-api to %i %s', async (status, body, expected, code) => {
@@ -161,6 +163,25 @@ describe('Re-embedding a spec (HTTP)', () => {
     expect(r.json.code).toBe(code);
     expect(sent).toHaveLength(1);
     expect(JSON.stringify(logged)).toContain(seed.specA);
+  });
+
+  it('says to upload again when ai-api does not have the version', async () => {
+    answer(404, { code: 'document_not_found', message: 'x' });
+    const r = await reembed({ dryRun: false });
+    expect(r.json.message).toContain('tải lại file đề');
+    const log = JSON.stringify(logged);
+    expect(log).toContain('document_not_found');
+    expect(log).not.toContain('misconfigured');
+  });
+
+  it('requires the LLM consent, after the permission check', async () => {
+    for (const user of loop.model(User).docs) user.llmConsentAt = null;
+    const r = await reembed();
+    expect(r.status).toBe(409);
+    expect(r.json.code).toBe('llm_consent_required');
+    const other = await reembed({}, seed.outsider);
+    expect(other.status).toBe(403);
+    expect(sent).toHaveLength(0);
   });
 
   it('waits longer than for an ordinary call', async () => {

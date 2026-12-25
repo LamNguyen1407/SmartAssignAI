@@ -28,11 +28,12 @@ describe('resolveAuthLimitsConfig', () => {
     expect(() => resolveAuthLimitsConfig({ [name]: 'abc' })).toThrow(name);
   });
 
-  it('counts sign-ups by the hour and the rest by the minute', () => {
+  it('counts sign-ups and reset mails by the hour and the rest by the minute', () => {
     expect(authThrottlers(resolveAuthLimitsConfig({}))).toEqual([
-      { name: 'auth-ip', ttl: 60_000, limit: 120 },
+      { name: 'auth-ip', ttl: 60_000, limit: 120, blockDuration: 0 },
       { name: 'auth-account', ttl: 60_000, limit: 10 },
-      { name: 'signup-ip', ttl: 3_600_000, limit: 200 },
+      { name: 'forgot-account', ttl: 3_600_000, limit: 5, blockDuration: 0 },
+      { name: 'signup-ip', ttl: 3_600_000, limit: 200, blockDuration: 0 },
     ]);
   });
 });

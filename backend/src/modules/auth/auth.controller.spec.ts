@@ -1,8 +1,9 @@
 import { Test } from '@nestjs/testing';
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { INestApplication, Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { getModelToken } from '@nestjs/mongoose';
+import * as bcrypt from 'bcrypt';
 import * as request from 'supertest';
 import * as cookieParser from 'cookie-parser';
 import { ThrottlerModule } from '@nestjs/throttler';
@@ -25,6 +26,8 @@ describe('AuthController (HTTP)', () => {
   let app: INestApplication;
   let userModel: any;
   let refreshTokenModel: any;
+  let resetTokenModel: any;
+  let sendMail: jest.Mock;
 
   // Payload giống RegisterForm của frontend: ô số điện thoại để trống gửi ''.
   const registerPayload = {
@@ -41,6 +44,8 @@ describe('AuthController (HTTP)', () => {
     process.env.JWT_SECRET = TEST_JWT_SECRET;
     userModel = fakeModel();
     refreshTokenModel = fakeModel();
+    resetTokenModel = fakeModel();
+    sendMail = jest.fn();
 
     const moduleRef = await Test.createTestingModule({
       imports: [
@@ -54,13 +59,13 @@ describe('AuthController (HTTP)', () => {
         everyAccountExists,
         JwtStrategy,
         // Boundary SMTP: không gửi mail thật.
-        { provide: EmailService, useValue: { sendMail: jest.fn() } },
+        { provide: EmailService, useValue: { sendMail } },
         { provide: getModelToken(User.name), useValue: userModel },
         {
           provide: getModelToken(RefreshToken.name),
           useValue: refreshTokenModel,
         },
-        { provide: getModelToken(ResetToken.name), useValue: fakeModel() },
+        { provide: getModelToken(ResetToken.name), useValue: resetTokenModel },
       ],
     }).compile();
 
@@ -119,6 +124,110 @@ describe('AuthController (HTTP)', () => {
 
       expect(res.body.username).toBe(registerPayload.username);
       expect(res.body).not.toHaveProperty('password');
+    });
+  });
+
+  describe('the rules of the sign-up form', () => {
+    const signUp = (extra: object) =>
+      http()
+        .post('/auth/signup')
+        .send({ ...registerPayload, ...extra });
+
+    // `undefined` thì JSON bỏ field.
+    it.each<[string, unknown]>([
+      ['name', undefined],
+      ['name', 'A'],
+      ['name', 'a'.repeat(51)],
+      ['username', { $ne: null }],
+      ['username', 'abc'],
+      ['username', 'a'.repeat(21)],
+      ['username', 'nguyen-van-a'],
+      ['email', 'khong-phai-email'],
+      ['password', 'weak'],
+      ['password', 'abcdef1!'],
+      ['password', 'Abcdefg1'],
+      ['password', `Abcdef1!${'a'.repeat(13)}`],
+      ['gender', undefined],
+      ['gender', 'x'],
+      ['phoneNumber', '12345'],
+      ['phoneNumber', '09 1234 5678'],
+      ['phoneNumber', 912345678],
+      ['dateOfBirth', 'hôm qua'],
+      ['dateOfBirth', new Date(Date.now() + 86_400_000).toISOString()],
+      ['avatarUrl', 'anh.png'],
+    ])('refuses %s = %j', async (field, value) => {
+      const res = await signUp({ [field]: value }).expect(400);
+      expect(JSON.stringify(res.body.message).toLowerCase()).toContain(
+        field.toLowerCase(),
+      );
+      expect(userModel.docs).toHaveLength(0);
+    });
+
+    it.each<[string, unknown]>([
+      ['phoneNumber', undefined],
+      ['phoneNumber', '1234567'],
+      ['phoneNumber', '+84123456789'],
+      ['dateOfBirth', undefined],
+      ['username', 'a_1B'],
+      ['avatarUrl', 'blob:http://localhost:3000/0b2c'],
+      ['email', 'sv.gia@example.invalid'],
+    ])('accepts %s = %j', async (field, value) => {
+      await signUp({ [field]: value }).expect(201);
+    });
+  });
+
+  describe('answers that do not tell whether an account exists', () => {
+    const email = registerPayload.email;
+    const login = (identifier: string, password: string) =>
+      http().post('/auth/login').send({ identifier, password });
+    const forgot = (address: string) =>
+      http().post('/auth/forgot-password').send({ email: address });
+
+    beforeEach(async () => {
+      jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      await http().post('/auth/signup').send(registerPayload).expect(201);
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('login answers the same for an unknown account and a wrong password, after the same work', async () => {
+      const compare = jest.spyOn(bcrypt, 'compare');
+      const wrong = await login(email, 'Sai-mat-khau1!').expect(400);
+      const unknown = await login('khong-co', 'Sai-mat-khau1!').expect(400);
+      expect(unknown.body).toEqual(wrong.body);
+      expect(compare).toHaveBeenCalledTimes(2);
+      const costs = compare.mock.calls.map(([, hash]) =>
+        bcrypt.getRounds(String(hash)),
+      );
+      expect(costs).toEqual([10, 10]);
+      expect(refreshTokenModel.docs).toHaveLength(0);
+    });
+
+    it('forgot-password answers the same with and without an account', async () => {
+      const known = await forgot(email).expect(201);
+      const unknown = await forgot('khong-co@example.invalid').expect(201);
+      expect(unknown.body).toEqual(known.body);
+      expect(sendMail).toHaveBeenCalledTimes(1);
+      expect(sendMail.mock.calls[0][0]).toBe(email);
+      const [{ token }] = resetTokenModel.docs;
+      expect(sendMail.mock.calls[0][2]).toContain(token);
+    });
+
+    it('forgot-password does not wait for the mail server, and hides its failure', async () => {
+      let fail: (error: Error) => void;
+      sendMail.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+      const known = await forgot(email).expect(201);
+      const unknown = await forgot('khong-co@example.invalid').expect(201);
+      expect(known.body).toEqual(unknown.body);
+      fail(new Error(`cannot reach ${email}`));
+      await new Promise((resolve) => setImmediate(resolve));
+      const logged = JSON.stringify(
+        jest.mocked(Logger.prototype.error).mock.calls,
+      );
+      expect(logged).toContain('reset_mail_failed');
+      expect(logged).not.toContain(email);
     });
   });
 

@@ -27,7 +27,7 @@ const PATTERNS: [PersonalDataKind, RegExp[]][] = [
   [
     'student_id',
     [
-      /(?<![\p{L}\p{N}])(?:MSSV|MSV|mã\s+số\s+sinh\s+viên|mã\s+sinh\s+viên|mã\s+sv|student\s*id)[\s:=_#(\p{Pd}]*(?:của\s+(?:em|mình|tôi)[\s:=_#(\p{Pd}]*)?(?:(?:là|is)[\s:=_#(\p{Pd}]*)?\d{5,10}(?!\d)/iu,
+      /(?<![\p{L}\p{N}])(?:MSSV|MSV|mã\s+số\s+sinh\s+viên|mã\s+sinh\s+viên|mã\s+sv|student[\s_-]*id)[\s:=_#(\p{Pd}]*(?:của\s+(?:em|mình|tôi)[\s:=_#(\p{Pd}]*)?(?:(?:là|is)[\s:=_#(\p{Pd}]*)?\d{5,10}(?!\d)/iu,
       /(?<!\d)\d{7,8}(?!\d)/u,
     ],
   ],

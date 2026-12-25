@@ -404,6 +404,10 @@ export class AiClientService {
     if (status === 400 || status === 413 || status === 422) {
       return new AiServiceRejectedError(status, code ?? 'unknown');
     }
+    // 404 có mã này là câu trả lời thật của ai-api, không phải sai URL.
+    if (status === 404 && code === 'document_not_found') {
+      return new AiServiceRejectedError(status, code);
+    }
     if (status === 401 || status === 403 || status === 404) {
       return new AiServiceUnavailableError('misconfigured', { status });
     }

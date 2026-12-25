@@ -27,7 +27,7 @@ export class SignupIpThrottlerGuard extends AuthThrottlerGuard {
 // dùng: đọc cả hai thì gửi kèm một field thừa đổi giá trị là né được giới hạn.
 @Injectable()
 export class LoginAccountThrottlerGuard extends AuthThrottlerGuard {
-  protected readonly throttlerName = 'auth-account';
+  protected readonly throttlerName: string = 'auth-account';
   protected readonly field: string = 'identifier';
 
   protected async getTracker(req: Request): Promise<string> {
@@ -39,5 +39,6 @@ export class LoginAccountThrottlerGuard extends AuthThrottlerGuard {
 
 @Injectable()
 export class ForgotPasswordAccountThrottlerGuard extends LoginAccountThrottlerGuard {
+  protected readonly throttlerName = 'forgot-account';
   protected readonly field = 'email';
 }

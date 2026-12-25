@@ -465,6 +465,14 @@ export class SpecVersionService {
           },
         },
       );
+      // Tóm tắt bị rút ngay trước khi chèn thì `withdrawSummary` chưa thấy các thông báo này.
+      const now = await this.fileModel
+        .findById(doc._id)
+        .select('changeSummary')
+        .exec();
+      if (now?.changeSummary?.status !== 'confirmed') {
+        await this.notifications.clearSummary(documentId);
+      }
       await this.clearNoticeDue(doc);
     } catch (error) {
       this.logger.error(
@@ -555,12 +563,18 @@ export class SpecVersionService {
         error,
         `reembed requestId=${requestId} documentId=${doc._id}`,
       );
-      throw error instanceof AiServiceRejectedError
-        ? apiError('upstream_rejected', 'ai-api từ chối yêu cầu')
-        : apiError(
-            'ai_unavailable',
-            'Dịch vụ AI tạm thời không dùng được, thử lại sau',
-          );
+      if (!(error instanceof AiServiceRejectedError)) {
+        throw apiError(
+          'ai_unavailable',
+          'Dịch vụ AI tạm thời không dùng được, thử lại sau',
+        );
+      }
+      throw apiError(
+        'upstream_rejected',
+        error.code === 'document_not_found'
+          ? 'ai-api không có dữ liệu của phiên bản này, hãy tải lại file đề'
+          : 'ai-api từ chối yêu cầu',
+      );
     }
   }
 

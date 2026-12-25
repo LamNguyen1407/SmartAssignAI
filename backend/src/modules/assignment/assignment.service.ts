@@ -149,14 +149,39 @@ export class AssignmentService {
     ] as const) {
       if (dto[key] !== undefined) update[key] = dto[key];
     }
-    if (assignment.status === 'open' && dto.status && dto.status !== 'open') {
-      update.lastOpenSpecId = assignment.currentSpecId;
-    }
-    const updated = await this.assignmentModel
-      .findByIdAndUpdate(assignment._id, update, { new: true })
-      .exec();
+    const closing =
+      assignment.status === 'open' && dto.status && dto.status !== 'open';
+    const updated =
+      (closing && (await this.closeOnToldSpec(assignment, update))) ||
+      (await this.assignmentModel
+        .findByIdAndUpdate(
+          assignment._id,
+          closing ? { ...update, lastOpenSpecId: null } : update,
+          { new: true },
+        )
+        .exec());
     if (!updated) throw new NotFoundException('Assignment not found');
     return this.toViewWithCourse(updated);
+  }
+
+  // Đóng bài và ghi đề sinh viên đã biết (C12). Trả null, không ghi gì, khi đề còn nợ thông báo
+  // hoặc vừa có người đổi đề: không ghi thì lần mở lại cùng lắm báo thừa, ghi nhầm thì sinh viên
+  // không bao giờ được báo.
+  private async closeOnToldSpec(
+    { _id, currentSpecId }: AssignmentDocument,
+    update: Record<string, unknown>,
+  ): Promise<AssignmentDocument | null> {
+    const told = await this.fileModel
+      .exists({ _id: currentSpecId, noticeDueSince: null })
+      .exec();
+    if (!told) return null;
+    return this.assignmentModel
+      .findOneAndUpdate(
+        { _id, status: 'open', currentSpecId },
+        { ...update, lastOpenSpecId: currentSpecId },
+        { new: true },
+      )
+      .exec();
   }
 
   async toViewWithCourse(assignment: Assignment): Promise<AssignmentView> {

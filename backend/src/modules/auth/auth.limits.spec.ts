@@ -15,6 +15,8 @@ import { JwtStrategy } from '../strategies/jwt.strategy';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 
+const START = Date.now();
+
 describe('limits of /auth', () => {
   let app: NestExpressApplication;
   let auth: Record<string, jest.Mock>;
@@ -69,6 +71,19 @@ describe('limits of /auth', () => {
   };
   const login = (identifier: unknown, ip?: string) =>
     post('login', { identifier, password: 'Abcdef1!' }, ip);
+
+  const signUp = (n = 1) =>
+    post('signup', {
+      name: 'Sinh viên',
+      username: `sv0${n}`,
+      email: `sv0${n}@example.invalid`,
+      password: 'Abcdef1!',
+      gender: 'other',
+    });
+  // Chỉ dời `Date.now` mà bộ đếm đọc; bộ hẹn giờ của HTTP chạy thật.
+  const atMinute = (minute: number) => {
+    jest.spyOn(Date, 'now').mockReturnValue(START + minute * 60_000);
+  };
 
   const expectLimited = (res: request.Response) => {
     expect(res.status).toBe(429);
@@ -127,16 +142,23 @@ describe('limits of /auth', () => {
   it('a blocked reset request sends no mail', async () => {
     await boot({ accountPerMinute: 1 });
     const forgot = (email: string) => post('forgot-password', { email });
-    expect((await forgot('sv01@example.invalid')).status).toBe(201);
-    expectLimited(await forgot('SV01@example.invalid'));
-    expect(auth.forgotPassword).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 5; i++) {
+      expect((await forgot('sv01@example.invalid')).status).toBe(201);
+    }
+    const limited = await forgot('SV01@example.invalid');
+    expectLimited(limited);
+    expect(Number(limited.headers['retry-after'])).toBeGreaterThan(3500);
+    expect(auth.forgotPassword).toHaveBeenCalledTimes(5);
+    expect((await forgot('sv02@example.invalid')).status).toBe(201);
   });
 
   it('an extra field cannot hide the account being tried', async () => {
     await boot({ accountPerMinute: 1 });
     const email = 'sv01@example.invalid';
-    await post('forgot-password', { email, identifier: 'x1' });
-    expectLimited(await post('forgot-password', { email, identifier: 'x2' }));
+    for (let i = 0; i < 5; i++) {
+      await post('forgot-password', { email, identifier: `x${i}` });
+    }
+    expectLimited(await post('forgot-password', { email, identifier: 'x9' }));
     const body = { identifier: 'sv01', password: 'x' };
     await post('login', { ...body, email: 'x1' });
     expectLimited(await post('login', { ...body, email: 'x2' }));
@@ -150,7 +172,6 @@ describe('limits of /auth', () => {
 
   it('sign-up has its own hourly limit', async () => {
     await boot({ signupIpPerHour: 2 });
-    const signUp = (n: number) => post('signup', { username: `sv0${n}` });
     expect((await signUp(1)).status).toBe(201);
     expect((await signUp(2)).status).toBe(201);
     const limited = await signUp(3);
@@ -159,11 +180,39 @@ describe('limits of /auth', () => {
     expect(auth.signUp).toHaveBeenCalledTimes(2);
   });
 
+  it('sign-up opens again once the oldest attempt is an hour old', async () => {
+    await boot({ signupIpPerHour: 2 });
+    atMinute(0);
+    expect((await signUp(1)).status).toBe(201);
+    atMinute(30);
+    expect((await signUp(2)).status).toBe(201);
+    atMinute(59);
+    const limited = await signUp(3);
+    expectLimited(limited);
+    expect(limited.headers['retry-after']).toBe('60');
+    atMinute(61);
+    expect((await signUp(3)).status).toBe(201);
+    expectLimited(await signUp(4));
+    atMinute(91);
+    expect((await signUp(4)).status).toBe(201);
+  });
+
+  it('refused logins do not keep an address blocked', async () => {
+    await boot({ ipPerMinute: 2 });
+    atMinute(0);
+    await login('sv01');
+    await login('sv02');
+    atMinute(0.9);
+    expectLimited(await login('sv03'));
+    atMinute(1.1);
+    expect((await login('sv03')).status).toBe(201);
+  });
+
   it('signup and login do not share a counter', async () => {
     await boot({ signupIpPerHour: 1, ipPerMinute: 1 });
-    expect((await post('signup', {})).status).toBe(201);
+    expect((await signUp()).status).toBe(201);
     expect((await login('sv01')).status).toBe(201);
-    expectLimited(await post('signup', {}));
+    expectLimited(await signUp());
     expectLimited(await login('sv02'));
   });
 

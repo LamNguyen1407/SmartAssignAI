@@ -977,8 +977,51 @@ describe('Spec versions (HTTP)', () => {
         await patch({ status: 'open' });
         expect(notificationModel.docs).toHaveLength(0);
         expect(v2.noticeDueSince).toBeInstanceOf(Date);
+        await patch({ status: 'archived' });
         await patch({ status: 'open' });
         expect(recipients()).toEqual(everyone);
+        expect(v2.noticeDueSince).toBeNull();
+      });
+
+      it('a notice that failed while open goes out at the next reopening', async () => {
+        await bootWithSessions(v1._id);
+        jest
+          .spyOn(app.get(NotificationService), 'notifyMany')
+          .mockRejectedValueOnce(new Error('crash'));
+        await confirm(v2).expect(200);
+        await patch({ status: 'archived' });
+        await patch({ status: 'open' });
+        expect(recipients()).toEqual(everyone);
+      });
+
+      it('a process that dies before announcing leaves the notice for the next reopening', async () => {
+        await bootWithSessions(v1._id);
+        await patch({ status: 'archived' });
+        await confirm(v2).expect(200);
+        jest
+          .spyOn(app.get(SpecVersionService), 'announceOnOpen')
+          .mockResolvedValueOnce(undefined);
+        await patch({ status: 'open' });
+        await patch({ status: 'archived' });
+        await patch({ status: 'open' });
+        expect(recipients()).toEqual(everyone);
+      });
+
+      // Bài đổi trong lúc báo: lượt báo cũ chỉ được xoá đúng dấu nó đã đọc.
+      it.each([
+        ['closed again', { status: 'archived' }],
+        ['marked again', { lastOpenSpecId: newId() }],
+      ])('announcing keeps the mark of an assignment %s', async (_, change) => {
+        await bootWithSessions(v1._id);
+        await patch({ status: 'archived' });
+        const [stored] = assignmentModel.docs;
+        documentModel.findById.mockImplementationOnce(() => {
+          Object.assign(stored, change);
+          return query(v1);
+        });
+        await patch({ status: 'open' });
+        expect(stored).toMatchObject(change);
+        expect(stored.lastOpenSpecId).toBeTruthy();
       });
 
       it('opens even when the spec cannot be read', async () => {
@@ -1391,6 +1434,20 @@ describe('Spec versions (HTTP)', () => {
         expect(documentModel.docs[0].ingestJobId).not.toBe(oldJobId);
       },
     );
+
+    it('requires the LLM consent', async () => {
+      await boot([failedDoc('provider_unavailable')]);
+      for (const user of app.get(getModelToken(User.name)).docs) {
+        user.llmConsentAt = null;
+      }
+      const res = await http()
+        .post(`${base()}/${documentModel.docs[0]._id}/retry`)
+        .set('Cookie', as(lecturerA))
+        .expect(409);
+      expect(res.body).toEqual(err(409, 'llm_consent_required'));
+      expect(ai.requests).toHaveLength(0);
+      expect(documentModel.docs[0].ingestStatus).toBe('failed');
+    });
 
     it('refuses an error that belongs to the file itself', async () => {
       const doc = failedDoc('no_text_layer');

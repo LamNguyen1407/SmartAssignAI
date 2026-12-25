@@ -492,6 +492,29 @@ describe('FAQ entries (HTTP)', () => {
       expect(loop.aiCalls()).toEqual([`DELETE ${retired._id}`]);
     });
 
+    it('does not ask for jobs when ai-api is silent while sending', async () => {
+      await loop.close();
+      loop = await bootLecturerLoop(
+        {
+          controllers: [FaqController],
+          providers: [FaqService, NotificationService],
+        },
+        undefined,
+        { requestTimeoutMs: 200 },
+      );
+      seed = await seedLecturerLoop(loop);
+      await create();
+      await create();
+      delete entries()[0].ingestJobId;
+      const urls: string[] = [];
+      loop.ai.intercept = (req) => {
+        urls.push(req.url);
+        return new Promise(() => undefined);
+      };
+      expect((await list()).json).toHaveLength(2);
+      expect(urls).toEqual(['/v1/ingestions']);
+    });
+
     it('an ai-api error on one entry does not hold back the others', async () => {
       const [a, b] = [(await create()).json.id, (await create()).json.id];
       loop.ai.intercept = (req, res) => {
