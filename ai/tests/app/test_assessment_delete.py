@@ -83,3 +83,30 @@ async def test_log_does_not_name_the_submission(
     assert [r.fields["deleted"] for r in ours if r.getMessage() == "assessment_erased"] == [1]
     assert [r.fields["status"] for r in ours if r.getMessage() == "http_request"] == [204, 401]
     assert SUB not in "".join(JsonFormatter().format(r) for r in ours)
+
+
+async def test_post_overtaken_by_the_erase_is_refused_for_good(
+    deps: Deps, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """NestJS chỉ coi 400, 413, 422 là từ chối hẳn; mã khác thì nó giữ bài `queued` và gửi lại."""
+    await deps.queue.enqueue_assessment(SUB, {})
+    jobs = deps.db.jobs
+
+    class ErasedBeforeRead:
+        """Lệnh xoá chen vào giữa lúc báo trùng khoá và lúc đọc lại job."""
+
+        def __getattr__(self, name: str):
+            return getattr(jobs, name)
+
+        async def find_one(self, *args):
+            await jobs.delete_many({"submissionId": SUB})
+            return await jobs.find_one(*args)
+
+    monkeypatch.setattr(deps.queue, "_jobs", ErasedBeforeRead())
+    async with client_for(create_app(deps=deps)) as c:
+        with caplog.at_level(logging.INFO):
+            refused = await c.post("/v1/assessments", json=REQUEST)
+    assert refused.status_code == 422 and refused.json()["code"] == "job_not_found"
+    assert await jobs.count_documents({}) == 0
+    ours = [r for r in caplog.records if r.name.startswith("ai.")]
+    assert SUB not in refused.text + "".join(JsonFormatter().format(r) for r in ours)
