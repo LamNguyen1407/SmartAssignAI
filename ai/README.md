@@ -67,14 +67,14 @@ export MONGODB_URI='mongodb://127.0.0.1:27017/?directConnection=true' MONGODB_DB
 
 ### Nhúng lại đề đã nạp
 
-Đề nạp trước khi chunk có `embeddingRecipe`, hoặc trước khi `EMBEDDING_RECIPE` tăng, bị chế độ `retrieval` từ chối với `embedding_recipe_mismatch`; đổi `EMBEDDING_MODEL` thì với `embedding_model_mismatch`. `full_context` không đọc vector, nhưng đề sát `FULL_CONTEXT_TOKEN_BUDGET` có thể chuyển sang `retrieval` khi thêm FAQ, nên chạy cho mọi đề, một lần sau khi nâng cấp hoặc đổi model:
+Đề nạp trước khi chunk có `embeddingRecipe`, hoặc trước khi `EMBEDDING_RECIPE` tăng, bị chế độ `retrieval` từ chối với `embedding_recipe_mismatch`; đổi `EMBEDDING_MODEL` thì với `embedding_model_mismatch`. `full_context` không đọc vector, nhưng đề sát `FULL_CONTEXT_TOKEN_BUDGET` có thể chuyển sang `retrieval` khi thêm FAQ, nên chạy cho mọi đề, một lần sau khi nâng cấp hoặc đổi model. Từ lúc đổi model tới khi nhúng lại xong, mọi câu hỏi của đề ở chế độ `retrieval` đều bị từ chối, nên làm ngoài giờ học. `model=` ở dòng tổng phải trùng `EMBEDDING_MODEL` của `ai-api` đang chạy; khác thì đừng chạy thật:
 
 ```bash
 docker compose -f deploy/compose.dev.yml exec ai-api python -m app.reembed --dry-run   # đếm, không gọi nhà cung cấp
 docker compose -f deploy/compose.dev.yml exec ai-api python -m app.reembed             # mọi đề; --document ID cho một đề
 ```
 
-Lệnh in một dòng số đếm cho mỗi đề có chunk cũ, rồi luôn in dòng tổng `documents=… chunks=… stale=… updated=… remaining=… failed=…`; mã thoát 0 xong, 1 còn đề lỗi hoặc database không có đề nào, 2 thiếu cấu hình. `LLM_PROVIDER=fake` không ghi đè được vector của model thật (`fake_embedder_refused`). Dừng giữa chừng thì chạy lại, chỉ phần còn cũ được nhúng. Chữ, `ref` và lượt hiệu lực không đổi; mục FAQ không cần. Từng đề: `POST /v1/documents/{documentId}/reembed` với `{"dryRun": false, "limit": 200}` (`contracts/v1/reembed-request.schema.json`), gọi tiếp tới khi `remaining` là 0; route tự dừng sau 60 giây và trả phần đã làm. Search index cập nhật sau collection một chút (trên Atlas local khoảng 1 giây), trong lúc đó tìm kiếm còn dùng vector cũ.
+Lệnh in một dòng số đếm cho mỗi đề có chunk cũ, rồi luôn in dòng tổng `documents=… chunks=… stale=… updated=… remaining=… failed=… model=…`; mã thoát 0 xong, 1 còn đề lỗi hoặc database không có đề nào, 2 thiếu cấu hình. `LLM_PROVIDER=fake` không ghi đè được vector của model thật (`fake_embedder_refused`). Dừng giữa chừng thì chạy lại, chỉ phần còn cũ được nhúng. Chữ, `ref` và lượt hiệu lực không đổi; mục FAQ không cần. Từng đề: `POST /v1/documents/{documentId}/reembed` với `{"dryRun": false, "limit": 200}` (`contracts/v1/reembed-request.schema.json`), gọi tiếp tới khi `remaining` là 0; route tự dừng sau 60 giây và trả phần đã làm. Search index cập nhật sau collection một chút (trên Atlas local khoảng 1 giây), trong lúc đó tìm kiếm còn dùng vector cũ.
 
 Xử lý sự cố: job `failed` với `storage_not_found` thường do `MONGODB_DB` của `ai` khác database mà NestJS ghi GridFS; kiểm `MONGODB_DB` theo mục [Tên database và giới hạn file phải trùng nhau](../deploy/README.md#tên-database-và-giới-hạn-file-phải-trùng-nhau) của `deploy/README.md`.
 

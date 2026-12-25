@@ -164,7 +164,7 @@ async def test_cli_counts_then_updates_every_old_spec(
     printed = capsys.readouterr().out
     assert printed.splitlines() == [
         f"{DOC} chunks=3 stale=3 updated=0 remaining=3",
-        "documents=2 chunks=6 stale=3 updated=0 remaining=3 failed=0",
+        "documents=2 chunks=6 stale=3 updated=0 remaining=3 failed=0 model=fake-embedding",
     ]
     assert SECRET not in printed
     assert await deps.db.kbchunks.count_documents({"embeddingRecipe": 2}) == 3
@@ -172,12 +172,12 @@ async def test_cli_counts_then_updates_every_old_spec(
     assert await run_cli() == 0
     assert capsys.readouterr().out.splitlines() == [
         f"{DOC} chunks=3 stale=3 updated=3 remaining=0",
-        "documents=2 chunks=6 stale=3 updated=3 remaining=0 failed=0",
+        "documents=2 chunks=6 stale=3 updated=3 remaining=0 failed=0 model=fake-embedding",
     ]
     assert await deps.db.kbchunks.count_documents({"embeddingRecipe": 2}) == 6
     assert await run_cli() == 0
     assert capsys.readouterr().out.splitlines() == [
-        "documents=2 chunks=6 stale=0 updated=0 remaining=0 failed=0"
+        "documents=2 chunks=6 stale=0 updated=0 remaining=0 failed=0 model=fake-embedding"
     ]
 
 
@@ -189,7 +189,7 @@ async def test_cli_goes_on_until_nothing_is_left(
     assert await run_cli("--document", DOC) == 0
     assert capsys.readouterr().out.splitlines() == [
         f"{DOC} chunks=3 stale=3 updated=3 remaining=0",
-        "documents=1 chunks=3 stale=3 updated=3 remaining=0 failed=0",
+        "documents=1 chunks=3 stale=3 updated=3 remaining=0 failed=0 model=fake-embedding",
     ]
 
 
@@ -206,7 +206,7 @@ async def test_cli_reports_failed_documents(
         f"{OTHER} lỗi: server_error",
     ]
     assert printed.out.splitlines()[-1] == (
-        "documents=2 chunks=6 stale=6 updated=0 remaining=6 failed=2"
+        "documents=2 chunks=6 stale=6 updated=0 remaining=6 failed=2 model=fake-embedding"
     )
     assert await run_cli("--document", FAQ) == 1  # không có tài liệu này
     printed = capsys.readouterr()

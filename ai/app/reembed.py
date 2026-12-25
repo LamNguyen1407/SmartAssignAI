@@ -77,7 +77,8 @@ async def _run(settings: Settings, only: str | None, *, dry_run: bool) -> int:
         return 1
     print(
         f"documents={documents} chunks={chunks} stale={stale} "
-        f"updated={stale - remaining} remaining={remaining} failed={failed}"
+        f"updated={stale - remaining} remaining={remaining} failed={failed} "
+        f"model={embedder.model}"
     )
     return 1 if failed else 0
 

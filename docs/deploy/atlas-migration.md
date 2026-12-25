@@ -25,7 +25,7 @@ Việc của **chủ repo**, làm một lần, sau khi đã có số đo A0 (spe
 
 4. Atlas UI: tổng số search index của cluster ≤ 3, trong đó có hai index trên.
 
-5. Đề nạp trước khi đổi cách nhúng: `python -m app.reembed --dry-run` (cùng biến như bước 2, thêm `GEMINI_API_KEY` và các biến bắt buộc của `ai`) → mã 0, dòng cuối có `documents=` đúng số đề đã nạp và `stale=0`. `stale` khác 0 thì chạy lại không có `--dry-run` tới khi dòng cuối có `remaining=0 failed=0`; việc này gọi API nhúng thật. `Không có đề nào đã nạp…` và mã 1: sai `MONGODB_URI` hoặc `MONGODB_DB`, hoặc database chưa có đề nào.
+5. Đề nạp trước khi đổi cách nhúng: `python -m app.reembed --dry-run` (cùng biến như bước 2, thêm `GEMINI_API_KEY` và các biến bắt buộc của `ai`) → mã 0, dòng cuối có `documents=` đúng số đề đã nạp và `stale=0`. `model=` phải trùng `EMBEDDING_MODEL` của `ai-api` (không đặt: `gemini-embedding-2`); khác thì sửa biến rồi đếm lại, chưa chạy thật. `stale` khác 0 thì chạy lại không có `--dry-run` tới khi dòng cuối có `remaining=0 failed=0`; việc này gọi API nhúng thật. `Không có đề nào đã nạp…` và mã 1: sai `MONGODB_URI` hoặc `MONGODB_DB`, hoặc database chưa có đề nào.
 
 ## User MongoDB
 
