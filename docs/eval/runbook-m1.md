@@ -30,7 +30,7 @@ export MONGODB_DB="${MONGODB_DB:-smartassign}"
 
 `deploy/.env` không có `MONGODB_URI` (compose tự trỏ `ai-*` tới `mongo:27017` trong mạng compose), nên lệnh chạy trên máy phải đặt `MONGODB_URI` trỏ cổng loopback; `MONGODB_DB` trống trong file thì compose dùng `smartassign`, dòng thứ ba giữ cùng giá trị đó. Sau khi nạp: không `echo`, không `env`, không `printenv`, không `set -x`. Xong lần đo thì đóng terminal này.
 
-`a2_runner` ghi vào `run.json` cấu hình đọc từ môi trường của **chính terminal này**, không hỏi được từ `ai-api`: `auxModel` (`AUX_MODEL_PRIMARY`, `AUX_MODEL_FALLBACK`), `auxThinking` (`AUX_THINKING`) và `retrieval` (các biến `RETRIEVAL_*`). Vì vậy phải nạp đúng file `deploy/.env` mà stack ở bước 3 dùng, và nạp lại mỗi khi sửa file đó. Quên nạp thì `run.json` ghi giá trị mặc định mà không báo lỗi.
+`a2_runner` ghi vào `run.json` cấu hình đọc từ môi trường của **chính terminal này**, không hỏi được từ `ai-api`: `auxModel` (`AUX_MODEL_PRIMARY`, `AUX_MODEL_FALLBACK`), `auxThinking` (`AUX_THINKING`) và `retrieval` (các biến `RETRIEVAL_*`). Vì vậy phải nạp đúng file `deploy/.env` mà stack ở bước 3 dùng, và nạp lại mỗi khi sửa file đó. Quên nạp thì `run.json` ghi giá trị mặc định; lệnh chỉ in một dòng nhắc nạp `deploy/.env` rồi vẫn chạy: thấy dòng đó thì dừng lại, nạp file rồi chạy lại.
 
 Người chấm đọc `EVAL_JUDGE_MODEL` (trống thì dùng mặc định của `ai/evaluation/judge.py`) và key của nhà cung cấp tương ứng (`GROQ_API_KEY` hoặc `GEMINI_API_KEY`) từ cùng môi trường.
 

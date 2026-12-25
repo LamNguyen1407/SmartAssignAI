@@ -75,7 +75,7 @@ Không `echo`, `env`, `set -x` trong terminal này; `bien_dang_chay` chỉ dùng
 
 **Đổi một biến giữa chừng** (bước 4, 5, 6) luôn đủ ba việc: sửa `deploy/.env` bằng trình soạn thảo, `nap_bien`, `dung_stack`. Bỏ `nap_bien` thì giá trị cũ còn trong shell thắng giá trị mới trong file và container chạy với giá trị cũ. Kiểm lại bằng `bien_dang_chay <TÊN_BIẾN>`.
 
-`a2_runner` ghi `auxModel` (`AUX_MODEL_PRIMARY`, `AUX_MODEL_FALLBACK`), `auxThinking` (`AUX_THINKING`) và `retrieval` (các biến `RETRIEVAL_*`) vào `run.json`, đọc từ môi trường của **terminal đo**, không hỏi `ai-api`. Terminal và container phải dùng cùng một `deploy/.env`: mở terminal mới thì chạy lại `nap_bien` trước lệnh đo đầu tiên. Quên thì `run.json` ghi giá trị mặc định mà không báo lỗi.
+`a2_runner` ghi `auxModel` (`AUX_MODEL_PRIMARY`, `AUX_MODEL_FALLBACK`), `auxThinking` (`AUX_THINKING`) và `retrieval` (các biến `RETRIEVAL_*`) vào `run.json`, đọc từ môi trường của **terminal đo**, không hỏi `ai-api`. Terminal và container phải dùng cùng một `deploy/.env`: mở terminal mới thì chạy lại `nap_bien` trước lệnh đo đầu tiên. Quên thì `run.json` ghi giá trị mặc định; lệnh chỉ in một dòng nhắc nạp `deploy/.env` rồi vẫn chạy: thấy dòng đó thì dừng lại, `nap_bien` rồi chạy lại.
 
 Kiểm bộ câu hỏi không đổi từ A0 và ghi commit đo:
 
