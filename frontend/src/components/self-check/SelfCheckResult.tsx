@@ -235,6 +235,9 @@ function GroupCard({ group, onAsk }: { group: GroupResult; onAsk?: OnAsk }) {
   );
 }
 
+// The runner keeps no more than this for one submission.
+const MAX_VIOLATIONS = 100;
+
 function FinishedResult({ result, onAsk }: { result: CheckResult; onAsk?: OnAsk }) {
   const { violations } = result.rules;
   const { groups, memory } = result.tests;
@@ -257,6 +260,9 @@ function FinishedResult({ result, onAsk }: { result: CheckResult; onAsk?: OnAsk 
                 </li>
               ))}
             </ul>
+            {violations.length >= MAX_VIOLATIONS && (
+              <p className="mt-2 text-sm text-muted-foreground">Chỉ hiện 100 vi phạm đầu tiên.</p>
+            )}
           </CardContent>
         </Card>
       )}

@@ -41,6 +41,21 @@ describe("SelfCheckResult, finished", () => {
     expect(violation).toHaveTextContent("dòng 3");
   });
 
+  it("says that violations were cut at 100", () => {
+    const CUT = "Chỉ hiện 100 vi phạm đầu tiên.";
+    const withViolations = (count: number) =>
+      doneView((r) => {
+        r.rules.violations = Array.from({ length: count }, (_, i) => ({
+          ...r.rules.violations[0],
+          line: i + 1,
+        }));
+      });
+    const { rerender } = render(<SelfCheckResult submission={withViolations(99)} />);
+    expect(screen.queryByText(CUT)).not.toBeInTheDocument();
+    rerender(<SelfCheckResult submission={withViolations(100)} />);
+    expect(screen.getByText(CUT)).toBeInTheDocument();
+  });
+
   it("shows the verdict, time and first difference of a failing case", () => {
     render(<SelfCheckResult submission={doneView()} />);
     const row = caseRow("edge-lines");
