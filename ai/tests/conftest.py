@@ -297,3 +297,15 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     for item in items:
         if "mongo" in item.keywords:
             item.add_marker(skip)
+
+
+def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
+    """Trên GitHub Actions, mỗi test lỗi thành một chú thích: log cần đăng nhập, chú thích thì không."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    for kind in ("failed", "error"):
+        for report in terminalreporter.getreports(kind):
+            text = report.longreprtext[-1500:].replace("%", "%25")
+            text = text.replace("\r", "%0D").replace("\n", "%0A")
+            title = report.nodeid.replace("%", "%25").replace(":", "%3A").replace(",", "%2C")
+            terminalreporter.write_line(f"::error title={title}::{text}")
