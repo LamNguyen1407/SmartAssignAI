@@ -267,6 +267,22 @@ describe('Resolving escalations (HTTP)', () => {
       );
     });
 
+    it('asks again about a kind of personal data that was not acknowledged', async () => {
+      const { id } = await seedEscalation(loop, seed);
+      const text = 'Gửi về lienhe@example.com hoặc gọi 0912345678';
+      const send = (acknowledgedKinds: string[]) =>
+        answer(id, {
+          answer: text,
+          acknowledgePersonalData: true,
+          acknowledgedKinds,
+        });
+      const refused = await send(['email']);
+      expect(refused.status).toBe(400);
+      expect(refused.json.kinds).toEqual(['email', 'phone']);
+      expect(escalation(id).status).toBe('open');
+      expect((await send(['email', 'phone'])).status).toBe(201);
+    });
+
     it('stores the text as written once personal data is acknowledged', async () => {
       const { id } = await seedEscalation(loop, seed);
       const text = 'Gửi lienhe@example.com';

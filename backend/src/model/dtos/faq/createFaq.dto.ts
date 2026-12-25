@@ -1,5 +1,17 @@
-import { IsBoolean, IsInt, IsMongoId, IsOptional, Min } from 'class-validator';
+import {
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsMongoId,
+  IsOptional,
+  Min,
+} from 'class-validator';
 import { CodePointLength } from 'src/common/max-code-points';
+import {
+  PERSONAL_DATA_KINDS,
+  PersonalDataKind,
+} from 'src/common/personal-data';
 import { Trim } from 'src/common/trim';
 
 export class CreateFaqDto {
@@ -23,4 +35,11 @@ export class CreateFaqDto {
   @IsOptional()
   @IsBoolean()
   acknowledgePersonalData?: boolean;
+
+  // Các loại giảng viên đã được báo (C14): loại khác xuất hiện thì hỏi lại. Vắng mặt thì lời
+  // xác nhận trên áp cho mọi loại.
+  @IsOptional()
+  @IsArray()
+  @IsIn(PERSONAL_DATA_KINDS, { each: true })
+  acknowledgedKinds?: PersonalDataKind[];
 }

@@ -3,7 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, isObjectIdOrHexString } from 'mongoose';
 import { apiError } from 'src/common/api-error';
 import { isDuplicateKeyError } from 'src/common/mongo-errors';
-import { findPersonalData } from 'src/common/personal-data';
+import { findPersonalData, PersonalDataKind } from 'src/common/personal-data';
 import { CreateFaqDto } from 'src/model/dtos/faq/createFaq.dto';
 import { ListFaqDto } from 'src/model/dtos/faq/listFaq.dto';
 import { ReviseFaqDto } from 'src/model/dtos/faq/reviseFaq.dto';
@@ -198,6 +198,7 @@ export class FaqService {
       answer: string;
       appliesFromVersion?: number;
       acknowledgePersonalData?: boolean;
+      acknowledgedKinds?: PersonalDataKind[];
     },
   ): Promise<FaqContent> {
     const spec = assignment.currentSpecId
@@ -225,7 +226,11 @@ export class FaqService {
         ...findPersonalData(input.answer),
       ]),
     ];
-    if (kinds.length > 0 && input.acknowledgePersonalData !== true) {
+    const acknowledged =
+      input.acknowledgePersonalData === true
+        ? (input.acknowledgedKinds ?? kinds)
+        : [];
+    if (kinds.some((kind) => !acknowledged.includes(kind))) {
       throw apiError(
         'personal_data_found',
         'Nội dung có dấu hiệu chứa dữ liệu cá nhân, hãy sửa hoặc xác nhận trước khi lưu',

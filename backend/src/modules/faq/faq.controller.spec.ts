@@ -191,6 +191,71 @@ describe('FAQ entries (HTTP)', () => {
       expect(entries()[0].answer).toBe(answer);
       expect(loop.ingestions()[0].faq.answer).toBe(answer);
     });
+
+    describe('acknowledgedKinds', () => {
+      const answer = 'Gửi về lienhe@example.com hoặc gọi 0912345678';
+      const acknowledged = (acknowledgedKinds: unknown, extra: object = {}) =>
+        create({
+          answer,
+          acknowledgePersonalData: true,
+          acknowledgedKinds,
+          ...extra,
+        });
+
+      it('acknowledging email does not cover a phone number', async () => {
+        for (const kinds of [['email'], []]) {
+          const refused = await acknowledged(kinds);
+          expect(refused.status).toBe(400);
+          expect(refused.json).toEqual({
+            ...err(400, 'personal_data_found'),
+            kinds: ['email', 'phone'],
+          });
+        }
+        expect(entries()).toHaveLength(0);
+        // Loại thừa không sao: chữ đã sửa bớt so với lần hỏi trước.
+        const accepted = await acknowledged(['phone', 'email', 'student_id']);
+        expect(accepted.status).toBe(201);
+      });
+
+      it('old acknowledgement still works', async () => {
+        for (const kinds of [undefined, null]) {
+          expect((await acknowledged(kinds)).status).toBe(201);
+        }
+      });
+
+      it('does not replace the acknowledgement itself', async () => {
+        const r = await acknowledged(['email', 'phone'], {
+          acknowledgePersonalData: undefined,
+        });
+        expect(r.json).toMatchObject({ code: 'personal_data_found' });
+      });
+
+      it('an unknown kind is rejected', async () => {
+        for (const kinds of [['email', 'phone', 'address'], 'email', [null]]) {
+          const r = await acknowledged(kinds);
+          expect(r.status).toBe(400);
+          expect(r.json).not.toHaveProperty('code');
+        }
+        expect(entries()).toHaveLength(0);
+      });
+
+      it('applies to a revision', async () => {
+        const { json } = await create();
+        const revise = (acknowledgedKinds: string[]) =>
+          loop.call(seed.lecturer, 'POST', `/faq/${json.id}/revise`, {
+            question: 'Có được phúc khảo không?',
+            answer,
+            acknowledgePersonalData: true,
+            acknowledgedKinds,
+          });
+        expect((await revise(['email'])).json).toMatchObject({
+          code: 'personal_data_found',
+          kinds: ['email', 'phone'],
+        });
+        expect(entries()[0].status).toBe('published');
+        expect((await revise(['email', 'phone'])).status).toBe(201);
+      });
+    });
   });
 
   describe('permissions', () => {

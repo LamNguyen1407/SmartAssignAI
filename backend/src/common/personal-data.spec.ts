@@ -26,6 +26,7 @@ describe('findPersonalData', () => {
     '84912345678',
     '84 912 345 678',
     '(+84) 912 345 678',
+    '09-12-3456-78',
   ])('finds a phone number in %s', (text) => {
     expect(findPersonalData(text)).toEqual(['phone']);
   });
@@ -44,6 +45,11 @@ describe('findPersonalData', () => {
     'Mã SV 123456',
     'mã sv: 123456',
     'Mã SV 123456'.normalize('NFD'),
+    'MSSV của em là 12345',
+    'MSSV của em là 12345'.normalize('NFD'),
+    'mã số sinh viên của mình là: 12345',
+    'Mã SV của tôi: 12345',
+    'studentId=12345',
     '2012345',
   ])('finds a student id in %s', (text) => {
     expect(findPersonalData(text)).toEqual(['student_id']);
@@ -75,6 +81,8 @@ describe('findPersonalData', () => {
     'Python 3.12.4, Node 20.11.1, thư viện 0.10.2 (2026)',
     'MSSV gồm 7 chữ số, ghi MSSV (năm 2026) ở trang đầu',
     'Mã SV ghi ở trang 1, cột 2 (2026)',
+    'MSSV của em ghi ở trang 12345',
+    '84 123 456 789',
   ])('finds nothing in %s', (text) => {
     expect(findPersonalData(text)).toEqual([]);
   });
@@ -89,13 +97,20 @@ describe('findPersonalData', () => {
     expect(findPersonalData('n tối đa 1000000')).toEqual(['student_id']);
   });
 
-  it.each(['a@', 'a', '1 ', 'MSSV ', 'MSSV(', '(', '0) (', '84'])(
-    'stays fast on 8000 characters of %j',
-    (piece) => {
-      const text = piece.repeat(8000 / piece.length);
-      const started = performance.now();
-      findPersonalData(text);
-      expect(performance.now() - started).toBeLessThan(100);
-    },
-  );
+  it.each([
+    'a@',
+    'a',
+    '1 ',
+    'MSSV ',
+    'MSSV(',
+    '(',
+    '0) (',
+    '84',
+    'MSSV của em ',
+  ])('stays fast on 8000 characters of %j', (piece) => {
+    const text = piece.repeat(8000 / piece.length);
+    const started = performance.now();
+    findPersonalData(text);
+    expect(performance.now() - started).toBeLessThan(100);
+  });
 });
