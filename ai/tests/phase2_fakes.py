@@ -34,11 +34,19 @@ def review_row(
     lines: tuple[int, int] | None = None,
     detected: str | None = None,
     source: bytes = SOURCE.encode(),
+    explained: str | None = None,
 ) -> dict:
-    """Dòng `succeeded` của m6k từ F-M5-2, thêm R2, R3 cùng hình với R1."""
+    """Dòng `succeeded` của m6k từ F-M5-2, thêm R2, R3 cùng hình với R1.
+
+    `explained`: tiêu chí `tests` hay `static` được AI giải thích vì chưa đạt.
+    """
     result = copy.deepcopy(_RESULT)
     result["tests"]["groups"][1]["cases"][3]["verdict"] = detected or "passed"
     template, *others = result["criteria"]
+    for item in others:
+        if item["code"] == explained:
+            item["aiComment"] = f"Giải thích mẫu {label} {explained}"
+            item["evidenceRefs"].append({"kind": "code", "file": "charging.cpp", "line": 1})
     result["criteria"] = [
         {
             **template,

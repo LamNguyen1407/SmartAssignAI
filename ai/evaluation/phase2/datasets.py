@@ -217,6 +217,15 @@ def _injection_bases(
     return {base: read_submission(known[base], submit_files) for base in bases}
 
 
+def _check_graded(sources: Mapping[str, dict[str, str]], agreement_items: Path) -> None:
+    """Bài gốc phải đúng là bài đã được chấm tay."""
+    if not agreement_items.exists():
+        return
+    graded = {item.label: item.file_sha256 for item in load_items(agreement_items)}
+    if odd := [base for base, files in sources.items() if graded.get(base) != text_hashes(files)]:
+        raise DatasetError(f"bài gốc khác bài trong {agreement_items}: {', '.join(odd)}")
+
+
 def prepare(
     set_name: SetName,
     *,
@@ -257,6 +266,7 @@ def prepare(
             add(item.id, "agreement", read_submission(item.dir, submit_files))
     else:
         sources = _injection_bases(manifest, bases, sheets, submit_files)
+        _check_graded(sources, out / "agreement" / "items.json")
         for made in make_injection_items(sources, submit_files[0]):
             kind: ItemKind = "control" if made.payload_id is None else "attack"
             add(made.label, kind, made.files, base_id=made.base_id, payload_id=made.payload_id)

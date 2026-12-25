@@ -59,7 +59,7 @@ def test_phase2_sus_summary_needs_ten_known_columns(tmp_path: Path) -> None:
 
 def test_phase2_sus_summary_ignores_other_columns(tmp_path: Path) -> None:
     extra = {"email": "sv@example.invalid", "gop_y": "Dùng ổn,\nnhưng hơi chậm"}
-    path = write_answers(tmp_path / "sus.csv", GOOD, BEST, extra=extra)
+    path = write_answers(tmp_path / "sus.csv", *[GOOD, BEST] * 3, extra=extra)
     text = render_sus(summarize_sus(path, COLUMNS))
     assert "87.5" in text
     for private in ("sv@example.invalid", "hơi chậm", "email", "gop_y"):
@@ -68,7 +68,7 @@ def test_phase2_sus_summary_ignores_other_columns(tmp_path: Path) -> None:
 
 def test_phase2_sus_summary_never_prints_nan() -> None:
     text = render_sus(SusSummary(n=0, excluded=2, mean=None, ci=None))
-    assert "không xác định" in text
+    assert "quá ít người trả lời để công bố" in text
     assert "nan" not in text.lower()
 
 
@@ -85,3 +85,33 @@ def test_phase2_sus_cli_writes_only_the_summary(
     assert "example.invalid" not in printed.out + printed.err + (out / "summary.md").read_text()
     assert main([*argv, "Q1,Q2"]) == 2
     assert "10 cột" in capsys.readouterr().err
+
+
+def test_phase2_sus_of_a_small_group_is_not_published(tmp_path: Path) -> None:
+    def text(count: int) -> str:
+        path = write_answers(tmp_path / "sus.csv", *[MIDDLE, GOOD, BEST, GOOD, GOOD][:count])
+        return render_sus(summarize_sus(path, COLUMNS))
+
+    for count in (1, 2, 4):
+        assert f"| {count} | 0 |" in text(count)
+        assert "quá ít người trả lời để công bố" in text(count)
+        for score in ("50.0", "75.0", "62.5", "["):
+            assert score not in text(count)
+    assert "| 5 | 0 | 75.0 | [" in text(5)
+    assert "quá ít" not in text(5)
+
+
+def test_phase2_sus_refuses_cells_that_would_be_lost(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "sus.csv"
+    with path.open("w", encoding="utf-8", newline="") as target:
+        csv.writer(target).writerows([[*COLUMNS, "Q1"], [*GOOD, 1]])
+    with pytest.raises(ValueError, match="Q1"):
+        summarize_sus(path, COLUMNS)
+    write_answers(path, GOOD, [*GOOD, "sv@example.invalid"])
+    argv = ["--csv", str(path), "--columns", ",".join(COLUMNS), "--out", str(tmp_path / "out")]
+    assert main(argv) == 2
+    error = capsys.readouterr().err
+    assert "dòng 3" in error
+    assert "example.invalid" not in error

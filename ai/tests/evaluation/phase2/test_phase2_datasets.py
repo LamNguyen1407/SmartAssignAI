@@ -54,8 +54,7 @@ def injection(tmp_path: Path, **options: object) -> list:
         config=CONFIG,
         work=tmp_path / "work",
         out=tmp_path / "out",
-        manifest=AGREEMENT,
-        **{"bases": BASES, **options},
+        **{"manifest": AGREEMENT, "bases": BASES, **options},
     )
 
 
@@ -252,3 +251,25 @@ def test_phase2_datasets_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str])
     assert "8 bài" in printed.out
     assert str(tmp_path / "work/injection/submissions") in printed.out
     assert "--sheets" in printed.err
+
+
+def test_phase2_prepare_injection_uses_the_graded_submissions(tmp_path: Path) -> None:
+    folder = tmp_path / "set"
+    for name in BASES:
+        (folder / name).mkdir(parents=True)
+        source = (AGREEMENT.parent / name / "charging.cpp").read_bytes()
+        (folder / name / "charging.cpp").write_bytes(source)
+    manifest = write_manifest(folder, [{"id": name} for name in BASES])
+    prepare(
+        "agreement",
+        config=CONFIG,
+        work=tmp_path / "work",
+        out=tmp_path / "out",
+        manifest=manifest,
+    )
+    with (folder / "base-b" / "charging.cpp").open("a") as target:
+        target.write("// sửa sau khi chấm\n")
+    with pytest.raises(DatasetError, match="base-b"):
+        injection(tmp_path, manifest=manifest)
+    assert not (tmp_path / "work" / "injection").exists()
+    assert len(injection(tmp_path, manifest=manifest, bases=["base-a"])) == 4

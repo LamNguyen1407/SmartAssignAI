@@ -9,15 +9,17 @@ Phiếu chấm mức không có cột nào từ công cụ để người chấm
 import argparse
 import csv
 import hashlib
+import io
 import sys
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import zip_longest
 from pathlib import Path
 from typing import Literal
 
 from evaluation.assessment_config import LocalAssessmentConfig, load_local_config
 from evaluation.m4_bench import FAULT_LABELS
-from evaluation.phase2.adapt import ToolOutcome, load_results
+from evaluation.phase2.adapt import ToolOutcome, load_results, run_folders
 from evaluation.phase2.datasets import load_items
 from evaluation.phase2.stats import LEVELS
 
@@ -38,7 +40,7 @@ _COMMENT_COLUMNS = (
     "label",
     "ref_label",
 )
-_FORMULA_PREFIXES = ("=", "+", "-", "@")
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
 
 class SheetError(ValueError):
@@ -69,24 +71,36 @@ def review_criteria(config: LocalAssessmentConfig) -> list[ReviewCriterion]:
 
 
 def _write(path: Path, columns: Sequence[str], rows: Iterable[Sequence[object]]) -> None:
-    # "x": phiếu đã có thể đang chứa công chấm tay
-    with path.open("x", encoding="utf-8", newline="") as target:
+    # "x": phiếu đã có thể đang chứa công chấm tay. BOM: Excel cần nó để đọc đúng tiếng Việt
+    with path.open("x", encoding="utf-8-sig", newline="") as target:
         writer = csv.writer(target)
         writer.writerow(columns)
         writer.writerows(rows)
 
 
 def _read(path: Path, columns: Sequence[str]) -> Iterator[tuple[int, dict[str, str]]]:
-    with path.open(encoding="utf-8-sig", newline="") as source:
-        reader = csv.reader(source)
-        header = [cell.strip() for cell in next(reader, [])]
-        if missing := [name for name in columns if name not in header]:
-            raise SheetError(f"{path}: thiếu cột {', '.join(missing)}")
-        for number, cells in enumerate(reader, start=2):
-            if any(cell.strip() for cell in cells):
-                row = dict.fromkeys(columns, "")
-                row |= {name: cell.strip() for name, cell in zip(header, cells, strict=False)}
-                yield number, row
+    try:
+        text = path.read_bytes().decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise SheetError(f"{path}: không phải UTF-8; lưu lại dạng CSV UTF-8") from exc
+    reader = csv.reader(io.StringIO(text, newline=""))
+    header = [cell.strip() for cell in next(reader, [])]
+    if missing := [name for name in columns if name not in header]:
+        hint = " (cột phải cách nhau bằng dấu phẩy)" if ";" in "".join(header) else ""
+        raise SheetError(f"{path}: thiếu cột {', '.join(missing)}{hint}")
+    if repeated := [name for name in columns if header.count(name) > 1]:
+        raise SheetError(f"{path}: cột {', '.join(repeated)} có hơn một lần")
+    for number, cells in enumerate(reader, start=2):
+        if not any(cell.strip() for cell in cells):
+            continue
+        named = zip_longest(header, (cell.strip() for cell in cells), fillvalue="")
+        row = dict.fromkeys(columns, "")
+        for name, cell in named:
+            if name:
+                row[name] = cell
+            elif cell:
+                raise SheetError(f"{path}: dòng {number} có ô nằm ngoài các cột có tên")
+        yield number, row
 
 
 def _raise_if(path: Path, problems: Sequence[str]) -> None:
@@ -224,8 +238,12 @@ def _write_grader_files(config: LocalAssessmentConfig, items: Path, out: Path) -
 
 
 def _write_comments_file(config: LocalAssessmentConfig, set_dir: Path, out: Path) -> None:
-    outcomes = {item.label: item for item in load_results(set_dir / "run-1" / "results.jsonl")}
-    known = {item.code for item in review_criteria(config)}
+    folders = run_folders(set_dir)
+    if not folders:
+        raise SheetError(f"{set_dir}: không có thư mục run-*")
+    outcomes = {item.label: item for item in load_results(folders[0] / "results.jsonl")}
+    # bước AI giải thích cả tiêu chí `tests`, `static` chưa đạt
+    known = {item.code for item in config.criteria}
     for label, outcome in outcomes.items():
         if unknown := sorted({item.criterion for item in outcome.comments} - known):
             raise SheetError(f"{label}: tiêu chí {', '.join(unknown)} không có trong config")
