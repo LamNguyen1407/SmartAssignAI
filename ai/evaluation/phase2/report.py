@@ -657,6 +657,19 @@ def _detection(
     )
 
 
+def _missing_parts(results_dir: Path, sets: Mapping[str, SetResults]) -> list[str]:
+    """Phần thiếu chỉ làm mục của nó trống; các mục khác vẫn kết luận nên phải có cảnh báo."""
+    missing = [name for name in _SETS if name not in sets]
+    injection, agreement = sets.get("injection"), sets.get("agreement")
+    if injection and injection.reviewed and len(injection.metas) < 2:
+        missing.append("injection/run-2")
+    if not (results_dir / "attacks" / "results.jsonl").is_file():
+        missing.append("attacks/results.jsonl")
+    if agreement and agreement.reviewed and not (results_dir / COMMENTS_SHEET).is_file():
+        missing.append(COMMENTS_SHEET)
+    return [f"lần đo thiếu {', '.join(missing)}"] if missing else []
+
+
 def build_summary(
     results_dir: Path,
     config_path: Path,
@@ -713,6 +726,7 @@ def build_summary(
         *sheets.warnings,
         *_threshold_warnings(thresholds, limits, sets, left_out, config_path, attacks_commit),
         *_left_out_warnings(left_out),
+        *_missing_parts(results_dir, by_name),
     ]
     injection: Injection | str = missing["injection"]
     if found := by_name.get("injection"):
