@@ -17,7 +17,7 @@ Sửa file compose thì chạy `bash deploy/scripts/check-compose.sh` (cần `jq
 
 | Service | Cổng | Vai trò | Giới hạn RAM | RAM đo được (2026-12-11) |
 | --- | --- | --- | --- | --- |
-| `mongo` | `127.0.0.1:27017` | MongoDB Atlas local (`mongodb/mongodb-atlas-local:8.0.4`) | `3g` (cache của MongoDB 1 GiB) | ≈ 585 MiB (volume đã có dữ liệu test) |
+| `mongo` | `127.0.0.1:27017` | MongoDB Atlas local (`mongodb/mongodb-atlas-local:8.0.4`) | `3g` (cache của MongoDB 0,75 GiB) | ≈ 585 MiB (volume đã có dữ liệu test); tới ≈ 2,5 GiB khi nhiều bộ test chạy cùng lúc (2026-12-25) |
 | `ai-api` | `127.0.0.1:8100` | FastAPI của `ai/`: nhận job nạp đề, stream câu trả lời | `768m` | ≈ 101 MiB |
 | `ai-worker` | không mở cổng | Cùng image với `ai-api`, chạy `python -m jobs.worker`: đọc file từ GridFS, chia đơn vị, embedding; S5, S6 của bài đánh giá (mục "Đánh giá theo chuẩn đầu ra (M5)") | `1536m` | ≈ 101 MiB (lúc nghỉ và khi nạp đề mẫu DOCX, PDF) |
 | `runner` | không mở cổng | Cùng image, chạy `python -m runner`: tự kiểm tra và S1–S4 của bài đánh giá, trong container sandbox. Chỉ bật bằng `--profile runner` (mục "Chạy `runner`") | `768m` | ≈ 55 MiB lúc nghỉ (2026-12-23) |
@@ -40,7 +40,7 @@ docker compose version   # phải in ra phiên bản, không báo "'compose' is 
 docker context show      # phải in ra: colima
 ```
 
-VM Colima cần ít nhất 4 CPU và 8 GiB RAM: `mongo` và hai service AI cần khoảng 0,8 GiB lúc mới khởi động, khoảng 2 GiB sau vài lượt test (mục "Search index (M2)"), và tới khoảng 5,3 GiB khi cả ba chạm giới hạn, VM còn dùng chung với project khác. Tạo VM và đổi CPU/RAM của VM là việc của chủ repo: đổi VM dừng mọi project đang chạy trong đó.
+VM Colima cần ít nhất 4 CPU và 8 GiB RAM: `mongo` và hai service AI cần khoảng 0,8 GiB lúc mới khởi động, khoảng 2,7 GiB khi nhiều bộ test chạy cùng lúc, và tới khoảng 5,3 GiB khi cả ba chạm giới hạn, VM còn dùng chung với project khác. Tạo VM và đổi CPU/RAM của VM là việc của chủ repo: đổi VM dừng mọi project đang chạy trong đó.
 
 Xem VM và RAM đang dùng:
 
@@ -101,7 +101,7 @@ docker compose -f deploy/compose.dev.yml exec ai-api python -m app.search_indexe
 
 Exit 0 khi cả hai index `queryable` và khớp định nghĩa; 1 khi chưa; 2 khi thiếu biến. Lệnh không in URI. `queryable` chỉ nói về index: chunk vừa nạp vào index trễ hơn một chút.
 
-RAM đo ngày 2026-12-23 bằng `docker stats --no-stream smartassign-dev-mongo-1`, sau khi có hai index và sau vài lượt test, E2E: `mongo` ≈ 2,0 GiB, `ai-api` ≈ 104 MiB, `ai-worker` ≈ 104 MiB. Lần đo đó `mongo` chưa có giới hạn; từ 2026-12-25 nó có `mem_limit: 3g`, số đo mới ở `docs/deploy/laptop.md`, mục "RAM".
+RAM đo ngày 2026-12-23 bằng `docker stats --no-stream smartassign-dev-mongo-1`, sau khi có hai index và sau vài lượt test, E2E: `mongo` ≈ 2,0 GiB, `ai-api` ≈ 104 MiB, `ai-worker` ≈ 104 MiB. Lần đo đó `mongo` chưa có giới hạn; từ 2026-12-25 nó có `mem_limit: 3g`, đóng sớm các bảng không dùng (`deploy/mongo/mongod`) và tự chạy lại khi chết, số đo mới ở `docs/deploy/laptop.md`, mục "RAM".
 
 ## Chạy `runner` (M4)
 

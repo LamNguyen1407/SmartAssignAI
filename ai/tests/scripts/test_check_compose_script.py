@@ -305,6 +305,18 @@ def test_the_dev_mongo_leaves_room_for_the_others() -> None:
     assert mongo["mem_limit"] == "3g"
 
 
+def test_the_dev_mongo_survives_running_out_of_memory() -> None:
+    mongo = yaml.safe_load((DEPLOY / "compose.dev.yml").read_text("utf-8"))["services"]["mongo"]
+    # Có lần image thoát mã 0 sau khi mongod bị giết, nên `on-failure` không đủ.
+    assert mongo["restart"] == "unless-stopped"
+    # `runner` của image gọi `mongod` theo PATH: file này đứng trước /usr/bin và thêm tuỳ chọn.
+    assert "./mongo/mongod:/usr/local/sbin/mongod:ro" in mongo["volumes"]
+    wrapper = DEPLOY / "mongo" / "mongod"
+    assert os.access(wrapper, os.X_OK)
+    text = wrapper.read_text("utf-8")
+    assert 'exec /usr/bin/mongod "$@"' in text and "close_idle_time=10" in text
+
+
 def test_the_api_runs_behind_an_init_process() -> None:
     base = yaml.safe_load((DEPLOY / "compose.base.yml").read_text("utf-8"))["services"]
     # Node là PID 1 thì SIGTERM không có tác dụng mặc định: container chờ tới SIGKILL.

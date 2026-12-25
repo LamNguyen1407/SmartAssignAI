@@ -92,12 +92,15 @@ services:
       nofile:
         soft: 65536
         hard: 65536
-    # mongod tính cache từ giới hạn này: (3 GiB - 1) / 2 = 1 GiB, và mongot lấy heap một phần tư. Image không nhận
-    # tuỳ chọn nào của mongod. Bỏ giới hạn thì cache bằng nửa RAM của VM, kernel hết RAM là giết mongod.
+    # Cache và số bảng mở của mongod do mongo/mongod chặn; mongot lấy heap một phần tư của giới hạn này. Đừng nâng: VM
+    # 8 GiB còn chạy cả stack, hết RAM thì kernel chọn giết container bất kỳ.
     mem_limit: 3g
+    # mongod bị giết thì có lần container thoát mã 0: `on-failure` khi đó không dựng lại.
+    restart: unless-stopped
     volumes:
       - mongo-data:/data/db
       - mongo-config:/data/configdb
+      - ./mongo/mongod:/usr/local/sbin/mongod:ro
     healthcheck:
       # Lệnh của chính image: chỉ healthy khi cả mongod lẫn mongot (search) sẵn sàng.
       test: ["CMD", "/usr/local/bin/runner", "healthcheck"]

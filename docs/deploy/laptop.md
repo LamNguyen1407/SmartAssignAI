@@ -147,9 +147,30 @@ Với `LLM_PROVIDER=real` lệnh thứ hai gọi API nhúng thật và tính và
 | container sandbox | không chạy | 86 | không đo | 1.024 mỗi container biên dịch |
 | `mongo` | 569 | không đo | 2.036 | 3.072 |
 
-Dòng `mongo` đo riêng, trên một container thử của cùng image với giới hạn ở cột cuối: 856 MiB sau các test MongoDB của backend, 2.036 MiB sau khi ghi và đọc lại 2 GB dữ liệu; không bị giết. MongoDB tự tính cache từ `mem_limit`: 1 GiB. Trước đó, không có giới hạn, nó lên tới 3.900 MiB và bị kernel của VM giết vì hết RAM.
+Dòng `mongo` đo riêng, trên một container thử của cùng image: 569 MiB lúc rảnh, 2.036 MiB sau khi ghi và đọc lại 2 GB dữ liệu. Thứ làm nó phình không phải cache mà là số bảng đang mở: mỗi bảng hay index giữ khoảng 45 KB, và MongoDB mặc định giữ 10 phút kể cả khi database đã xoá. Sáu luồng tạo rồi xoá database liên tục, như nhiều bộ test chạy cùng lúc:
 
-**Sau khi lấy bản code có thay đổi này** chạy `docker compose -f deploy/compose.dev.yml up -d --wait mongo` một lần, lúc không có test hay demo nào đang chạy: compose tạo lại container, dữ liệu trong volume còn nguyên, search index dùng được lại ngay. Kiểm: `docker stats --no-stream smartassign-dev-mongo-1` → cột giới hạn là `3GiB`.
+| Cấu hình, cùng `mem_limit: 3g` | Kết quả |
+| --- | --- |
+| mặc định | bị giết sau khoảng 85 giây, lúc đã tạo 276 database; cache khi đó chỉ 210 MiB |
+| đóng bảng rảnh sau 30 giây | dừng ở 2.082 MiB, đã tạo hơn 433 database |
+| đóng bảng rảnh sau 10 giây, cache 0,75 GiB (**đang dùng**: `deploy/mongo/mongod`), thêm ghi 1 GB dữ liệu và tạo search index | cả container cao nhất 2.557 MiB, không bị giết |
+
+Tải nặng hơn mức đó vẫn có thể chạm trần, nên `mongo` có `restart: unless-stopped`. Đã giết `mongod` trong lúc đang chấm bài: `mongo` khoẻ lại sau khoảng 7 giây, `api`, `ai-api`, `ai-worker`, `runner` tự nối lại mà không phải khởi động lại, cả tám bài đều chấm xong.
+
+**Sau khi lấy bản code có thay đổi này** chạy `docker compose -f deploy/compose.dev.yml up -d --wait mongo` một lần, lúc không có test hay demo nào đang chạy: compose tạo lại container, dữ liệu trong volume còn nguyên. Kiểm: `docker inspect smartassign-dev-mongo-1 --format '{{.HostConfig.RestartPolicy.Name}} {{.HostConfig.Memory}}'` → `unless-stopped 3221225472`.
+
+### Trước buổi demo
+
+1. Không chạy test nào của `backend`, `ai` hay `e2e` trên máy này cho tới khi demo xong.
+2. RAM còn trống của VM, chạy **trước** khi dựng stack: `docker run --rm --network none caddy:2.11.9 grep MemAvailable /proc/meminfo` → từ 4.500.000 kB. Thiếu thì `docker stats --no-stream` cho biết container nào đang chiếm; container của project khác thì hỏi chủ của nó rồi mới dừng.
+3. Dựng lại `mongo` cho nhẹ: `docker compose -f deploy/compose.dev.yml restart mongo`, rồi dựng stack như mục "Mỗi ngày".
+
+### `mongo` chết giữa buổi
+
+Đợi 30 giây rồi tải lại trang: container tự chạy lại, không cần khởi động lại service nào. Bài đang chấm được chấm tiếp, chậm nhất vài phút sau. Vẫn lỗi thì:
+
+1. `docker compose -f deploy/compose.dev.yml ps -a mongo` → `healthy`. Không phải thì `docker compose -f deploy/compose.dev.yml up -d --wait --no-recreate mongo`.
+2. `docker inspect smartassign-dev-mongo-1 --format '{{.RestartCount}}'` tăng liên tục là RAM vẫn thiếu: làm lại bước 2 của mục trên.
 
 Các service còn lại: chạy lại phần tải nặng với giới hạn ở cột cuối: không service nào bị giết hay khởi động lại. Mẫu cách nhau khoảng hai giây nên có thể sót một đỉnh rất ngắn.
 
