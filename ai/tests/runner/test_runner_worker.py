@@ -25,6 +25,7 @@ from app.logging import JsonFormatter, request_id_var
 from jobs.ingestion import FileTooLarge, StorageNotFound
 from jobs.queue import ClaimedJob, Job, JobQueue
 from runner.models import AssessmentResultView
+from runner.pipeline import StagedFilesTooLarge
 from runner.sandbox import (
     FakeSandbox,
     SandboxResult,
@@ -354,6 +355,27 @@ async def test_unexpected_error_is_logged_once_and_retried(
     assert record.exc_info is None and secret not in JsonFormatter().format(record)
     assert (record.fields["code"], record.fields["error"]) == ("internal_error", "RuntimeError")
     assert any(frame.endswith(" bug") for frame in record.fields["frames"])
+
+
+async def test_staged_size_breach_logs_its_numbers(
+    world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def too_large(*_: object) -> None:
+        raise StagedFilesTooLarge(3_000_000, 4, 2_000_000)
+
+    monkeypatch.setattr(runner.worker, "_check", too_large)
+    job_id = await world.enqueue()
+    await run_once(world.deps)
+    assert (await world.job(job_id)).status == "failed"
+    assert events(caplog, "runner_job_failed") == [
+        {
+            "jobId": job_id,
+            "code": "invalid_starter",
+            "stagedBytes": 3_000_000,
+            "maxBytes": 2_000_000,
+            "builds": 4,
+        }
+    ]
 
 
 async def test_lost_lease_not_overwritten(world: World, caplog: pytest.LogCaptureFixture) -> None:

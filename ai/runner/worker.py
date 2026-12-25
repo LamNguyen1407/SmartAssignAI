@@ -161,7 +161,7 @@ async def _process(claimed: ClaimedJob, deps: RunnerDeps) -> None:
         error, retryable = _classify(exc)
         if isinstance(exc, SandboxUnavailable):
             deps.sandbox_state.needs_cleanup = True
-        fields = exc.fields if isinstance(exc, _Rejected) else {}
+        fields = exc.fields if isinstance(exc, (_Rejected, StagedFilesTooLarge)) else {}
         if retryable:
             fields = error_fields(exc)
         logger.warning(
