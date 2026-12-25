@@ -128,6 +128,7 @@ describe("CheckConfigForm", () => {
   it("says which commands are accepted", () => {
     renderForm();
     expect(screen.getByText(COMPILE_COMMAND_HELP)).toBeInTheDocument();
+    expect(COMPILE_COMMAND_HELP).toContain("-D…, -l… (cả hai viết liền)");
   });
 
   it("explains a rejected command and keeps what was typed", async () => {
