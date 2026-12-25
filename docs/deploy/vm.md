@@ -69,12 +69,13 @@ Từ laptop, ở gốc repo:
 ssh <user>@<IP> 'mkdir -p ~/smartassign/caddy ~/smartassign/scripts ~/smartassign/env'
 scp deploy/compose.base.yml deploy/compose.prod.yml <user>@<IP>:smartassign/
 scp deploy/caddy/Caddyfile <user>@<IP>:smartassign/caddy/
+ssh <user>@<IP> 'chmod 755 ~/smartassign/caddy && chmod 644 ~/smartassign/caddy/Caddyfile'
 scp -p deploy/scripts/deploy.sh <user>@<IP>:smartassign/scripts/
 scp deploy/.env.prod.example <user>@<IP>:smartassign/.env.prod
 for s in api ai runner; do scp "deploy/env/$s.env.example" "<user>@<IP>:smartassign/env/$s.env"; done
 ```
 
-Ba dòng cuối chỉ chạy **lần đầu**: chạy lại là ghi đè file đã điền. Trên VM:
+Hai dòng cuối chỉ chạy **lần đầu**: chạy lại là ghi đè file đã điền. Dòng `chmod` chạy lại mỗi lần chép `Caddyfile`: container `caddy` không đọc được thư mục khoá với người khác (máy có umask 027 hay 077), và `deploy.sh` sẽ báo nhầm là `Caddyfile` hỏng. Trên VM:
 
 ```bash
 cd ~/smartassign
@@ -166,7 +167,7 @@ read -rs SMOKE_PASSWORD && export SMOKE_PASSWORD
 
 | Kết quả | Làm gì |
 | --- | --- |
-| `mã 0` | làm ngay phần c, trong vòng một phút |
+| `mã 0` | làm ngay phần c, trong vòng 30 giây |
 | khác 0 | **dừng, không mở.** Sửa, deploy lại, chạy lại |
 
 Script kiểm HTTPS, cookie `Secure`, giới hạn đăng nhập và việc giả `X-Forwarded-For`. Nó dùng hết lượt đăng nhập của IP này: chạy lại hay đăng nhập từ cùng mạng thì đợi một phút. Đổi `AUTH_ACCOUNT_LIMIT_PER_MINUTE` (10) hay `AUTH_IP_LIMIT_PER_MINUTE` (30) trong `compose.prod.yml` thì đổi cả hai hằng ở đầu script.
@@ -174,7 +175,7 @@ Script kiểm HTTPS, cookie `Secure`, giới hạn đăng nhập và việc gi�
 **c. Mỗi khách có một IP riêng.** Script chạy từ một địa chỉ nên không thấy lỗi này; mắc lỗi thì một người gõ sai mật khẩu làm cả lớp bị khoá đăng nhập.
 
 1. Trên VM: `dc exec -T api printenv TRUST_PROXY_HOPS` → `1`.
-2. Chuẩn bị trước khi chạy script: một điện thoại dùng 4G, thêm tạm IP của nó vào luật 443. Script vừa xong, IP của laptop đang bị khoá: đăng nhập tài khoản kiểm trên điện thoại → vào được. Báo "thử lại sau" là hỏng, không mở.
+2. Chuẩn bị trước khi chạy script: một điện thoại dùng 4G, thêm tạm IP của nó vào luật 443. Script vừa xong, IP của laptop đang bị khoá: đăng nhập tài khoản kiểm trên điện thoại → vào được. Báo "thử lại sau" là hỏng, không mở. Phải đăng nhập trong 30 giây sau khi script xong; quá thì chạy lại script: khoá tự mở sau một phút tính từ lần đăng nhập đầu của script, nên đăng nhập muộn thì lúc nào cũng vào được.
 
 Đạt cả ba thì mở 443/tcp và 443/udp cho mọi người.
 
