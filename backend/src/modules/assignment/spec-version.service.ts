@@ -337,11 +337,46 @@ export class SpecVersionService {
       )
       .exec();
     if (!updated) throw new NotFoundException('Assignment not found');
-    // Bài đang ẩn: giữ dấu, lần xác nhận sau khi mở lại sẽ báo.
+    // Bài đang ẩn: giữ dấu, lúc mở lại sẽ báo (`announceOnOpen`).
     if (doc.noticeDueSince && updated.status === 'open') {
       await this.notifyStudents(doc, requestId);
     }
     return this.assignments.toViewWithCourse(updated);
+  }
+
+  // Bài vừa mở: gửi thông báo còn nợ của đề hiện hành (C12). Đề trùng với lần mở trước (đổi
+  // A → B → A lúc bài ẩn) thì sinh viên không thấy gì đổi, chỉ xoá dấu. Bài đã mở rồi nên lỗi ở
+  // đây chỉ ghi log; dấu còn nguyên thì lần mở hay lần xác nhận sau gửi nốt.
+  async announceOnOpen(
+    { _id }: Pick<AssignmentDocument, '_id'>,
+    requestId: string,
+  ): Promise<void> {
+    try {
+      // Đọc lại: bản của request là bản trước khi mở.
+      const assignment = await this.assignmentModel.findById(_id).exec();
+      if (assignment?.status !== 'open') return;
+      const { currentSpecId, lastOpenSpecId } = assignment;
+      const doc = await this.fileModel.findById(currentSpecId).exec();
+      if (doc?.noticeDueSince) {
+        if (lastOpenSpecId && String(lastOpenSpecId) === String(doc._id)) {
+          await this.clearNoticeDue(doc);
+        } else {
+          await this.notifyStudents(doc, requestId);
+        }
+      }
+      if (lastOpenSpecId) {
+        await this.assignmentModel
+          .updateOne(
+            { _id, status: 'open', lastOpenSpecId },
+            { $set: { lastOpenSpecId: null } },
+          )
+          .exec();
+      }
+    } catch (error) {
+      this.logger.error(
+        `spec_reopen_announce_failed ${(error as Error).name} requestId=${requestId} assignmentId=${_id}`,
+      );
+    }
   }
 
   // `source` là 'llm' chỉ khi giảng viên giữ nguyên chữ của nháp (D7).
@@ -375,9 +410,8 @@ export class SpecVersionService {
     const assignmentId = String(doc.assignmentId);
     const documentId = String(doc._id);
     try {
-      const { noticeDueSince } = doc;
       const sessions = await this.sessionModel
-        .find({ assignmentId, createdAt: { $lte: noticeDueSince } })
+        .find({ assignmentId, createdAt: { $lte: doc.noticeDueSince } })
         .select('userId')
         .exec();
       await this.notifications.notifyMany(
@@ -396,18 +430,22 @@ export class SpecVersionService {
           },
         },
       );
-      // So cả giá trị: không xoá dấu của một lần đổi đề mới hơn.
-      await this.fileModel
-        .updateOne(
-          { _id: doc._id, noticeDueSince },
-          { $set: { noticeDueSince: null } },
-        )
-        .exec();
+      await this.clearNoticeDue(doc);
     } catch (error) {
       this.logger.error(
         `spec_update_notify_failed ${(error as Error).name} requestId=${requestId} documentId=${documentId}`,
       );
     }
+  }
+
+  // So cả giá trị: không xoá dấu của một lần đổi đề mới hơn.
+  private async clearNoticeDue({
+    _id,
+    noticeDueSince,
+  }: DocumentFile): Promise<void> {
+    await this.fileModel
+      .updateOne({ _id, noticeDueSince }, { $set: { noticeDueSince: null } })
+      .exec();
   }
 
   async retry(

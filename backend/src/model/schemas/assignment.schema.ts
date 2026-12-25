@@ -54,6 +54,11 @@ export class Assignment {
   })
   currentSpecId: string | null;
 
+  // Đề hiện hành lúc bài rời `open`; vắng hoặc null thì không biết. Mở lại trên đúng đề này là
+  // sinh viên không thấy gì đổi.
+  @Prop({ type: mongoose.Schema.Types.ObjectId, ref: 'DocumentFile' })
+  lastOpenSpecId?: string | null;
+
   @Prop({ enum: ASSIGNMENT_STATUSES, default: 'draft' })
   status: AssignmentStatus;
 

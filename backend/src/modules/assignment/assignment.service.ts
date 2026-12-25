@@ -149,6 +149,9 @@ export class AssignmentService {
     ] as const) {
       if (dto[key] !== undefined) update[key] = dto[key];
     }
+    if (assignment.status === 'open' && dto.status && dto.status !== 'open') {
+      update.lastOpenSpecId = assignment.currentSpecId;
+    }
     const updated = await this.assignmentModel
       .findByIdAndUpdate(assignment._id, update, { new: true })
       .exec();

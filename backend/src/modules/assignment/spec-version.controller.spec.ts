@@ -901,6 +901,95 @@ describe('Spec versions (HTTP)', () => {
       await confirm(v2).expect(200);
       expect(recipients()).toEqual(everyone);
     });
+
+    describe('reopening', () => {
+      const patch = (body: object) =>
+        http()
+          .patch(`/assignments/${assignA}`)
+          .set('Cookie', as(lecturerA))
+          .set('X-Request-Id', REQUEST_ID)
+          .send(body)
+          .expect(200);
+
+      it('reopening sends the notice that was due', async () => {
+        await bootWithSessions(v1._id);
+        await patch({ status: 'archived' });
+        await confirm(v2).expect(200);
+        expect(notificationModel.docs).toHaveLength(0);
+        const res = await patch({ status: 'open' });
+        expect(recipients()).toEqual(everyone);
+        expect(v2.noticeDueSince).toBeNull();
+        expect(assignmentModel.docs[0].lastOpenSpecId).toBeNull();
+        expect(res.body).not.toHaveProperty('lastOpenSpecId');
+      });
+
+      it('reopening on the same spec sends nothing and clears the mark', async () => {
+        await bootWithSessions(v1._id);
+        await patch({ status: 'archived' });
+        await confirm(v2).expect(200);
+        await confirm(v1).expect(200);
+        expect(v1.noticeDueSince).toBeInstanceOf(Date);
+        await patch({ status: 'open' });
+        expect(notificationModel.docs).toHaveLength(0);
+        expect(v1.noticeDueSince).toBeNull();
+        await confirm(v1).expect(200);
+        expect(notificationModel.docs).toHaveLength(0);
+      });
+
+      it('reopening twice notifies once', async () => {
+        await bootWithSessions(v1._id);
+        await patch({ status: 'archived' });
+        await confirm(v2).expect(200);
+        const notifyMany = jest.spyOn(
+          app.get(NotificationService),
+          'notifyMany',
+        );
+        await patch({ status: 'open' });
+        await patch({ status: 'open' });
+        await patch({ status: 'draft' });
+        await patch({ status: 'open' });
+        expect(notifyMany).toHaveBeenCalledTimes(1);
+        expect(recipients()).toEqual(everyone);
+      });
+
+      it('an assignment without lastOpenSpecId sends', async () => {
+        await bootWithSessions(v2._id);
+        assignmentModel.docs[0].status = 'archived';
+        v2.noticeDueSince = new Date();
+        await patch({ status: 'open' });
+        expect(recipients()).toEqual(everyone);
+      });
+
+      it('editing the title of an open assignment sends nothing', async () => {
+        await bootWithSessions(v2._id);
+        v2.noticeDueSince = new Date();
+        await patch({ title: 'Tên mới' });
+        expect(notificationModel.docs).toHaveLength(0);
+      });
+
+      it('keeps the mark when notifying fails, and the next reopening sends', async () => {
+        await bootWithSessions(v1._id);
+        await patch({ status: 'archived' });
+        await confirm(v2).expect(200);
+        jest
+          .spyOn(app.get(NotificationService), 'notifyMany')
+          .mockRejectedValueOnce(new Error('crash'));
+        await patch({ status: 'open' });
+        expect(notificationModel.docs).toHaveLength(0);
+        expect(v2.noticeDueSince).toBeInstanceOf(Date);
+        await patch({ status: 'open' });
+        expect(recipients()).toEqual(everyone);
+      });
+
+      it('opens even when the spec cannot be read', async () => {
+        await bootWithSessions(v2._id);
+        documentModel.findById.mockImplementationOnce(() => {
+          throw new Error('crash');
+        });
+        await patch({ status: 'open' });
+        expect(JSON.stringify(logged)).toContain('spec_reopen_announce_failed');
+      });
+    });
   });
 
   describe('version diff and change summary', () => {

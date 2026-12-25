@@ -92,7 +92,10 @@ describe('AssignmentController (HTTP)', () => {
         AssignmentAccess,
         AssignmentManageGuard,
         // Route spec-versions được kiểm ở spec-version.controller.spec.ts.
-        { provide: SpecVersionService, useValue: {} },
+        {
+          provide: SpecVersionService,
+          useValue: { announceOnOpen: async () => undefined },
+        },
         // Guard đồng ý của route tải đề được kiểm ở spec-version.controller.spec.ts.
         {
           provide: ConsentService,

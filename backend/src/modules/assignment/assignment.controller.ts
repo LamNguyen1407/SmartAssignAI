@@ -59,8 +59,19 @@ export class AssignmentController {
   @UseGuards(AuthJwtGuard, RolesGuard, AssignmentManageGuard)
   @Roles(Role.LECTURE, Role.ADMIN)
   @Patch(':id')
-  update(@Req() req, @Body() dto: UpdateAssignmentDto) {
-    return this.assignmentService.update(req.user, req.assignment, dto);
+  async update(
+    @Req() req: RequestWithId & { user; assignment },
+    @Body() dto: UpdateAssignmentDto,
+  ) {
+    const view = await this.assignmentService.update(
+      req.user,
+      req.assignment,
+      dto,
+    );
+    if (dto.status === 'open') {
+      await this.specVersions.announceOnOpen(req.assignment, req.requestId);
+    }
+    return view;
   }
 
   // Guard (vai trò, quyền trên bài) chạy trước interceptor của multer: người không

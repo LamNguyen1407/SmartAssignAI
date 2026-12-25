@@ -174,4 +174,32 @@ describeMongo('Confirming a new spec version (MongoDB)', (uri) => {
     await confirm();
     expect(await told()).toHaveLength(classmates.length);
   });
+
+  it('tells everyone once when two requests reopen the assignment together', async () => {
+    const patch = async (status: string) => {
+      const r = await loop.call(
+        seed.lecturer,
+        'PATCH',
+        `/assignments/${seed.assignmentA}`,
+        { status },
+      );
+      expect(r.status).toBe(200);
+    };
+    await patch('archived');
+    expect(
+      String(
+        (await loop.model(Assignment).findById(seed.assignmentA))
+          .lastOpenSpecId,
+      ),
+    ).toBe(seed.specA);
+    await confirm('Đổi ví dụ 2.');
+    await Promise.all([patch('open'), patch('open')]);
+    expect(await told()).toEqual([...classmates].sort());
+    const [assignment, spec] = await Promise.all([
+      loop.model(Assignment).findById(seed.assignmentA),
+      loop.model(DocumentFile).findById(next),
+    ]);
+    expect(assignment.lastOpenSpecId).toBeNull();
+    expect(spec.noticeDueSince).toBeNull();
+  });
 });
