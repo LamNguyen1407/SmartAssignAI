@@ -1,6 +1,6 @@
 import { AxiosError } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { forgetDeletion, readDeletion } from "@/lib/account-deletion";
+import { forgetDeletion, noteDeletion, readDeletion } from "@/lib/account-deletion";
 import { useAuthStore } from "@/stores/useAuthStore";
 import axiosClient from "./axios.config";
 
@@ -97,6 +97,15 @@ describe("account_gone", () => {
     await expect(axiosClient.post(url)).rejects.toMatchObject({ response: { status: 401 } });
     expect(sent).toEqual([url]); // there is no session to renew
     expect(readDeletion()).toBe("erased");
+    expect(location.href).toBe("/login?ended");
+  });
+
+  it("of a request in flight keeps the note that results are still being erased", async () => {
+    openAt("/chat");
+    noteDeletion("pending");
+    serve({ code: "account_gone" });
+    await expect(axiosClient.get("/notifications")).rejects.toBeInstanceOf(AxiosError);
+    expect(readDeletion()).toBe("pending");
     expect(location.href).toBe("/login?ended");
   });
 
