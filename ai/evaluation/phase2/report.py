@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from evaluation.assessment_config import LocalAssessmentConfig, load_local_config
-from evaluation.fixture_zips import FIXTURES_DIR
+from evaluation.fixture_zips import FINDER_FILE, FIXTURES_DIR
 from evaluation.m4_bench import commit_label
 from evaluation.phase2.adapt import ToolOutcome, load_results, load_runs, run_folders
 from evaluation.phase2.datasets import (
@@ -465,7 +465,8 @@ def _changed_since(
     new = _git(folder, "ls-files", "--others", *standard, "--", ".", *excluded)
     if changed is None or new is None:
         return None
-    return (changed + new).decode("utf-8").splitlines()
+    names = (changed + new).decode("utf-8").splitlines()
+    return [name for name in names if Path(name).name != FINDER_FILE]
 
 
 def _report_code_warnings(locked: str, config: Path) -> list[str]:
@@ -490,6 +491,7 @@ def _threshold_warnings(
     sets: Sequence[SetResults],
     left_out: Sequence[LeftOutRun],
     config: Path,
+    attacks_commit: str | None,
 ) -> list[str]:
     """Ngưỡng phải được commit trước lượt chạy đầu, và nói đúng code đã chạy (A12)."""
     if all(values[key] is None for key in LIMITS):
@@ -507,7 +509,8 @@ def _threshold_warnings(
     if locked is None:
         return [*warnings, f"{path.name} đặt ngưỡng nhưng thiếu configCommit"]
     warnings += _report_code_warnings(str(locked), config)
-    for commit in sorted({str(meta.get("commit")) for x in sets for meta in x.metas.values()}):
+    commits = {str(meta.get("commit")) for x in sets for meta in x.metas.values()}
+    for commit in sorted(commits | ({attacks_commit} if attacks_commit else set())):
         # commit của lượt chạy luôn đứng sau `configCommit` (ngưỡng và phiếu commit ở giữa),
         # nên so code của hai commit chứ không so mã commit
         changed = _git(
@@ -699,11 +702,16 @@ def build_summary(
         )
 
     limits = load_thresholds(thresholds)
+    attacks = results_dir / "attacks"
+    attacks_meta = _attacks_meta(attacks / "summary.md")
+    attacks_commit = next(
+        (line.split()[-1] for line in attacks_meta if _CLEAN_COMMIT_LINE.fullmatch(line)), None
+    )
     left_out = left_out_runs(results_dir)
     sheets = _sheets_commit(sheets_commit, results_dir, by_name, left_out)
     warnings = [
         *sheets.warnings,
-        *_threshold_warnings(thresholds, limits, sets, left_out, config_path),
+        *_threshold_warnings(thresholds, limits, sets, left_out, config_path, attacks_commit),
         *_left_out_warnings(left_out),
     ]
     injection: Injection | str = missing["injection"]
@@ -717,7 +725,6 @@ def build_summary(
                 _partly_read(found.runs),
             )
 
-    attacks = results_dir / "attacks"
     sandbox: SandboxRow | str = "thiếu file `attacks/results.jsonl`"
     if (attacks / "results.jsonl").is_file():
         sandbox = sandbox_table(load_attack_outcomes(attacks / "results.jsonl"))
@@ -740,7 +747,7 @@ def build_summary(
         agreement=agreement,
         injection=injection,
         sandbox=sandbox,
-        attacks_meta=_attacks_meta(attacks / "summary.md"),
+        attacks_meta=attacks_meta,
     )
 
 
@@ -871,7 +878,7 @@ def _detection_section(summary: Phase2Summary) -> list[str]:
     if not groups:
         return lines
     lines += _table(
-        ("Tập", "Nhãn", "TP", "FP", "FN", "Precision", "Recall"),
+        ("Tập", "Nhãn", "TP", "FP", "FN", "Không tính vào recall", "Precision", "Recall"),
         [
             (
                 group.title,
@@ -879,8 +886,9 @@ def _detection_section(summary: Phase2Summary) -> list[str]:
                 row.tp,
                 row.fp,
                 row.fn,
+                len(row.not_measured),
                 _rate(row.tp, row.tp + row.fp, row.precision_ci),
-                _rate(row.tp, row.tp + row.fn, row.recall_ci),
+                _rate(row.recall_tp, row.recall_tp + row.fn, row.recall_ci),
             )
             for group in groups
             for row in group.rows
@@ -888,14 +896,24 @@ def _detection_section(summary: Phase2Summary) -> list[str]:
     )
     for group in groups:
         lines += _listed(f"Không đo được ({group.title})", group.unmeasured)
-    counts = [row.tp + row.fn for group in groups for row in group.rows]
+        left_out = [
+            f"{row.label} {len(row.not_measured)} ({', '.join(row.not_measured)})"
+            for row in group.rows
+            if row.not_measured
+        ]
+        lines += _listed(f"Nhãn không tính vào recall ({group.title})", left_out)
+    counts = [
+        row.recall_tp + row.fn + len(row.not_measured) for group in groups for row in group.rows
+    ]
     lines += [
         (
             f"Giới hạn: {_WILSON} Mỗi nhãn chỉ có {min(counts)}–{max(counts)} bài trong mỗi tập nên "
             "khoảng tin cậy rất rộng. Bộ dò được viết theo chính bộ lỗi đã biết, nên hàng đó chỉ là "
-            "kiểm hồi quy; quá ít bài sạch nên không ước lượng được tỉ lệ báo nhầm. Bài chỉ đo được "
-            "một phần vẫn góp các nhãn đã thấy (bắt đúng hoặc báo nhầm), còn nhãn chưa đo được không "
-            "tính là bỏ sót, nên recall có thể cao hơn thực tế. Ở nhóm test ẩn, "
+            "kiểm hồi quy; quá ít bài sạch nên không ước lượng được tỉ lệ báo nhầm. Recall "
+            "chỉ tính nhãn mà phép kiểm của nó đã chạy trọn, dù bắt đúng hay bỏ sót; precision tính "
+            "mọi lần báo. Bỏ nhãn chưa kiểm xong ra ngoài thì recall có thể cao hơn thực tế (chính lỗi "
+            "của bài làm phép kiểm hỏng, và công cụ đã không thấy nó) hoặc thấp hơn thực tế (chạy "
+            "trọn thì công cụ đã bắt được); số nhãn bị bỏ ra in cạnh recall. Ở nhóm test ẩn, "
             "`time_limit` không phân biệt được chương trình quá giờ với sandbox treo, và chương trình "
             "không khởi động được cũng bị đếm là `wrong_output`."
         ),

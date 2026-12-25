@@ -13,6 +13,10 @@ from pipelines.assessment.aggregate import ScoredCriterion, aggregate_outcomes
 from runner.models import CodeRef, CriterionResult, OutcomeResultView
 
 _STALLED = "other:run_stalled"
+# Case chưa chạy, sandbox treo, chương trình không khởi động được: không biết có quá giờ hay không.
+_RUN_LOST = {_STALLED, "other:not_run", "other:run_error"}
+_RULE_SCAN_LOST = {"missing_file", "file_too_large", "analysis_timeout"}
+_STOPPED = {"time_limit", "memory_limit", "output_limit"}
 
 
 @dataclass(frozen=True)
@@ -24,10 +28,13 @@ class ToolComment:
 
 @dataclass(frozen=True)
 class ToolOutcome:
+    """`checked`: nhãn mà phép kiểm tìm ra nó đã chạy trọn, dù thấy hay không thấy lỗi."""
+
     label: str
     status: Literal["succeeded", "failed"]
     error: str | None
     detected: frozenset[str]
+    checked: frozenset[str]
     levels: dict[str, int | None]
     scores: dict[str, float | None]
     comments: list[ToolComment]
@@ -54,6 +61,7 @@ def parse_result_line(line: Mapping) -> ToolOutcome:
             status="failed",
             error=line["error"],
             detected=frozenset(),
+            checked=frozenset(),
             levels={},
             scores={},
             comments=[],
@@ -69,11 +77,13 @@ def parse_result_line(line: Mapping) -> ToolOutcome:
         raise ValueError(f"{label}: status lạ {status!r}")
     view = OutcomeResultView.model_validate(line["result"])
     review = view.review
+    detected = _detected(view)
     return ToolOutcome(
         label=label,
         status="succeeded",
         error=None,
-        detected=_detected(view),
+        detected=detected,
+        checked=_checked(view, detected),
         levels={item.code: item.ai_level for item in view.criteria if item.evidence == "review"},
         scores={item.code: item.score for item in view.criteria},
         comments=[_comment(item) for item in view.criteria if item.ai_comment],
@@ -114,6 +124,24 @@ def _detected(view: OutcomeResultView) -> frozenset[str]:
             ]
     labels = predicted_labels(view) - {_STALLED}
     return frozenset(labels | (predicted_labels(rest) & {_STALLED}) | {"time_limit"})
+
+
+def _checked(view: OutcomeResultView, detected: frozenset[str]) -> frozenset[str]:
+    checked: set[str] = set()
+    if _RULE_SCAN_LOST.isdisjoint(item.code for item in view.rules.violations):
+        checked |= {"banned_include", "banned_pattern"}
+    # hỏng mà trình biên dịch không chỉ ra lỗi nào trong bài là môi trường hỏng
+    if view.compile.status == "ok" or "compile_error" in detected:
+        checked.add("compile_error")
+    groups = view.tests.groups
+    all_ran = bool(groups) and all(group.status == "ran" for group in groups)
+    if all_ran and _RUN_LOST.isdisjoint(detected):
+        checked.add("time_limit")
+        if _STOPPED.isdisjoint(case.verdict for group in groups for case in group.cases):
+            checked.add("wrong_output")
+    if view.tests.memory.skipped_reason is None:
+        checked.add("memory_leak")
+    return frozenset(checked)
 
 
 def run_folders(set_dir: Path) -> list[Path]:
