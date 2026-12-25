@@ -43,6 +43,14 @@ describe('sectionKeyOf', () => {
     expect(sectionKeyOf(citation)?.key).toBe(key);
   });
 
+  // ai-api đặt nhãn này cho đoạn của đề không có đầu mục: số đoạn đổi theo từng phiên bản.
+  it('has no key for a numbered passage', () => {
+    expect(sectionKeyOf(spec('đoạn 12'))).toBeNull();
+    expect(sectionKeyOf(spec(' Đoạn  12 '.normalize('NFD')))).toBeNull();
+    expect(sectionKeyOf(spec('đoạn 12', '3.2'))?.key).toBe('3.2');
+    expect(sectionKeyOf(spec('Đoạn 12 điểm'))?.key).toBe('label:đoạn 12 điểm');
+  });
+
   it('has no key without a section', () => {
     expect(sectionKeyOf(spec(''))).toBeNull();
     expect(sectionKeyOf(spec('   '))).toBeNull();
@@ -166,6 +174,12 @@ describe('buildQuestionReport', () => {
 
   it('puts a citation without any section into unsectioned', () => {
     const report = build([message({ citations: [spec('')] })]);
+    expect(report.unsectioned.questions).toBe(1);
+    expect(report.sections).toEqual([]);
+  });
+
+  it('counts passages of a spec without headings as unsectioned', () => {
+    const report = build([message({ citations: [spec('đoạn 12')] })]);
     expect(report.unsectioned.questions).toBe(1);
     expect(report.sections).toEqual([]);
   });

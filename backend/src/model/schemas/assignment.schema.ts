@@ -83,6 +83,10 @@ export class Assignment {
   })
   rules: AssignmentRules;
 
+  // Tăng 1 mỗi lần ghi cấu hình tự kiểm tra; người sửa gửi lại số đang thấy (C15).
+  @Prop({ type: Number, default: 0 })
+  checkConfigRevision: number;
+
   @Prop({
     type: mongoose.Schema.Types.ObjectId,
     ref: 'DocumentFile',

@@ -1,9 +1,12 @@
 import { Type } from 'class-transformer';
 import {
   IsArray,
+  IsInt,
   IsObject,
+  IsOptional,
   IsString,
   MaxLength,
+  Min,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
@@ -35,4 +38,10 @@ export class UpdateCheckConfigDto {
   @ValidateNested()
   @Type(() => RulesDto)
   rules: RulesDto;
+
+  // Số đang thấy; vắng (client cũ) thì ghi đè.
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  revision?: number;
 }

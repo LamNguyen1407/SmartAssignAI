@@ -178,6 +178,7 @@ export class AssessmentReviewService {
     revision: number,
   ): Promise<AssessmentView> {
     const doc = await this.assessments.findForManager(user, id);
+    if (isWithdrawnFrom(doc, revision)) return this.assessments.view(doc);
     if (doc.status !== 'released') {
       throw apiError(
         'assessment_not_released',
@@ -202,8 +203,10 @@ export class AssessmentReviewService {
         { new: true },
       )
       .exec();
-    if (!updated) throw conflict();
-    return this.assessments.view(updated);
+    if (updated) return this.assessments.view(updated);
+    const fresh = await this.assessmentModel.findById(doc._id).exec();
+    if (!fresh || !isWithdrawnFrom(fresh, revision)) throw conflict();
+    return this.assessments.view(fresh);
   }
 }
 
@@ -219,6 +222,12 @@ const requireNext = (doc: Assessment, revision: number): Assessment => {
   if (doc.revision !== revision + 1) throw conflict();
   return doc;
 };
+
+// Lệnh rút lại lặp lại (bấm hai lần): bản ghi đang đúng một bước sau bản đã công bố mà người gọi thấy.
+const isWithdrawnFrom = (doc: Assessment, revision: number): boolean =>
+  doc.status === 'reviewed' &&
+  doc.revision === revision + 1 &&
+  !!doc.releases[doc.releases.length - 1]?.withdrawnAt;
 
 const conflict = () =>
   apiError(

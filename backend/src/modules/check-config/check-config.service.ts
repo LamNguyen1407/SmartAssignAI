@@ -1,6 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
+import { apiError } from 'src/common/api-error';
+import { revisionFilter } from 'src/common/revision-filter';
 import { UpdateCheckConfigDto } from 'src/model/dtos/check-config/updateCheckConfig.dto';
 import {
   Assignment,
@@ -25,6 +27,7 @@ export interface CheckConfigView {
   rules: CheckRules;
   starter: StarterView | null;
   ready: boolean;
+  revision: number;
 }
 
 export function toStarterView(doc: DocumentFile): StarterView {
@@ -61,6 +64,7 @@ export class CheckConfigService {
       starter: starter ? toStarterView(starter) : null,
       ready:
         assignment.compileCommand !== null && assignment.submitFiles.length > 0,
+      revision: assignment.checkConfigRevision ?? 0,
     };
   }
 
@@ -68,20 +72,35 @@ export class CheckConfigService {
     assignment: AssignmentDocument,
     dto: UpdateCheckConfigDto,
   ): Promise<CheckConfigView> {
+    const locked = dto.revision !== undefined && dto.revision !== null;
     const updated = await this.assignmentModel
-      .findByIdAndUpdate(
-        assignment._id,
+      .findOneAndUpdate(
         {
-          compileCommand:
-            dto.compileCommand === null
-              ? null
-              : requireCompileCommand(dto.compileCommand),
-          submitFiles: validateSubmitFiles(dto.submitFiles),
-          rules: validateRules(dto.rules),
+          _id: assignment._id,
+          ...(locked
+            ? { checkConfigRevision: revisionFilter(dto.revision) }
+            : {}),
+        },
+        {
+          $set: {
+            compileCommand:
+              dto.compileCommand === null
+                ? null
+                : requireCompileCommand(dto.compileCommand),
+            submitFiles: validateSubmitFiles(dto.submitFiles),
+            rules: validateRules(dto.rules),
+          },
+          $inc: { checkConfigRevision: 1 },
         },
         { new: true },
       )
       .exec();
+    if (!updated && locked) {
+      throw apiError(
+        'edit_conflict',
+        'Cấu hình tự kiểm tra vừa được người khác sửa, hãy tải lại',
+      );
+    }
     if (!updated) throw new NotFoundException('Assignment not found');
     return this.view(updated);
   }
