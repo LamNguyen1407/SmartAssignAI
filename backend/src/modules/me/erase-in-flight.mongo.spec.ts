@@ -438,6 +438,18 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
     expect(await ctx.model('ResetToken').countDocuments({})).toBe(0);
   });
 
+  it('a used reset link takes the other links of the account with it', async () => {
+    const expiresAt = new Date(Date.now() + 60_000);
+    await ctx.model('ResetToken').create([
+      { userId: ctx.a.userId, token: 'link-1', expiresAt },
+      { userId: ctx.a.userId, token: 'link-2', expiresAt },
+      { userId: ctx.admin.userId, token: 'link-khac', expiresAt },
+    ]);
+    await ctx.api.resetPassword('link-1').expect(201);
+    await ctx.api.resetPassword('link-2').expect(400);
+    await ctx.api.resetPassword('link-khac').expect(201);
+  });
+
   it('logout removes the refresh token', async () => {
     await ctx.api.login().expect(201);
     await ctx.api.logout().expect(201);

@@ -252,6 +252,8 @@ export class AuthService {
     if (matchedCount === 0) {
       throw new BadRequestException('User not found');
     }
+    // Hai yêu cầu gần nhau có thể đã gửi hai link; dùng một link thì link kia hết hiệu lực.
+    await this.resetTokenModel.deleteMany({ userId: resetToken.userId }).exec();
     return { message: 'Password has been reset successfully' };
   }
 }
