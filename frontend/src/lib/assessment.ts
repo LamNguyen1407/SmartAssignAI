@@ -51,12 +51,16 @@ const REVIEW_SENTENCES = new Map([
 export function reviewProblemText({
   status,
   reason,
+  linesSent,
   linesTotal,
 }: AssessmentView["review"]): string | null {
   if (status === "done") return null;
   // No prompt was built, so the criteria did not fill it.
   if (reason === "no_room_for_code" && linesTotal === null) {
     return "AI không đọc code: mọi tệp nộp đều quá lớn.";
+  }
+  if (status === "skipped" && reason === null && linesSent === 0) {
+    return "AI không đọc code: mọi dòng đều trống hoặc bị che vì có thể chứa danh tính.";
   }
   const sentence = reason !== null && REVIEW_SENTENCES.get(reason);
   if (sentence) return sentence;

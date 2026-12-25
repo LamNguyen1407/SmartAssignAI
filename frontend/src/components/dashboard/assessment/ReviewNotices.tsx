@@ -22,9 +22,10 @@ export function ReviewNotices({ view }: { view: AssessmentView }) {
           title={`${problem}${unread}`}
         />
       )}
-      {/* Without room for any code, the notice above already says so. */}
+      {/* When no line was read, the notice above already says so. */}
       {review.reason !== "no_room_for_code" &&
         linesSent !== null &&
+        linesSent !== 0 &&
         linesTotal !== null &&
         linesSent < linesTotal && (
           <Alert type="warning" showIcon title={partialReadText(linesSent, linesTotal)} />

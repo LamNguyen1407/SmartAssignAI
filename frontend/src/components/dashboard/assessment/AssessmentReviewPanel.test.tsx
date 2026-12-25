@@ -404,6 +404,26 @@ describe("AssessmentReviewPanel missing evidence", () => {
     expect(screen.queryByText(/AI chỉ đọc/)).not.toBeInTheDocument();
   });
 
+  it("a fully hidden submission has one notice", () => {
+    renderPanel({
+      ...partly,
+      review: {
+        ...partly.review,
+        status: "skipped",
+        reason: null,
+        droppedComments: 0,
+        linesSent: 0,
+        linesTotal: 12,
+      },
+    });
+    expect(
+      screen.getByText(
+        "AI không đọc code: mọi dòng đều trống hoặc bị che vì có thể chứa danh tính. Các tiêu chí đọc code chưa có điểm.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/AI chỉ đọc/)).not.toBeInTheDocument();
+  });
+
   it("does not call the code criteria unscored once the lecturer scored them", () => {
     renderPanel({
       ...partly,

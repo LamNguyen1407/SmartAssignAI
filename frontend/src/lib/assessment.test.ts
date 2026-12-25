@@ -96,6 +96,15 @@ describe("reviewProblemText", () => {
   });
 });
 
+it("reviewProblemText says that every line was empty or hidden", () => {
+  const { review } = readJsonFixture<AssessmentView>("assessment-view-draft.json");
+  const skipped = { ...review, status: "skipped", reason: null, linesTotal: 12 } as const;
+  expect(reviewProblemText({ ...skipped, linesSent: 0 })).toBe(
+    "AI không đọc code: mọi dòng đều trống hoặc bị che vì có thể chứa danh tính.",
+  );
+  expect(reviewProblemText({ ...skipped, linesSent: 1 })).toContain("Không rõ lý do");
+});
+
 describe("reviewProblemText without code in the prompt", () => {
   const { review } = readJsonFixture<AssessmentView>("assessment-view-draft.json");
   const skipped = { ...review, status: "skipped", reason: "no_room_for_code" } as const;
