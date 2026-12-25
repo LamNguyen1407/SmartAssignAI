@@ -6,6 +6,7 @@ import { Test } from '@nestjs/testing';
 import { MulterModule } from '@nestjs/platform-express';
 import * as cookieParser from 'cookie-parser';
 import * as request from 'supertest';
+import { MulterErrorFilter } from 'src/common/multer-error.filter';
 import { requestIdMiddleware } from 'src/common/request-id.middleware';
 import { AI_SERVICE_CONFIG, AiServiceConfig } from 'src/config/ai-service';
 import { Assignment } from 'src/model/schemas/assignment.schema';
@@ -196,6 +197,7 @@ describe('Spec versions (HTTP)', () => {
     app.use(requestIdMiddleware);
     app.use(cookieParser());
     app.useGlobalPipes(new ValidationPipe());
+    app.useGlobalFilters(new MulterErrorFilter(app.getHttpAdapter()));
     await listenLocal(app);
   }
 
@@ -389,6 +391,16 @@ describe('Spec versions (HTTP)', () => {
       expect(documentModel.docs).toHaveLength(0);
       await upload(lecturerA, 'a'.repeat(2049)).expect(413);
       await upload(lecturerA, 'a'.repeat(2048)).expect(201);
+    });
+
+    it('refuses a field name that is a path', async () => {
+      const { body } = await http()
+        .post(base())
+        .set('Cookie', as(lecturerA))
+        .field('language[a]', 'vi')
+        .attach('file', Buffer.from('# Đề'), 'a.md')
+        .expect(400);
+      expect(body.message).toBe('Field name nesting too deep');
     });
 
     it('answers 400 when the file part is missing', async () => {

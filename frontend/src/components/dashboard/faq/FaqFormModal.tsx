@@ -19,7 +19,8 @@ export function FaqFormModal({
 }) {
   const queryClient = useQueryClient();
   // One key for as long as the form is open: saving again after a lost answer adds nothing twice.
-  const [clientKey] = useState(() => crypto.randomUUID());
+  // Without https the browser has no `randomUUID`; the entry is then created without a key.
+  const [clientKey] = useState(() => (faq ? undefined : crypto.randomUUID?.()));
   return (
     <FaqContentModal
       title={faq ? `Sửa mục ${faq.ref}` : "Thêm mục FAQ"}

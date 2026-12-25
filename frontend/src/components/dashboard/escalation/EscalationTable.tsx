@@ -121,7 +121,8 @@ export function EscalationTable({
       scroll={{ x: 760 }}
       expandable={{
         expandedRowRender: (e) => (
-          <div className="flex flex-col gap-3">
+          // w-0: wide code scrolls inside and does not widen the table.
+          <div className="flex w-0 min-w-full flex-col gap-3">
             <div>
               <p className="m-0 font-medium">Câu trả lời của bot</p>
               <AnswerMarkdown text={e.botAnswer} citations={[]} onCite={() => {}} />

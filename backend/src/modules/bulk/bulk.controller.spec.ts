@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import * as cookieParser from 'cookie-parser';
 import { Connection } from 'mongoose';
 import * as request from 'supertest';
+import { MulterErrorFilter } from 'src/common/multer-error.filter';
 import { requestIdMiddleware } from 'src/common/request-id.middleware';
 import { Assignment } from 'src/model/schemas/assignment.schema';
 import { Role } from 'src/model/schemas/user.schema';
@@ -191,6 +192,7 @@ describeMongo('BulkModule (MongoDB)', (uri) => {
     }).compile();
     connection = moduleRef.get<Connection>(getConnectionToken());
     app = moduleRef.createNestApplication();
+    app.useGlobalFilters(new MulterErrorFilter(app.getHttpAdapter()));
     app.use(requestIdMiddleware);
     app.use(cookieParser());
     await listenLocal(app);
@@ -232,6 +234,18 @@ describeMongo('BulkModule (MongoDB)', (uri) => {
       .field(fields)
       .attach('file', CLASS, 'lop.zip')
       .expect(status);
+  });
+
+  it('refuses a field name that is a path', async () => {
+    const lecturer = { userId: newId(), role: Role.LECTURE };
+    const assignment = await createAssignment(lecturer.userId);
+    const { body } = await request(app.getHttpServer())
+      .post(`/assignments/${assignment._id}/submissions/bulk`)
+      .set('Cookie', authCookie(lecturer))
+      .field('llmReviewAllowed[a]', 'true')
+      .attach('file', CLASS, 'lop.zip')
+      .expect(400);
+    expect(body.message).toBe('Field name nesting too deep');
   });
 
   it('refuses a zip over BULK_MAX_BYTES with the default 413', async () => {

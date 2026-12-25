@@ -22,8 +22,9 @@ import { checkConfigQueryOptions } from "@/services/checkConfig.keys";
 import { useAuthStore } from "@/stores/useAuthStore";
 
 const CONFIRM_NOTICES: Record<ConfirmNotice, string> = {
-  reopen: "Bài tập đang không mở. Sinh viên sẽ được báo về bản đề này khi bạn mở lại bài.",
-  summary: "Bài tập đang không mở. Thông báo đã gửi trước đây không đổi theo tóm tắt mới.",
+  reopen:
+    "Bài tập đang không mở. Khi bài mở, sinh viên từng hỏi đáp về bài sẽ được báo về bản đề này, nếu nó khác bản dùng ở lần mở trước.",
+  summary: "Thông báo đã gửi trước đây không nhận tóm tắt mới.",
 };
 
 export default function AssignmentDetailPage() {
@@ -48,7 +49,7 @@ export default function AssignmentDetailPage() {
   const checkConfig = useQuery({ ...checkConfigQueryOptions(id), enabled: canManage });
 
   if (assignment.isPending) return <Skeleton active />;
-  if (assignment.isError) {
+  if (assignment.isError && !assignment.data) {
     return (
       <Alert
         type="error"
@@ -62,11 +63,11 @@ export default function AssignmentDetailPage() {
       />
     );
   }
+  // From here on: data first, a failed refresh must not unmount the forms and lose what was typed.
   const a = assignment.data;
   // The opening sent what was waiting, so archiving the assignment later must not bring this back.
-  if (a.status === "open" && confirmNotice) setConfirmNotice(null);
+  if (a.status === "open" && confirmNotice === "reopen") setConfirmNotice(null);
 
-  // Data first: a failed refresh must not unmount the form and lose what was typed.
   let selfCheck;
   if (checkConfig.data) {
     selfCheck = <CheckConfigForm assignmentId={id} config={checkConfig.data} />;

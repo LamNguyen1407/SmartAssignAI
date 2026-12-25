@@ -132,15 +132,16 @@ const isStudentOwner = (user: AuthUser, submission: Submission): boolean =>
   submission.source === 'student' &&
   String(submission.uploadedBy) === String(user.userId);
 
-// busboy coi file đúng bằng giới hạn là vượt, nên cộng 1.
 export function submitUploadLimits(
   config: Pick<SelfCheckConfig, 'submitFileMaxBytes'>,
 ) {
   return {
-    fileSize: config.submitFileMaxBytes + 1,
+    fileSize: config.submitFileMaxBytes,
     files: MAX_SUBMISSION_FILES,
     fields: 1,
     fieldSize: 64,
+    // Xem `zipUploadLimits`.
+    fieldNestingDepth: 0,
   };
 }
 
@@ -451,7 +452,12 @@ export class SubmissionService {
         .exec();
     const docs = await find();
     const oldest = docs.filter(isPending).reverse();
-    const unsent = oldest.filter((doc) => !doc.jobId).slice(0, LIST_SYNC_LIMIT);
+    // Bài gửi hỏng xếp cuối, không thì hai bài hỏng mãi sẽ chặn cả lớp.
+    const failedAt = (doc: Submission) => doc.sendFailedAt?.getTime() ?? 0;
+    const unsent = oldest
+      .filter((doc) => !doc.jobId)
+      .sort((a, b) => failedAt(a) - failedAt(b))
+      .slice(0, LIST_SYNC_LIMIT);
     const batch = [
       ...oldest.filter((doc) => doc.jobId).slice(0, LIST_SYNC_LIMIT),
       ...(await this.loadToSend(unsent)),
@@ -459,12 +465,12 @@ export class SubmissionService {
     return (await this.sync(batch, requestId)) ? find() : docs;
   }
 
-  // Đủ field để dựng yêu cầu gửi, cũ trước.
+  // Đủ field để dựng yêu cầu gửi; cùng thứ tự với `findSynced` (Mongo xếp field thiếu lên đầu).
   private async loadToSend(docs: Submission[]): Promise<Submission[]> {
     if (docs.length === 0) return [];
     return this.submissionModel
       .find({ _id: { $in: docs.map((doc) => doc._id) } })
-      .sort({ createdAt: 1, _id: 1 })
+      .sort({ sendFailedAt: 1, createdAt: 1, _id: 1 })
       .exec();
   }
 
@@ -696,6 +702,9 @@ export class SubmissionService {
       if (!(error instanceof AiServiceRejectedError)) {
         // Hết hạn chờ không có nghĩa là ai-api chưa nhận bài.
         await this.markJobOfErased(doc);
+        await this.submissionModel
+          .updateOne(unsent, { $set: { sendFailedAt: new Date() } })
+          .exec();
         return error;
       }
       await this.failAndRefund(

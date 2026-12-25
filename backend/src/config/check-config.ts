@@ -33,15 +33,16 @@ export function resolveCheckConfigLimits(
   return limits;
 }
 
-// busboy coi file đúng bằng giới hạn là vượt, nên cộng 1. `fieldSize` tính theo byte nên rộng
-// hơn trần ký tự của lệnh biên dịch; DTO mới quyết định.
+// `fieldSize` tính theo byte nên rộng hơn trần ký tự của lệnh biên dịch; DTO mới quyết định.
 export function zipUploadLimits(
   config: Pick<CheckConfigLimits, 'testZipMaxBytes'>,
 ) {
   return {
-    fileSize: config.testZipMaxBytes + 1,
+    fileSize: config.testZipMaxBytes,
     files: 1,
     fields: 5,
     fieldSize: 4 * COMPILE_COMMAND_MAX_LENGTH,
+    // Không form nào dùng tên có ngoặc; `a[4000000000]` thành mảng làm treo cả tiến trình.
+    fieldNestingDepth: 0,
   };
 }

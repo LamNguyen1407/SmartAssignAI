@@ -11,15 +11,16 @@ export interface AssessmentConfig {
 
 export const ASSESSMENT_CONFIG = 'ASSESSMENT_CONFIG';
 
-// busboy coi file đúng bằng giới hạn là vượt, nên cộng 1.
 export function bulkUploadLimits(
   config: Pick<AssessmentConfig, 'bulkMaxBytes'>,
 ) {
   return {
-    fileSize: config.bulkMaxBytes + 1,
+    fileSize: config.bulkMaxBytes,
     files: 1,
     fields: 1,
     fieldSize: 64,
+    // Xem `zipUploadLimits`.
+    fieldNestingDepth: 0,
   };
 }
 

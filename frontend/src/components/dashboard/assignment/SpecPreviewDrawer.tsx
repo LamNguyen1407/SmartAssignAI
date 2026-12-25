@@ -22,9 +22,9 @@ function initialIdentifiers(d: SpecVersionDetail): string[] {
     : (d.ingestSummary?.suggestedProtectedIdentifiers ?? []);
 }
 
-// What the lecturer should know after confirming on an assignment that is not open:
-// `reopen`: students are told about this version when it opens (C12);
-// `summary`: only the summary of the current version changed, and sent notices keep the old one.
+// What the lecturer should know after confirming:
+// `reopen`: the assignment is not open, and students are told when it opens (C12);
+// `summary`: only the summary of the current version changed, and sent notices do not get it (C11).
 export type ConfirmNotice = "reopen" | "summary";
 
 function PreviewBody({
@@ -61,9 +61,9 @@ function PreviewBody({
         ? confirmSpecVersion(assignmentId, detail.documentId, identifiers, changeSummary)
         : confirmSpecVersion(assignmentId, detail.documentId, identifiers),
     onSuccess: async (assignment) => {
-      if (assignment.status === "open" || isFirstSpec) onConfirmed(null);
-      else if (!detail.isCurrent) onConfirmed("reopen");
-      else onConfirmed(changeSummary ? "summary" : null);
+      if (isFirstSpec) onConfirmed(null);
+      else if (detail.isCurrent) onConfirmed(changeSummary ? "summary" : null);
+      else onConfirmed(assignment.status === "open" ? null : "reopen");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: assignmentKeys.all }),
       ]);
@@ -82,7 +82,7 @@ function PreviewBody({
   const confirmWithdraw = () =>
     Modal.confirm({
       title: "Rút tóm tắt đã gửi?",
-      content: "Sinh viên sẽ không còn thấy tóm tắt này, kể cả trong thông báo đã nhận.",
+      content: "Sinh viên sẽ không còn thấy tóm tắt này, kể cả trong thông báo đã nhận. Tóm tắt bạn xác nhận sau đó không được đưa vào các thông báo này.",
       okText: "Rút tóm tắt",
       okButtonProps: { danger: true },
       cancelText: "Huỷ",
@@ -189,7 +189,7 @@ export function SpecPreviewDrawer({
   return (
     <Drawer open={documentId !== null} onClose={onClose} width={560} title="Xem trước phiên bản đề">
       {detail.isPending && <Spin />}
-      {detail.isError && (
+      {detail.isError && !detail.data && (
         <Alert
           type="error"
           showIcon
@@ -201,7 +201,8 @@ export function SpecPreviewDrawer({
           }
         />
       )}
-      {detail.isSuccess && (
+      {/* Also after a failed refresh: the box may hold typed text. */}
+      {detail.data && (
         // key: a different version re-seeds the identifier box
         <PreviewBody
           key={detail.data.documentId}

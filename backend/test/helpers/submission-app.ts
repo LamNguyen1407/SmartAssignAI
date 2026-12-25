@@ -5,6 +5,7 @@ import { getModelToken } from '@nestjs/mongoose';
 import { MulterModule } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import * as cookieParser from 'cookie-parser';
+import { MulterErrorFilter } from 'src/common/multer-error.filter';
 import { requestIdMiddleware } from 'src/common/request-id.middleware';
 import { AI_SERVICE_CONFIG, AiServiceConfig } from 'src/config/ai-service';
 import {
@@ -190,6 +191,7 @@ export async function bootSubmissionApp(
   app.use(requestIdMiddleware);
   app.use(cookieParser());
   app.useGlobalPipes(new ValidationPipe());
+  app.useGlobalFilters(new MulterErrorFilter(app.getHttpAdapter()));
   await listenLocal(app);
   return {
     app,

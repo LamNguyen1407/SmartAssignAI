@@ -26,9 +26,11 @@ export const ERASURE_NOTICE = {
 export const DELETION_RESULTS = {
   erased: "Đã xoá tài khoản.",
   pending: "Đã xoá tài khoản. Kết quả chấm còn lại sẽ được hệ thống tự xoá sau.",
-  // A server error or a lost answer: calling again deletes what is left (C8).
-  unfinished:
-    "Một phần dữ liệu có thể đã bị xoá. Hãy chọn “Xoá tài khoản và dữ liệu của tôi” lần nữa để xoá nốt.",
-  session_ended:
-    "Phiên đăng nhập đã kết thúc nên yêu cầu xoá chưa được thực hiện. Nếu tài khoản còn, hãy đăng nhập rồi xoá lại.",
+  // The answer was lost, or the session ended before one came.
+  unconfirmed:
+    "Chưa xác nhận được việc xoá tài khoản. Hãy đăng nhập lại: nếu tài khoản còn, hãy chọn “Xoá tài khoản và dữ liệu của tôi” lần nữa.",
 } as const;
+
+// A server error or a lost answer: calling again deletes what is left (C8).
+export const DELETION_UNFINISHED =
+  "Một phần dữ liệu có thể đã bị xoá. Hãy chọn “Xoá tài khoản và dữ liệu của tôi” lần nữa để xoá nốt.";

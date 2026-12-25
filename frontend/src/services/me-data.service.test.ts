@@ -1,6 +1,8 @@
 import { AxiosError } from "axios";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import axiosClient from "@/config/axios.config";
+import * as refreshModule from "@/lib/refresh";
+import { axiosError } from "@/test/axios-error";
 import { deleteMyData } from "./me-data.service";
 
 afterEach(() => vi.restoreAllMocks());
@@ -42,6 +44,14 @@ describe("when the access token is not accepted", () => {
     const sent = answer(401, 400);
     await expect(deleteMyData()).rejects.toMatchObject({ response: { status: 401 } });
     expect(sent).toEqual(["delete /me/data", "post /auth/refresh"]);
+  });
+
+  it("does not renew the session of an account that is gone", async () => {
+    const refresh = vi.spyOn(refreshModule, "refreshAccessToken");
+    const gone = axiosError(401, { statusCode: 401, code: "account_gone", message: "x" });
+    vi.spyOn(axiosClient, "delete").mockRejectedValue(gone);
+    await expect(deleteMyData()).rejects.toBe(gone);
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("does not take a lost connection for a refusal", async () => {

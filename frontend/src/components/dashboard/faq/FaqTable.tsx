@@ -109,7 +109,14 @@ export function FaqTable({
         pagination={{ pageSize: 20, hideOnSinglePage: true }}
         // A 1280 px screen leaves 866 px; wider, and the actions are out of sight.
         scroll={{ x: 760 }}
-        expandable={{ expandedRowRender: (f) => <UserMarkdown text={f.answer} /> }}
+        expandable={{
+          expandedRowRender: (f) => (
+            // w-0: wide code scrolls inside and does not widen the table.
+            <div className="w-0 min-w-full">
+              <UserMarkdown text={f.answer} />
+            </div>
+          ),
+        }}
         locale={{
           emptyText: loading ? null : (
             <Empty description="Bài này chưa có mục FAQ nào.">

@@ -63,7 +63,7 @@ const REEMBED_LIMIT = 200;
 const truncate = (text: string, max: number) =>
   Array.from(text).slice(0, max).join('');
 
-// multer 2.0.2 (bản do @nestjs/platform-express ghim) giải mã tên file theo latin1;
+// multer giải mã tên file theo latin1;
 // trình duyệt gửi UTF-8 nên tên tiếng Việt thành mojibake. `defParamCharset` bị bỏ qua.
 export function decodeFilename(name: string): string {
   if (/[^\u0000-ÿ]/.test(name)) return name;
@@ -71,15 +71,16 @@ export function decodeFilename(name: string): string {
   return decoded.includes('�') ? name : decoded;
 }
 
-// "Tối đa SPEC_MAX_BYTES": busboy coi file đúng bằng giới hạn là vượt, nên cộng 1.
 export function specUploadLimits(
   config: Pick<AiServiceConfig, 'specMaxBytes'>,
 ) {
   return {
-    fileSize: config.specMaxBytes + 1,
+    fileSize: config.specMaxBytes,
     files: 1,
     fields: 2,
     fieldSize: 1024,
+    // Xem `zipUploadLimits`.
+    fieldNestingDepth: 0,
   };
 }
 

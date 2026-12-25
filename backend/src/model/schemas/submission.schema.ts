@@ -98,6 +98,10 @@ export class Submission extends Document {
   // null = chưa gửi được cho ai-api, lần đọc sau gửi lại.
   @Prop({ type: String, default: null })
   jobId: string | null;
+
+  // Lần gửi hỏng gần nhất: bài này được gửi lại sau các bài khác. Bản ghi cũ không có.
+  @Prop({ type: Date })
+  sendFailedAt?: Date;
 }
 
 export const SubmissionSchema = SchemaFactory.createForClass(Submission);

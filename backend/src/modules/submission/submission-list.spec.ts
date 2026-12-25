@@ -251,6 +251,48 @@ describe('GET /assignments/:id/submissions', () => {
     expect(sentIds()).toEqual(ids.slice(0, 4));
   });
 
+  it('two submissions that always get 5xx do not hold back the class', async () => {
+    const all = classOf(6);
+    const ids = all.map((s) => s._id);
+    await boot(all);
+    answerSends(ids, [500, 500]);
+    await readClass();
+    expect(sentIds()).toEqual(ids.slice(0, 2));
+    await readClass();
+    // Bài chưa thử đi trước, hai bài hỏng được thử lại sau cùng.
+    expect(sentIds().slice(2)).toEqual([...ids.slice(2), ...ids.slice(0, 2)]);
+    expect(ctx.submissionModel.docs.map((d: any) => !!d.jobId)).toEqual([
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+    ]);
+  });
+
+  it('a submission that never gets an answer does not hold back the class', async () => {
+    const all = classOf(3);
+    const ids = all.map((s) => s._id);
+    await boot(all);
+    const respond = ctx.ai.handler;
+    ctx.ai.handler = (req, res) =>
+      req.json.submissionId === ids[0] ? void res.destroy() : respond(req, res);
+    await readClass();
+    expect(sentIds()).toEqual([ids[0]]);
+    await readClass();
+    expect(sentIds().slice(1)).toEqual([ids[1], ids[2], ids[0]]);
+  });
+
+  it('a submission whose send failed gives its place among the 50 to others', async () => {
+    const all = classOf(52, (i) =>
+      i < 2 ? { sendFailedAt: new Date(START) } : {},
+    );
+    await boot(all);
+    await readClass();
+    expect(sentIds()).toEqual(all.slice(2).map((s) => s._id));
+  });
+
   it('a null job does not break the list', async () => {
     const [waiting] = classOf(1, () => ({ jobId: newId() }));
     await boot([waiting]);
@@ -310,7 +352,8 @@ describe('GET /assignments/:id/submissions', () => {
 
   it('sends at most 50 submissions per read, oldest first, until the class is sent', async () => {
     const all = classOf(120);
-    await boot(all);
+    // Thứ tự lưu không phải thứ tự nộp.
+    await boot([...all].reverse());
     const ids = all.map((s) => s._id);
     expect((await readClass()).body).toHaveLength(120);
     expect(sentIds()).toEqual(ids.slice(0, 50));

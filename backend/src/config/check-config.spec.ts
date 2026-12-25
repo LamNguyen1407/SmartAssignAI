@@ -45,10 +45,11 @@ describe('resolveCheckConfigLimits', () => {
 describe('zipUploadLimits', () => {
   it('allows one file of exactly the limit and long compile commands', () => {
     expect(zipUploadLimits({ testZipMaxBytes: 1024 })).toEqual({
-      fileSize: 1025,
+      fileSize: 1024,
       files: 1,
       fields: 5,
       fieldSize: 8000,
+      fieldNestingDepth: 0,
     });
   });
 });
