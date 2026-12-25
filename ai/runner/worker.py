@@ -21,7 +21,7 @@ from datetime import UTC
 from pydantic import ValidationError
 from pymongo import AsyncMongoClient
 
-from app.logging import configure_logging, log_event, request_id_var
+from app.logging import configure_logging, error_fields, log_event, request_id_var
 from app.settings import SettingsError
 from jobs.ingestion import FileSource, FileTooLarge, GridFsFileSource, StorageNotFound
 from jobs.queue import RUNNER_STAGES, ClaimedJob, JobError, JobQueue
@@ -157,14 +157,15 @@ async def _process(claimed: ClaimedJob, deps: RunnerDeps) -> None:
     except LeaseLost:
         log_event(logger, "lease_lost", **ids)
         return
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - chỉ ghi kiểu lỗi và vị trí
         error, retryable = _classify(exc)
         if isinstance(exc, SandboxUnavailable):
             deps.sandbox_state.needs_cleanup = True
         fields = exc.fields if isinstance(exc, _Rejected) else {}
+        if retryable:
+            fields = error_fields(exc)
         logger.warning(
             "runner_job_failed",
-            exc_info=retryable,
             extra={"fields": {**ids, "code": error.code, **fields}},
         )
         await deps.queue.fail(claimed, error, retryable=retryable)
@@ -311,9 +312,9 @@ async def run_forever(deps: RunnerDeps, stop: asyncio.Event) -> None:
             try:
                 if await run_once(deps):
                     continue
-            except Exception:
+            except Exception as exc:  # noqa: BLE001 - chỉ ghi kiểu lỗi và vị trí
                 # lỗi thoáng qua (Mongo step-down, mạng): lease hết hạn rồi claim nhận lại
-                logger.exception("runner_loop_error", extra={"fields": {}})
+                logger.error("runner_loop_error", extra={"fields": error_fields(exc)})
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=deps.settings.poll_s)
     finally:
@@ -408,5 +409,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if removed:
         log_event(logger, "sandbox_leftovers_removed", count=removed)
-    asyncio.run(_run(settings, sandbox, static_sandbox))
+    try:
+        asyncio.run(_run(settings, sandbox, static_sandbox))
+    except Exception as exc:  # noqa: BLE001 - Python sẽ in cả thông báo của lỗi
+        logger.error("runner_crashed", extra={"fields": error_fields(exc)})
+        return 1
     return 0

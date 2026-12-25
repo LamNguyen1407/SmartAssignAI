@@ -13,13 +13,15 @@ import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from bson import ObjectId
 from zips import make_zip
 
-from app.logging import request_id_var
+import runner.worker
+from app.logging import JsonFormatter, request_id_var
 from jobs.ingestion import FileTooLarge, StorageNotFound
 from jobs.queue import ClaimedJob, Job, JobQueue
 from runner.models import AssessmentResultView
@@ -337,16 +339,21 @@ async def test_leftovers_are_removed_when_the_sandbox_is_back(world: World) -> N
 async def test_unexpected_error_is_logged_once_and_retried(
     world: World, caplog: pytest.LogCaptureFixture
 ) -> None:
+    secret = "NOI-DUNG-BAI-NOP"
+
     def bug(run: SandboxRun, files: Mapping[str, bytes]) -> SandboxResult:
-        raise RuntimeError("bug")
+        raise RuntimeError(secret)
 
     world.use(bug)
     job_id = await world.enqueue()
     await run_once(world.deps)
     assert (await world.job(job_id)).status == "queued"
     [record] = [r for r in caplog.records if r.levelno >= logging.WARNING]
-    assert record.getMessage() == "runner_job_failed" and record.exc_info
-    assert record.fields["code"] == "internal_error"
+    assert record.getMessage() == "runner_job_failed"
+    # thông báo của ngoại lệ có thể chứa nội dung bài nộp
+    assert record.exc_info is None and secret not in JsonFormatter().format(record)
+    assert (record.fields["code"], record.fields["error"]) == ("internal_error", "RuntimeError")
+    assert any(frame.endswith(" bug") for frame in record.fields["frames"])
 
 
 async def test_lost_lease_not_overwritten(world: World, caplog: pytest.LogCaptureFixture) -> None:
@@ -441,11 +448,30 @@ async def test_run_forever_survives_a_queue_error(
     class FlakyQueue(JobQueue):
         async def claim(self, *, types, stages=None):
             stop.set()
-            raise ConnectionError("mongo step-down")
+            raise ConnectionError("NOI-DUNG-BAI-NOP")
 
     flaky = FlakyQueue(world.db, lease_s=120, max_attempts=3)
     await asyncio.wait_for(run_forever(world.build(flaky), stop), 2)
-    assert len(events(caplog, "runner_loop_error")) == 1
+    [record] = [r for r in caplog.records if r.getMessage() == "runner_loop_error"]
+    assert record.exc_info is None and "NOI-DUNG" not in JsonFormatter().format(record)
+    assert record.fields["error"] == "ConnectionError"
+
+
+def test_crash_is_logged_without_its_message(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def broken(*_: object) -> None:
+        raise RuntimeError("NOI-DUNG-BAI-NOP")
+
+    monkeypatch.setenv("MONGODB_URI", "mongodb://127.0.0.1:1")
+    monkeypatch.setenv("MONGODB_DB", "x")
+    sandbox = SimpleNamespace(cleanup_leftovers=lambda: 0)
+    monkeypatch.setattr(runner.worker.DockerSandbox, "from_env", lambda **_: sandbox)
+    monkeypatch.setattr(runner.worker, "_run", broken)
+    assert runner.worker.main([]) == 1
+    [record] = [r for r in caplog.records if r.getMessage() == "runner_crashed"]
+    assert record.exc_info is None and "NOI-DUNG" not in JsonFormatter().format(record)
+    assert record.fields["error"] == "RuntimeError"
 
 
 async def test_alive_stops_while_the_runner_is_stuck(

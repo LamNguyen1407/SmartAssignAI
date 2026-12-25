@@ -280,12 +280,21 @@ async def test_deadline_gives_retryable_error(kb: KbStore) -> None:
     assert events[-1][1].code == "deadline_exceeded" and events[-1][1].retryable is True  # type: ignore[attr-defined]
 
 
-async def test_unexpected_error_gives_internal_error(kb: KbStore) -> None:
+async def test_unexpected_error_gives_internal_error(
+    kb: KbStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    secret = "CAU-HOI-CUA-SINH-VIEN"
+
     def boom(model: str, prompt: Prompt) -> FakeReply:
-        raise RuntimeError("không mong đợi")
+        raise RuntimeError(secret)
 
     events = await Rig(kb, boom).events()
     assert events[-1][1].code == "internal_error" and events[-1][1].retryable is True  # type: ignore[attr-defined]
+    [record] = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    # thông báo của ngoại lệ có thể chứa câu hỏi
+    assert record.exc_info is None and secret not in JsonFormatter().format(record)
+    assert (record.fields["code"], record.fields["error"]) == ("internal_error", "RuntimeError")
+    assert any(frame.endswith(" boom") for frame in record.fields["frames"])
 
 
 async def test_interrupted_stream_gives_error_without_fallback(kb: KbStore) -> None:

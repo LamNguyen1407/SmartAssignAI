@@ -1,4 +1,5 @@
 import json
+import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -7,6 +8,7 @@ from bson import ObjectId
 from conftest import make_settings
 from gridfs import AsyncGridFSBucket
 
+from app.logging import JsonFormatter
 from evaluation.coverage import measure_coverage
 from jobs.ingestion import (
     FileTooLarge,
@@ -574,3 +576,31 @@ async def test_deleted_faq_never_returns(db) -> None:
     await h.queue.enqueue_ingestion(FAQ_DOC, F13)
     assert await h.queue.claim(types=TYPES) is None
     assert await h.kb.load_active_faq_units(F13["assignmentId"], 1) == []
+
+
+async def test_unexpected_errors_are_logged_without_their_message(
+    db, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    secret = "NOI-DUNG-DE-BAI"
+
+    class Broken(FakeEmbedder):
+        async def embed(self, texts):
+            raise RuntimeError(secret)
+
+    async def broken_delete(document_id: str, run_id: str) -> None:
+        raise RuntimeError(secret)
+
+    h = Harness(db)
+    first = await h.run()
+    assert (await h.run_again(first.job_id, embedder=Broken())).status == "queued"
+    monkeypatch.setattr(h.kb, "delete_run", broken_delete)
+    assert (await h.run_again(first.job_id)).status == "succeeded"
+    records = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert [r.getMessage() for r in records] == [
+        "ingestion_internal_error",
+        "ingestion_old_run_cleanup_failed",
+    ]
+    for record in records:
+        assert record.exc_info is None and secret not in JsonFormatter().format(record)
+        assert record.fields["jobId"] == first.job_id
+        assert record.fields["error"] == "RuntimeError" and record.fields["frames"]

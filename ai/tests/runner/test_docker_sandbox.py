@@ -355,7 +355,9 @@ def test_failed_remove_does_not_hide_the_first_error(caplog: pytest.LogCaptureFi
         make(client).workspace(FILES),
     ):
         raise RuntimeError("lỗi đầu")
-    assert [r.getMessage() for r in caplog.records] == ["sandbox_remove_failed"]
+    [record] = caplog.records
+    assert record.getMessage() == "sandbox_remove_failed" and record.exc_info is None
+    assert record.fields["error"] == "ConnectionError" and record.fields["action"]
 
 
 def test_from_env_failure_names_docker_host(monkeypatch: pytest.MonkeyPatch) -> None:

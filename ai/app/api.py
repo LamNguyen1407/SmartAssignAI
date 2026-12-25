@@ -1,5 +1,6 @@
 """Điểm vào FastAPI của `ai-api`: `uvicorn app.api:create_app --factory`."""
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -9,7 +10,7 @@ from fastapi.responses import JSONResponse
 
 from app.auth import ApiError, RequestIdMiddleware
 from app.deps import Deps, build_deps, close_deps
-from app.logging import configure_logging
+from app.logging import configure_logging, error_fields
 from app.routes import (
     answers,
     assessments,
@@ -23,6 +24,8 @@ from app.routes import (
 )
 from app.settings import Settings, load_settings
 
+logger = logging.getLogger("ai.api")
+
 
 def create_app(settings: Settings | None = None, deps: Deps | None = None) -> FastAPI:
     resolved = deps.settings if deps is not None else (settings or load_settings())
@@ -34,12 +37,17 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
             app.state.deps = deps
             yield
             return
-        built = await build_deps(resolved)
-        app.state.deps = built
         try:
-            yield
-        finally:
-            await close_deps(built)
+            built = await build_deps(resolved)
+            app.state.deps = built
+            try:
+                yield
+            finally:
+                await close_deps(built)
+        except Exception as err:  # noqa: BLE001 - chỉ ghi kiểu lỗi và vị trí
+            logger.error("api_lifespan_failed", extra={"fields": error_fields(err)})
+            # Starlette đưa nguyên traceback thành chữ của một dòng log: chỉ để lại tên lỗi
+            raise RuntimeError(f"api_lifespan_failed: {type(err).__name__}") from None
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = resolved

@@ -14,7 +14,7 @@ from typing import Any, TypedDict
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 
-from app.logging import log_event
+from app.logging import error_fields, log_event
 from app.settings import Settings
 from app.tracing import TraceHandle, Tracer
 from pipelines.answer.citations import resolve_status, verify_citations
@@ -481,7 +481,9 @@ def _error_event(error: Exception) -> ErrorEvent:
         return ErrorEvent(
             code="deadline_exceeded", message="Quá thời gian xử lý câu hỏi.", retryable=True
         )
-    logger.error("answer_failed", extra={"fields": {"code": "internal_error"}}, exc_info=error)
+    logger.error(
+        "answer_failed", extra={"fields": {"code": "internal_error", **error_fields(error)}}
+    )
     return ErrorEvent(code="internal_error", message="Lỗi nội bộ.", retryable=True)
 
 
