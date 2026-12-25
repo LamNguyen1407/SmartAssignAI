@@ -83,10 +83,12 @@ def good_dev() -> dict[str, Any]:
 
 def good_prod() -> dict[str, Any]:
     found: dict[str, Any] = ai_services()
+    socket = "/var/run/docker.sock"
+    found["runner"]["volumes"] = [{"type": "bind", "source": socket, "target": socket}]
     for service in found.values():
         service["image"] = "ghcr.io/example/smartassign-ai:check"
     volumes = [
-        {"type": "bind", "source": "/x/caddy", "target": "/etc/caddy"},
+        {"type": "bind", "source": str(DEPLOY / "caddy"), "target": "/etc/caddy"},
         {"type": "volume", "source": "caddy_data", "target": "/data"},
     ]
     ports = [port(80, "80"), port(443, "443"), port(443, "443") | {"protocol": "udp"}]
@@ -196,6 +198,11 @@ def test_a_second_public_service_fails(bench: Bench) -> None:
         ("api", {"build": {"context": "../backend"}}),
         ("caddy", {"volumes": []}),
         ("runner", {"profiles": []}),
+        ("api", {"volumes": [{"type": "bind", "source": "/var/run/docker.sock", "target": "/s"}]}),
+        ("web", {"volumes": [{"type": "bind", "source": "/", "target": "/host"}]}),
+        ("runner", {"privileged": True}),
+        ("caddy", {"network_mode": "host"}),
+        ("ai-api", {"pid": "host"}),
     ],
 )
 def test_an_unsafe_prod_service_fails(bench: Bench, service: str, change: dict[str, Any]) -> None:

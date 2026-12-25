@@ -48,8 +48,8 @@ def received_names(service: str) -> set[str]:
     """Mọi tên biến mà container của service nhận: `environment` cộng file env."""
     config = services("compose.prod.yml")[service]
     names = set(config.get("environment", {}))
-    for path in config.get("env_file", []):
-        names |= example_names(DEPLOY / f"{path}.example")
+    for env_file in config.get("env_file", []):
+        names |= example_names(DEPLOY / f"{env_file['path']}.example")
     return names
 
 
@@ -68,7 +68,11 @@ def test_each_service_gets_only_its_names() -> None:
 
 def test_each_service_reads_its_own_env_file() -> None:
     found = {name: s.get("env_file", []) for name, s in services("compose.prod.yml").items()}
-    assert found == ENV_FILES
+    # `raw`: không thì compose nội suy `$` trong giá trị và chép một phần secret vào thông báo của nó.
+    assert found == {
+        name: [{"path": path, "format": "raw"} for path in paths]
+        for name, paths in ENV_FILES.items()
+    }
 
 
 @pytest.mark.parametrize(
@@ -111,6 +115,20 @@ def test_prod_refuses_an_empty_site_address() -> None:
 @pytest.mark.parametrize("path", [*TEMPLATES.values(), DEPLOY / ".env.prod.example"])
 def test_templates_have_no_values(path: Any) -> None:
     assert re.findall(r"^[^#\s][^=]*=.+$", path.read_text("utf-8"), re.MULTILINE) == []
+
+
+def test_no_template_asks_for_quotes() -> None:
+    # Với `format: raw` dấu nháy là một phần của giá trị.
+    for path in TEMPLATES.values():
+        assert "bọc trong nháy" not in path.read_text("utf-8")
+
+
+def test_the_mail_variables_are_marked_as_required_together() -> None:
+    # Trống SMTP_HOST thì backend gửi tài khoản mail tới một dịch vụ thử nghiệm của bên thứ ba.
+    lines = TEMPLATES["api"].read_text("utf-8").splitlines()
+    first = lines.index("SMTP_HOST=")
+    assert lines[first : first + 4] == ["SMTP_HOST=", "SMTP_PORT=", "MAIL_USER=", "MAIL_PASS="]
+    assert "Bắt buộc cả bốn" in lines[first - 1]
 
 
 def test_prod_ai_defaults_to_the_real_model() -> None:

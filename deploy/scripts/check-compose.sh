@@ -70,7 +70,15 @@ dev_services = services
 prod = json.loads(os.environ["PROD"])
 services = prod["services"]
 check(prod["name"] == "smartassign", "prod: tên project phải là smartassign")
+# Thư mục hay socket của máy chủ chỉ vào container ở hai chỗ này: socket Docker tương đương quyền root.
+BINDS = {"caddy": {str(Path("caddy").resolve())}, "runner": {"/var/run/docker.sock"}}
 for name, service in services.items():
+    for key in ("privileged", "network_mode", "pid", "ipc", "devices"):
+        check(not service.get(key), f"prod: {name} không được đặt {key}")
+    for volume in service.get("volumes", []):
+        if volume["type"] == "bind":
+            allowed = volume["source"] in BINDS.get(name, set())
+            check(allowed, f"prod: {name} nối một đường dẫn của máy chủ vào {volume['target']}")
     check(name == "caddy" or not service.get("ports"), f"prod: {name} không được mở cổng")
     check("build" not in service, f"prod: {name} không được build trên VM")
     tag = service.get("image", "").rpartition("/")[2].partition(":")[2]

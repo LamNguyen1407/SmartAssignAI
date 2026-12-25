@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -28,7 +29,12 @@ case " $* " in
   *" ps "*)
     cat '{root}/ps'
     [[ ! -f '{root}/ps.next' ]] || mv '{root}/ps.next' '{root}/ps' ;;
-  *" up "*) exit "$(cat '{root}/up.code')" ;;
+  *" up "*)
+    if [ -f '{root}/up.hold' ]; then
+      mv '{root}/up.hold' '{root}/up.held'
+      while [ ! -f '{root}/up.release' ]; do /bin/sleep 0.05; done
+    fi
+    exit "$(cat '{root}/up.code')" ;;
   *" pull "*|*" pull") exit "$(cat '{root}/pull.code')" ;;
   *" reload "*) exit "$(cat '{root}/reload.code')" ;;
 esac
@@ -71,14 +77,17 @@ class Vm:
         values = {"DEPLOY_WAIT_S": "0"} | values
         (self.home / ".env.prod").write_text("".join(f"{k}={v}\n" for k, v in values.items()))
 
-    def deploy(self, tag: str | None = None, *args: str) -> subprocess.CompletedProcess[str]:
+    def environment(self, tag: str | None) -> dict[str, str]:
         env = {"PATH": f"{self.root / 'bin'}:{os.environ['PATH']}", "HOME": str(self.home)}
         if tag is not None:
             env["IMAGE_TAG"] = tag
+        return env
+
+    def deploy(self, tag: str | None = None, *args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [str(self.home / "scripts" / "deploy.sh"), *args],
             check=False,
-            env=env,
+            env=self.environment(tag),
             cwd="/",
             capture_output=True,
             text=True,
@@ -196,10 +205,59 @@ def test_the_last_good_tag_is_kept_on_failure(vm: Vm) -> None:
     assert (vm.tag("last"), vm.tag("previous")) == (B, A)
 
 
-@pytest.mark.parametrize("step", ["up", "reload"])
-def test_a_failed_step_shows_the_way_back(vm: Vm, step: str) -> None:
+def test_a_second_deploy_is_refused_while_one_runs(vm: Vm) -> None:
+    (vm.root / "up.hold").touch()
+    first = subprocess.Popen(
+        [str(vm.home / "scripts" / "deploy.sh")],
+        env=vm.environment(A),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        deadline = time.monotonic() + 20
+        while not (vm.root / "up.held").exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        before = vm.argv()
+        for args in ((B,), (None, "rollback")):
+            second = vm.deploy(*args)
+            assert second.returncode == 2 and "đang chạy" in second.stderr
+        assert vm.argv() == before
+    finally:
+        (vm.root / "up.release").touch()
+        assert first.wait(timeout=30) == 0
+    assert vm.tag("last") == A
+    # Khoá mất theo tiến trình, không để lại gì phải dọn tay.
+    assert vm.deploy(B).returncode == 0
+
+
+def test_a_tag_file_is_never_left_empty(vm: Vm) -> None:
     assert vm.deploy(A).returncode == 0
-    vm.exit_code(step, 7)
+    inode = (vm.home / ".last-good-tag").stat().st_ino
+    kept = (vm.home / ".last-good-tag").open()
+    assert vm.deploy(B).returncode == 0
+    # Ghi file khác rồi đổi tên: file cũ còn nguyên tới lúc bị thay.
+    assert kept.read().strip() == A
+    kept.close()
+    assert (vm.home / ".last-good-tag").stat().st_ino != inode
+    assert sorted(p.name for p in vm.home.glob(".*tag*")) == [
+        ".last-good-tag",
+        ".previous-good-tag",
+    ]
+
+
+def test_a_bad_caddyfile_is_not_blamed_on_the_image(vm: Vm) -> None:
+    assert vm.deploy(A).returncode == 0
+    vm.exit_code("reload", 7)
+    result = vm.deploy(B)
+    assert result.returncode == 1 and "Caddyfile" in result.stderr
+    # Lùi image không sửa được Caddyfile.
+    assert "IMAGE_TAG=" not in result.stderr
+    assert vm.tag("last") == A
+
+
+def test_a_failed_start_shows_the_way_back(vm: Vm) -> None:
+    assert vm.deploy(A).returncode == 0
+    vm.exit_code("up", 7)
     result = vm.deploy(B)
     assert result.returncode == 1
     assert f"IMAGE_TAG={A} ./scripts/deploy.sh" in result.stderr

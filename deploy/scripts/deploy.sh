@@ -2,7 +2,7 @@
 # Đưa một bản đã qua CI lên máy này (docs/deploy/vm.md):
 #   IMAGE_TAG=<commit SHA> ./scripts/deploy.sh   deploy bản đó
 #   ./scripts/deploy.sh rollback                 deploy lại bản tốt ngay trước bản đang chạy
-# Thoát 0 khi mọi service khoẻ, 1 khi deploy hỏng (in lệnh quay lại), 2 khi thiếu cấu hình (chưa đổi gì).
+# Thoát 0 khi mọi service khoẻ, 1 khi deploy hỏng (in cách sửa), 2 khi chưa đổi gì: thiếu cấu hình hoặc có lượt khác đang chạy.
 # Không bao giờ `down`: giữ volume chứng chỉ của Caddy.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -14,6 +14,18 @@ refuse() {
   echo "$1" >&2
   exit 2
 }
+
+# Hai lượt cùng lúc (CD và lùi bản bằng tay) thì ghi sai bản tốt. Khoá gắn với fd 9 nên mất theo tiến trình này;
+# dùng python3 thay cho lệnh flock để script chạy được cả trên macOS.
+exec 9> .deploy.lock
+python3 -c '
+import fcntl, sys
+
+try:
+    fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    sys.exit(1)
+' || refuse "Một lượt deploy khác đang chạy: đợi nó xong rồi chạy lại"
 
 # Biến shell thắng .env.prod, như compose.
 setting() {
@@ -48,6 +60,12 @@ if [[ "$(setting RUNNER_ON_VM)" == 1 ]]; then
     runner_images+=("$image")
   done
 fi
+
+# Ghi file tạm rồi đổi tên: đĩa đầy thì tên bản cũ vẫn còn nguyên.
+record() {
+  echo "$2" > "$1.tmp"
+  mv "$1.tmp" "$1"
+}
 
 fail() {
   echo "Deploy $IMAGE_TAG hỏng: $1" >&2
@@ -107,7 +125,11 @@ for try in 1 2 3 4 5; do
   if "${compose[@]}" exec -T caddy caddy reload --config /etc/caddy/Caddyfile; then
     break
   fi
-  [[ "$try" -lt 5 ]] || fail "Caddy không nạp được Caddyfile"
+  if [[ "$try" -eq 5 ]]; then
+    echo "Deploy $IMAGE_TAG hỏng: Caddy không nạp được Caddyfile. Lùi image không sửa được lỗi này:" >&2
+    echo "chép lại caddy/ và compose.*.yml của commit chạy tốt gần nhất rồi chạy lại deploy.sh" >&2
+    exit 1
+  fi
   sleep 2
 done
 
@@ -122,7 +144,7 @@ done
 last=""
 [[ ! -s .last-good-tag ]] || last=$(<.last-good-tag)
 if [[ "$last" != "$IMAGE_TAG" ]]; then
-  [[ -z "$last" ]] || echo "$last" > .previous-good-tag
-  echo "$IMAGE_TAG" > .last-good-tag
+  [[ -z "$last" ]] || record .previous-good-tag "$last"
+  record .last-good-tag "$IMAGE_TAG"
 fi
 echo "Đang chạy $IMAGE_TAG, mọi service khoẻ"
