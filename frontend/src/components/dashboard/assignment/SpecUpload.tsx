@@ -88,6 +88,7 @@ export function SpecUpload({ assignmentId }: { assignmentId: string }) {
           showUploadList={false}
           disabled={upload.isPending}
           beforeUpload={(file) => {
+            upload.reset(); // the message about the file before
             const problem = validateSpecFile(file);
             if (problem) {
               setError(problem);

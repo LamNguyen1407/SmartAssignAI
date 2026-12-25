@@ -190,6 +190,27 @@ describe("SpecUpload", () => {
     expect(screen.queryByText("Đang tải lên…")).not.toBeInTheDocument();
   });
 
+  it("a wrong file clears the old success message, and the next upload clears the error", async () => {
+    consent("2026-12-11T00:00:00Z");
+    vi.spyOn(assignments, "uploadSpecVersion").mockResolvedValue(f7);
+    const { container } = renderWith(<SpecUpload assignmentId="a1" />);
+    await screen.findByText("Chọn tệp đề");
+    const pick = (name: string) =>
+      userEvent.upload(
+        container.querySelector('input[type="file"]') as HTMLInputElement,
+        new File(["x"], name),
+        { applyAccept: false },
+      );
+    await pick("de.pdf");
+    expect(await screen.findByText(/Đã tải lên “de\.pdf”/)).toBeInTheDocument();
+    await pick("de.pptx");
+    expect(await screen.findByText(/Chỉ nhận tệp/)).toBeInTheDocument();
+    expect(screen.queryByText(/Đã tải lên/)).not.toBeInTheDocument();
+    await pick("de-2.pdf");
+    expect(await screen.findByText(/Đã tải lên “de-2\.pdf”/)).toBeInTheDocument();
+    expect(screen.queryByText(/Chỉ nhận tệp/)).not.toBeInTheDocument();
+  });
+
   it("rejects a .pptx locally without calling the server", async () => {
     consent("2026-12-11T00:00:00Z");
     const upload = vi.spyOn(assignments, "uploadSpecVersion");
