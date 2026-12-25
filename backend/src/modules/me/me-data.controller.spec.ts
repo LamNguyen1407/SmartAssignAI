@@ -150,6 +150,7 @@ async function bootMeData(uri?: string) {
           baseUrl: server.url,
           token: 'T'.repeat(40),
           requestTimeoutMs: 2000,
+          userRefSecret: 'S'.repeat(32),
         },
       },
       ...(uri
@@ -479,14 +480,15 @@ describe('DELETE /me/data', () => {
     ).toEqual([other]);
   });
 
-  it("answers pending when a full batch of older marks stands before the caller's", async () => {
+  it("drains only the caller's marks, however many others are waiting", async () => {
     await markOthers(100);
     const res = await ctx.erase(ctx.a).expect(200);
-    expect(res.body).toEqual({ deleted: DELETED_OF_A, gradingJobs: 'pending' });
+    expect(res.body).toEqual({ deleted: DELETED_OF_A, gradingJobs: 'erased' });
     const ids = [ctx.selfCheck._id, ctx.graded._id];
-    expect(
-      ctx.model(PendingErasure).docs.map(({ submissionId }) => submissionId),
-    ).toEqual(ids);
+    expect(ctx.server.requests.map(({ url }) => url)).toEqual(
+      ids.map((id) => `/v1/assessments/${id}`),
+    );
+    expect(ctx.model(PendingErasure).docs).toHaveLength(100);
     for (const id of ids) {
       expect(res.text).not.toContain(id);
       expect(logs.join()).not.toContain(id);

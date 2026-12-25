@@ -7,7 +7,7 @@ import { Connection } from 'mongoose';
 import * as request from 'supertest';
 import { requestIdMiddleware } from 'src/common/request-id.middleware';
 import { Assignment } from 'src/model/schemas/assignment.schema';
-import { Role } from 'src/model/schemas/user.schema';
+import { Role, User } from 'src/model/schemas/user.schema';
 import {
   authCookie,
   listenLocal,
@@ -82,6 +82,16 @@ describeMongo('SubmissionModule (MongoDB)', (uri) => {
 
   it('submits, reads and lists through the real module', async () => {
     const student = { userId: newId(), role: Role.USER };
+    await connection.model(User.name).insertMany([
+      {
+        _id: student.userId,
+        name: 'Sinh viên',
+        username: 'sv',
+        email: 'sv@example.invalid',
+        password: 'x',
+        gender: 'other',
+      },
+    ]);
     const assignment = await connection.model(Assignment.name).create({
       courseId: newId(),
       semester: 'HK251',

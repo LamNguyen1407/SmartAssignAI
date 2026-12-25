@@ -17,6 +17,7 @@ import { JwtStrategy } from '../strategies/jwt.strategy';
 import { User } from 'src/model/schemas/user.schema';
 import { RefreshToken } from 'src/model/schemas/refreshToken.schema';
 import { ResetToken } from 'src/model/schemas/resetToken.schema';
+import { everyAccountExists } from '../../../test/helpers/accounts';
 import { fakeModel, newId } from '../../../test/helpers/fake-model';
 import { listenLocal, TEST_JWT_SECRET } from '../../../test/helpers/auth';
 
@@ -50,6 +51,7 @@ describe('AuthController (HTTP)', () => {
       controllers: [AuthController],
       providers: [
         AuthService,
+        everyAccountExists,
         JwtStrategy,
         // Boundary SMTP: không gửi mail thật.
         { provide: EmailService, useValue: { sendMail: jest.fn() } },
@@ -157,6 +159,17 @@ describe('AuthController (HTTP)', () => {
       expect(console.log).not.toHaveBeenCalled();
     });
 
+    // cookie-parser đổi `j:{...}` thành object.
+    it('does not take a query operator as the refresh token', async () => {
+      userModel.docs.push({ _id: userId, role: 'user' });
+      seedRefreshToken();
+      const res = await http()
+        .post('/auth/refresh')
+        .set('Cookie', `refreshToken=${encodeURIComponent('j:{"$ne":"x"}')}`)
+        .expect(400);
+      expect(res.headers['set-cookie']).toBeUndefined();
+    });
+
     it('trả 400 thay vì crash khi user của refresh token đã bị xoá', async () => {
       seedRefreshToken();
 
@@ -182,14 +195,22 @@ describe('AuthController (HTTP)', () => {
           if (COOKIE_SECURE === undefined) delete process.env.COOKIE_SECURE;
           else process.env.COOKIE_SECURE = COOKIE_SECURE;
         }
-        userModel.docs.push({ _id: userId, role: 'user' });
+        await http().post('/auth/signup').send(registerPayload).expect(201);
+        const [user] = userModel.docs;
+        Object.assign(user, { _id: userId, toObject: () => ({ ...user }) });
         seedRefreshToken();
 
         const res = await refresh().expect(201);
 
         const cookies = res.headers['set-cookie'] as unknown as string[];
         expect(cookies).toHaveLength(2);
-        for (const cookie of cookies) {
+        const login = await http()
+          .post('/auth/login')
+          .send({ identifier: 'nguyenvana', password: 'Abcdef1!' })
+          .expect(201);
+        const loginCookies = login.headers['set-cookie'] as unknown as string[];
+        expect(loginCookies).toHaveLength(2);
+        for (const cookie of [...cookies, ...loginCookies]) {
           expect(/; Secure/.test(cookie)).toBe(secure);
         }
       },

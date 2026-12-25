@@ -9,12 +9,15 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Response } from 'express';
-import { apiError } from 'src/common/api-error';
 import { RequestWithId } from 'src/common/request-id.middleware';
 import { Role } from 'src/model/schemas/user.schema';
 import { AuthJwtGuard } from '../guards/jwt.guard';
 import { AiErasureService } from './ai-erasure.service';
-import { DeletedCounts, UserDataService } from './user-data.service';
+import {
+  DeletedCounts,
+  roleNotSupported,
+  UserDataService,
+} from './user-data.service';
 
 // Như `AuthController.logout`.
 function clearAuthCookies(response: Response): void {
@@ -38,12 +41,7 @@ export class MeDataController {
     @Req() req: RequestWithId & { user: { userId: string; role: Role } },
     @Res({ passthrough: true }) response: Response,
   ): Promise<{ deleted: DeletedCounts; gradingJobs: 'erased' | 'pending' }> {
-    if (req.user.role !== Role.USER) {
-      throw apiError(
-        'role_not_supported',
-        'Chỉ tài khoản sinh viên tự xoá được dữ liệu của mình',
-      );
-    }
+    if (req.user.role !== Role.USER) throw roleNotSupported();
     const { deleted, submissionIds } = await this.userData
       .erase(req.user.userId)
       .catch((error) => {
@@ -64,16 +62,14 @@ export class MeDataController {
   }
 
   // Tài khoản đã mất nên lỗi ở đây không được thành 500: dấu còn đó, lượt sau thử lại.
-  // `pending` chỉ khi còn dấu của chính người gọi, không tính dấu của người khác.
+  // Chỉ dọn dấu của chính người gọi: dấu của người khác do lịch lo, sinh viên không phải chờ.
   private async eraseGradingJobs(
     submissionIds: string[],
     requestId: string,
   ): Promise<'erased' | 'pending'> {
     try {
-      await this.erasure.drain(requestId);
-      return (await this.erasure.hasMarks(submissionIds))
-        ? 'pending'
-        : 'erased';
+      const { left } = await this.erasure.drain(requestId, submissionIds);
+      return left > 0 ? 'pending' : 'erased';
     } catch (error) {
       this.logger.error(
         `ai_erasure lỗi requestId=${requestId} ${(error as Error).name}`,

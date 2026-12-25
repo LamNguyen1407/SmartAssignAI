@@ -10,6 +10,7 @@ import {
 } from 'src/model/schemas/selfCheckQuota.schema';
 import { Role } from 'src/model/schemas/user.schema';
 import { AuthUser } from '../assignment/assignment-access';
+import { AccountService } from '../me/account.service';
 
 export const SELF_CHECK_CLOCK = 'SELF_CHECK_CLOCK';
 
@@ -40,6 +41,7 @@ export class SelfCheckQuotaService {
     private readonly quotaModel: Model<SelfCheckQuotaDocument>,
     @Inject(SELF_CHECK_CONFIG) private readonly config: SelfCheckConfig,
     @Inject(SELF_CHECK_CLOCK) private readonly clock: () => Date,
+    private readonly accounts: AccountService,
   ) {}
 
   // Trả null khi vai trò được miễn; ném 429 khi đã hết lượt của ngày.
@@ -106,19 +108,26 @@ export class SelfCheckQuotaService {
     ticket: SelfCheckTicket,
     now: Date,
   ): Promise<void> {
+    let created = false;
     try {
-      await this.quotaModel
+      const { upsertedCount } = await this.quotaModel
         .updateOne(
           { ...ticket },
           { $setOnInsert: { count: 0, createdAt: now } },
           { upsert: true },
         )
         .exec();
+      created = upsertedCount > 0;
     } catch (error) {
       // Request song song vừa tạo cùng bản ghi.
       if ((error as { code?: number }).code !== MONGO_DUPLICATE_KEY) {
         throw error;
       }
+    }
+    if (created) {
+      await this.accounts.confirmWrite(ticket.userId, () =>
+        this.quotaModel.deleteMany({ ...ticket }).exec(),
+      );
     }
   }
 }

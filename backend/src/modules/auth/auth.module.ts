@@ -15,10 +15,12 @@ import {
   ResetToken,
   ResetTokenSchema,
 } from 'src/model/schemas/resetToken.schema';
+import { MeModule } from '../me/me.module';
 import { EmailService } from '../email/email.service';
 
 @Module({
   imports: [
+    MeModule,
     PassportModule.register({ defaultStrategy: 'jwt' }),
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },

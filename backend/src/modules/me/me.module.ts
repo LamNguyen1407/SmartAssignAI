@@ -41,6 +41,7 @@ import {
 import { User, UserSchema } from 'src/model/schemas/user.schema';
 import { AiModule } from '../ai/ai.module';
 import { StorageModule } from '../storage/storage.module';
+import { AccountService } from './account.service';
 import { AiErasureService } from './ai-erasure.service';
 import { ConsentService } from './consent.service';
 import { LlmConsentGuard } from './llm-consent.guard';
@@ -69,11 +70,12 @@ import { UserDataService } from './user-data.service';
   ],
   controllers: [MeController, MeDataController],
   providers: [
+    AccountService,
     AiErasureService,
     ConsentService,
     LlmConsentGuard,
     UserDataService,
   ],
-  exports: [ConsentService, LlmConsentGuard],
+  exports: [AccountService, AiErasureService, ConsentService, LlmConsentGuard],
 })
 export class MeModule {}

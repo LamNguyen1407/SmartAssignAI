@@ -17,6 +17,7 @@ export type EscalationDocument = Escalation & Document;
 
 // Collection `escalations`: câu trả lời của bot mà sinh viên chuyển cho giảng viên.
 // Không giữ `userId`; người hỏi tìm qua `sessionId` lúc giải quyết (spec mục 10).
+// `askerRef` chỉ dùng để xoá theo yêu cầu của người hỏi, không vào view, log hay response.
 @Schema({ timestamps: true })
 export class Escalation {
   @Prop({
@@ -39,6 +40,10 @@ export class Escalation {
     required: true,
   })
   sessionId: string;
+
+  // `toUserRef` của người hỏi: phiên có thể đã bị xoá trước.
+  @Prop()
+  askerRef?: string;
 
   @Prop({ required: true })
   question: string;
@@ -79,3 +84,4 @@ export const EscalationSchema = SchemaFactory.createForClass(Escalation);
 EscalationSchema.index({ messageId: 1 }, { unique: true });
 EscalationSchema.index({ assignmentId: 1, status: 1, createdAt: -1 });
 EscalationSchema.index({ sessionId: 1 });
+EscalationSchema.index({ askerRef: 1 });

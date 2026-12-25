@@ -1,5 +1,6 @@
 import { HttpException, Logger } from '@nestjs/common';
 import { Role } from 'src/model/schemas/user.schema';
+import { everyAccountExists } from '../../../test/helpers/accounts';
 import { fakeModel, newId } from '../../../test/helpers/fake-model';
 import { ChatQuotaService } from './chat-quota.service';
 
@@ -23,6 +24,7 @@ describe('ChatQuotaService', () => {
         exemptRoles: [Role.LECTURE, Role.ADMIN],
       },
       () => now,
+      everyAccountExists.useValue,
     );
   });
 

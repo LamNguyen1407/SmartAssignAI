@@ -46,6 +46,8 @@ import { AssignmentAccess, AuthUser } from '../assignment/assignment-access';
 import { decodeFilename } from '../assignment/spec-version.service';
 import { CheckConfigService } from '../check-config/check-config.service';
 import { TestGroupService } from '../check-config/test-group.service';
+import { AccountService } from '../me/account.service';
+import { AiErasureService } from '../me/ai-erasure.service';
 import { FileStorage } from '../storage/file-storage';
 import {
   buildAssessmentRequest,
@@ -159,6 +161,8 @@ export class SubmissionService {
     private readonly storage: FileStorage,
     private readonly ai: AiClientService,
     private readonly assessments: AssessmentService,
+    private readonly accounts: AccountService,
+    private readonly erasure: AiErasureService,
     @Inject(SELF_CHECK_CONFIG) private readonly config: SelfCheckConfig,
   ) {}
 
@@ -229,11 +233,13 @@ export class SubmissionService {
   }
 
   // Lưu file rồi tạo bài ở `queued`, chưa gửi; lỗi ở giữa thì xoá các file đã lưu và ném tiếp.
+  // Bài sinh viên tự nộp chỉ được giữ khi tài khoản còn (C8).
   async store(
     sources: UploadedSource[],
     fields: { assignmentId: string } & Partial<Submission>,
   ): Promise<Submission> {
     const stored: SubmissionFile[] = [];
+    let doc: Submission;
     try {
       for (const { name, size, sha256, data } of sources) {
         const storageId = await this.storage.save(name, data, {
@@ -242,7 +248,7 @@ export class SubmissionService {
         });
         stored.push({ name, size, sha256, storageId });
       }
-      return await this.submissionModel.create({
+      doc = await this.submissionModel.create({
         ...fields,
         files: stored,
         status: 'queued',
@@ -255,6 +261,21 @@ export class SubmissionService {
       await this.discardFiles(stored);
       throw error;
     }
+    if (fields.source === 'student') {
+      await this.accounts.confirmWrite(String(fields.uploadedBy), () =>
+        this.discard(doc),
+      );
+    }
+    return doc;
+  }
+
+  // Một lượt đọc danh sách xen vào có thể đã gửi bài hoặc ghi bản đánh giá, nên gỡ cả hai.
+  private async discard(doc: Submission): Promise<void> {
+    const id = String(doc._id);
+    await this.submissionModel.deleteMany({ _id: id }).exec();
+    await this.erasure.mark([id]);
+    await this.assessments.deleteBySubmission(id);
+    await this.discardFiles(doc.files);
   }
 
   // Người nộp đọc được cả khi bài tập lớn đã đóng; người khác phải quản lý bài, không thì 404.
@@ -624,7 +645,10 @@ export class SubmissionService {
         requestOf(doc),
         requestId,
       );
-      await this.submissionModel.updateOne(unsent, { $set: { jobId } }).exec();
+      const { matchedCount } = await this.submissionModel
+        .updateOne(unsent, { $set: { jobId } })
+        .exec();
+      if (matchedCount === 0) await this.markJobOfErased(doc);
       return true;
     } catch (error) {
       logAiError(
@@ -632,7 +656,11 @@ export class SubmissionService {
         error,
         `requestId=${requestId} submissionId=${doc._id}`,
       );
-      if (!(error instanceof AiServiceRejectedError)) return false;
+      if (!(error instanceof AiServiceRejectedError)) {
+        // Hết hạn chờ không có nghĩa là ai-api chưa nhận bài.
+        await this.markJobOfErased(doc);
+        return false;
+      }
       await this.failAndRefund(
         unsent,
         `ai-api từ chối yêu cầu kiểm tra (${error.status} ${error.code})`,
@@ -640,6 +668,12 @@ export class SubmissionService {
       );
       return true;
     }
+  }
+
+  // Bài bị xoá trong lúc gửi: job vừa tạo ở ai-api phải có dấu để được xoá theo (C8).
+  private async markJobOfErased({ _id }: Submission): Promise<void> {
+    if (await this.submissionModel.exists({ _id }).exec()) return;
+    await this.erasure.mark([String(_id)]);
   }
 }
 

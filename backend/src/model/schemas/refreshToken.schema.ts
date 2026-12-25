@@ -3,7 +3,7 @@ import mongoose, { Document } from 'mongoose';
 
 @Schema({ versionKey: false, timestamps: true })
 export class RefreshToken extends Document {
-  @Prop({ required: true, type: mongoose.Types.ObjectId })
+  @Prop({ required: true, type: mongoose.Schema.Types.ObjectId })
   userId: string;
 
   @Prop({ required: true, unique: true })

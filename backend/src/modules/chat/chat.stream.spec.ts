@@ -12,6 +12,7 @@ import { Assignment } from 'src/model/schemas/assignment.schema';
 import { ChatSession } from 'src/model/schemas/chatSession.schema';
 import { Message } from 'src/model/schemas/message.schema';
 import { Role, User } from 'src/model/schemas/user.schema';
+import { everyAccountExists } from '../../../test/helpers/accounts';
 import {
   authCookie,
   listenLocal,
@@ -203,6 +204,7 @@ describe('POST /chat/sessions/:id/messages/stream', () => {
       controllers: [ChatController],
       providers: [
         ChatService,
+        everyAccountExists,
         ChatStreamService,
         AssignmentAccess,
         ConsentService,

@@ -9,6 +9,7 @@ import {
   ChatQuotaDocument,
 } from 'src/model/schemas/chatQuota.schema';
 import { AuthUser } from '../assignment/assignment-access';
+import { AccountService } from '../me/account.service';
 
 export type Clock = () => Date;
 export const QUOTA_CLOCK = 'QUOTA_CLOCK';
@@ -29,6 +30,7 @@ export class ChatQuotaService {
     private readonly quotaModel: Model<ChatQuotaDocument>,
     @Inject(CHAT_LIMITS_CONFIG) private readonly limits: ChatLimitsConfig,
     @Inject(QUOTA_CLOCK) private readonly clock: Clock,
+    private readonly accounts: AccountService,
   ) {}
 
   // Trả null khi vai trò được miễn; ném 429 khi đã hết lượt của ngày.
@@ -78,19 +80,26 @@ export class ChatQuotaService {
   }
 
   private async ensureCounter(ticket: QuotaTicket, now: Date): Promise<void> {
+    let created = false;
     try {
-      await this.quotaModel
+      const { upsertedCount } = await this.quotaModel
         .updateOne(
           { ...ticket },
           { $setOnInsert: { count: 0, createdAt: now } },
           { upsert: true },
         )
         .exec();
+      created = upsertedCount > 0;
     } catch (error) {
       // Request song song vừa tạo cùng bản ghi.
       if ((error as { code?: number }).code !== MONGO_DUPLICATE_KEY) {
         throw error;
       }
+    }
+    if (created) {
+      await this.accounts.confirmWrite(ticket.userId, () =>
+        this.quotaModel.deleteMany({ ...ticket }).exec(),
+      );
     }
   }
 }

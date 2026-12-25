@@ -152,6 +152,17 @@ describe('UserController (HTTP)', () => {
       expect(userModel.docs[0].name).toBe(target.name);
     });
 
+    it.each([{ $ne: null }, undefined, 'not-an-id'])(
+      'trả 400 với id %j và không sửa ai',
+      async (id) => {
+        await edit()
+          .set('Cookie', authCookie(admin))
+          .send({ id, name: 'Tên mới', role: Role.ADMIN })
+          .expect(400);
+        expect(userModel.docs[0]).toEqual(target);
+      },
+    );
+
     it('sửa field của form sửa người dùng, không sửa mật khẩu, email hay đồng ý LLM', async () => {
       await edit()
         .set('Cookie', authCookie(admin))

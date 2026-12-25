@@ -67,9 +67,14 @@ export class AiErasureService
     }
   }
 
-  async drain(requestId: string): Promise<{ done: number; left: number }> {
+  // Có `submissionIds` thì chỉ dọn và đếm dấu của các bài đó.
+  async drain(
+    requestId: string,
+    submissionIds?: string[],
+  ): Promise<{ done: number; left: number }> {
+    const scope = submissionIds ? { submissionId: { $in: submissionIds } } : {};
     const marks = await this.markModel
-      .find()
+      .find(scope)
       .sort({ createdAt: 1, _id: 1 })
       .limit(DRAIN_BATCH_SIZE)
       .lean()
@@ -87,18 +92,11 @@ export class AiErasureService
         if (error instanceof AiServiceUnavailableError) break;
       }
     }
-    const left = await this.markModel.countDocuments({}).exec();
+    const left = await this.markModel.countDocuments(scope).exec();
     this.logger.log(
       `ai_erasure done=${done} left=${left} requestId=${requestId}`,
     );
     return { done, left };
-  }
-
-  async hasMarks(submissionIds: string[]): Promise<boolean> {
-    const left = await this.markModel
-      .countDocuments({ submissionId: { $in: submissionIds } })
-      .exec();
-    return left > 0;
   }
 
   private async drainOnSchedule(): Promise<void> {

@@ -7,6 +7,7 @@ import {
 } from 'src/model/schemas/chatSession.schema';
 import { Message, MessageDocument } from 'src/model/schemas/message.schema';
 import { apiError } from 'src/common/api-error';
+import { AccountService } from '../me/account.service';
 import { AssignmentAccess, AuthUser } from '../assignment/assignment-access';
 
 // Tiêu đề tạm tới khi câu đầu có `suggestedTitle` (F1).
@@ -26,6 +27,7 @@ export class ChatService {
     private chatSessionModel: Model<ChatSessionDocument>,
     @InjectModel(Message.name) private messageModel: Model<MessageDocument>,
     private readonly assignmentAccess: AssignmentAccess,
+    private readonly accounts: AccountService,
   ) {}
 
   async checkChatSessionOwner(chatSessionID: string, userId: string) {
@@ -96,12 +98,16 @@ export class ChatService {
         'Bài tập lớn chưa sẵn sàng để hỏi đáp',
       );
     }
-    return this.create({
+    const session = await this.create({
       userID: user.userId,
       courseId: assignment.courseId,
       title: NEW_SESSION_TITLE,
       assignmentId: String(assignment._id),
     });
+    await this.accounts.confirmWrite(user.userId, () =>
+      this.chatSessionModel.deleteMany({ _id: session._id }).exec(),
+    );
+    return session;
   }
 
   async getChatSession(userId: string) {
