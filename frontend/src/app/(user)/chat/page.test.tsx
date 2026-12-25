@@ -117,3 +117,13 @@ describe("ChatPage with a self-check question", () => {
     expect(await screen.findByRole("textbox", { name: "Câu hỏi" })).toHaveValue("");
   });
 });
+
+describe("ChatPage on a small screen", () => {
+  it("scrolls to the consent button, however long the text above it is", async () => {
+    vi.mocked(axiosClient.get).mockResolvedValue({ data: { consentedAt: null, version: 1 } });
+    vi.spyOn(assignments, "fetchOpenAssignments").mockResolvedValue([f8]);
+    renderPage();
+    const accept = await screen.findByRole("button", { name: "Tôi đồng ý" });
+    expect(accept.closest(".overflow-y-auto")).toHaveClass("min-h-0");
+  });
+});

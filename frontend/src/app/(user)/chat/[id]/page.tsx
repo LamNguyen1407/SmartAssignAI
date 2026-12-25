@@ -88,8 +88,8 @@ export default function ChatDetailPage() {
           </div>
         ) : (
           <>
-            <header className="flex h-16 items-center justify-between gap-2 border-b px-6">
-              <h2 className="min-w-0 truncate text-sm font-bold text-gray-700">
+            <header className="flex h-16 shrink-0 items-center gap-2 border-b px-6">
+              <h2 className="min-w-0 flex-1 truncate text-sm font-bold text-gray-700">
                 {session.data?.assignmentId?.title ?? session.data?.title ?? ""}
               </h2>
               <NotificationBell />
@@ -127,7 +127,7 @@ export default function ChatDetailPage() {
                 />
               )}
             </div>
-            <div className="border-t p-4">
+            <div className="min-h-0 overflow-y-auto border-t p-4">
               <ChatPanel
                 session={session.data ?? null}
                 extraDisabledReason={extraDisabledReason}
