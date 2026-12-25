@@ -2,6 +2,7 @@
 
 import { Alert, Card, Checkbox, Input, InputNumber, Select, Tag } from "antd";
 import { useId } from "react";
+import { WRAPPED_TITLE } from "@/components/dashboard/card-header";
 import { EVIDENCE_LABELS } from "@/const/assessment-labels";
 import type {
   AssessmentCriterionView,
@@ -54,8 +55,9 @@ export function CriterionReviewCard({
   return (
     <section aria-labelledby={titleId}>
       <Card
+        classNames={WRAPPED_TITLE}
         title={
-          <h3 id={titleId} className="m-0 text-base font-semibold break-words whitespace-normal">
+          <h3 id={titleId} className="m-0 text-base font-semibold">
             {code} · {criterion.title}
           </h3>
         }

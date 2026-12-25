@@ -9,6 +9,7 @@ import { forgotPasswordSchema, ForgotPasswordSchema } from "@/interface/forgotPa
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "react-toastify";
+import { getErrorMessage } from "@/lib/api-error";
 import { forgotPassword } from "@/services/auth.service";
 
 const ForgotPassword = () => {
@@ -22,10 +23,10 @@ const ForgotPassword = () => {
         return await forgotPassword(data);
     },
     onSuccess: () => {
-        toast.success("If this email is registered, a password reset link has been sent to it")
+        toast.success("Nếu email này đã đăng ký, liên kết đặt lại mật khẩu đã được gửi tới đó")
     },
-    onError: (err: any) => {
-        toast.error(err.response?.data?.message || "❌ Email send failed")
+    onError: (err) => {
+        toast.error(getErrorMessage(err))
     }
   })
   const onSubmit = async (data: ForgotPasswordSchema) => {
@@ -37,7 +38,7 @@ const ForgotPassword = () => {
       <div className="w-full max-w-md rounded-2xl border bg-white p-8 shadow">
         
         <h1 className="text-2xl font-semibold mb-6 text-center">
-          Forgot Password
+          Quên mật khẩu
         </h1>
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
@@ -54,7 +55,7 @@ const ForgotPassword = () => {
           </div>
 
           <Button disabled={isForgotPasswordPending} type="submit" className={`w-full cursor-pointer`}>
-            {isForgotPasswordPending ? "Sending..." : "Send Reset Link"}
+            {isForgotPasswordPending ? "Đang gửi…" : "Gửi liên kết đặt lại"}
           </Button>
         </form>
 

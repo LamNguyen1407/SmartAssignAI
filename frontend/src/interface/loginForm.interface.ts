@@ -3,10 +3,10 @@ import { z } from "zod";
 export const loginSchema = z.object({
   identifier: z
     .string()
-    .nonempty("Username or email is required"),
+    .nonempty("Nhập tên đăng nhập hoặc email"),
   password: z
     .string()
-    .nonempty("Password is required")
+    .nonempty("Nhập mật khẩu")
 });
 
 export type LoginSchema = z.infer<typeof loginSchema>;

@@ -36,7 +36,7 @@ export function OutcomeListFields({
           {fields.map((field, position) => (
             <div
               key={field.key}
-              className="flex flex-col gap-x-3 rounded-lg border border-gray-200 p-3 md:flex-row md:items-start"
+              className="flex flex-col gap-x-3 rounded-lg border border-gray-200 p-3 md:flex-row md:flex-wrap md:items-start"
             >
               <Form.Item
                 className="!mb-2 md:w-36 md:shrink-0"
@@ -62,7 +62,7 @@ export function OutcomeListFields({
                 <Input autoComplete="off" spellCheck={false} />
               </Form.Item>
               <Form.Item
-                className="!mb-2 md:flex-1"
+                className="!mb-2 md:min-w-64 md:flex-1"
                 name={[field.name, "description"]}
                 label="Mô tả"
                 rules={[

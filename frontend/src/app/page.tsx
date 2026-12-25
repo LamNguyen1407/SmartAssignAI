@@ -1,20 +1,23 @@
-import { DashboardLayout } from '@/components/dashboard/dashboard-layout'
-import React from 'react'
+import Link from "next/link";
+import { DashboardLayout } from "@/components/dashboard/dashboard-layout";
 
-const DashboardPage = () => {
+export default function HomePage() {
   return (
     <DashboardLayout>
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900 mb-2">Dashboard</h1>
-          <p className="text-gray-600">Upload and manage your assignment files</p>
-        </div>
-
-        {/* <FileUploadCard />
-        <FilesList /> */}
-      </div>
+      <h1 className="mb-2 text-3xl font-bold text-gray-900">Trang chủ</h1>
+      <p className="text-gray-600">Bạn muốn làm gì?</p>
+      <ul className="mt-4 flex flex-col gap-2">
+        <li>
+          <Link href="/chat" className="text-primary underline">
+            Hỏi đáp về đề bài
+          </Link>
+        </li>
+        <li>
+          <Link href="/self-check" className="text-primary underline">
+            Tự kiểm tra bài làm
+          </Link>
+        </li>
+      </ul>
     </DashboardLayout>
-  )
+  );
 }
-
-export default DashboardPage

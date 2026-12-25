@@ -80,7 +80,7 @@ describe("the menus", () => {
 
 it("home greets the signed-in user", () => {
   renderShell(<HomeLayout>nội dung</HomeLayout>);
-  expect(screen.getByText(/Welcome back/)).toHaveTextContent(`Welcome back, ${NAME}`);
+  expect(screen.getByText(/Xin chào/)).toHaveTextContent(`Xin chào, ${NAME}`);
 });
 
 describe("current page is marked", () => {
@@ -104,7 +104,7 @@ describe("current page is marked", () => {
   it("on the home page", () => {
     nav.pathname = "/";
     renderShell(<HomeLayout>nội dung</HomeLayout>);
-    expect(current()).toEqual(["Dashboard"]);
+    expect(current()).toEqual(["Trang chủ"]);
   });
 });
 

@@ -109,7 +109,7 @@
 //                             {session.courseId.name}
 //                           </span>
 //                           <span className="text-[11px] text-gray-400">
-//                             {new Date(session.createdAt).toLocaleDateString()}
+//                             {dateFormat.format(new Date(session.createdAt))}
 //                           </span>
 //                         </div>
 //                       </div>
@@ -190,6 +190,9 @@ import { useParams, useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { HistoryOutlined, MessageOutlined } from "@ant-design/icons";
 import { useAuthStore } from "@/stores/useAuthStore";
+import { roleLabel } from "@/const/role-labels";
+
+const dateFormat = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short" });
 
 export default function ChatSidebar() {
   const { name, role } = useAuthStore();
@@ -283,7 +286,7 @@ export default function ChatSidebar() {
                           <MessageOutlined className="w-4 h-4" />
                         </div>
 
-                        <div className="flex-1 flex flex-col gap-1">
+                        <div className="flex-1 flex flex-col gap-1 max-lg:pr-6">
                           <h3 className="font-semibold text-sm text-white line-clamp-1 group-hover:text-blue-400">
                             {session.title}
                           </h3>
@@ -299,7 +302,7 @@ export default function ChatSidebar() {
                                 )}
                             </span>
                             <span className="text-[11px] text-gray-400">
-                              {new Date(session.createdAt).toLocaleDateString()}
+                              {dateFormat.format(new Date(session.createdAt))}
                             </span>
                           </div>
                         </div>
@@ -310,7 +313,8 @@ export default function ChatSidebar() {
                   <button
                     disabled={isDeleting}
                     onClick={(e) => confirmDelete(e, session._id, session.title)}
-                    className="absolute right-3 top-3/7 -translate-y-1/2 opacity-0 group-hover:opacity-100 p-2 rounded-lg bg-red-500/10 hover:bg-red-500 text-red-500 hover:text-white transition-all duration-300 z-20 shadow-xl"
+                    aria-label={`Xoá ${session.title}`}
+                    className="absolute right-3 top-3/7 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-lg:opacity-100 p-2 rounded-lg bg-red-500/10 hover:bg-red-500 text-red-500 hover:text-white transition-all duration-300 z-20 shadow-xl"
                   >
                     <Trash2 size={14} />
                   </button>
@@ -331,7 +335,7 @@ export default function ChatSidebar() {
             }</Avatar>
             <div className="flex flex-col">
               <span className="text-[13px] font-semibold text-slate-200">{name}</span>
-              <span className="text-[10px] text-slate-500 italic">{role}</span>
+              <span className="text-[10px] text-slate-500 italic">{roleLabel(role)}</span>
             </div>
           </div>
         </div>

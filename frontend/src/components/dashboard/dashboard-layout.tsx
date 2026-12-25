@@ -17,13 +17,14 @@ import { Home, MessageSquare, Sparkles, Menu, LogOut } from "lucide-react"
 import Link from "next/link"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "react-toastify"
+import { getErrorMessage } from "@/lib/api-error"
 import { LogoutUser } from "@/services/auth.service"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { useRouter } from "next/navigation"
 
 const navigation = [
-  { name: "Dashboard", href: "/", icon: Home },
-  { name: "Chat", href: "/chat", icon: MessageSquare },
+  { name: "Trang chủ", href: "/", icon: Home },
+  { name: "Hỏi đáp đề bài", href: "/chat", icon: MessageSquare },
 ]
 
 export function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -39,9 +40,9 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
       router.push("/login")
     },
     onSuccess: () => {
-      toast.success("Logout successfully")
+      toast.success("Đăng xuất thành công")
     },
-    onError: (err: any) => { toast.error(err.response?.data?.message || "Logout failed") },
+    onError: (err) => { toast.error(getErrorMessage(err)) },
   })
 
   return (
@@ -54,8 +55,8 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
                 <Sparkles className="h-5 w-5 text-blue-600" />
               </div>
               <div>
-                <h2 className="text-lg font-semibold text-gray-900">AI Assistant</h2>
-                <p className="text-sm text-gray-600">Assignment Support</p>
+                <h2 className="text-lg font-semibold text-gray-900">SmartAssignAI</h2>
+                <p className="text-sm text-gray-600">Hỗ trợ bài tập lớn</p>
               </div>
             </div>
           </SidebarHeader>
@@ -97,11 +98,11 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
               </SidebarTrigger>
               <div className="flex items-center space-x-4">
                 <div className="text-sm text-gray-600">
-                  Welcome back, <span className="font-medium text-gray-900">{name}</span>
+                  Xin chào, <span className="font-medium text-gray-900">{name}</span>
                 </div>
                 <Button disabled={isLogoutPending} className="cursor-pointer" variant="outline" size="sm" onClick={() => LogoutMutation()}>
                   <LogOut className="h-4 w-4 mr-1" />
-                  Sign Out
+                  Đăng xuất
                 </Button>
               </div>
             </div>

@@ -14,6 +14,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "react-toastify";
 import Link from "next/link";
 import { DELETION_RESULTS } from "@/const/erasure-notice";
+import { getErrorMessage, getErrorStatus } from "@/lib/api-error";
 import { forgetDeletion, readDeletion } from "@/lib/account-deletion";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { useChatDraftStore } from "@/stores/useChatDraftStore";
@@ -48,12 +49,18 @@ export default function LoginForm() {
       queryClient.clear();
       const role = data.data.data.role;
       await checkAuth(); // the next page needs the name and the role
-      toast.success("Login successfully!");
+      toast.success("Đăng nhập thành công");
       if (role === 'admin') {
         router.push('/dashboard');
       } else router.push('/chat')
     },
-    onError: (err: any) => { toast.error(err.response?.data?.message || "Login failed") },
+    onError: (err) => {
+      toast.error(
+        getErrorStatus(err) === 400
+          ? "Sai tên đăng nhập, email hoặc mật khẩu"
+          : getErrorMessage(err),
+      );
+    },
   })
 
   const { register, handleSubmit, formState: { errors } } = useForm<LoginSchema>({
@@ -69,10 +76,10 @@ export default function LoginForm() {
     <Card className="bg-white/80 backdrop-blur-sm shadow-2xl rounded-2xl p-8 border border-gray-100">
       <CardHeader>
         <CardTitle className="text-2xl font-semibold text-center text-gray-900">
-          Login
+          Đăng nhập
         </CardTitle>
         <CardDescription className="text-center text-gray-600">
-          Use your username or email to login
+          Dùng tên đăng nhập hoặc email
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -83,15 +90,15 @@ export default function LoginForm() {
         )}
         <form className="space-y-5" onSubmit={handleSubmit(onSubmit)}>
           <div className="space-y-1">
-            <Label htmlFor="identifier">Username or Email</Label>
-            <Input {...register("identifier")} placeholder="Enter username or email" />
+            <Label htmlFor="identifier">Tên đăng nhập hoặc email</Label>
+            <Input id="identifier" {...register("identifier")} placeholder="Nhập tên hoặc email" />
             {errors.identifier && (
               <p className="text-sm text-red-500">{errors.identifier.message}</p>
             )}
           </div>
           <div className="space-y-1">
-            <Label htmlFor="password">Password</Label>
-            <Input {...register("password")} type="password" placeholder="Enter password" />
+            <Label htmlFor="password">Mật khẩu</Label>
+            <Input id="password" {...register("password")} type="password" placeholder="Nhập mật khẩu" />
             {errors.password && (
               <p className="text-sm text-red-500">{errors.password.message}</p>
             )}
@@ -101,10 +108,10 @@ export default function LoginForm() {
             disabled={isLoginPending}
             className="w-full bg-blue-500 text-white py-2 rounded-lg hover:bg-blue-600 transition cursor-pointer"
           >
-            Login
+            Đăng nhập
           </button>
           <Link href="/forgot-password" className="text-sm w-full flex justify-center items-center text-gray-800 hover:underline">
-            Forgot your Password?
+            Quên mật khẩu?
           </Link>
         </form>
       </CardContent>

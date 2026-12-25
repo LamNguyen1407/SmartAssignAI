@@ -210,7 +210,7 @@ export default function SelfCheckPage() {
             onValueChange={setAssignmentId}
             disabled={!assignments.data || noneOpen}
           >
-            <SelectTrigger id="self-check-assignment" className="w-full sm:w-96">
+            <SelectTrigger id="self-check-assignment" className="min-h-9 w-full text-left whitespace-normal data-[size=default]:h-auto *:data-[slot=select-value]:line-clamp-none sm:w-96">
               <SelectValue placeholder="Chọn bài tập lớn" />
             </SelectTrigger>
             <SelectContent>

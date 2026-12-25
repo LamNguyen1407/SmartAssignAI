@@ -467,3 +467,13 @@ describe("AssignmentDetailPage configuration changed elsewhere", () => {
     expect(await screen.findByText("second.zip")).toBeInTheDocument();
   });
 });
+
+describe("AssignmentDetailPage title", () => {
+  // jsdom has no layout; antd cuts a title that may not wrap.
+  it("lets a long title wrap", async () => {
+    vi.spyOn(assignments, "fetchSpecVersions").mockResolvedValue([]);
+    renderAs(LECTURER_OF_F8, "lecture");
+    const title = await screen.findByText(f8.title);
+    expect(title.closest(".ant-card-head-title")).toHaveClass("!whitespace-normal");
+  });
+});

@@ -9,9 +9,9 @@ export interface IResetPassword {
 export const resetPasswordSchema = z.object({
     password: z
         .string()
-        .min(8, "Password must be at least 8 characters")
-        .max(20, "Password must be at most 20 characters")
-        .regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*(),.?":{}|<>]).+$/, "Password must include at least 1 lowercase letter, 1 uppercase letter, 1 number, and 1 special character"),
+        .min(8, "Mật khẩu cần ít nhất 8 ký tự")
+        .max(20, "Mật khẩu dài tối đa 20 ký tự")
+        .regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*(),.?":{}|<>]).+$/, "Mật khẩu cần có chữ thường, chữ hoa, chữ số và một trong các ký tự !@#$%^&*(),.?\":{}|<>"),
 });
 
 export type ResetPasswordSchema = z.infer<typeof resetPasswordSchema>;

@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select"
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar"
 import { registerSchema, RegisterSchema } from "@/interface/registerForm.interface"
+import { getErrorMessage, getErrorStatus } from "@/lib/api-error"
 import { RegisterUser } from "@/services/auth.service"
 import { useRouter } from "next/navigation"
 import { toast } from "react-toastify"
@@ -36,11 +37,15 @@ export default function RegisterForm() {
       return res;
     },
     onSuccess: () => {
-      toast.success("Register successfully"),
-        router.push("/login");
+      toast.success("Đăng ký thành công, hãy đăng nhập");
+      router.push("/login");
     },
-    onError: (err: any) => {
-      toast.error(err.response?.data?.message || "Register failed")
+    onError: (err) => {
+      toast.error(
+        getErrorStatus(err) === 400
+          ? "Tên đăng nhập hoặc email đã được dùng, hoặc thông tin chưa hợp lệ"
+          : getErrorMessage(err),
+      )
     },
   })
 
@@ -56,7 +61,6 @@ export default function RegisterForm() {
   })
 
   const onSubmit = (data: RegisterSchema) => {
-    console.log(data)
     // console.log("Submitting register form with data:", data);
     registerMutation(data);
   }
@@ -86,10 +90,10 @@ export default function RegisterForm() {
     <Card className="bg-white/80 backdrop-blur-sm shadow-2xl rounded-2xl p-8 border border-gray-100">
       <CardHeader>
         <CardTitle className="text-2xl font-semibold text-center text-gray-900">
-          Create Account
+          Đăng ký
         </CardTitle>
         <CardDescription className="text-center text-gray-600">
-          Please fill in the form to create your account
+          Điền thông tin để tạo tài khoản
         </CardDescription>
       </CardHeader>
 
@@ -107,56 +111,57 @@ export default function RegisterForm() {
           </div>
 
           <div className="space-y-1">
-            <Label htmlFor="name">Full Name</Label>
-            <Input {...register("name")} placeholder="Enter your full name" />
+            <Label htmlFor="name">Họ và tên</Label>
+            <Input id="name" {...register("name")} placeholder="Nhập họ và tên" />
             {errors.name && <p className="text-sm text-red-500">{errors.name.message}</p>}
           </div>
 
           <div className="space-y-1">
-            <Label htmlFor="username">Username</Label>
-            <Input {...register("username")} placeholder="Enter your username" />
+            <Label htmlFor="username">Tên đăng nhập</Label>
+            <Input id="username" {...register("username")} placeholder="Nhập tên đăng nhập" />
             {errors.username && <p className="text-sm text-red-500">{errors.username.message}</p>}
           </div>
 
           <div className="space-y-1">
             <Label htmlFor="email">Email</Label>
-            <Input {...register("email")} type="email" placeholder="Enter your email" />
+            <Input id="email" {...register("email")} type="email" placeholder="Nhập email" />
             {errors.email && <p className="text-sm text-red-500">{errors.email.message}</p>}
           </div>
 
           <div className="space-y-1">
-            <Label htmlFor="password">Password</Label>
-            <Input {...register("password")} type="password" placeholder="Create a password" />
+            <Label htmlFor="password">Mật khẩu</Label>
+            <Input id="password" {...register("password")} type="password" placeholder="Tạo mật khẩu" />
             {errors.password && <p className="text-sm text-red-500">{errors.password.message}</p>}
           </div>
 
           <div className="space-y-1">
-            <Label htmlFor="gender">Gender</Label>
+            <Label htmlFor="gender">Giới tính</Label>
             <Select
               onValueChange={(val) => setValue("gender", val as any)}
               defaultValue={gender}
             >
-              <SelectTrigger>
-                <SelectValue placeholder="Select gender" />
+              <SelectTrigger id="gender">
+                <SelectValue placeholder="Chọn giới tính" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="male">Male</SelectItem>
-                <SelectItem value="female">Female</SelectItem>
-                <SelectItem value="other">Other</SelectItem>
+                <SelectItem value="male">Nam</SelectItem>
+                <SelectItem value="female">Nữ</SelectItem>
+                <SelectItem value="other">Khác</SelectItem>
               </SelectContent>
             </Select>
             {errors.gender && <p className="text-sm text-red-500">{errors.gender.message}</p>}
           </div>
 
           <div className="space-y-1">
-            <Label htmlFor="phoneNumber">Phone Number</Label>
-            <Input {...register("phoneNumber")} placeholder="+84123456789" />
+            <Label htmlFor="phoneNumber">Số điện thoại</Label>
+            <Input id="phoneNumber" {...register("phoneNumber")} placeholder="+84123456789" />
             {errors.phoneNumber && <p className="text-sm text-red-500">{errors.phoneNumber.message}</p>}
           </div>
 
           <div className="space-y-1">
-            <Label htmlFor="dateOfBirth">Date of Birth</Label>
+            <Label htmlFor="dateOfBirth">Ngày sinh</Label>
             <Input
+              id="dateOfBirth"
               type="date"
               {...register("dateOfBirth", {
                 setValueAs: (value) => value ? new Date(value) : undefined
@@ -170,7 +175,7 @@ export default function RegisterForm() {
             className="w-full bg-blue-600 hover:bg-blue-700 text-white"
             disabled={isRegisterPending}
           >
-            {isRegisterPending ? "Creating Account..." : "Create Account"}
+            {isRegisterPending ? "Đang tạo tài khoản…" : "Tạo tài khoản"}
           </Button>
         </form>
       </CardContent>

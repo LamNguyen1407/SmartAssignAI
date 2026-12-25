@@ -55,12 +55,12 @@ export default function CriteriaPage() {
   };
 
   const columns: ColumnsType<CriterionView> = [
-    { title: "Mã", dataIndex: "code", width: 90 },
+    { title: "Mã", dataIndex: "code", width: 80 },
     { title: "Tên", dataIndex: "title" },
     {
       title: "Loại",
       dataIndex: "evidence",
-      width: 130,
+      width: 120,
       render: (evidence: CriterionEvidence) => EVIDENCE_LABELS[evidence],
     },
     {
@@ -74,17 +74,17 @@ export default function CriteriaPage() {
         </div>
       ),
     },
-    { title: "Trọng số", dataIndex: "weight", width: 90, render: (w?: number) => w ?? 1 },
+    { title: "Trọng số", dataIndex: "weight", width: 80, render: (w?: number) => w ?? 1 },
     {
       title: "Ngưỡng",
       dataIndex: "threshold",
-      width: 90,
+      width: 85,
       render: (t?: number) => formatAttainment(t ?? 0.5),
     },
     {
       title: "Mục đề",
       dataIndex: "specSections",
-      width: 110,
+      width: 100,
       render: (sections?: string[]) => sections?.join(", ") || "—",
     },
     {
@@ -134,7 +134,7 @@ export default function CriteriaPage() {
           dataSource={criteria.data ?? []}
           loading={criteria.isPending}
           pagination={false}
-          scroll={{ x: 960 }}
+          scroll={{ x: 900 }}
           locale={{ emptyText: criteria.isPending ? null : "Chưa có tiêu chí nào." }}
         />
       )}

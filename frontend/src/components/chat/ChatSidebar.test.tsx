@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatSession } from "@/interface/chat.interface";
 import * as chat from "@/services/chat.service";
+import { useAuthStore } from "@/stores/useAuthStore";
 import ChatSidebar from "./ChatSidebar";
 
 vi.mock("next/navigation", () => ({
@@ -41,5 +42,13 @@ describe("ChatSidebar", () => {
     ]);
     expect(await screen.findByText("Trạm sạc xe điện")).toBeInTheDocument();
     expect(screen.queryByText("Chỉ xem")).not.toBeInTheDocument();
+  });
+
+  it("shows the date and the role in Vietnamese", async () => {
+    useAuthStore.setState({ name: "Sinh Viên Mẫu", role: "user" });
+    // 24:00 in Vietnam: the date must not depend on the time zone of the computer.
+    renderWith([{ ...base, createdAt: "2026-12-24T17:00:00Z", _id: "s1", title: "Hỏi về đề" }]);
+    expect(await screen.findByText("25/12/26")).toBeInTheDocument();
+    expect(screen.getByText("Sinh viên")).toBeInTheDocument();
   });
 });

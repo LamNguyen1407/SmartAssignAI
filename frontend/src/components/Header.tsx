@@ -4,6 +4,7 @@ import React, { useRef, useState } from "react";
 import { Dropdown, Avatar, Modal } from "antd";
 import { MenuOutlined, UserOutlined, LogoutOutlined, MessageOutlined, FileDoneOutlined, DeleteOutlined } from "@ant-design/icons";
 import { useAuthStore } from "@/stores/useAuthStore";
+import { roleLabel } from "@/const/role-labels";
 import { DELETION_UNFINISHED, ERASURE_NOTICE } from "@/const/erasure-notice";
 import { noteDeletion, type DeletionResult } from "@/lib/account-deletion";
 import { getErrorCode, getErrorMessage, getErrorStatus } from "@/lib/api-error";
@@ -51,8 +52,8 @@ const Header = () => {
         onSuccess: () => {
             toast.success("Đăng xuất thành công")
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Đăng xuất thất bại")
+        onError: (err) => {
+            toast.error(getErrorMessage(err))
         },
     })
 
@@ -117,7 +118,7 @@ const Header = () => {
         ...((role === 'admin' || role === 'lecture') ? [
             {
                 key: '/dashboard',
-                label: 'Dashboard',
+                label: 'Bảng điều khiển',
                 icon: <MenuOutlined />,
             },
         ] : []),
@@ -204,7 +205,7 @@ const Header = () => {
 
                                 {/* Badge vai trò */}
                                 <span className="text-[9px] font-extrabold uppercase tracking-wider text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded-md self-end transition-all duration-300 group-hover:bg-blue-50 group-hover:text-blue-500">
-                                    {role === 'admin' ? "Quản trị viên" : role === 'lecture' ? "Giảng viên" : "Sinh viên"}
+                                    {roleLabel(role)}
                                 </span>
                             </span>
 

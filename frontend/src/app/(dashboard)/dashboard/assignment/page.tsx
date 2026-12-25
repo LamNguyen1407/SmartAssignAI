@@ -29,6 +29,7 @@ export default function AssignmentListPage() {
         <div className="flex flex-wrap items-center gap-3">
           <Select
             allowClear
+            aria-label="Lọc theo môn học"
             placeholder="Lọc theo môn học"
             className="!w-56"
             value={courseId}
