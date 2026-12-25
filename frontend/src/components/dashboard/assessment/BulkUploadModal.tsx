@@ -138,6 +138,10 @@ export function BulkUploadModal({
             mục là tên hiển thị của bài. Bài tải lên cả lớp chỉ dùng cho báo cáo lớp, không công bố
             cho sinh viên.
           </p>
+          <p className="m-0 text-gray-500">
+            Nén các thư mục bài nộp, không nén thư mục bọc ngoài chúng. Tên tệp và thư mục không
+            được có {"\\"}, : hay ký tự điều khiển.
+          </p>
           <Upload
             accept=".zip"
             maxCount={1}

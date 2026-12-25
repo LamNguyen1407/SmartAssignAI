@@ -44,6 +44,15 @@ async function choose(f = file()) {
 const send = () => userEvent.click(screen.getByRole("button", { name: "Tải lên" }));
 
 describe("BulkUploadModal", () => {
+  it("the upload form names what a zip may not contain", async () => {
+    await choose();
+    expect(
+      screen.getByText(
+        /Nén các thư mục bài nộp, không nén thư mục bọc ngoài chúng\. Tên tệp và thư mục không được có \\, : hay ký tự điều khiển\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("does not allow the language model unless the lecturer ticks the box", async () => {
     vi.mocked(service.uploadClassZip).mockResolvedValue(result);
     const invalidate = await choose();
