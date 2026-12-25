@@ -206,4 +206,40 @@ describeMongo('Account routes against MongoDB (HTTP)', (uri) => {
       expect(await users().countDocuments()).toBe(1);
     });
   });
+
+  it('never sends a password hash back', async () => {
+    const cookie = await adminCookie();
+    const asAdmin = (
+      method: 'get' | 'post' | 'patch' | 'delete',
+      url: string,
+    ) => http()[method](url).set('Cookie', cookie);
+    const bodies: Record<string, unknown> = {};
+    bodies.changePassword = (
+      await asAdmin('post', '/auth/change-password')
+        .send({ oldPassword: PASSWORD, newPassword: 'Ghijkl2@' })
+        .expect(201)
+    ).body;
+    const created = await asAdmin('post', '/user')
+      .send(form('xuan', { role: 'lecture' }))
+      .expect(201);
+    const id = created.body._id;
+    bodies.create = created.body;
+    bodies.list = (await asAdmin('get', '/user/allUser').expect(200)).body;
+    bodies.edit = (
+      await asAdmin('patch', '/user').send({ id, name: 'Tên khác' }).expect(200)
+    ).body;
+    bodies.delete = (
+      await asAdmin('delete', '/user').send({ id }).expect(200)
+    ).body;
+
+    for (const [route, body] of Object.entries(bodies)) {
+      const text = JSON.stringify(body);
+      expect([route, text.includes('username')]).toEqual([route, true]);
+      expect([route, /"password"|\$2[aby]\$/.test(text)]).toEqual([
+        route,
+        false,
+      ]);
+    }
+    expect(await users().countDocuments()).toBe(1);
+  });
 });

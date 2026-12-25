@@ -52,7 +52,7 @@ export class UserService {
     // Chỉ nhận field của form tạo người dùng ở dashboard; đồng ý LLM, isActive,
     // isEmailVerified để schema đặt mặc định.
     const { name, gender, phoneNumber, dateOfBirth, role } = userSignUpDto;
-    return this.userModel.create({
+    const user = await this.userModel.create({
       name,
       username,
       email,
@@ -62,6 +62,8 @@ export class UserService {
       dateOfBirth,
       role,
     });
+    const { password: _, ...userWithoutPassword } = user.toObject();
+    return userWithoutPassword;
   }
 
   // Chỉ nhận field của form sửa người dùng ở dashboard; form không có mật khẩu
@@ -72,7 +74,7 @@ export class UserService {
     return await this.userModel.findByIdAndUpdate(
       id,
       { name, gender, phoneNumber, dateOfBirth, role },
-      { new: true },
+      { new: true, projection: { password: 0 } },
     );
   }
 
@@ -81,7 +83,7 @@ export class UserService {
     requireUserId(id);
     try {
       return await Promise.all([
-        this.userModel.findByIdAndDelete(id),
+        this.userModel.findByIdAndDelete(id, { projection: { password: 0 } }),
         this.resetTokenModel.deleteMany({ userId: id }),
         this.refreshTokenModel.deleteMany({ userId: id }),
         this.chatSessionModel.deleteMany({ userId: id }),

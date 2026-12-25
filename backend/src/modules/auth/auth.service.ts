@@ -154,7 +154,9 @@ export class AuthService {
     }
     const hashPassword = await bcrypt.hash(newPassword, 10);
     user.password = hashPassword;
-    return await user.save();
+    await user.save();
+    const { password: _, ...userWithoutPassword } = user.toObject();
+    return userWithoutPassword;
   }
 
   async forgotPassword(email: string) {
