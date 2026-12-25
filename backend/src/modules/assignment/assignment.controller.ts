@@ -21,6 +21,7 @@ import { RequestWithId } from 'src/common/request-id.middleware';
 import { ConfirmSpecDto } from 'src/model/dtos/assignment/confirmSpec.dto';
 import { CreateAssignmentDto } from 'src/model/dtos/assignment/createAssignment.dto';
 import { ListAssignmentsQueryDto } from 'src/model/dtos/assignment/listAssignments.dto';
+import { ReembedSpecDto } from 'src/model/dtos/assignment/reembedSpec.dto';
 import { UpdateAssignmentDto } from 'src/model/dtos/assignment/updateAssignment.dto';
 import { UploadSpecDto } from 'src/model/dtos/assignment/uploadSpec.dto';
 import { Role } from 'src/model/schemas/user.schema';
@@ -148,6 +149,23 @@ export class AssignmentController {
     @Param('documentId') documentId: string,
   ) {
     return this.specVersions.retry(req.assignment, documentId, req.requestId);
+  }
+
+  @UseGuards(AuthJwtGuard, RolesGuard, AssignmentManageGuard)
+  @Roles(Role.LECTURE, Role.ADMIN)
+  @HttpCode(200)
+  @Post(':id/spec-versions/:documentId/reembed')
+  reembedSpec(
+    @Req() req: RequestWithId & { assignment },
+    @Param('documentId') documentId: string,
+    @Body() dto: ReembedSpecDto,
+  ) {
+    return this.specVersions.reembed(
+      req.assignment,
+      documentId,
+      dto,
+      req.requestId,
+    );
   }
 
   @UseGuards(AuthJwtGuard, RolesGuard, AssignmentManageGuard)

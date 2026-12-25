@@ -9,6 +9,7 @@ import { Model, isObjectIdOrHexString } from 'mongoose';
 import { apiError } from 'src/common/api-error';
 import { AiServiceConfig } from 'src/config/ai-service';
 import { ConfirmSpecDto } from 'src/model/dtos/assignment/confirmSpec.dto';
+import { ReembedSpecDto } from 'src/model/dtos/assignment/reembedSpec.dto';
 import { UploadSpecDto } from 'src/model/dtos/assignment/uploadSpec.dto';
 import {
   Assignment,
@@ -28,7 +29,11 @@ import {
   AiClientService,
   AiServiceRejectedError,
 } from '../ai/ai-client.service';
-import { JobView, SpecIngestionRequest } from '../ai/ai-contract';
+import {
+  JobView,
+  ReembedResponse,
+  SpecIngestionRequest,
+} from '../ai/ai-contract';
 import { logAiError } from '../ai/log-ai-error';
 import { NotificationService } from '../notification/notification.service';
 import { FileStorage } from '../storage/file-storage';
@@ -51,6 +56,9 @@ const RETRYABLE_ERRORS = new Set([
   'attempts_exhausted',
   'internal_error',
 ]);
+
+// Số chunk tối đa của một lần nhúng lại, để một request không vượt hạn chờ.
+const REEMBED_LIMIT = 200;
 
 const truncate = (text: string, max: number) =>
   Array.from(text).slice(0, max).join('');
@@ -517,6 +525,43 @@ export class SpecVersionService {
       documentId,
     );
     return this.toView(fresh, assignment);
+  }
+
+  // Nhúng lại chữ đã lưu theo công thức mới (C19); không ghi gì vào MongoDB của backend nên đề
+  // hiện hành, tóm tắt và thông báo giữ nguyên. Một lần gọi ai-api; `remaining > 0` thì bên gọi
+  // gọi tiếp.
+  async reembed(
+    assignment: AssignmentDocument,
+    documentId: string,
+    dto: ReembedSpecDto,
+    requestId: string,
+  ): Promise<ReembedResponse> {
+    const doc = await this.findSpecVersion(String(assignment._id), documentId);
+    if (doc.ingestStatus !== 'ready') {
+      throw apiError(
+        'spec_not_ready',
+        'Phiên bản đề chưa nạp xong nên chưa thể nhúng lại',
+      );
+    }
+    try {
+      return await this.ai.reembedDocument(
+        String(doc._id),
+        { dryRun: dto.dryRun ?? true, limit: REEMBED_LIMIT },
+        requestId,
+      );
+    } catch (error) {
+      logAiError(
+        this.logger,
+        error,
+        `reembed requestId=${requestId} documentId=${doc._id}`,
+      );
+      throw error instanceof AiServiceRejectedError
+        ? apiError('upstream_rejected', 'ai-api từ chối yêu cầu')
+        : apiError(
+            'ai_unavailable',
+            'Dịch vụ AI tạm thời không dùng được, thử lại sau',
+          );
+    }
   }
 
   async remove(

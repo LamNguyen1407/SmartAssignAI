@@ -28,7 +28,7 @@ import {
 import { FakeFileStorage } from '../../../test/helpers/fake-file-storage';
 import { fakeModel, newId, query } from '../../../test/helpers/fake-model';
 import { AiClientService } from '../ai/ai-client.service';
-import { JobView } from '../ai/ai-contract';
+import { JobView, VersionDiffSection } from '../ai/ai-contract';
 import { FileStorage } from '../storage/file-storage';
 import { ConsentService, LLM_CONSENT_VERSION } from '../me/consent.service';
 import { NotificationController } from '../notification/notification.controller';
@@ -1104,6 +1104,26 @@ describe('Spec versions (HTTP)', () => {
         truncated: false,
         changeSummary: { text: DRAFT, source: 'llm', status: 'draft' },
       });
+    });
+
+    it('the diff view passes the per-section flag through', async () => {
+      await bootPair();
+      const [section] = F15.result.versionDiff.sections;
+      const sections: VersionDiffSection[] = [
+        { ...section, truncated: true },
+        { ...section, truncated: false },
+        { ...section, truncated: null },
+        section, // job trước M6
+      ];
+      const versionDiff = { ...F15.result.versionDiff, sections };
+      jobViews.set(
+        v2.ingestJobId,
+        jobFor(v2, { result: { ...F15.result, versionDiff } }),
+      );
+      const { body } = await diff(v2).expect(200);
+      expect(body.sections).toEqual(sections);
+      expect(body.sections[3]).not.toHaveProperty('truncated');
+      expect(body.truncated).toBe(false);
     });
 
     it('keeps the number of a previous version that was deleted', async () => {

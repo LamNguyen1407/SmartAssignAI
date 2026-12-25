@@ -58,6 +58,7 @@ export interface VersionDiffSection {
     old: string;
     new: string;
   }[];
+  truncated?: boolean | null; // chính mục này mất chữ (C20); vắng hoặc null: job trước M6
 }
 
 export interface VersionDiffResult {
@@ -97,6 +98,19 @@ export interface JobView {
   result: IngestionResult | null;
   createdAt: string;
   updatedAt: string;
+}
+
+// Nhúng lại một đề đã `ready` (C19). `remaining > 0`: còn chunk cũ, gọi tiếp.
+export interface ReembedRequest {
+  dryRun: boolean;
+  limit?: number; // 1..200
+}
+
+export interface ReembedResponse {
+  chunks: number;
+  stale: number;
+  updated: number;
+  remaining: number;
 }
 
 // Điểm phản hồi (K19): không có chỗ cho chữ sinh viên gõ.
