@@ -1,7 +1,7 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -94,5 +94,34 @@ describe("current page is marked", () => {
     nav.pathname = "/";
     renderShell(<HomeLayout>nội dung</HomeLayout>);
     expect(current()).toEqual(["Dashboard"]);
+  });
+});
+
+// jsdom has no layout: these are the classes that Tailwind turns into the narrow screen.
+describe("the dashboard on a narrow screen", () => {
+  const renderDashboard = () => renderShell(<DashboardLayout>nội dung</DashboardLayout>);
+
+  it("sidebar is hidden below md, and the content may shrink", () => {
+    renderDashboard();
+    expect(document.querySelector(".ant-layout-sider")).toHaveClass("max-md:!hidden");
+    expect(screen.getByRole("button", { name: "Thu gọn menu" })).toHaveClass("max-md:!hidden");
+    expect(screen.getByRole("button", { name: "Mở menu" })).toHaveClass("md:!hidden");
+    const content = screen.getByText("nội dung");
+    expect(content).toHaveClass("min-w-0");
+    expect(content.parentElement).toHaveClass("min-w-0");
+  });
+
+  it("opens the menu in a drawer that closes with its button or with a choice", async () => {
+    renderDashboard();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const openMenu = async () => {
+      await userEvent.click(screen.getByRole("button", { name: "Mở menu" }));
+      return within(await screen.findByRole("dialog"));
+    };
+    await userEvent.click((await openMenu()).getByRole("button", { name: "Đóng menu" }));
+    await waitFor(() => expect(document.querySelector(".ant-drawer-open")).toBeNull());
+    await userEvent.click((await openMenu()).getByText("Bài tập lớn"));
+    expect(nav.push).toHaveBeenCalledExactlyOnceWith("/dashboard/assignment");
+    await waitFor(() => expect(document.querySelector(".ant-drawer-open")).toBeNull());
   });
 });

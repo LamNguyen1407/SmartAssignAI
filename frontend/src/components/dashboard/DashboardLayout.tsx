@@ -13,7 +13,7 @@ import {
     FileTextOutlined,
     QuestionCircleOutlined,
 } from '@ant-design/icons';
-import { Layout, Menu, Button, Dropdown, Avatar, Space, theme } from 'antd';
+import { Layout, Menu, Button, Drawer, Dropdown, Avatar, Space, theme } from 'antd';
 import type { MenuProps } from 'antd';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuthStore } from '@/stores/useAuthStore';
@@ -26,6 +26,7 @@ const { Header, Sider, Content } = Layout;
 
 export default function SilderLayout({ children }: { children: React.ReactNode }) {
     const [collapsed, setCollapsed] = useState(false);
+    const [drawerOpen, setDrawerOpen] = useState(false);
     const { name, role } = useAuthStore();
     const router = useRouter();
     const pathname = usePathname();
@@ -68,6 +69,20 @@ export default function SilderLayout({ children }: { children: React.ReactNode }
         pathname === key || (key !== '/dashboard' && pathname.startsWith(`${key}/`))
     )?.key;
 
+    const menu = (
+        <Menu
+            theme="dark"
+            mode="inline"
+            selectedKeys={currentKey ? [currentKey] : []}
+            onClick={(info) => {
+                setDrawerOpen(false);
+                handleSlider(info);
+            }}
+            className="!bg-transparent border-none"
+            items={menuItems.map((item) => (item.key === currentKey ? { ...item, 'aria-current': 'page' } : item))}
+        />
+    );
+
     return (
         <Layout className="min-h-screen bg-[#F0F2F5]">
             {/* sidebar and header stay below antd modals and drawers (z-index 1000) */}
@@ -79,7 +94,7 @@ export default function SilderLayout({ children }: { children: React.ReactNode }
                 width={260}
                 collapsedWidth={80}
                 onBreakpoint={(broken) => setCollapsed(broken)}
-                className="!sticky !top-0 !left-0 !h-screen !bg-[#1E293B] shadow-xl z-[101]"
+                className="!sticky !top-0 !left-0 !h-screen !bg-[#1E293B] shadow-xl z-[101] max-md:!hidden"
             >
                 <div className="flex h-16 items-center px-6 my-4">
                     <div className="flex h-9 w-9 min-w-[36px] items-center justify-center rounded-xl bg-slate-900 font-bold text-white shadow-lg">
@@ -91,27 +106,40 @@ export default function SilderLayout({ children }: { children: React.ReactNode }
                         </span>
                     )}
                 </div>
-                <Menu
-                    theme="dark"
-                    mode="inline"
-                    selectedKeys={currentKey ? [currentKey] : []}
-                    onClick={handleSlider}
-                    className="!bg-transparent border-none"
-                    items={menuItems.map((item) => (item.key === currentKey ? { ...item, 'aria-current': 'page' } : item))}
-                />
+                {menu}
             </Sider>
+            {/* below md the drawer takes the place of the sidebar */}
+            <Drawer
+                title="SmartAssignAI"
+                placement="left"
+                size={260}
+                open={drawerOpen}
+                onClose={() => setDrawerOpen(false)}
+                closable={{ 'aria-label': 'Đóng menu' }}
+                styles={{ body: { padding: 0, background: '#1E293B' } }}
+            >
+                {menu}
+            </Drawer>
 
-            <Layout className="bg-transparent flex flex-col">
+            <Layout className="bg-transparent flex flex-col min-w-0">
                 <Header
-                    className="!bg-slate-800/95 backdrop-blur-md !rounded-[1.5rem] shadow-sm border border-gray-100 !mx-5 !mt-4 !px-6 !h-16 sticky top-4 z-[100] transition-all flex items-center justify-between"
+                    className="!bg-slate-800/95 backdrop-blur-md !rounded-[1.5rem] shadow-sm border border-gray-100 !mx-3 md:!mx-5 !mt-4 !px-4 md:!px-6 !h-16 sticky top-4 z-[100] transition-all flex items-center justify-between"
                     style={{ lineHeight: 'normal' }}
                 >
                     <div className="flex items-center gap-3">
                         <Button
                             type="text"
+                            aria-label="Mở menu"
+                            icon={<MenuUnfoldOutlined className='!text-white' />}
+                            onClick={() => setDrawerOpen(true)}
+                            className="!w-10 !h-10 rounded-xl md:!hidden"
+                        />
+                        <Button
+                            type="text"
+                            aria-label={collapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
                             icon={collapsed ? <MenuUnfoldOutlined className='!text-white' /> : <MenuFoldOutlined className='!text-white' />}
                             onClick={() => setCollapsed(!collapsed)}
-                            className="!w-10 !h-10 flex items-center justify-center rounded-xl hover:bg-slate-100 text-slate-600 transition-colors"
+                            className="!w-10 !h-10 flex items-center justify-center rounded-xl hover:bg-slate-100 text-slate-600 transition-colors max-md:!hidden"
                         />
                         <div className="flex flex-col justify-center">
                             <h1 className="text-[14px] font-bold text-white m-0 leading-tight">
@@ -152,7 +180,7 @@ export default function SilderLayout({ children }: { children: React.ReactNode }
                     </div>
                 </Header>
                 <Content
-                    className="m-5 p-8"
+                    className="min-w-0 m-3 p-4 md:m-5 md:p-8"
                     style={{
                         background: '#ffffff',
                         borderRadius: '1.5rem',
