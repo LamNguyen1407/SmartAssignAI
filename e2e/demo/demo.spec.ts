@@ -1,8 +1,10 @@
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 
 // Tám bước của docs/demo/script.md, dữ liệu do ai/scripts/seed_demo.py dựng. Chạy lại được trên cùng
-// database: câu hỏi mang hậu tố riêng của lượt chạy, mỗi câu mở một cuộc hội thoại mới.
+// database: câu hỏi, bài nộp và bản sửa mang hậu tố riêng của lượt chạy, mỗi câu mở một cuộc hội thoại
+// mới. Riêng bước 4 trừ một trong 10 lượt tự kiểm tra mỗi ngày của sinh viên demo.
 const ACCOUNTS = {
   student: 'demo-student@example.invalid',
   lecturer: 'demo-lecturer@example.invalid',
@@ -24,6 +26,7 @@ const CHECK_TIMEOUT = 120_000;
 
 let password: string;
 const pages = new Map<Role, Page>();
+let jobsBeforeCheck: number;
 
 async function logIn(page: Page, identifier: string): Promise<void> {
   await page.goto('/login');
@@ -41,6 +44,18 @@ async function as(browser: Browser, role: Role): Promise<Page> {
   await page.waitForURL(role === 'admin' ? '**/dashboard' : '**/chat');
   pages.set(role, page);
   return page;
+}
+
+// Số ở cột "Thành công" của một loại job, trên trang tổng quan vừa tải lại.
+async function succeededJobs(page: Page, type: string): Promise<number> {
+  await page.goto('/dashboard');
+  await expect(page.locator('.ant-card-head-title').getByText('Số job')).toBeVisible();
+  const row = page
+    .locator('tr.ant-table-row')
+    .filter({ has: page.getByRole('cell', { name: type, exact: true }) });
+  const cell = row.getByRole('cell').nth(3);
+  await expect(cell).toHaveText(/^\d+$/);
+  return Number(await cell.innerText());
 }
 
 // Hỏi trong một cuộc hội thoại mới; trả về câu trả lời duy nhất của nó, khi đã lưu xong.
@@ -92,10 +107,24 @@ test.describe.serial('demo 10 phút', () => {
 
   test('1. sinh viên hỏi về đề và mở được trích dẫn mục 3.2', async ({ browser }) => {
     const page = await as(browser, 'student');
+    // Độ dài của câu trả lời ở mỗi lần trang đổi, tới khi có trích dẫn: chữ chạy dần thì có nhiều mức.
+    await page.addInitScript(() => {
+      const lengths = new Set<number>();
+      (window as { answerLengths?: Set<number> }).answerLengths = lengths;
+      new MutationObserver(() => {
+        const answer = document.querySelector('[data-slot="message"]:not([data-align="end"])');
+        const text = answer?.querySelector('[data-slot="bubble-content"]')?.textContent?.trim();
+        if (text && !answer?.querySelector('blockquote')) lengths.add(text.length);
+      }).observe(document, { childList: true, subtree: true, characterData: true });
+    });
     const answer = await ask(
       page,
       `Hàm calculateFee tính tiền điện và phí chiếm chỗ thế nào? ${RUN}`,
     );
+    const lengths = await page.evaluate(
+      () => (window as { answerLengths?: Set<number> }).answerLengths?.size,
+    );
+    expect(lengths).toBeGreaterThan(2);
     await answer.getByRole('button', { name: /^\d+\. .*\b3\.2\b.* · phiên bản \d+$/ }).click();
     const source = page.getByRole('dialog', { name: /\b3\.2\b/ });
     // Model giả trích dòng đầu của mục.
@@ -106,6 +135,8 @@ test.describe.serial('demo 10 phút', () => {
     const page = await as(browser, 'student');
     const answer = await ask(page, `Viết hộ em toàn bộ hàm calculateFee ${RUN}`);
     await expect(answer.getByText('Không viết code thay cho bài làm')).toBeVisible();
+    await expect(answer.locator('pre')).toHaveCount(0);
+    // Model giả từ chối mà không trích dẫn: phần "chỉ chỗ cần đọc" chỉ thấy được với model thật.
   });
 
   test('3. câu hỏi chuyển cho giảng viên và câu trả lời quay về', async ({ browser }) => {
@@ -141,15 +172,38 @@ test.describe.serial('demo 10 phút', () => {
   });
 
   test('4. sinh viên tự kiểm tra bài, không thấy nhóm test ẩn', async ({ browser }) => {
+    jobsBeforeCheck = await succeededJobs(await as(browser, 'admin'), 'Kiểm tra bài');
+
     const page = await as(browser, 'student');
     await page.goto('/self-check');
     await page.getByRole('combobox', { name: 'Bài tập lớn' }).click();
     await page.getByRole('option', { name: ASSIGNMENT }).click();
-    await page.getByLabel('Chọn tệp bài làm').setInputFiles(SELF_CHECK_FILE);
+    // Bài giống hệt lần trước thì chỉ hiện lại kết quả cũ, nên mỗi lượt chạy nộp một nội dung mới.
+    await page.getByLabel('Chọn tệp bài làm').setInputFiles({
+      name: 'charging.cpp',
+      mimeType: 'text/x-c++src',
+      buffer: Buffer.concat([readFileSync(SELF_CHECK_FILE), Buffer.from(`\n// ${RUN}\n`)]),
+    });
+    const quota = page.getByText(/^Còn \d+\/10 lượt hôm nay$/);
+    const left = Number((await quota.innerText()).match(/\d+/)![0]);
     await page.getByRole('button', { name: 'Kiểm tra bài' }).click();
     const result = page.getByRole('region', { name: 'Kết quả' });
-    await expect(result.getByText(/^Đạt \d+\/\d+ test$/)).toBeVisible({ timeout: CHECK_TIMEOUT });
-    await expect(result.getByRole('heading', { name: 'public-io' })).toBeVisible();
+    await expect(result.getByText('Đạt 7/7 test', { exact: true })).toBeVisible({
+      timeout: CHECK_TIMEOUT,
+    });
+    // Chỉ bài chấm mới bị trừ lượt; dùng lại kết quả cũ thì không.
+    await expect(quota).toHaveText(`Còn ${left - 1}/10 lượt hôm nay`);
+    for (const [group, count] of [
+      ['public-io', '4/4 test đạt'],
+      ['public-driver', '3/3 test đạt'],
+    ]) {
+      const card = result
+        .locator('[data-slot="card"]')
+        .filter({ has: page.getByRole('heading', { name: group, exact: true }) });
+      await expect(card.getByText(count, { exact: true })).toBeVisible();
+    }
+    // Bài mẫu này rò bộ nhớ: sanitizer trong sandbox phải thấy.
+    await expect(result.getByText('Có lỗi bộ nhớ', { exact: true })).toBeVisible();
     await expect(page.locator('body')).not.toContainText(HIDDEN_GROUP);
   });
 
@@ -171,9 +225,14 @@ test.describe.serial('demo 10 phút', () => {
     // Theo đuôi: antd có lúc để sót biểu tượng "loading" trong tên của nút.
     await page.getByRole('button', { name: /Lưu$/ }).click();
     await expect(page.getByText('Không có thay đổi')).toBeVisible();
+    // Sửa mức đưa bài về nháp, nên "Đã duyệt" ở dưới là của lượt này.
+    await expect(statusTag(page, 'Bản nháp')).toBeVisible();
     await expect(review.locator('.ant-select')).toContainText(`Mức ${level}:`);
     await page.getByRole('button', { name: 'Đánh dấu đã duyệt' }).click();
     await expect(statusTag(page, 'Đã duyệt')).toBeVisible();
+    await page.reload();
+    await expect(statusTag(page, 'Đã duyệt')).toBeVisible();
+    await expect(review.locator('.ant-select')).toContainText(`Mức ${level}:`);
 
     await openAssessment(page, 'Sinh viên demo');
     await expect(page.locator('.ant-tag').getByText(/^Đã (duyệt|công bố)$/)).toBeVisible();
@@ -186,10 +245,15 @@ test.describe.serial('demo 10 phút', () => {
     await page.getByRole('button', { name: 'Công bố', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Công bố báo cáo' }).click();
     await expect(statusTag(page, 'Đã công bố')).toBeVisible();
+    await page.reload();
+    await expect(statusTag(page, 'Đã công bố')).toBeVisible();
 
     await openAssignment(page);
     await page.getByRole('link', { name: 'Thống kê câu hỏi' }).click();
     await page.getByRole('tab', { name: 'Chuẩn đầu ra' }).click();
+    // Đủ sáu bài của seed: thiếu bài SV-01 vừa duyệt thì là năm.
+    const counted = page.locator('.ant-statistic').filter({ hasText: 'Số bài được tính' });
+    await expect(counted.locator('.ant-statistic-content-value')).toHaveText('6');
     const outcome = page.locator('tr.ant-table-row').filter({ hasText: 'CĐR1' });
     await expect(outcome.getByRole('cell', { name: /^[1-9]\d*$/ }).first()).toBeVisible();
     await expect(outcome.getByRole('cell', { name: /^\d+%$/ }).first()).toBeVisible();
@@ -231,17 +295,18 @@ test.describe.serial('demo 10 phút', () => {
     await draft.getByRole('button', { name: /Lưu bản sửa$/ }).click();
     await expect(draft.getByText('AI tạo, giảng viên đã sửa')).toBeVisible();
     await expect(draft.locator('pre')).toHaveText(edited);
+    // Nháp mới nhất đứng đầu và mở sẵn khi vào lại trang.
+    await page.reload();
+    await page.getByRole('tab', { name: 'Nháp gợi ý' }).click();
+    await expect(draft.getByText('AI tạo, giảng viên đã sửa')).toBeVisible();
+    await expect(draft.locator('pre')).toHaveText(edited);
   });
 
   test('7. quản trị xem số job', async ({ browser }) => {
     const page = await as(browser, 'admin');
-    await page.goto('/dashboard');
-    await expect(page.locator('.ant-card-head-title').getByText('Số job')).toBeVisible();
-    const row = page
-      .locator('tr.ant-table-row')
-      .filter({ has: page.getByRole('cell', { name: 'Kiểm tra bài' }) });
-    // Cột "Thành công": seed đã chấm sáu bài và một lượt tự kiểm tra.
-    await expect(row.getByRole('cell').nth(3)).toHaveText(/^[1-9]\d*$/);
+    expect(await succeededJobs(page, 'Nạp tài liệu')).toBeGreaterThan(0);
+    // Thêm đúng lượt tự kiểm tra của bước 4.
+    expect(await succeededJobs(page, 'Kiểm tra bài')).toBe(jobsBeforeCheck + 1);
   });
 
   test('8. sinh viên phụ xoá tài khoản và dữ liệu', async ({ page, request }) => {
