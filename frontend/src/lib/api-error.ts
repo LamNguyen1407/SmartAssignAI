@@ -122,6 +122,12 @@ export const API_ERROR_MESSAGES: Record<string, string> = {
   assessment_not_reviewed: "Bản đánh giá cần được đánh dấu đã duyệt trước khi công bố.",
   bulk_not_releasable: "Bài tải lên cả lớp chỉ dùng cho báo cáo lớp nên không công bố được.",
   file_too_large: "Tệp quá lớn nên không xem được ở đây.",
+  // M6
+  bridge_empty: "Chưa có số liệu để tạo nháp",
+  class_too_small: "Cần ít nhất 5 bài đã duyệt để tạo gợi ý",
+  role_not_supported: "Chỉ tài khoản sinh viên tự xoá được dữ liệu",
+  auth_rate_limited: "Bạn thử quá nhiều lần, hãy đợi rồi thử lại.",
+  user_rate_limited: "Bạn gửi câu hỏi quá nhanh. Hãy đợi khoảng một phút rồi thử lại.",
 };
 
 const STATUS_MESSAGES: Record<number, string> = {

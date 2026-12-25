@@ -273,3 +273,26 @@ describe("getErrorMessage for the H6 codes", () => {
     expect(msg).not.toContain("raw server text");
   });
 });
+
+// Error codes of the M6 contracts.
+const M6_CODES = [
+  "bridge_empty",
+  "class_too_small",
+  "role_not_supported",
+  "auth_rate_limited",
+  "user_rate_limited",
+];
+
+describe("getErrorMessage for the M6 codes", () => {
+  it.each(M6_CODES)("has its own message for %s", (code) => {
+    const status = code.endsWith("rate_limited") ? 429 : 409;
+    const msg = getErrorMessage(new ApiError(status, code));
+    expect(msg).toBe(API_ERROR_MESSAGES[code]);
+    expect(msg).toBeTruthy();
+    expect(msg).not.toBe(getErrorMessage(new ApiError(status)));
+  });
+
+  it("says why there is no draft", () => {
+    expect(getErrorMessage(new ApiError(409, "bridge_empty"))).toBe("Chưa có số liệu để tạo nháp");
+  });
+});

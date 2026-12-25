@@ -1,0 +1,51 @@
+{
+  "assignmentId": "665f00000000000000000601",
+  "generatedAt": "2026-12-11T09:00:00.000Z",
+  "basis": {
+    "statuses": ["reviewed", "released"],
+    "includesDrafts": false,
+    "studentCount": 3,
+    "pendingCount": 1
+  },
+  "outcomeThreshold": 0.6,
+  "outcomes": [
+    {
+      "code": "CĐR1",
+      "description": "Cài đặt hàm xử lý dữ liệu theo đặc tả",
+      "courseOutcomeCodes": ["L.O.1"],
+      "submissionCount": 3,
+      "meanAttainment": 0.683333,
+      "passRate": 0.666667,
+      "distribution": [0, 0, 1, 1, 1]
+    }
+  ],
+  "courseOutcomes": [
+    {
+      "code": "L.O.1",
+      "description": "Vận dụng kỹ thuật lập trình để giải bài toán",
+      "submissionCount": 3,
+      "meanAttainment": 0.594444,
+      "passRate": 0.333333
+    }
+  ],
+  "criteria": [
+    {
+      "code": "C2",
+      "title": "Tính tiền một phiên sạc đúng",
+      "evidence": "tests",
+      "outcomeCodes": ["CĐR1"],
+      "threshold": 0.5,
+      "assessedCount": 3,
+      "missingCount": 0,
+      "failRate": 0.333333,
+      "meanScore": 0.666667,
+      "topIssues": [
+        {
+          "code": "test_group:665f00000000000000000609",
+          "label": "Nhóm test: biên",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}

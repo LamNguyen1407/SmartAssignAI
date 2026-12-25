@@ -1,0 +1,27 @@
+{
+  "assignmentId": "665f00000000000000000601",
+  "generatedAt": "2026-12-11T09:00:00.000Z",
+  "sectionDepth": 2,
+  "rows": [
+    {
+      "section": "3.2",
+      "title": "3.2. Nhiệm vụ 2: Tính tiền một phiên sạc",
+      "questionCount": 3,
+      "escalationCount": 1,
+      "wrongFeedbackRate": 0.5,
+      "criteria": [
+        {
+          "code": "C2",
+          "title": "Tính tiền một phiên sạc đúng",
+          "failRate": 0.333333,
+          "meanScore": 0.666667
+        }
+      ]
+    }
+  ],
+  "unmapped": {
+    "questionCount": 1,
+    "escalationCount": 0
+  },
+  "codeRequestCount": null
+}
