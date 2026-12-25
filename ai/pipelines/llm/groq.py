@@ -43,6 +43,7 @@ class GroqProvider:
         ]
         usage = None
         served = model
+        truncated = False
         try:
             sdk_stream = await self._client.chat.completions.create(
                 model=model,
@@ -62,6 +63,8 @@ class GroqProvider:
                     usage = found
                 if chunk.model:
                     served = chunk.model
+                if chunk.choices and chunk.choices[0].finish_reason == "length":
+                    truncated = True
                 if chunk.choices and chunk.choices[0].delta.content:
                     yield TextDelta(chunk.choices[0].delta.content)
         except (groq.APIError, httpx.TransportError) as error:
@@ -81,5 +84,6 @@ class GroqProvider:
                 llm_calls=1,
                 model=served,
                 provider=PROVIDER,
+                truncated=truncated,
             )
         )

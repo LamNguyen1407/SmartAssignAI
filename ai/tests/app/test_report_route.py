@@ -15,7 +15,7 @@ from pipelines.llm.client import LlmClient
 from pipelines.llm.errors import ProviderError
 from pipelines.llm.fake import FakeProvider, FakeReply
 from pipelines.llm.fake_script import make_fake_script
-from pipelines.llm.types import ModelRoute, Prompt
+from pipelines.llm.types import ModelRoute, Prompt, Usage
 from pipelines.reports.draft_models import ImprovementDraftResponse
 
 pytestmark = pytest.mark.anyio
@@ -165,8 +165,36 @@ async def test_route_logs_counts_only(caplog: pytest.LogCaptureFixture) -> None:
         "rows": 1,
         "llmCalls": 1,
         "outcome": "ok",
+        "codeBlocksReplaced": 0,
+        "truncated": False,
     }
     draft_line = response.json()["draft"].splitlines()[-1]
     for line in lines:
         assert "Nhiệm vụ 2" not in line and draft_line not in line
         assert "Trạm sạc" not in line and "Gợi ý cải tiến đề" not in line
+
+
+CODE = "```cpp\n" + "\n".join(f"int a{i} = {i};" for i in range(15)) + "\n```\n"
+
+
+@pytest.mark.parametrize(
+    ("text", "status", "outcome"),
+    [
+        (f"- Mục 3.2: thêm ví dụ.\n\n{CODE}", 200, "ok"),
+        (CODE, 503, "provider_unavailable"),
+    ],
+    ids=["một phần bị ẩn", "chỉ còn chữ thay thế"],
+)
+async def test_route_logs_hidden_code_and_truncation(
+    text: str, status: int, outcome: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    usage = Usage(llm_calls=1, model="fake-answer", provider="fake", truncated=True)
+    with caplog.at_level(logging.INFO):
+        response, _ = await post(
+            example(), script=lambda model, prompt: FakeReply(chunks=[text], usage=usage)
+        )
+    assert response.status_code == status
+    (record,) = [r for r in caplog.records if r.getMessage() == "improvement_draft"]
+    fields = record.fields
+    assert (fields["outcome"], fields["codeBlocksReplaced"]) == (outcome, 1)
+    assert fields["truncated"] is True

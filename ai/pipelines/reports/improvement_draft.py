@@ -1,13 +1,19 @@
 """Nháp gợi ý cải tiến đề từ chỉ số tổng hợp của lớp, để giảng viên sửa (spec mục 11.5)."""
 
+import re
 import time
+from dataclasses import dataclass
 
 from app.settings import Settings
 from app.tracing import Tracer
-from pipelines.answer.code_guard import guard_texts
+from pipelines.answer.code_guard import (
+    CODE_REPLACEMENT_VI,
+    INLINE_CODE_REPLACEMENT_VI,
+    guard_texts,
+)
 from pipelines.answer.schemas import usage_view
 from pipelines.llm.client import LlmClient
-from pipelines.llm.types import ChatMessage, GenerationOptions, LlmUnavailable, Prompt
+from pipelines.llm.types import ChatMessage, GenerationOptions, LlmUnavailable, Prompt, Usage
 from pipelines.reports.draft_models import (
     DraftChecks,
     DraftCriterion,
@@ -18,6 +24,16 @@ from pipelines.reports.draft_models import (
 PROMPT_VERSION = "m6-draft-v1"
 DRAFT_DATA_TAG = "bang_so_lieu"
 OUTCOMES_HEADING_VI = "Chuẩn đầu ra:"
+
+# Người đọc nháp là giảng viên; chữ thay thế của `code_guard` viết cho sinh viên.
+DRAFT_CODE_HIDDEN_VI = (
+    "> Một phần của bản nháp đã được ẩn vì có thể là code lời giải của bài tập lớn. "
+    "Nếu cần phần này, giảng viên hãy tự viết thêm."
+)
+DRAFT_INLINE_CODE_HIDDEN_VI = (
+    "(một phần đã được ẩn vì có thể là code lời giải; giảng viên tự viết thêm nếu cần)"
+)
+DRAFT_TRUNCATED_VI = "> Bản nháp dừng ở đây vì đã tới giới hạn độ dài, phần cuối có thể còn thiếu."
 
 DRAFT_SYSTEM_VI = f"""\
 # improvement_draft/{PROMPT_VERSION}
@@ -35,9 +51,30 @@ này.
 CÁCH VIẾT
 - Chỉ bàn các mục có trong bảng; không đoán nội dung đề ngoài tiêu đề mục.
 - Mỗi gợi ý là một gạch đầu dòng, ghi số mục, số liệu làm căn cứ và cách sửa đề.
-- Không viết code thực hiện nhiệm vụ của đề.
+- Mỗi gạch đầu dòng kết thúc bằng dấu chấm, không dùng dấu chấm phẩy.
+- Không viết code thực hiện nhiệm vụ của đề. Tên hàm và chữ ký hàm viết trong câu, giữa hai dấu \
+`; không dùng khối code.
 - Viết tiếng Việt, dạng Markdown, tối đa 400 từ, chỉ trả về bản nháp.
 """
+
+
+_HEADING = re.compile(r"^#+ .*$", re.MULTILINE)
+_FENCE = re.compile(r"^\s*```", re.MULTILINE)
+
+
+class EmptyDraft(LlmUnavailable):
+    """Model trả về rỗng, hoặc sau khi chặn code chỉ còn chữ thay thế."""
+
+    def __init__(self, usage: Usage, code_blocks_replaced: int) -> None:
+        super().__init__("nháp không có nội dung")
+        self.usage = usage
+        self.code_blocks_replaced = code_blocks_replaced
+
+
+@dataclass(frozen=True)
+class GeneratedDraft:
+    response: ImprovementDraftResponse
+    truncated: bool
 
 
 def clean_cell(text: str) -> str:
@@ -117,9 +154,23 @@ def build_draft_prompt(req: ImprovementDraftRequest) -> Prompt:
     return Prompt(system=DRAFT_SYSTEM_VI, messages=(ChatMessage("user", "\n".join(lines)),))
 
 
+def _has_content(guarded: str, *, replaced: bool) -> bool:
+    """Còn chữ nào ngoài chữ thay thế, và ngoài tiêu đề đứng trên phần bị thay, không."""
+    rest = guarded.replace(CODE_REPLACEMENT_VI, "").replace(INLINE_CODE_REPLACEMENT_VI, "")
+    if replaced:
+        rest = _HEADING.sub("", rest)
+    return re.search(r"\w", rest) is not None
+
+
+def _with_truncation_note(draft: str) -> str:
+    # khối code còn mở sẽ nuốt luôn câu báo
+    closing = "\n```" if len(_FENCE.findall(draft)) % 2 else ""
+    return f"{draft.rstrip()}{closing}\n\n{DRAFT_TRUNCATED_VI}"
+
+
 async def generate_improvement_draft(
     req: ImprovementDraftRequest, *, client: LlmClient, tracer: Tracer, settings: Settings
-) -> ImprovementDraftResponse:
+) -> GeneratedDraft:
     options = GenerationOptions(
         max_output_tokens=settings.improvement_draft_max_tokens,
         temperature=settings.llm_temperature,
@@ -132,18 +183,22 @@ async def generate_improvement_draft(
             deadline=time.monotonic() + settings.improvement_draft_deadline_s,
         )
         handle.generation("improvement_draft", usage.model, usage)
-        if not text.strip():
-            error = LlmUnavailable("model trả về rỗng")
-            error.usage = usage
-            raise error
         # không có model phụ để xét nên vùng xám bị thay luôn (spec mục 12.4)
-        [draft], replacements = guard_texts(
+        [guarded], replacements = guard_texts(
             [text], req.policy, gray_min_lines=settings.gray_min_lines
         )
-        return ImprovementDraftResponse(
+        if not _has_content(guarded, replaced=bool(replacements)):
+            raise EmptyDraft(usage, len(replacements))
+        draft = guarded.replace(CODE_REPLACEMENT_VI, DRAFT_CODE_HIDDEN_VI).replace(
+            INLINE_CODE_REPLACEMENT_VI, DRAFT_INLINE_CODE_HIDDEN_VI
+        )
+        if usage.truncated:
+            draft = _with_truncation_note(draft)
+        response = ImprovementDraftResponse(
             draft=draft,
             usage=usage_view(usage),
             trace_id=handle.trace_id,
             prompt_version=PROMPT_VERSION,
             checks=DraftChecks(code_blocks_replaced=len(replacements)),
         )
+        return GeneratedDraft(response, usage.truncated)

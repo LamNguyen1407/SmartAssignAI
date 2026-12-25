@@ -17,9 +17,18 @@ def options(thinking: str = "low") -> GenerationOptions:
     return GenerationOptions(max_output_tokens=300, temperature=0.0, thinking=thinking)  # type: ignore[arg-type]
 
 
-def chunk(content: str | None, *, usage=None, x_groq=None, model: str = "served-model"):
+def chunk(
+    content: str | None,
+    *,
+    usage=None,
+    x_groq=None,
+    model: str = "served-model",
+    finish_reason: str | None = None,
+):
     choices = (
-        [SimpleNamespace(delta=SimpleNamespace(content=content))] if content is not None else []
+        [SimpleNamespace(delta=SimpleNamespace(content=content), finish_reason=finish_reason)]
+        if content is not None
+        else []
     )
     return SimpleNamespace(choices=choices, usage=usage, x_groq=x_groq, model=model)
 
@@ -154,3 +163,10 @@ async def test_error_event_mid_stream_is_retryable_and_bad_request_is_not() -> N
     with pytest.raises(ProviderError) as bad:
         await run(provider_for(FakeCompletions(error=status_error(groq.BadRequestError, 400))))
     assert bad.value.retryable is False and bad.value.status == 400
+
+
+@pytest.mark.parametrize(("reason", "truncated"), [("length", True), ("stop", False)])
+async def test_token_limit_marks_the_usage_as_truncated(reason: str, truncated: bool) -> None:
+    stream = FakeStream([chunk("Trả lời"), chunk("", finish_reason=reason)])
+    items = await run(provider_for(FakeCompletions(stream)))
+    assert isinstance(items[-1], Completion) and items[-1].usage.truncated is truncated

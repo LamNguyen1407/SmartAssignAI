@@ -94,7 +94,8 @@ Stream SSE các sự kiện `step`, `delta`, `final`, `memory`, `error` (hợp �
 Nhận số liệu tổng hợp của cả lớp (`contracts/v1/improvement-draft-request.schema.json`), gọi model trả lời một lần và trả nháp Markdown cho giảng viên sửa (`improvement-draft-response.schema.json`). Đồng bộ, không ghi MongoDB. Số `null` nghĩa là "dưới 5 sinh viên"; code giống lời giải trong nháp bị thay và đếm ở `checks.codeBlocksReplaced`.
 
 - Biến môi trường: `IMPROVEMENT_DRAFT_DEADLINE_S`, `IMPROVEMENT_DRAFT_MAX_TOKENS`.
-- Lỗi: 422 `invalid_request`, `empty_table`; 503 `provider_unavailable` (kể cả khi model trả về rỗng); 504 `deadline_exceeded`. Log `improvement_draft` chỉ có id, số hàng, số lời gọi, kết quả và thời gian.
+- Lỗi: 422 `invalid_request`, `empty_table`; 503 `provider_unavailable` (kể cả khi model trả về rỗng hoặc nháp chỉ còn chữ thay thế); 504 `deadline_exceeded`. Log `improvement_draft` chỉ có id, số hàng, số lời gọi, kết quả, số đoạn bị ẩn, `truncated` và thời gian.
+- Nháp chạm giới hạn token kết thúc bằng một dòng báo bị cắt.
 
 ## Đánh giá bài nộp trong `ai-worker`
 

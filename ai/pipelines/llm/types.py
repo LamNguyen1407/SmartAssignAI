@@ -33,6 +33,7 @@ class Usage:
     llm_calls: int = 0
     model: str = ""
     provider: str = ""
+    truncated: bool = False  # nhà cung cấp dừng vì hết `max_output_tokens`
 
 
 def merge_usage(primary: Usage, *others: Usage) -> Usage:
