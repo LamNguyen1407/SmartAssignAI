@@ -264,6 +264,18 @@ describe('POST /assignments/:id/submissions', () => {
     await submit(sized(SUBMIT_FILE_MAX_BYTES)).expect(201);
   });
 
+  it('refuses a field name that is a path', async () => {
+    await boot();
+    const { body } = await request(ctx.app.getHttpServer())
+      .post(`/assignments/${assignA}/submissions`)
+      .set('Cookie', authCookie({ userId: newId(), role: Role.USER }))
+      .field('mode[a]', 'self_check')
+      .attach('files', Buffer.from('x'), 'charging.cpp')
+      .expect(400);
+    expect(body.message).toBe('Field name nesting too deep');
+    expectNothingUsed();
+  });
+
   it('answers 404 for a draft assignment to a student and 401 without a cookie', async () => {
     await boot({ status: 'draft' });
     await submit().expect(404);

@@ -1,5 +1,17 @@
-import { Body, Controller, Get, Patch, Post, Req } from '@nestjs/common';
-import { NestExpressApplication } from '@nestjs/platform-express';
+import {
+  Body,
+  Controller,
+  Get,
+  Logger,
+  Patch,
+  Post,
+  Req,
+  UseInterceptors,
+} from '@nestjs/common';
+import {
+  FileInterceptor,
+  NestExpressApplication,
+} from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import * as request from 'supertest';
 import { configureApp } from './app.setup';
@@ -11,6 +23,14 @@ class ProbeController {
   @Post()
   echo(@Body() body: unknown) {
     return { ok: true, size: JSON.stringify(body).length };
+  }
+
+  @Post('upload')
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: 10, files: 1, fields: 1 } }),
+  )
+  upload() {
+    return {};
   }
 
   @Get('ip')
@@ -87,6 +107,50 @@ describe('configureApp', () => {
     await http().post('/assessments/1/review').send(largest).expect(413);
     await http().post('/probe').send(largest).expect(413);
     await http().patch('/probe').send(largest).expect(413);
+  });
+
+  it('answers a bad upload with 400 or 413, never 500', async () => {
+    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    app = await makeApp();
+    const upload = () =>
+      request(app.getHttpServer()).post('/probe/upload').timeout(3000);
+    const file = Buffer.from('0123456789');
+    await upload().attach('file', file, 'a').expect(201);
+
+    const statuses: Record<string, number> = {};
+    const send = async (name: string, test: request.Test) =>
+      (statuses[name] = (await test).status);
+    const raw = (type: string, body: string) =>
+      upload().set('Content-Type', type).send(body);
+    await send('wrong name', upload().attach('other', file, 'a'));
+    await send(
+      'two files',
+      upload().attach('file', file, 'a').attach('file', file, 'b'),
+    );
+    await send('two fields', upload().field({ a: '1', b: '2' }));
+    await send(
+      'too large',
+      upload().attach('file', Buffer.concat([file, file]), 'a'),
+    );
+    await send('no boundary', raw('multipart/form-data', 'x'));
+    await send(
+      'cut off',
+      raw(
+        'multipart/form-data; boundary=b',
+        '--b\r\nContent-Disposition: form-data; name="file"; filename="a"\r\n\r\n0123',
+      ),
+    );
+    const logged = error.mock.calls.length;
+    error.mockRestore();
+    expect(statuses).toEqual({
+      'wrong name': 400,
+      'two files': 400,
+      'two fields': 400,
+      'too large': 413,
+      'no boundary': 400,
+      'cut off': 400,
+    });
+    expect(logged).toBe(0);
   });
 
   it('generates a 36 character request id when none is sent', async () => {

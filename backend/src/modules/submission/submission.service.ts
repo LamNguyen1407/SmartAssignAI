@@ -132,15 +132,16 @@ const isStudentOwner = (user: AuthUser, submission: Submission): boolean =>
   submission.source === 'student' &&
   String(submission.uploadedBy) === String(user.userId);
 
-// busboy coi file đúng bằng giới hạn là vượt, nên cộng 1.
 export function submitUploadLimits(
   config: Pick<SelfCheckConfig, 'submitFileMaxBytes'>,
 ) {
   return {
-    fileSize: config.submitFileMaxBytes + 1,
+    fileSize: config.submitFileMaxBytes,
     files: MAX_SUBMISSION_FILES,
     fields: 1,
     fieldSize: 64,
+    // Xem `zipUploadLimits`.
+    fieldNestingDepth: 0,
   };
 }
 

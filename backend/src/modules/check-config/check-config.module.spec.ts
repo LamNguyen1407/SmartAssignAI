@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import * as cookieParser from 'cookie-parser';
 import { Connection } from 'mongoose';
 import * as request from 'supertest';
+import { MulterErrorFilter } from 'src/common/multer-error.filter';
 import { Assignment } from 'src/model/schemas/assignment.schema';
 import { Role } from 'src/model/schemas/user.schema';
 import {
@@ -44,6 +45,7 @@ describeMongo('CheckConfigModule (MongoDB)', (uri) => {
     app = moduleRef.createNestApplication();
     app.use(cookieParser());
     app.useGlobalPipes(new ValidationPipe());
+    app.useGlobalFilters(new MulterErrorFilter(app.getHttpAdapter()));
     await listenLocal(app);
   });
 
@@ -85,4 +87,27 @@ describeMongo('CheckConfigModule (MongoDB)', (uri) => {
     await send('put', 'starter', 100).expect(200);
     await send('post', 'test-groups', 100).expect(201);
   });
+
+  // `name[4000000000]` thành mảng dài bốn tỉ phần tử trong `req.body`.
+  it.each(['name[4000000000]', 'name[a][b]'])(
+    'refuses the field name %s',
+    async (name) => {
+      const lecturer = { userId: newId(), role: Role.LECTURE };
+      const assignment = await connection.model(Assignment.name).create({
+        courseId: newId(),
+        semester: 'HK251',
+        index: 1,
+        title: 'Bài B',
+        lecturerIds: [lecturer.userId],
+      });
+      const { body } = await request(app.getHttpServer())
+        .post(`/assignments/${assignment._id}/test-groups`)
+        .set('Cookie', authCookie(lecturer))
+        .field({ kind: 'io', compare: 'trim', [name]: 'a' })
+        .attach('file', makeZip({ 'cases/a/expected': 'x' }), 'a.zip')
+        .timeout(3000)
+        .expect(400);
+      expect(body.message).toBe('Field name nesting too deep');
+    },
+  );
 });
