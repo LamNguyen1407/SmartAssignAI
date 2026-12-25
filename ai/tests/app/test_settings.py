@@ -198,3 +198,16 @@ def test_groq_review_route_needs_the_key() -> None:
     with pytest.raises(SettingsError, match="GROQ_API_KEY"):
         load_settings({**env, **routes})
     load_settings({**env, **routes, "REVIEW_MODEL_FALLBACK": "gemini:m"})
+
+
+def test_improvement_draft_settings() -> None:
+    s = load_settings(ENV)
+    assert (s.improvement_draft_deadline_s, s.improvement_draft_max_tokens) == (60.0, 2048)
+    changed = load_settings(
+        {**ENV, "IMPROVEMENT_DRAFT_DEADLINE_S": "30", "IMPROVEMENT_DRAFT_MAX_TOKENS": "512"}
+    )
+    assert changed.improvement_draft_deadline_s == 30.0
+    assert changed.improvement_draft_max_tokens == 512
+    for name in ("IMPROVEMENT_DRAFT_DEADLINE_S", "IMPROVEMENT_DRAFT_MAX_TOKENS"):
+        with pytest.raises(SettingsError, match=name):
+            load_settings({**ENV, name: "nhiều"})

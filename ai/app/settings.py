@@ -34,6 +34,8 @@ class Settings:
     llm_idle_timeout_s: float = 20.0
     answer_deadline_s: float = 90.0
     summary_deadline_s: float = 30.0
+    improvement_draft_deadline_s: float = 60.0
+    improvement_draft_max_tokens: int = 2048
     rewrite_deadline_s: float = 8.0
     rewrite_max_tokens: int = 1024
     rewrite_keep_turns: int = 4
@@ -223,6 +225,8 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         llm_idle_timeout_s=number("LLM_IDLE_TIMEOUT_S", 20.0, float),
         answer_deadline_s=number("ANSWER_DEADLINE_S", 90.0, float),
         summary_deadline_s=number("SUMMARY_DEADLINE_S", 30.0, float),
+        improvement_draft_deadline_s=number("IMPROVEMENT_DRAFT_DEADLINE_S", 60.0, float),
+        improvement_draft_max_tokens=number("IMPROVEMENT_DRAFT_MAX_TOKENS", 2048, int),
         rewrite_deadline_s=number("REWRITE_DEADLINE_S", 8.0, float),
         rewrite_max_tokens=number("REWRITE_MAX_TOKENS", 1024, int),
         rewrite_keep_turns=number("REWRITE_KEEP_TURNS", 4, int),
