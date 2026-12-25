@@ -17,6 +17,7 @@ import { fakeModel, newId } from '../../../test/helpers/fake-model';
 import { AssignmentAccess } from '../assignment/assignment-access';
 import { JwtStrategy } from '../strategies/jwt.strategy';
 import { ChatIpThrottlerGuard } from './chat-ip-throttler.guard';
+import { ChatUserThrottlerGuard } from './chat-user-throttler.guard';
 import { ChatController } from './chat.controller';
 import { ChatStreamService } from './chat-stream.service';
 import { ChatService, NEW_SESSION_TITLE } from './chat.service';
@@ -70,6 +71,8 @@ describe('Chat sessions for an assignment (HTTP)', () => {
       ],
     })
       .overrideGuard(ChatIpThrottlerGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(ChatUserThrottlerGuard)
       .useValue({ canActivate: () => true })
       .compile();
     app = moduleRef.createNestApplication();

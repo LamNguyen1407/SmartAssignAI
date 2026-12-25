@@ -67,11 +67,15 @@ describe('limits of POST /chat/sessions/:id/messages/stream', () => {
   let logged: unknown[][];
 
   const student = { userId: newId(), role: Role.USER };
+  const classmate = { userId: newId(), role: Role.USER };
   const lecturer = { userId: newId(), role: Role.LECTURE };
   const noConsent = { userId: newId(), role: Role.USER };
   const assignmentId = newId();
+  const draftAssignmentId = newId();
   const sessionId = newId();
   const legacySessionId = newId();
+  const draftSessionId = newId();
+  const classmateSessionId = newId();
   const lecturerSessionId = newId();
   const noConsentSessionId = newId();
 
@@ -90,13 +94,18 @@ describe('limits of POST /chat/sessions/:id/messages/stream', () => {
   });
 
   async function boot(
-    opts: { used?: number; ipLimit?: number; env?: NodeJS.ProcessEnv } = {},
+    opts: {
+      used?: number;
+      ipLimit?: number;
+      userLimit?: number;
+      env?: NodeJS.ProcessEnv;
+    } = {},
   ) {
     process.env.JWT_SECRET = TEST_JWT_SECRET;
     ai = await startFakeAiServer((req, res) => aiHandler(req, res));
     messageModel = fakeModel();
     quotaModel = fakeModel(
-      [student, lecturer, noConsent].map(({ userId }) => ({
+      [student, classmate, lecturer, noConsent].map(({ userId }) => ({
         userId,
         day: DAY,
         count: opts.used ?? 0,
@@ -124,6 +133,13 @@ describe('limits of POST /chat/sessions/:id/messages/stream', () => {
             protectedIdentifiers: [],
             currentSpecId: newId(),
           },
+          {
+            _id: draftAssignmentId,
+            status: 'draft',
+            lecturerIds: [],
+            protectedIdentifiers: [],
+            currentSpecId: newId(),
+          },
         ]),
       ],
       [
@@ -131,6 +147,10 @@ describe('limits of POST /chat/sessions/:id/messages/stream', () => {
         fakeModel([
           session(sessionId, student.userId),
           session(legacySessionId, student.userId, { assignmentId: undefined }),
+          session(draftSessionId, student.userId, {
+            assignmentId: draftAssignmentId,
+          }),
+          session(classmateSessionId, classmate.userId),
           session(lecturerSessionId, lecturer.userId),
           session(noConsentSessionId, noConsent.userId),
         ]),
@@ -140,6 +160,7 @@ describe('limits of POST /chat/sessions/:id/messages/stream', () => {
         User.name,
         fakeModel([
           consented(student),
+          consented(classmate),
           consented(lecturer),
           { _id: noConsent.userId },
         ]),
@@ -152,6 +173,7 @@ describe('limits of POST /chat/sessions/:id/messages/stream', () => {
         HttpModule,
         ThrottlerModule.forRoot([
           { name: 'chat-ip', ttl: 60_000, limit: opts.ipLimit ?? 1000 },
+          { name: 'chat-user', ttl: 60_000, limit: opts.userLimit ?? 1000 },
         ]),
       ],
       controllers: [ChatController],
@@ -295,6 +317,9 @@ describe('limits of POST /chat/sessions/:id/messages/stream', () => {
       expect((await ask({ id: legacySessionId })).json.code).toBe(
         'session_read_only',
       );
+      expect((await ask({ id: draftSessionId })).json.code).toBe(
+        'assignment_unavailable',
+      );
       expect(
         (await ask({ id: noConsentSessionId, who: noConsent })).json.code,
       ).toBe('llm_consent_required');
@@ -358,7 +383,10 @@ describe('limits of POST /chat/sessions/:id/messages/stream', () => {
       expect(r.text).toContain('provider_unavailable');
       expectRefunded();
       expect(await eventually(() => logText().includes('quota='))).toBe(true);
-      expect(logText()).toContain('quota=refunded');
+      expect(logText()).toContain('quota=refund_due');
+      expect(
+        await eventually(() => logText().includes('quota_refunded requestId=')),
+      ).toBe(true);
       expect(logText()).not.toContain(QUESTION);
       expect(logText()).not.toContain(student.userId);
       expect(logText()).not.toContain('127.0.0.1');
@@ -520,6 +548,35 @@ describe('limits of POST /chat/sessions/:id/messages/stream', () => {
           headers: { Cookie: authCookie(student) },
         });
         expect(r.status).toBe(200);
+      }
+    });
+  });
+
+  describe('user limit', () => {
+    it('two users behind one address have separate limits', async () => {
+      await boot({ userLimit: 2 });
+      expect((await ask()).status).toBe(200);
+      expect((await ask()).status).toBe(200);
+      const limited = await ask();
+      expect(limited.status).toBe(429);
+      expect(limited.json).toEqual({
+        statusCode: 429,
+        code: 'user_rate_limited',
+        message: 'Bạn gửi câu hỏi quá nhanh, hãy đợi khoảng một phút.',
+      });
+      expect(limited.headers.get('retry-after')).toMatch(/^[1-9]\d*$/);
+      // Lần bị chặn không tính vào số câu của ngày.
+      expect(countOf(student)).toBe(2);
+      expect(
+        (await ask({ id: classmateSessionId, who: classmate })).status,
+      ).toBe(200);
+      expect(logText()).not.toContain(student.userId);
+    });
+
+    it('the ip guard ignores the user limit', async () => {
+      await boot({ userLimit: 2 });
+      for (let i = 0; i < 3; i++) {
+        expect((await ask({ who: null })).status).toBe(401);
       }
     });
   });

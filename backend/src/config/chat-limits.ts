@@ -1,8 +1,11 @@
+import { ThrottlerOptions } from '@nestjs/throttler';
 import { Role } from 'src/model/schemas/user.schema';
+import { positiveInt } from './positive-int';
 
 export interface ChatLimitsConfig {
   dailyQuota: number;
   ipLimitPerMinute: number;
+  userLimitPerMinute: number;
   exemptRoles: Role[];
 }
 
@@ -15,17 +18,6 @@ export function resolveChatLimitsConfig(
   env: Env = process.env,
 ): ChatLimitsConfig {
   const bad: string[] = [];
-
-  const positiveInt = (name: string, fallback: number) => {
-    const raw = env[name]?.trim();
-    if (!raw) return fallback;
-    const value = Number(raw);
-    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(value) || value < 1) {
-      bad.push(name);
-      return fallback;
-    }
-    return value;
-  };
 
   // Không đặt biến = mặc định; đặt chuỗi rỗng = không ai được miễn.
   const roles = (name: string, fallback: Role[]) => {
@@ -40,8 +32,9 @@ export function resolveChatLimitsConfig(
   };
 
   const config: ChatLimitsConfig = {
-    dailyQuota: positiveInt('CHAT_DAILY_QUOTA', 30),
-    ipLimitPerMinute: positiveInt('CHAT_IP_LIMIT_PER_MINUTE', 60),
+    dailyQuota: positiveInt(env, 'CHAT_DAILY_QUOTA', 30, bad),
+    ipLimitPerMinute: positiveInt(env, 'CHAT_IP_LIMIT_PER_MINUTE', 600, bad),
+    userLimitPerMinute: positiveInt(env, 'CHAT_USER_LIMIT_PER_MINUTE', 20, bad),
     exemptRoles: roles('CHAT_QUOTA_EXEMPT_ROLES', [Role.LECTURE, Role.ADMIN]),
   };
 
@@ -49,4 +42,12 @@ export function resolveChatLimitsConfig(
     throw new Error(`Cấu hình giới hạn chat không hợp lệ: ${bad.join(', ')}`);
   }
   return config;
+}
+
+// Đăng ký ở `ThrottlerModule` duy nhất của app (`AppModule`).
+export function chatThrottlers(config: ChatLimitsConfig): ThrottlerOptions[] {
+  return [
+    { name: 'chat-ip', ttl: 60_000, limit: config.ipLimitPerMinute },
+    { name: 'chat-user', ttl: 60_000, limit: config.userLimitPerMinute },
+  ];
 }

@@ -5,21 +5,24 @@ describe('resolveChatLimitsConfig', () => {
   it('uses the documented defaults', () => {
     expect(resolveChatLimitsConfig({})).toEqual({
       dailyQuota: 30,
-      ipLimitPerMinute: 60,
+      ipLimitPerMinute: 600,
+      userLimitPerMinute: 20,
       exemptRoles: [Role.LECTURE, Role.ADMIN],
     });
   });
 
-  it('reads the three variables', () => {
+  it('reads the four variables', () => {
     expect(
       resolveChatLimitsConfig({
         CHAT_DAILY_QUOTA: '5',
         CHAT_IP_LIMIT_PER_MINUTE: ' 7 ',
+        CHAT_USER_LIMIT_PER_MINUTE: '3',
         CHAT_QUOTA_EXEMPT_ROLES: 'admin',
       }),
     ).toEqual({
       dailyQuota: 5,
       ipLimitPerMinute: 7,
+      userLimitPerMinute: 3,
       exemptRoles: [Role.ADMIN],
     });
   });
@@ -29,6 +32,12 @@ describe('resolveChatLimitsConfig', () => {
       resolveChatLimitsConfig({ CHAT_QUOTA_EXEMPT_ROLES: value }).exemptRoles;
     expect(roles('lecture, admin')).toEqual([Role.LECTURE, Role.ADMIN]);
     expect(roles(' ')).toEqual([]);
+  });
+
+  it('names CHAT_USER_LIMIT_PER_MINUTE when it is zero', () => {
+    expect(() =>
+      resolveChatLimitsConfig({ CHAT_USER_LIMIT_PER_MINUTE: '0' }),
+    ).toThrow('CHAT_USER_LIMIT_PER_MINUTE');
   });
 
   it('names every broken variable and no value', () => {

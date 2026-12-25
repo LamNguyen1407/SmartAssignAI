@@ -150,6 +150,8 @@ describe('POST /chat/sessions/:id/messages/stream', () => {
       messages?: object[];
       users?: object[];
       idleMs?: number;
+      ticket?: { userId: string; day: string };
+      refunded?: boolean;
     } = {},
   ) {
     process.env.JWT_SECRET = TEST_JWT_SECRET;
@@ -195,6 +197,7 @@ describe('POST /chat/sessions/:id/messages/stream', () => {
         HttpModule,
         ThrottlerModule.forRoot([
           { name: 'chat-ip', ttl: 60_000, limit: 1000 },
+          { name: 'chat-user', ttl: 60_000, limit: 1000 },
         ]),
       ],
       controllers: [ChatController],
@@ -208,7 +211,10 @@ describe('POST /chat/sessions/:id/messages/stream', () => {
         { provide: AI_SERVICE_CONFIG, useValue: config },
         {
           provide: ChatQuotaService,
-          useValue: { consume: async () => null, refund: jest.fn() },
+          useValue: {
+            consume: async () => opts.ticket ?? null,
+            refund: async () => opts.refunded ?? false,
+          },
         },
         { provide: getModelToken(Assignment.name), useValue: assignmentModel },
         { provide: getModelToken(ChatSession.name), useValue: sessionModel },
@@ -663,6 +669,30 @@ describe('POST /chat/sessions/:id/messages/stream', () => {
     });
     expect(stored()).toHaveLength(0);
   });
+
+  it.each([true, false])(
+    'logs quota_refunded only after the refund is stored (%s)',
+    async (refunded) => {
+      aiHandler = (_req, res) => {
+        sseHeaders(res);
+        res.end(
+          sseFrame('error', { code: 'x', message: 'x', retryable: true }),
+        );
+      };
+      await boot({
+        ticket: { userId: owner.userId, day: '2026-12-11' },
+        refunded,
+      });
+      await ask();
+      expect(await eventually(() => logText().includes('refund_due'))).toBe(
+        true,
+      );
+      await sleep(25);
+      expect(logText().includes(`quota_refunded requestId=${REQUEST_ID}`)).toBe(
+        refunded,
+      );
+    },
+  );
 
   it('client abort before final cancels upstream and stores nothing', async () => {
     aiHandler = async (_req, res) => {

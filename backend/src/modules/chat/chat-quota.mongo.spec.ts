@@ -47,7 +47,12 @@ describeMongo('ChatQuotaService on MongoDB', (uri) => {
     // Đồng hồ thật: createdAt cũ hơn 3 ngày thì TTL monitor xoá bản ghi giữa test.
     const service = new ChatQuotaService(
       model,
-      { dailyQuota: 3, ipLimitPerMinute: 60, exemptRoles: [] },
+      {
+        dailyQuota: 3,
+        ipLimitPerMinute: 60,
+        userLimitPerMinute: 20,
+        exemptRoles: [],
+      },
       () => new Date(),
     );
     const user = { userId: newId(), role: Role.USER };

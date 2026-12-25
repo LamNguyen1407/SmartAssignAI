@@ -3,6 +3,8 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { MongooseModule } from '@nestjs/mongoose';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { chatThrottlers, resolveChatLimitsConfig } from './config/chat-limits';
 import { AuthModule } from './modules/auth/auth.module';
 import { ChatModule } from './modules/chat/chat.module';
 import { EmailService } from './modules/email/email.service';
@@ -33,6 +35,10 @@ import { HealthModule } from './modules/health/health.module';
       useFactory: async (configService: ConfigService) => ({
         uri: configService.get<string>('MONGODB_URI'),
       }),
+    }),
+    // Module toàn cục: đăng ký lần hai ở nơi khác thì hai bộ số đổi chỗ cho nhau.
+    ThrottlerModule.forRootAsync({
+      useFactory: () => chatThrottlers(resolveChatLimitsConfig()),
     }),
     AuthModule,
     ChatModule,

@@ -58,17 +58,22 @@ export class ChatQuotaService {
     return ticket;
   }
 
-  // Không ném: trả lượt thất bại không được che kết quả của câu hỏi.
-  async refund(ticket: QuotaTicket | null): Promise<void> {
-    if (!ticket) return;
+  // Không ném: trả lượt thất bại không được che kết quả của câu hỏi. Trả `true` khi đã trả xong.
+  async refund(
+    ticket: QuotaTicket | null,
+    requestId: string,
+  ): Promise<boolean> {
+    if (!ticket) return false;
     try {
       await this.quotaModel
         .updateOne({ ...ticket, count: { $gt: 0 } }, { $inc: { count: -1 } })
         .exec();
+      return true;
     } catch (error) {
       this.logger.error(
-        `quota_refund_failed day=${ticket.day} ${(error as Error).name}`,
+        `quota_refund_failed day=${ticket.day} requestId=${requestId} ${(error as Error).name}`,
       );
+      return false;
     }
   }
 

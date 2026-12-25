@@ -1,3 +1,5 @@
+import { positiveInt } from './positive-int';
+
 export interface AiServiceConfig {
   baseUrl: string;
   token: string;
@@ -29,21 +31,8 @@ export function resolveAiServiceConfig(
     return value;
   };
 
-  const int = (name: string, fallback: number, min: number, max?: number) => {
-    const raw = env[name]?.trim();
-    if (!raw) return fallback;
-    const value = Number(raw);
-    if (
-      !/^\d+$/.test(raw) ||
-      !Number.isSafeInteger(value) ||
-      value < min ||
-      (max !== undefined && value > max)
-    ) {
-      bad.push(name);
-      return fallback;
-    }
-    return value;
-  };
+  const int = (name: string, fallback: number, min: number, max?: number) =>
+    positiveInt(env, name, fallback, bad, { min, max });
 
   const config: AiServiceConfig = {
     baseUrl: env.AI_SERVICE_URL?.trim() || 'http://localhost:8100',

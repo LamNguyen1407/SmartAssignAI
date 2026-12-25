@@ -2,7 +2,6 @@ import { Module } from '@nestjs/common';
 import { ChatService } from './chat.service';
 import { ChatController } from './chat.controller';
 import { MongooseModule } from '@nestjs/mongoose';
-import { ThrottlerModule } from '@nestjs/throttler';
 import {
   CHAT_LIMITS_CONFIG,
   resolveChatLimitsConfig,
@@ -36,15 +35,6 @@ import {
     MongooseModule.forFeature([
       { name: ChatQuota.name, schema: ChatQuotaSchema },
     ]),
-    ThrottlerModule.forRootAsync({
-      useFactory: () => [
-        {
-          name: 'chat-ip',
-          ttl: 60_000,
-          limit: resolveChatLimitsConfig().ipLimitPerMinute,
-        },
-      ],
-    }),
   ],
   controllers: [ChatController],
   providers: [

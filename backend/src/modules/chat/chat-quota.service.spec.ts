@@ -3,6 +3,8 @@ import { Role } from 'src/model/schemas/user.schema';
 import { fakeModel, newId } from '../../../test/helpers/fake-model';
 import { ChatQuotaService } from './chat-quota.service';
 
+const REQUEST_ID = 'req-test-0001';
+
 describe('ChatQuotaService', () => {
   const student = { userId: newId(), role: Role.USER };
   let now: Date;
@@ -16,7 +18,8 @@ describe('ChatQuotaService', () => {
       model,
       {
         dailyQuota: 2,
-        ipLimitPerMinute: 60,
+        ipLimitPerMinute: 600,
+        userLimitPerMinute: 20,
         exemptRoles: [Role.LECTURE, Role.ADMIN],
       },
       () => now,
@@ -56,7 +59,7 @@ describe('ChatQuotaService', () => {
   it('lets the next question through after a refund', async () => {
     const first = await service.consume(student);
     await service.consume(student);
-    await service.refund(first);
+    expect(await service.refund(first, REQUEST_ID)).toBe(true);
     expect(await service.consume(student)).not.toBeNull();
     expect((await rejection()).getStatus()).toBe(429);
   });
@@ -82,7 +85,7 @@ describe('ChatQuotaService', () => {
     expect(
       await service.consume({ userId: newId(), role: Role.LECTURE }),
     ).toBeNull();
-    await service.refund(null);
+    expect(await service.refund(null, REQUEST_ID)).toBe(false);
     expect(model.updateOne).not.toHaveBeenCalled();
     expect(model.findOneAndUpdate).not.toHaveBeenCalled();
   });
@@ -102,8 +105,8 @@ describe('ChatQuotaService', () => {
 
   it('never refunds below zero', async () => {
     const ticket = await service.consume(student);
-    await service.refund(ticket);
-    await service.refund(ticket);
+    await service.refund(ticket, REQUEST_ID);
+    await service.refund(ticket, REQUEST_ID);
     expect(model.docs[0].count).toBe(0);
   });
 
@@ -115,11 +118,12 @@ describe('ChatQuotaService', () => {
     model.updateOne.mockReturnValueOnce({
       exec: () => Promise.reject(new Error('db down')),
     });
-    await expect(service.refund(ticket)).resolves.toBeUndefined();
+    await expect(service.refund(ticket, REQUEST_ID)).resolves.toBe(false);
     expect(logged).toHaveBeenCalledTimes(1);
     expect(logged.mock.calls[0][0]).toContain(
       'quota_refund_failed day=2026-12-11',
     );
+    expect(logged.mock.calls[0][0]).toContain(`requestId=${REQUEST_ID}`);
     expect(logged.mock.calls[0][0]).not.toContain(student.userId);
   });
 });

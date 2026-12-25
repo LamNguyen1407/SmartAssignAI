@@ -139,8 +139,15 @@ export class ChatStreamService {
       });
     } finally {
       this.busy.delete(lockKey);
-      // Không chờ: MongoDB chậm không được giữ response hay khoá phiên. `refund` tự log lỗi, không ném.
-      if (refundDue) void this.quota.refund(ticket);
+      // Không chờ: MongoDB chậm không được giữ response hay khoá phiên.
+      if (refundDue) void this.refund(ticket, requestId);
+    }
+  }
+
+  // `ChatQuotaService.refund` tự log lỗi, không ném.
+  private async refund(ticket: QuotaTicket | null, requestId: string) {
+    if (await this.quota.refund(ticket, requestId)) {
+      this.logger.log(`quota_refunded requestId=${requestId}`);
     }
   }
 
@@ -286,7 +293,11 @@ export class ChatStreamService {
     // các `delta`, trả lượt là cho hỏi không giới hạn.
     const refundDue =
       ctx.ticket !== null && outcome === 'error' && !aborted && !sessionDeleted;
-    const quota = !ctx.ticket ? 'exempt' : refundDue ? 'refunded' : 'consumed';
+    const quota = !ctx.ticket
+      ? 'exempt'
+      : refundDue
+        ? 'refund_due'
+        : 'consumed';
     this.logger.log(
       `ask requestId=${requestId} sessionId=${sessionId} outcome=${aborted ? 'aborted' : (outcome ?? 'error')} quota=${quota} status=${status ?? '-'} firstDeltaMs=${firstDeltaMs ?? '-'} totalMs=${Date.now() - ctx.startedAt}`,
     );
