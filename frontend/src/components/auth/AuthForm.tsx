@@ -16,8 +16,8 @@ const AuthForm = ({ children, type }: { children: React.ReactNode, type: AuthFor
             <Sparkles className="h-4 w-4" />
             SmartAssign AI
           </div>
-          <h1 className="text-4xl md:text-5xl font-bold text-gray-900 leading-tight">
-            Nền tảng hỗ trợ <br /> bài tập lớn
+          <h1 className="text-4xl md:text-5xl font-bold text-gray-900 leading-tight text-balance">
+            Nền tảng hỗ trợ bài tập lớn
           </h1>
           <p className="text-gray-600 text-lg">
             Hỏi đáp về đề bài có trích dẫn, tự kiểm tra bài làm và nhận đánh giá theo chuẩn đầu ra.

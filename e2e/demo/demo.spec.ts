@@ -27,7 +27,7 @@ const pages = new Map<Role, Page>();
 
 async function logIn(page: Page, identifier: string): Promise<void> {
   await page.goto('/login');
-  await page.getByPlaceholder('Nhập tên đăng nhập hoặc email').fill(identifier);
+  await page.getByPlaceholder('Nhập tên hoặc email').fill(identifier);
   await page.getByPlaceholder('Nhập mật khẩu').fill(password);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
 }

@@ -91,7 +91,7 @@ export default function LoginForm() {
         <form className="space-y-5" onSubmit={handleSubmit(onSubmit)}>
           <div className="space-y-1">
             <Label htmlFor="identifier">Tên đăng nhập hoặc email</Label>
-            <Input id="identifier" {...register("identifier")} placeholder="Nhập tên đăng nhập hoặc email" />
+            <Input id="identifier" {...register("identifier")} placeholder="Nhập tên hoặc email" />
             {errors.identifier && (
               <p className="text-sm text-red-500">{errors.identifier.message}</p>
             )}

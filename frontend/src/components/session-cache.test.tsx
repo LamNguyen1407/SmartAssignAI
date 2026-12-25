@@ -97,7 +97,7 @@ describe("the query cache when the user changes (D57)", () => {
     vi.mocked(auth.LoginUser).mockResolvedValue({ data: { data: { role: "user" } } } as never);
     vi.mocked(auth.checkAuth).mockResolvedValue({ data: { user: {} } } as never);
     const { atPush } = renderWithCache(<LoginForm />);
-    await userEvent.type(screen.getByPlaceholderText("Nhập tên đăng nhập hoặc email"), "mau");
+    await userEvent.type(screen.getByPlaceholderText("Nhập tên hoặc email"), "mau");
     await userEvent.type(screen.getByPlaceholderText("Nhập mật khẩu"), "not-a-password-1");
     await userEvent.click(screen.getByRole("button", { name: "Đăng nhập" }));
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith("/chat"));
@@ -117,11 +117,11 @@ describe("the account after a login", () => {
         <LoginForm />
       </ClientAuthWrapper>,
     );
-    await userEvent.type(await screen.findByPlaceholderText("Nhập tên đăng nhập hoặc email"), "mau");
+    await userEvent.type(await screen.findByPlaceholderText("Nhập tên hoặc email"), "mau");
     await userEvent.type(screen.getByPlaceholderText("Nhập mật khẩu"), "not-a-password-1");
     await userEvent.click(screen.getByRole("button", { name: "Đăng nhập" }));
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith("/chat"));
-    await screen.findByPlaceholderText("Nhập tên đăng nhập hoặc email");
+    await screen.findByPlaceholderText("Nhập tên hoặc email");
     expect(useAuthStore.getState()).toMatchObject({
       user: "u2",
       role: "user",
