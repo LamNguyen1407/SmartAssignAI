@@ -273,6 +273,52 @@ describe('/assignments/:id/reports/improvement-drafts', () => {
     expect(stored()[0].sourceSnapshot.rows).toBe(200);
   });
 
+  // Xếp theo số thật thì việc mục 1.205 có mặt lộ số câu hỏi của một nhóm dưới 5 người.
+  it.each([
+    [200, false],
+    [199, true],
+  ])(
+    'a section with a masked count ranks as one question (%i busier sections)',
+    async (busier, kept) => {
+      const sections = Array.from({ length: 205 }, (_, i) => `1.${i + 1}`);
+      await boot({
+        chat: false,
+        change: ({ criteria }) => (criteria[0].specSections = sections),
+      });
+      const sessions = Array.from({ length: 6 }, () => ({
+        _id: newId(),
+        userId: newId(),
+        assignmentId: fixture.assignment._id,
+      }));
+      const ask = (sessionId: string, asked: string[]) => ({
+        _id: newId(),
+        sessionId,
+        type: 'assistant',
+        status: 'answered',
+        citations: asked.map((sectionNo) => ({
+          kind: 'spec',
+          section: sectionNo,
+          sectionNo,
+        })),
+      });
+      const [one, ...many] = sessions.map(({ _id }) => _id);
+      await insertBridgeMessages(loop, {
+        sessions,
+        messages: [
+          ...many.map((id) => ask(id, sections.slice(0, busier))),
+          ...Array.from({ length: 20 }, () => ask(one, ['1.205'])),
+        ],
+        escalations: [],
+      });
+      expect((await create()).status).toBe(201);
+      const { rows } = sent[0];
+      expect(rows).toHaveLength(200);
+      expect(rows[0].questionCount).toBe(5);
+      const small = rows.find(({ section }) => section === '1.205');
+      expect(small?.questionCount).toBe(kept ? null : undefined);
+    },
+  );
+
   it('times out to 503 without saving', async () => {
     await boot({ answer: null, draftTimeoutMs: 200 });
     const startedAt = Date.now();

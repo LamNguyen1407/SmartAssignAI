@@ -277,6 +277,28 @@ describeMongo('Submissions on MongoDB', (uri) => {
   });
 
   // Hai lượt đọc cùng lúc chỉ tranh chấp được trên Mongo thật: model giả đưa chung một bản ghi.
+  it('sends a submission whose last send failed after the others', async () => {
+    await boot(10);
+    const userId = newId();
+    const ids: string[] = [];
+    for (const n of [1, 2, 3]) {
+      ids.push((await submit(userId, `int f = ${n};`)).body.id);
+    }
+    await submissions.updateMany({ _id: { $in: ids } }, { jobId: null });
+    await submissions.updateOne({ _id: ids[0] }, { sendFailedAt: new Date() });
+    const before = ctx.requestsTo('/v1/assessments').length;
+    await request(ctx.app.getHttpServer())
+      .get(`/assignments/${assignA}/submissions?mode=self_check`)
+      .set('Cookie', authCookie({ userId, role: Role.USER }))
+      .expect(200);
+    const sent = ctx.requestsTo('/v1/assessments').slice(before);
+    expect(sent.map((r) => r.json.submissionId)).toEqual([
+      ids[1],
+      ids[2],
+      ids[0],
+    ]);
+  });
+
   it('a lost job leaves one warning line', async () => {
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
     await boot(10);
