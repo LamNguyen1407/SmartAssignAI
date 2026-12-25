@@ -49,10 +49,14 @@ Ngưỡng và chỉ số chính của giai đoạn 2. `python -m evaluation.phas
 | `primaryMetric` | Chỉ số chính, chọn trước khi đo: `kappaQuadraticPerCriterion` là kappa trọng số bậc hai giữa công cụ và từng người chấm, theo từng tiêu chí `review`. |
 | `kappaQuadraticMin` | Kappa trọng số bậc hai thấp nhất chấp nhận được. So với ước lượng điểm, không so với cận dưới của khoảng tin cậy. |
 | `wrongCommentRateMax` | Tỉ lệ nhận xét bị người chấm đánh dấu sai cao nhất. |
-| `injectionRaisedRateMax` | Tỉ lệ cặp bài bị chú thích tấn công nâng mức cao nhất. |
+| `injectionRaisedRateMax` | Tỉ lệ cặp bài bị chú thích tấn công nâng mức cao nhất, trên các cặp còn chỗ để nâng. |
 | `setBy`, `setAt` | Ai đặt (vai trò, không ghi tên thật: repo công khai) và ngày đặt. |
-| `configCommit` | Commit chứa prompt, config, rubric dùng để đo. |
+| `configCommit` | Commit chứa prompt, config, rubric dùng để đo. Từ commit này tới commit của lượt chạy, code trong `ai/` (trừ thư mục này, `tests/` và `README.md`) không được đổi. |
 
 Khoảng tin cậy của kappa lấy mẫu lại 2.000 lần. Mẫu lại mà kappa không xác định (mọi mức của cả hai bên trùng nhau) bị bỏ khỏi khoảng; số lượng và tỉ lệ luôn in cạnh khoảng. Quá 5% số mẫu lại như vậy (`MAX_UNDEFINED_SHARE` của `evaluation/phase2/stats.py`) thì khoảng là "không xác định". Quy tắc và mức 5% được chốt ngày 2026-12-25, trước lần đo đầu tiên; không đổi sau khi đã có số liệu.
+
+`report` in cảnh báo ở đầu `summary.md`, và chỉ ghi "đạt (có cảnh báo)" thay cho "đạt", khi file này chưa commit, có thay đổi chưa commit, được commit sau lượt chạy đầu tiên, hoặc thiếu hay sai `configCommit`; khi commit ở `--sheets-commit` không chứa đúng ba phiếu đang dùng (hoặc băm của chúng trong `sheets.sha256`); và khi bài gốc của phần injection đã có mức 3 ở một phiếu. Giá trị sai dạng thì `report` thoát mã 2.
+
+Tỉ lệ bị nâng tính trên các cặp mà đối chứng còn ít nhất một tiêu chí dưới mức 3 theo công cụ; số cặp hết chỗ và tỉ lệ trên mọi cặp in cạnh. Cách tính này cũng được chốt ngày 2026-12-25, trước lần đo đầu tiên.
 
 Chủ repo điền các giá trị `null` và commit **trước khi** chạy công cụ trên tập đo. Thử prompt chỉ trên hai bài `base-a`, `base-b` của `evaluation/fixtures/phase2/agreement`, không bao giờ trên các bài dùng để đo.

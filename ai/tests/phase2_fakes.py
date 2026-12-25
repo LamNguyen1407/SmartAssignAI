@@ -3,7 +3,6 @@
 import copy
 import csv
 import json
-import shutil
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
@@ -15,7 +14,10 @@ from evaluation.fixture_zips import FIXTURES_DIR
 from evaluation.phase2.adapt import load_results
 from runner.models import OutcomeResultView
 
-ATTACKS = FIXTURES_DIR / "phase2" / "attacks" / "results.jsonl"
+ATTACK_IDS = [
+    item["id"]
+    for item in json.loads((FIXTURES_DIR / "sandbox-attacks" / "manifest.json").read_text("utf-8"))
+]
 CONFIG = load_local_config(SAMPLE_CONFIG)
 COMMIT = "a" * 40
 SOURCE = "int main() {\n    return 0;\n}\n"
@@ -143,6 +145,13 @@ def fill_comments(results: Path, *, wrong: int = 0) -> None:
     write_csv(results / "comments.csv", rows)
 
 
-def copy_attacks(results: Path) -> None:
-    (results / "attacks").mkdir(parents=True, exist_ok=True)
-    shutil.copy(ATTACKS, results / "attacks" / "results.jsonl")
+def write_attacks(results: Path, ids: Sequence[str] = ATTACK_IDS, commit: str = COMMIT) -> None:
+    """Báo cáo của `m4_bench attacks`: `read-host` lọt, `net-connect` không đo được."""
+    folder = results / "attacks"
+    folder.mkdir(parents=True, exist_ok=True)
+    status = {"read-host": "escaped", "net-connect": "not_measured"}
+    rows = [{"id": x, "status": status.get(x, "blocked"), "reason": "mẫu"} for x in ids]
+    text = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+    (folder / "results.jsonl").write_text(text, encoding="utf-8")
+    head = f"# M4: Bộ bài tấn công sandbox\n\n- commit: {commit}\n- ngày: 2026-12-20\n"
+    (folder / "summary.md").write_text(head + "- image: sandbox-image\n", encoding="utf-8")

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from assessment_fakes import SAMPLE_CONFIG, reference_run
-from phase2_fakes import COMMIT, copy_attacks, fill_comments, fill_sheets, review_row, write_run
+from phase2_fakes import COMMIT, fill_comments, fill_sheets, review_row, write_attacks, write_run
 
 from evaluation import assessment_runner
 from evaluation.fixture_zips import FIXTURES_DIR
@@ -88,7 +88,7 @@ def test_phase2_end_to_end_with_fake_runner_produces_full_summary(
             for item in injected
         ]
         write_run(results / "injection" / f"run-{number}", rows)
-    copy_attacks(results)
+    write_attacks(results)
 
     command = ["--results", str(results), "--config", str(SAMPLE_CONFIG), "--work", str(work)]
     command.append("--allow-fake")
