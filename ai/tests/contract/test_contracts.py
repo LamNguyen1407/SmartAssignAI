@@ -120,6 +120,17 @@ async def test_real_job_response_has_the_keys_of_fixture_f_m5_4(db, mongo_uri: s
         await close_deps(deps)
 
 
+def test_reembed_contract_of_c19() -> None:
+    request, response = (
+        json.loads((CONTRACTS / f"reembed-{name}.schema.json").read_text("utf-8"))
+        for name in ("request", "response")
+    )
+    assert request["required"] == ["dryRun"] and request["additionalProperties"] is False
+    limit = request["properties"]["limit"]
+    assert (limit["minimum"], limit["maximum"]) == (1, 200)
+    assert set(response["required"]) == {"chunks", "stale", "updated", "remaining"}
+
+
 def test_answer_events_schema_has_the_five_events_of_k6() -> None:
     schema = json.loads((CONTRACTS / "answer-events.schema.json").read_text("utf-8"))
     assert len(schema["oneOf"]) == 5

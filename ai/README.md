@@ -65,6 +65,17 @@ export MONGODB_URI='mongodb://127.0.0.1:27017/?directConnection=true' MONGODB_DB
 - `DELETE /v1/assessments/{submissionId}` xoá hẳn mọi job đánh giá của bài cùng payload, log biên dịch và kết quả, kể cả job đang chạy (tiến trình đang giữ job không ghi lại được nữa); luôn trả `204`, gọi lại được. Log của lệnh này không có id bài.
 - Image: `docker build -t smartassign-dev-ai:local ai`; worker chạy cùng image với lệnh `python -m jobs.worker`.
 
+### Nhúng lại đề đã nạp
+
+Đề nạp trước khi chunk có `embeddingRecipe`, hoặc trước khi `EMBEDDING_RECIPE` tăng, bị chế độ `retrieval` từ chối với `embedding_recipe_mismatch`; `full_context` không bị ảnh hưởng. Chạy một lần sau khi nâng cấp:
+
+```bash
+docker compose -f deploy/compose.dev.yml exec ai-api python -m app.reembed --dry-run   # đếm, không gọi nhà cung cấp
+docker compose -f deploy/compose.dev.yml exec ai-api python -m app.reembed             # mọi đề; --document ID cho một đề
+```
+
+Lệnh in một dòng số đếm cho mỗi đề có chunk cũ; mã thoát 0 xong, 1 còn đề lỗi, 2 thiếu cấu hình. Dừng giữa chừng thì chạy lại, chỉ phần còn cũ được nhúng. Chữ, `ref` và lượt hiệu lực không đổi; mục FAQ không cần. Từng đề: `POST /v1/documents/{documentId}/reembed` với `{"dryRun": false, "limit": 200}` (`contracts/v1/reembed-request.schema.json`), gọi tiếp tới khi `remaining` là 0. Cách này không sửa `embedding_model_mismatch`.
+
 Xử lý sự cố: job `failed` với `storage_not_found` thường do `MONGODB_DB` của `ai` khác database mà NestJS ghi GridFS; kiểm `MONGODB_DB` theo mục [Tên database và giới hạn file phải trùng nhau](../deploy/README.md#tên-database-và-giới-hạn-file-phải-trùng-nhau) của `deploy/README.md`.
 
 ## Trả lời câu hỏi (`POST /v1/answers/stream`)
@@ -76,7 +87,7 @@ Stream SSE các sự kiện `step`, `delta`, `final`, `memory`, `error` (hợp �
 - Chế độ `real` cần `GEMINI_API_KEY` và `GROQ_API_KEY` (route dự phòng mặc định của model phụ); `python -m app.llm_probe` thăm dò hai nhà cung cấp.
 - Langfuse tuỳ chọn: thiếu `LANGFUSE_PUBLIC_KEY`/`LANGFUSE_SECRET_KEY` thì không trace và `traceId` là `null`.
 - `POST /v1/feedback` (`contracts/v1/feedback-request.schema.json`) ghi điểm `user-feedback` đúng/sai lên trace `traceId`, trả `202 {scored}`; `scored: false` khi Langfuse tắt. Request không nhận chữ tự do; lỗi gửi điểm chỉ thấy trong log của SDK Langfuse.
-- Lỗi trước khi stream trả JSON 4xx (`invalid_request`, `unauthorized`); lỗi sau đó là sự kiện `error` cuối luồng. `retrieval_unavailable` với `retryable: true` thường do search index chưa nạp xong chunk mới; `false` là thử lại không giúp gì; xem `reason` và `causeType`, `causeCode`, `causeStatus` ở dòng log `retrieval_unavailable`: `embedding_model_mismatch` là chunk đã embed bằng model khác model hiện tại (tải lên phiên bản đề mới), `embedding_recipe_mismatch` là chunk được embed từ chuỗi dựng theo công thức cũ (`EMBEDDING_RECIPE` của `pipelines/retrieval/embedding_text.py`), `embedding_failed` là nhà cung cấp embedding từ chối request (ví dụ API key sai).
+- Lỗi trước khi stream trả JSON 4xx (`invalid_request`, `unauthorized`); lỗi sau đó là sự kiện `error` cuối luồng. `retrieval_unavailable` với `retryable: true` thường do search index chưa nạp xong chunk mới; `false` là thử lại không giúp gì; xem `reason` và `causeType`, `causeCode`, `causeStatus` ở dòng log `retrieval_unavailable`: `embedding_model_mismatch` là chunk đã embed bằng model khác model hiện tại (tải lên phiên bản đề mới), `embedding_recipe_mismatch` là chunk được embed từ chuỗi dựng theo công thức cũ (`EMBEDDING_RECIPE` của `pipelines/retrieval/embedding_text.py`; [nhúng lại](#nhúng-lại-đề-đã-nạp)), `embedding_failed` là nhà cung cấp embedding từ chối request (ví dụ API key sai).
 
 ## Đánh giá bài nộp trong `ai-worker`
 

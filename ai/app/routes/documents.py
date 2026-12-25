@@ -1,8 +1,16 @@
+import logging
+from dataclasses import asdict
+
 from bson import ObjectId
 from fastapi import APIRouter, Depends, Request, Response
 
-from app.auth import require_service_token
+from app.auth import ApiError, require_service_token
+from app.logging import log_event
+from app.schemas import ReembedRequest, ReembedResponse
+from pipelines.kb.reembed import reembed_document
+from pipelines.llm.errors import ProviderError
 
+logger = logging.getLogger("ai.documents")
 router = APIRouter(prefix="/v1", dependencies=[Depends(require_service_token)])
 
 
@@ -15,3 +23,28 @@ async def delete_document(document_id: str, request: Request) -> Response:
     await deps.queue.cancel_for_document(document_id)
     await deps.kb.delete_document(document_id)
     return Response(status_code=204)
+
+
+@router.post("/documents/{document_id}/reembed", response_model=ReembedResponse)
+async def reembed(document_id: str, body: ReembedRequest, request: Request) -> ReembedResponse:
+    deps = request.app.state.deps
+    try:
+        result = await reembed_document(
+            deps.kb,
+            deps.embedder,
+            document_id,
+            dry_run=body.dry_run,
+            limit=body.limit,
+            batch_size=deps.settings.embed_batch_size,
+            batch_interval_s=deps.settings.embed_batch_interval_s,
+        )
+    except ProviderError as err:
+        log_event(
+            logger, "reembed_failed", documentId=document_id, code=err.code, status=err.status
+        )
+        raise ApiError(503, "provider_unavailable", "Dịch vụ embedding không khả dụng") from err
+    if result is None:
+        raise ApiError(404, "document_not_found", "Không tìm thấy tài liệu đã nạp")
+    if not body.dry_run:
+        log_event(logger, "document_reembedded", documentId=document_id, **asdict(result))
+    return ReembedResponse(**asdict(result))

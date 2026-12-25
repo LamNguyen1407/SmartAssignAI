@@ -5,9 +5,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from bson import ObjectId
 from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import DuplicateKeyError
 
+from pipelines.retrieval.embedding_text import EMBEDDING_RECIPE
+
+# khớp cả chunk không có field: chúng được nhúng trước khi có số công thức
+_STALE = {"embeddingRecipe": {"$not": {"$gte": EMBEDDING_RECIPE}}}
 FAQ_ANSWER_MARK = "\n\nĐáp: "
 
 
@@ -50,6 +55,13 @@ class KbChunk:
     embedding_model: str
     embedding_recipe: int
     run_id: str
+
+
+@dataclass(frozen=True)
+class StaleChunk:
+    chunk_id: ObjectId
+    context_note: str
+    text: str
 
 
 @dataclass(frozen=True)
@@ -168,6 +180,35 @@ class KbStore:
             ]
         )
 
+    async def count_chunks(self, document_id: str, run_id: str) -> tuple[int, int]:
+        """Số chunk của lượt và số chunk nhúng theo công thức cũ."""
+        flt = {"documentId": document_id, "ingestRunId": run_id}
+        return (
+            await self._chunks.count_documents(flt),
+            await self._chunks.count_documents({**flt, **_STALE}),
+        )
+
+    async def stale_chunks(self, document_id: str, run_id: str, limit: int) -> list[StaleChunk]:
+        cursor = (
+            self._chunks.find(
+                {"documentId": document_id, "ingestRunId": run_id, **_STALE},
+                {"contextNote": 1, "text": 1},
+            )
+            .sort("_id", 1)
+            .limit(limit)
+        )
+        return [StaleChunk(raw["_id"], raw["contextNote"], raw["text"]) async for raw in cursor]
+
+    async def set_embedding(
+        self, chunk_id: ObjectId, vector: list[float], model: str, recipe: int
+    ) -> bool:
+        """`False` khi chunk không còn cũ (tiến trình khác đã nhúng) hoặc lượt của nó đã bị xoá."""
+        res = await self._chunks.update_one(
+            {"_id": chunk_id, **_STALE},
+            {"$set": {"embedding": vector, "embeddingModel": model, "embeddingRecipe": recipe}},
+        )
+        return res.matched_count == 1
+
     async def activate(self, doc: KbDocument, *, expected_run_id: str | None) -> bool:
         """Compare-and-set: chỉ đổi lượt hiệu lực khi nó vẫn là lượt worker đã thấy."""
         fields = _doc_fields(doc)
@@ -198,6 +239,11 @@ class KbStore:
     async def get_document(self, document_id: str) -> KbDocument | None:
         raw = await self._docs.find_one({"_id": document_id})
         return _to_document(raw) if raw else None
+
+    async def spec_document_ids(self) -> list[str]:
+        # bản ghi của M1 chưa có `kind`; FAQ được nạp nguyên văn, không qua tìm vector
+        cursor = self._docs.find({"kind": {"$ne": "faq"}}, {"_id": 1}).sort("_id", 1)
+        return [raw["_id"] async for raw in cursor]
 
     async def load_active_pages(self, document_id: str) -> list[KbPage]:
         doc = await self._docs.find_one({"_id": document_id}, {"activeRunId": 1})

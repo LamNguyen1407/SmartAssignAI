@@ -1,0 +1,21 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "dryRun": {
+      "title": "Dryrun",
+      "type": "boolean"
+    },
+    "limit": {
+      "default": 200,
+      "maximum": 200,
+      "minimum": 1,
+      "title": "Limit",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "dryRun"
+  ],
+  "title": "ReembedRequest",
+  "type": "object"
+}

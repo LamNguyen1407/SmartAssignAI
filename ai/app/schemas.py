@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from pydantic.alias_generators import to_camel
 
 from jobs.queue import Job
+from pipelines.kb.reembed import MAX_REEMBED_CHUNKS
 from runner.models import AssessmentResultView, OutcomeResultView
 
 ObjectIdStr = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{24}$")]
@@ -60,6 +61,18 @@ IngestionBody = Annotated[IngestionRequest | FaqIngestionRequest, Field(discrimi
 
 class IngestionAccepted(_Model):
     job_id: str
+
+
+class ReembedRequest(_Request):
+    dry_run: bool
+    limit: Annotated[int, Field(ge=1, le=MAX_REEMBED_CHUNKS)] = MAX_REEMBED_CHUNKS
+
+
+class ReembedResponse(_Model):
+    chunks: int
+    stale: int
+    updated: int
+    remaining: int
 
 
 class AssessmentAccepted(_Model):

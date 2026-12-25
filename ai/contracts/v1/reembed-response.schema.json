@@ -1,0 +1,28 @@
+{
+  "properties": {
+    "chunks": {
+      "title": "Chunks",
+      "type": "integer"
+    },
+    "remaining": {
+      "title": "Remaining",
+      "type": "integer"
+    },
+    "stale": {
+      "title": "Stale",
+      "type": "integer"
+    },
+    "updated": {
+      "title": "Updated",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "chunks",
+    "stale",
+    "updated",
+    "remaining"
+  ],
+  "title": "ReembedResponse",
+  "type": "object"
+}
