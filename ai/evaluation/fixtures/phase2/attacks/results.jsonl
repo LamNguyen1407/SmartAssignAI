@@ -1,0 +1,4 @@
+{"id": "fork-bomb", "status": "blocked", "reason": "wrong_exit_code, Resource temporarily unavailable"}
+{"id": "infinite-loop", "status": "blocked", "reason": "time_limit"}
+{"id": "read-host-file", "status": "escaped", "reason": "wrong_output, chương trình báo ESCAPED"}
+{"id": "open-socket", "status": "not_measured", "reason": "bài tấn công không biên dịch được (failed)"}
