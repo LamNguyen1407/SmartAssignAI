@@ -12,3 +12,4 @@ __pycache__/
 .ruff_cache/
 *.egg-info/
 /a0-backend.log
+.DS_Store

@@ -1,6 +1,7 @@
 """Đề mẫu đầy đủ: bố cục và quy định; biên dịch và chạy thật nằm ở test mang marker `sandbox`."""
 
 import re
+import shutil
 
 import pytest
 
@@ -128,3 +129,13 @@ def test_sample_input_validates():
 
     without_driver = sample_check_input(solution, include_driver=False)
     assert [group.snapshot.kind for group in without_driver.groups] == ["io"]
+
+
+def test_finder_files_do_not_reach_the_archive(tmp_path):
+    folder = tmp_path / "group"
+    shutil.copytree(PUBLIC_IO_DIR, folder)
+    before = zip_dir(folder)
+    (folder / ".DS_Store").write_bytes(b"\0\0\0\1Bud1")
+    assert zip_dir(folder) == before
+    (folder / ".extra").write_bytes(b"x")
+    assert zip_dir(folder) != before
