@@ -1,0 +1,7 @@
+#!/bin/sh
+# Đứng trước /usr/bin/mongod trong PATH của container `mongo` (compose.dev.yml): image không nhận tuỳ chọn của mongod.
+# Mỗi bảng và index từng mở giữ khoảng 45 KB ngoài cache; mặc định MongoDB giữ 10 phút kể cả khi database đã xoá, nên
+# vài bộ test chạy cùng lúc ăn hết mọi giới hạn. Đóng sau 10 giây thì bộ nhớ dừng tăng (số đo: docs/deploy/laptop.md).
+# getParameter vẫn in 600 cho wiredTigerFileHandleCloseIdleTime: tham số đó không phản ánh chuỗi cấu hình này.
+exec /usr/bin/mongod "$@" --wiredTigerCacheSizeGB 0.75 \
+  --wiredTigerEngineConfigString "file_manager=(close_idle_time=10,close_scan_interval=5,close_handle_minimum=250)"
