@@ -59,7 +59,7 @@ def tool_line(label: str, comment: str) -> dict:
     result = copy.deepcopy(RESULT)
     result["criteria"][0]["aiComment"] = comment
     view = OutcomeResultView.model_validate(result)
-    return result_row(label, result=view, error=None, duration_ms=1)
+    return result_row(label, result=view, error=None, duration_ms=1, file_sha256={})
 
 
 def tool(label: str, comment: str) -> ToolOutcome:

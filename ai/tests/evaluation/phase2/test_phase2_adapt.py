@@ -23,7 +23,9 @@ VECTORS = json.loads((EXAMPLES / "aggregation-cases.json").read_text("utf-8"))
 
 def line(result: dict, label: str = "x") -> dict:
     view = OutcomeResultView.model_validate(result)
-    return result_row(label, result=view, error=None, duration_ms=1)
+    return result_row(
+        label, result=view, error=None, duration_ms=1, file_sha256={"charging.cpp": "0" * 64}
+    )
 
 
 def changed_result() -> dict:
@@ -57,7 +59,9 @@ def test_phase2_partly_read_is_flagged() -> None:
 
 
 def test_phase2_parse_failed_line() -> None:
-    outcome = parse_result_line(result_row("x", result=None, error="invalid_label", duration_ms=0))
+    outcome = parse_result_line(
+        result_row("x", result=None, error="invalid_label", duration_ms=0, file_sha256={})
+    )
     assert (outcome.status, outcome.error) == ("failed", "invalid_label")
     assert outcome.levels == {}
     assert outcome.scores == {}
@@ -148,7 +152,8 @@ def vector_config(case: dict) -> LocalAssessmentConfig:
         outcome_threshold=case["threshold"],
         compile_command="g++ -o a charging.cpp",
         rules=CheckRules(),
-        starter_dir=Path("."),
+        policy=None,
+        starter={},
         groups=(),
     )
 

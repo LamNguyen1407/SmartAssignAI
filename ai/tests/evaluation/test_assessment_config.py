@@ -188,3 +188,73 @@ def test_sha256_changes_with_content(tmp_path: Path) -> None:
         data["outcomeThreshold"] = 0.7
 
     assert load_local_config(write_config(tmp_path, change)).sha256 != before
+
+
+def test_sha256_covers_tests_and_starter(tmp_path: Path) -> None:
+    case = tmp_path / "tests" / "cases" / "one"
+    case.mkdir(parents=True)
+    (case / "expected").write_bytes(b"1\n")
+    (tmp_path / "starter").mkdir()
+    (tmp_path / "starter" / "charging.h").write_bytes(b"int f();\n")
+
+    def change(data: dict) -> None:
+        data["groups"][0]["directory"] = "tests"
+        data["starterDir"] = "starter"
+
+    path = write_config(tmp_path, change)
+    loaded = load_local_config(path)
+    seen = {loaded.sha256}
+    (case / "expected").write_bytes(b"2\n")
+    seen.add(load_local_config(path).sha256)
+    (tmp_path / "starter" / "charging.h").write_bytes(b"int g();\n")
+    seen.add(load_local_config(path).sha256)
+    assert len(seen) == 3
+
+    # Bản đã nạp không đọc lại đĩa.
+    inp = loaded.check_input(FILES, label="ref-a", review_allowed=False)
+    assert inp.starter["charging.h"] == b"int f();\n"
+    assert inp.groups[0].files.cases[0].expected == b"1\n"
+
+
+def test_sample_policy_names_the_functions_students_write() -> None:
+    policy = load_local_config(CONFIG).policy
+    assert policy is not None
+    header = (FIXTURES_DIR / "sample-starter" / "charging.h").read_text("utf-8")
+    declared = re.findall(r"^[\w:]+ (\w+)\(", header, re.MULTILINE)
+    assert len(declared) == 6
+    assert policy.protected_identifiers == declared
+    inp = load_local_config(CONFIG).check_input(FILES, label="ref-a", review_allowed=True)
+    assert inp.request.policy == policy
+
+
+def test_policy_is_optional_and_checked(tmp_path: Path) -> None:
+    config = load_local_config(write_config(tmp_path, lambda data: data.pop("policy")))
+    assert config.policy is None
+
+    def bad(data: dict) -> None:
+        data["policy"]["protectedIdentifiers"] = ["not a name"]
+
+    with pytest.raises(ConfigError, match="policy"):
+        load_local_config(write_config(tmp_path, bad))
+
+
+def test_too_many_cases_are_rejected_like_in_the_worker(tmp_path: Path) -> None:
+    for number in range(150):
+        case = tmp_path / "tests" / "cases" / f"c{number}"
+        case.mkdir(parents=True)
+        (case / "expected").write_bytes(b"1\n")
+
+    def change(data: dict) -> None:
+        data["groups"][0]["directory"] = data["groups"][2]["directory"] = "tests"
+
+    with pytest.raises(ConfigError, match="200"):
+        load_local_config(write_config(tmp_path, change))
+
+
+def test_oversized_file_is_named_not_read(tmp_path: Path) -> None:
+    files = {"charging.cpp": b"x" * 11}
+    config = load_local_config(CONFIG)
+    inp = config.check_input(files, label="a", review_allowed=False, max_file_bytes=10)
+    assert (dict(inp.submitted), inp.oversized) == ({}, frozenset({"charging.cpp"}))
+    inp = config.check_input(files, label="a", review_allowed=False, max_file_bytes=11)
+    assert (dict(inp.submitted), inp.oversized) == (files, frozenset())

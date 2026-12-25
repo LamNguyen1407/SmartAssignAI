@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import Any, Self
 
 
@@ -207,7 +208,7 @@ class _Images(_NoPrune):
 
     def get(self, name: str) -> object:
         self._client.check("images.get")
-        return object()
+        return SimpleNamespace(id=f"sha256:{name}")
 
 
 class FakeDockerClient(_NoPrune):

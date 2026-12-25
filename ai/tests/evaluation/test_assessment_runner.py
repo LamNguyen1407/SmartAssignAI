@@ -1,7 +1,11 @@
 """Lệnh chấm một thư mục bài (m6k Task 2): pipeline thật, sandbox và LLM giả."""
 
+import fcntl
+import hashlib
 import json
+import os
 from collections.abc import Callable, Mapping
+from dataclasses import fields
 from pathlib import Path
 
 import pytest
@@ -9,18 +13,18 @@ from assessment_fakes import SAMPLE_CONFIG, reference_run
 
 from evaluation import assessment_runner
 from evaluation.assessment_runner import main
+from evaluation.fixture_zips import FIXTURES_DIR
 from evaluation.sample_assignment import REFERENCE_SOLUTION
 from pipelines.assessment.review_types import ReviewInput, ReviewOutcome
 from pipelines.llm.types import LlmUnavailable
 from pipelines.review.prompt import ASSESSMENT_REVIEW_PROMPT_ID
 from runner.models import OutcomeResultView
 from runner.sandbox import FakeSandbox, SandboxResult, SandboxRun, SandboxUnavailable
+from runner.settings import SandboxSettings, StaticSettings
 
 COMMIT = "a" * 40
-IDENTITY_WARNING = (
-    "Lệnh này không che tên, mã số sinh viên: chỉ dùng với bài do nhóm viết, không có danh tính"
-)
 SOLUTION = REFERENCE_SOLUTION.read_bytes()
+SHA = hashlib.sha256(SOLUTION).hexdigest()
 
 
 @pytest.fixture(autouse=True)
@@ -33,6 +37,9 @@ def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         "GROQ_API_KEY",
         "ASSESSMENT_LLM_ENABLED",
         "SUBMIT_FILE_MAX_BYTES",
+        "LLM_TEMPERATURE",
+        "SANDBOX_RUN_TIMEOUT_S",
+        "STATIC_MAX_FINDINGS",
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(assessment_runner, "commit_label", lambda _folder: COMMIT)
@@ -79,6 +86,17 @@ def bench(tmp_path: Path) -> Bench:
     return Bench(tmp_path)
 
 
+def own_config(folder: Path) -> tuple[Path, dict]:
+    """Bản sao của config mẫu ở thư mục khác, trỏ tới fixture bằng đường dẫn tuyệt đối."""
+    data = json.loads(SAMPLE_CONFIG.read_text("utf-8"))
+    data["starterDir"] = str((SAMPLE_CONFIG.parent / data["starterDir"]).resolve())
+    for group in data["groups"]:
+        group["directory"] = str((SAMPLE_CONFIG.parent / group["directory"]).resolve())
+    path = folder / "config.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path, data
+
+
 def criteria(row: dict) -> dict[str, dict]:
     return {item["code"]: item for item in row["result"]["criteria"]}
 
@@ -116,7 +134,8 @@ def test_grades_every_folder(bench: Bench) -> None:
         ("ref-b", "succeeded", None),
     ]
     for row in rows:
-        assert list(row) == ["label", "status", "error", "durationMs", "result"]
+        assert list(row) == ["label", "status", "error", "durationMs", "fileSha256", "result"]
+        assert row["fileSha256"] == {"charging.cpp": SHA}
         assert row["durationMs"] >= 0
         OutcomeResultView.model_validate(row["result"])
         scores = criteria(row)
@@ -129,14 +148,22 @@ def test_grades_every_folder(bench: Bench) -> None:
     meta = bench.meta()
     assert len(meta.pop("configSha256")) == 64
     assert meta.pop("date")
+    settings = meta.pop("settings")
+    assert settings["review"] is None
+    assert settings["sandbox"]["runTimeoutS"] == 1.0
+    assert settings["static"]["maxFindings"] == 50
+    assert meta.pop("policy")["maxCodeLines"] == 10
     assert meta == {
         "commit": COMMIT,
+        "commitAtEnd": COMMIT,
         "dirty": False,
         "review": "off",
         "models": None,
         "promptVersion": None,
         "sandboxImage": bench.sandbox.image,
         "staticImage": "static:test",
+        "sandboxImageId": bench.sandbox.image_id(),
+        "staticImageId": bench.static.image_id(),
         "count": 2,
     }
 
@@ -198,6 +225,7 @@ def test_failed_row_is_replaced(bench: Bench, capsys: pytest.CaptureFixture[str]
         "status": "failed",
         "error": "internal_error",
         "durationMs": failed["durationMs"],
+        "fileSha256": {"charging.cpp": hashlib.sha256(SOLUTION + b"// broken\n").hexdigest()},
         "result": None,
     }
     assert bench.rows()[2]["status"] == "succeeded"
@@ -246,12 +274,7 @@ def test_changed_config_refuses_to_mix(
     bench: Bench, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     bench.add("ref-a")
-    data = json.loads(SAMPLE_CONFIG.read_text("utf-8"))
-    data["starterDir"] = str((SAMPLE_CONFIG.parent / data["starterDir"]).resolve())
-    for group in data["groups"]:
-        group["directory"] = str((SAMPLE_CONFIG.parent / group["directory"]).resolve())
-    bench.config = tmp_path / "config.json"
-    bench.config.write_text(json.dumps(data), encoding="utf-8")
+    bench.config, data = own_config(tmp_path)
     assert bench.run() == 0
     before = {path.name: path.read_bytes() for path in bench.out.iterdir()}
 
@@ -306,7 +329,10 @@ def test_failed_review_is_kept_as_failed(
 ) -> None:
     use_step(monkeypatch, FakeStep(error))
     bench.add("ref-a")
-    assert bench.run("fake") == 0
+    assert bench.run("fake") == 1
+    out, err = capsys.readouterr()
+    assert "1 bài, 0 hỏng, 1 nhận xét hỏng" in out
+    assert type(error).__name__ in err
     [row] = bench.rows()
     assert row["status"] == "succeeded"
     assert row["result"]["review"]["status"] == "failed"
@@ -315,7 +341,14 @@ def test_failed_review_is_kept_as_failed(
         assert criteria(row)[code]["aiLevel"] is None
         assert criteria(row)[code]["score"] is None
     assert criteria(row)["T1"]["score"] == 1.0
-    assert type(error).__name__ in capsys.readouterr().err
+
+    # K2: chạy lại không gọi lại, và vẫn không giả vờ là đã xong tốt.
+    step = FakeStep()
+    use_step(monkeypatch, step)
+    before = bench.results.read_bytes()
+    assert bench.run("fake") == 1
+    assert step.inputs == []
+    assert bench.results.read_bytes() == before
 
 
 def test_review_reads_only_files_within_the_size_limit(
@@ -361,19 +394,20 @@ def test_real_review_refuses_a_dirty_tree(
     assert bench.meta()["dirty"] is True
 
 
-@pytest.mark.parametrize(("review", "warned"), [("real", True), ("fake", False), ("off", False)])
-def test_real_review_warns_about_identity(
+@pytest.mark.parametrize("review", ["real", "fake", "off"])
+def test_every_mode_warns_about_identity(
     bench: Bench,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     review: str,
-    warned: bool,
 ) -> None:
     set_keys(monkeypatch)
     use_step(monkeypatch, FakeStep())
     bench.add("ref-a")
     assert bench.run(review) == 0
-    assert (IDENTITY_WARNING in capsys.readouterr().err) is warned
+    [warning] = [x for x in capsys.readouterr().err.splitlines() if "danh tính" in x]
+    for part in ("tên thư mục", "log biên dịch", "repo công khai"):
+        assert part in warning
 
 
 def test_real_run_records_the_routes_and_the_answering_model(
@@ -448,3 +482,281 @@ def test_bad_arguments_exit_2(bench: Bench, tmp_path: Path) -> None:
     bench.config = tmp_path / "none.json"
     assert bench.run() == 2
     assert not bench.out.exists()
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("LLM_TEMPERATURE", "1.5"),
+        ("LLM_THINKING", "high"),
+        ("REVIEW_MAX_PROMPT_TOKENS", "1000"),
+        ("REVIEW_MAX_CODE_LINES", "50"),
+        ("REVIEW_MAX_OUTPUT_TOKENS", "100"),
+        ("GROQ_MAX_INPUT_TOKENS", "100"),
+        ("SANDBOX_RUN_TIMEOUT_S", "9"),
+        ("SUBMIT_FILE_MAX_BYTES", "100"),
+        ("CPPCHECK_TIMEOUT_S", "9"),
+        ("STATIC_MAX_FINDINGS", "9"),
+    ],
+)
+def test_changed_setting_refuses_to_mix(
+    bench: Bench,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    value: str,
+) -> None:
+    bench.add("ref-a")
+    assert bench.run("fake") == 0
+    before = {path.name: path.read_bytes() for path in bench.out.iterdir()}
+    bench.add("ref-b")
+    monkeypatch.setenv(name, value)
+    assert bench.run("fake") == 2
+    assert "settings" in capsys.readouterr().err
+    assert {path.name: path.read_bytes() for path in bench.out.iterdir()} == before
+
+
+@pytest.mark.parametrize("key", assessment_runner._RESUME_KEYS)
+def test_every_resume_key_is_compared(
+    bench: Bench, capsys: pytest.CaptureFixture[str], key: str
+) -> None:
+    bench.add("ref-a")
+    assert bench.run("fake") == 0
+    (bench.out / "run.json").write_text(json.dumps(bench.meta() | {key: "khác"}), encoding="utf-8")
+    assert bench.run("fake") == 2
+    assert f"{key}:" in capsys.readouterr().err
+
+
+def test_the_resume_keys_cover_what_changes_a_grade() -> None:
+    assert set(assessment_runner._RESUME_KEYS) == {
+        "commit",
+        "review",
+        "configSha256",
+        "models",
+        "promptVersion",
+        "sandboxImage",
+        "staticImage",
+        "sandboxImageId",
+        "staticImageId",
+        "settings",
+    }
+
+
+def test_every_sandbox_setting_is_recorded_or_named_as_unused() -> None:
+    """Biến mới phải được xếp vào một trong hai danh sách, không lặng lẽ thiếu trong `run.json`."""
+    unused = {"image", "zip_max_bytes", "zip_max_entries", "zip_max_uncompressed_bytes"}
+    recorded = set(assessment_runner._SANDBOX_SETTINGS)
+    assert recorded == {item.name for item in fields(SandboxSettings)} - unused
+    recorded = set(assessment_runner._STATIC_SETTINGS)
+    assert recorded == {item.name for item in fields(StaticSettings)} - {"image"}
+
+
+def test_run_json_has_no_secret(bench: Bench, monkeypatch: pytest.MonkeyPatch) -> None:
+    set_keys(monkeypatch)
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "not-a-secret")
+    monkeypatch.setenv("MONGODB_URI", "mongodb://private.invalid")
+    use_step(monkeypatch, FakeStep())
+    bench.add("ref-a")
+    assert bench.run("real") == 0
+    text = (bench.out / "run.json").read_text("utf-8")
+    assert bench.meta()["settings"]["review"]["llmTemperature"] == 0.0
+    for private in ("not-a-key", "not-a-secret", "private.invalid", "mongodb", 'Token"', "apiKey"):
+        assert private not in text
+
+
+@pytest.mark.parametrize("change", ["edit", "delete"])
+def test_changed_submission_refuses_to_resume(
+    bench: Bench, capsys: pytest.CaptureFixture[str], change: str
+) -> None:
+    folder = bench.add("ref-a")
+    bench.add("ref-b")
+    assert bench.run() == 0
+    before = {path.name: path.read_bytes() for path in bench.out.iterdir()}
+    if change == "edit":
+        (folder / "charging.cpp").write_bytes(b"int main( {")
+    else:
+        (folder / "charging.cpp").unlink()
+        folder.rmdir()
+    runs = len(bench.sandbox.runs)
+    assert bench.run() == 2
+    assert "ref-a" in capsys.readouterr().err
+    assert len(bench.sandbox.runs) == runs
+    assert {path.name: path.read_bytes() for path in bench.out.iterdir()} == before
+
+
+def with_own_tests(bench: Bench, root: Path) -> Path:
+    """Nhóm test đầu nằm cạnh config, ngoài git; trả về file `expected` của một case."""
+    path, data = own_config(root)
+    source = FIXTURES_DIR / "sample-tests" / "public-io"
+    for item in source.rglob("*"):
+        if item.is_file():
+            target = root / "tests" / item.relative_to(source)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(item.read_bytes())
+    data["groups"][0]["directory"] = "tests"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    bench.config = path
+    return root / "tests" / "cases" / "sample" / "expected"
+
+
+def test_changed_test_data_refuses_to_mix(
+    bench: Bench, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    expected = with_own_tests(bench, tmp_path)
+    bench.add("ref-a")
+    assert bench.run() == 0
+    expected.write_bytes(b"other\n")
+    bench.add("ref-b")
+    assert bench.run() == 2
+    assert "configSha256" in capsys.readouterr().err
+
+
+def test_test_data_edited_during_a_run_changes_nothing(bench: Bench, tmp_path: Path) -> None:
+    expected = with_own_tests(bench, tmp_path)
+    bench.add("ref-a")
+    bench.add("ref-b")
+
+    def handler(run: SandboxRun, files: Mapping[str, bytes]) -> SandboxResult:
+        expected.write_bytes(b"other\n")
+        return reference_run(run, files)
+
+    bench.sandbox = FakeSandbox(handler)
+    assert bench.run() == 0
+    first, second = (row["result"]["summary"] for row in bench.rows())
+    assert first["testsPassed"] == first["testsTotal"]
+    assert second["testsPassed"] == second["testsTotal"]
+
+
+def test_commit_moved_during_a_run_is_an_error(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bench.add("ref-a")
+    labels = iter([COMMIT, "b" * 40])
+    monkeypatch.setattr(assessment_runner, "commit_label", lambda _folder: next(labels))
+    assert bench.run() == 2
+    err = capsys.readouterr().err
+    assert COMMIT in err and "b" * 40 in err
+    assert bench.meta()["commitAtEnd"] == "b" * 40
+
+    # Quay về commit cũ cũng không biến lượt này thành hợp lệ.
+    monkeypatch.setattr(assessment_runner, "commit_label", lambda _folder: COMMIT)
+    assert bench.run() == 2
+
+
+def test_provider_outage_stops_the_run(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    step = FakeStep(LlmUnavailable("quota"))
+    use_step(monkeypatch, step)
+    for number in range(5):
+        bench.add(f"ref-{number}")
+    assert bench.run("fake") == 4
+    err = capsys.readouterr().err
+    assert "python -m evaluation.assessment_runner run" in err
+    assert str(bench.out) in err
+    assert "--review fake" in err
+    assert [row["label"] for row in bench.rows()] == ["ref-0", "ref-1", "ref-2"]
+
+    # Có lại nhà cung cấp: chấm nốt, ba bài kia vẫn là nhận xét hỏng.
+    step.error = None
+    assert bench.run("fake") == 1
+    statuses = [row["result"]["review"]["status"] for row in bench.rows()]
+    assert statuses == ["failed"] * 3 + ["done"] * 2
+
+
+def test_outage_needs_consecutive_failures(bench: Bench, monkeypatch: pytest.MonkeyPatch) -> None:
+    class Flaky(FakeStep):
+        async def review(self, inp: ReviewInput) -> ReviewOutcome:
+            self.error = None if inp.request_id == "ref-2" else LlmUnavailable("quota")
+            return await super().review(inp)
+
+    use_step(monkeypatch, Flaky())
+    for number in range(5):
+        bench.add(f"ref-{number}")
+    assert bench.run("fake") == 1
+    assert len(bench.rows()) == 5
+
+
+def test_review_gets_the_policy_of_the_config(
+    bench: Bench,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    set_keys(monkeypatch)
+    step = FakeStep()
+    use_step(monkeypatch, step)
+    bench.add("ref-a")
+    assert bench.run("real") == 0
+    assert "calculateFee" in step.inputs[0].policy.protected_identifiers
+    assert bench.meta()["policy"]["protectedIdentifiers"][0] == "normalizePlate"
+    assert "policy" not in capsys.readouterr().err
+
+    bench.config, data = own_config(tmp_path)
+    del data["policy"]
+    bench.config.write_text(json.dumps(data), encoding="utf-8")
+    bench.out = tmp_path / "out-2"
+    assert bench.run("real") == 0
+    assert "policy" in capsys.readouterr().err
+    assert bench.meta()["policy"] is None
+
+
+def test_oversized_file_is_left_out_like_in_the_worker(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SUBMIT_FILE_MAX_BYTES", str(len(SOLUTION)))
+    bench.add("big", SOLUTION + b"\n")
+    bench.add("huge", SOLUTION + b"\n" * 10_485_760)
+    assert bench.run() == 0
+    for row in bench.rows():
+        [violation] = row["result"]["rules"]["violations"]
+        assert violation["code"] == "file_too_large"
+        assert row["result"]["static"]["functions"] == []
+    assert not any("charging.cpp" in path for files in bench.static.staged for path in files)
+
+
+def test_a_second_process_on_the_same_folder_is_refused(
+    bench: Bench, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bench.add("ref-a")
+    bench.out.mkdir()
+    other = os.open(bench.out, os.O_RDONLY)
+    try:
+        fcntl.flock(other, fcntl.LOCK_EX)
+        assert bench.run() == 2
+        assert str(bench.out) in capsys.readouterr().err
+        assert list(bench.out.iterdir()) == []
+    finally:
+        os.close(other)
+    assert bench.run() == 0
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("run.json", "[]"),
+        ("run.json", "{"),
+        ("results.jsonl", '{"label": "ref-a"}\n'),
+        ("results.jsonl", '{"status": "succeeded"}\n'),
+        ("results.jsonl", "[]\n"),
+        ("results.jsonl", '{"label": "ref-a", "status": "succeeded"}\n'),
+    ],
+)
+def test_damaged_state_file_exits_2(
+    bench: Bench, capsys: pytest.CaptureFixture[str], name: str, text: str
+) -> None:
+    bench.add("ref-a")
+    assert bench.run() == 0
+    (bench.out / name).write_text(text, encoding="utf-8")
+    assert bench.run() == 2
+    assert capsys.readouterr().err.strip()
+    assert (bench.out / name).read_text("utf-8") == text
+
+
+def test_leftovers_of_a_killed_run_are_cleaned(bench: Bench) -> None:
+    bench.add("ref-a")
+    assert bench.run() == 0
+    assert bench.sandbox.cleanups == 1
+    here = assessment_runner._runner_settings(bench.out).runner_id
+    assert here == assessment_runner._runner_settings(bench.out).runner_id
+    assert here != assessment_runner._runner_settings(bench.out.parent).runner_id

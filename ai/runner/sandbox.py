@@ -67,6 +67,8 @@ class Sandbox(Protocol):
 
     def ping(self) -> None: ...
 
+    def image_id(self) -> str: ...
+
     def workspace(self, files: Mapping[str, bytes]) -> AbstractContextManager[Workspace]: ...
 
     def cleanup_leftovers(self) -> int: ...
@@ -107,6 +109,9 @@ class FakeSandbox:
     def ping(self) -> None:
         if self.unavailable:
             raise SandboxUnavailable("sandbox giả đang tắt")
+
+    def image_id(self) -> str:
+        return f"id của {self.image}"
 
     def cleanup_leftovers(self) -> int:
         self.cleanups += 1

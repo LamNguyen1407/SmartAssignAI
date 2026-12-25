@@ -10,7 +10,7 @@ from pathlib import Path
 from assessment_fakes import SAMPLE_CONFIG
 
 from evaluation.assessment_config import load_local_config
-from evaluation.assessment_runner import result_row
+from evaluation.assessment_runner import file_hashes, result_row
 from evaluation.fixture_zips import FIXTURES_DIR
 from evaluation.phase2.adapt import load_results
 from runner.models import OutcomeResultView
@@ -33,6 +33,7 @@ def review_row(
     status: str = "done",
     lines: tuple[int, int] | None = None,
     detected: str | None = None,
+    source: bytes = SOURCE.encode(),
 ) -> dict:
     """Dòng `succeeded` của m6k từ F-M5-2, thêm R2, R3 cùng hình với R1."""
     result = copy.deepcopy(_RESULT)
@@ -60,7 +61,13 @@ def review_row(
     if lines:
         result["review"] |= {"linesSent": lines[0], "linesTotal": lines[1]}
     view = OutcomeResultView.model_validate(result)
-    return result_row(label, result=view, error=None, duration_ms=1)
+    return result_row(
+        label,
+        result=view,
+        error=None,
+        duration_ms=1,
+        file_sha256=file_hashes({"charging.cpp": source}),
+    )
 
 
 def write_run(folder: Path, rows: Iterable[dict], **meta: object) -> None:

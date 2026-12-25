@@ -173,6 +173,11 @@ class DockerSandbox:
             except ImageNotFound as exc:
                 raise SandboxImageMissing(f"thiếu image: docker pull {self.image}") from exc
 
+    def image_id(self) -> str:
+        """Tag trỏ sang image khác được, id thì không."""
+        with _docker_call("tìm image"):
+            return self._client.images.get(self.image).id
+
     @contextmanager
     def workspace(self, files: Mapping[str, bytes]) -> Iterator[Workspace]:
         for path in files:

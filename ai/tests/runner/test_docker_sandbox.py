@@ -414,6 +414,13 @@ def test_exit_124_near_the_limit_is_a_timeout(
     assert run_once(client, limits=limits(wall_s=60)).timed_out is timed_out
 
 
+def test_image_id_comes_from_docker() -> None:
+    assert make(FakeDockerClient()).image_id() == f"sha256:{DEFAULT_SANDBOX_IMAGE}"
+    client = FakeDockerClient(errors={"images.get": RequestsConnectionError("x")})
+    with pytest.raises(SandboxUnavailable):
+        make(client).image_id()
+
+
 def test_missing_image_names_the_pull_command() -> None:
     client = FakeDockerClient(errors={"images.get": ImageNotFound("x")})
     with pytest.raises(SandboxImageMissing, match=f"docker pull {DEFAULT_SANDBOX_IMAGE}"):
