@@ -149,14 +149,16 @@ export class EscalationService {
 
   // Các bước sau khi đã giành câu chuyển: tạo và nạp FAQ, báo người hỏi, ghi `settledAt`.
   // Bước đã xong thì bỏ qua, nên gọi lại bao nhiêu lần cũng ra một FAQ, một thông báo.
+  // Trả false khi ai-api không trả lời.
   async finish(
     escalation: EscalationDocument,
     assignment: AssignmentDocument,
     requestId: string,
-  ): Promise<void> {
-    if (escalation.settledAt) return;
+  ): Promise<boolean> {
+    if (escalation.settledAt) return true;
     const _id = escalation._id;
     let entry: FaqEntryDocument | null = null;
+    let answered = true;
     if (escalation.resolution) {
       entry = await this.faq.ensureEntry(
         assignment,
@@ -169,14 +171,16 @@ export class EscalationService {
           .updateOne({ _id }, { $set: { faqEntryId: entry._id } })
           .exec();
       }
-      await this.faq.sendIngestion(entry, assignment, requestId);
+      answered = await this.faq.sendIngestion(entry, assignment, requestId);
     } else if (escalation.faqEntryId) {
       entry = await this.faqModel.findById(escalation.faqEntryId).exec();
     }
-    if (!(await this.notifyAsker(escalation, entry, requestId))) return;
-    await this.escalationModel
-      .updateOne({ _id }, { $set: { settledAt: new Date() } })
-      .exec();
+    if (await this.notifyAsker(escalation, entry, requestId)) {
+      await this.escalationModel
+        .updateOne({ _id }, { $set: { settledAt: new Date() } })
+        .exec();
+    }
+    return answered;
   }
 
   // Khung chung của answer, link, close (C6): kiểm quyền, kiểm đầu vào khi câu còn `open`,
@@ -256,15 +260,20 @@ export class EscalationService {
       this.logger.error(
         `escalation_resume_failed ${(error as Error).name} requestId=${requestId} escalationId=${escalationId}`,
       );
-    await Promise.all(
+    const answered = await Promise.all(
       unsettled.map((e) =>
         this.finish(
           e,
           assignments.get(String(e.assignmentId)),
           requestId,
-        ).catch(logFailure(String(e._id))),
+        ).catch((error) => {
+          logFailure(String(e._id))(error);
+          return true;
+        }),
       ),
     );
+    // `sync` chỉ chờ thêm một hạn chờ nữa rồi cũng dừng.
+    if (answered.includes(false)) return;
     await this.faq
       .sync([...assignments.values()], requestId)
       .catch(logFailure('-'));

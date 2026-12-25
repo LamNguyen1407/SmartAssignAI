@@ -42,6 +42,11 @@ const UNSETTLED = {
   ],
 };
 
+// Không nối được hoặc hết hạn chờ: gọi tiếp chỉ tốn thêm một hạn chờ. Có mã HTTP thì ai-api còn
+// sống, một mục bị lỗi không được giữ việc của các mục khác.
+const isSilent = (error: unknown) =>
+  error instanceof AiServiceUnavailableError && error.status === undefined;
+
 @Injectable()
 export class FaqService {
   private readonly logger = new Logger(FaqService.name);
@@ -140,18 +145,16 @@ export class FaqService {
   // của mục mới. Bước đã xong thì bỏ qua, nên gọi lại bao nhiêu lần cũng ra một kết quả.
   // Thông báo luôn được sửa trước khi ghi dấu cuối (`removedAt` khi rút hẳn, `replacedBy`
   // khi sửa): chết trước đó thì mục còn trong `UNSETTLED` và lần đọc sau làm lại.
+  // Trả false khi ai-api không trả lời.
   async settle(
     entry: FaqEntryDocument,
     assignment: AssignmentDocument,
     requestId: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
     if (!entry.replacement) await this.refreshNotices(String(entry._id));
-    if (!entry.removedAt && (await this.removeFromStore(entry, requestId))) {
-      await this.faqModel
-        .updateOne({ _id: entry._id }, { $set: { removedAt: new Date() } })
-        .exec();
-    }
-    if (!entry.replacement) return;
+    const answered =
+      !!entry.removedAt || (await this.removeFromStore(entry, requestId));
+    if (!entry.replacement) return answered;
     const revision = await this.ensureEntry(
       assignment,
       entry.replacement,
@@ -164,7 +167,9 @@ export class FaqService {
         .updateOne({ _id: entry._id }, { $set: { replacedBy: revision._id } })
         .exec();
     }
-    await this.sendIngestion(revision, assignment, requestId);
+    // Mục cũ chưa gỡ được thì hàm này không gọi ai-api, nên cả `settle` chờ nhiều nhất một lần.
+    const sent = await this.sendIngestion(revision, assignment, requestId);
+    return answered && sent;
   }
 
   // Đi từ mục đã báo tới mục đang có hiệu lực, sửa thông báo ở từng chặng; null khi câu
@@ -272,18 +277,19 @@ export class FaqService {
   }
 
   // Gửi một lần cho mỗi mục; ai-api tắt thì mục ở lại `queued` và lần đọc sau gửi lại.
+  // Trả false khi ai-api không trả lời.
   async sendIngestion(
     entry: FaqEntryDocument,
     assignment: AssignmentDocument,
     requestId: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
     if (
       entry.status !== 'published' ||
       entry.ingestStatus !== 'queued' ||
       entry.ingestJobId ||
-      (entry.revisionOf && (await this.hasPendingRemoval(assignment)))
+      (await this.hasPendingRemoval(entry))
     ) {
-      return;
+      return true;
     }
     const course = await this.courseModel.findById(assignment.courseId).exec();
     let set: Record<string, unknown>;
@@ -310,7 +316,7 @@ export class FaqService {
       set = { ingestJobId: jobId };
     } catch (error) {
       this.logAiError('faq_ingest_deferred', error, requestId, entry);
-      if (!(error instanceof AiServiceRejectedError)) return;
+      if (!(error instanceof AiServiceRejectedError)) return !isSilent(error);
       // Gửi lại vô ích: ghi `failed` để lần đọc sau không gửi nữa (C13).
       set = {
         ingestStatus: 'failed',
@@ -323,9 +329,11 @@ export class FaqService {
     await this.faqModel
       .updateOne({ _id: entry._id, status: 'published' }, { $set: set })
       .exec();
+    return true;
   }
 
-  // Kéo trạng thái nạp và làm nốt việc dở mỗi khi giảng viên đọc; không có cron.
+  // Kéo trạng thái nạp và làm nốt việc dở mỗi khi giảng viên đọc; không có cron. ai-api im lặng
+  // ở một pha thì bỏ các pha sau: mỗi lần đọc chờ nhiều nhất một `AI_REQUEST_TIMEOUT_MS`.
   async sync(
     assignments: AssignmentDocument[],
     requestId: string,
@@ -335,27 +343,28 @@ export class FaqService {
     const unsettled = await this.faqModel
       .find({ assignmentId: { $in: [...byId.keys()] }, ...UNSETTLED })
       .exec();
-    await Promise.all(
+    const settled = await Promise.all(
       unsettled.map((entry) =>
         this.settle(
           entry,
           byId.get(String(entry.assignmentId)),
           requestId,
-        ).catch((error) =>
+        ).catch((error) => {
           this.logger.error(
             `faq_settle_failed ${(error as Error).name} requestId=${requestId} faqId=${String(entry._id)}`,
-          ),
-        ),
+          );
+          return true;
+        }),
       ),
     );
+    if (settled.includes(false)) return;
     const pending = await this.faqModel
       .find({
         assignmentId: { $in: [...byId.keys()] },
-        status: 'published',
         ingestStatus: { $in: ['queued', 'running'] },
       })
       .exec();
-    await Promise.all(
+    const sent = await Promise.all(
       pending
         .filter((entry) => !entry.ingestJobId)
         .map((entry) =>
@@ -366,6 +375,8 @@ export class FaqService {
           ),
         ),
     );
+    if (sent.includes(false)) return;
+    // Cả mục đã rút: trạng thái của nó cũng hiện ra cho giảng viên.
     await this.pullJobs(
       pending.filter((entry) => entry.ingestJobId),
       requestId,
@@ -423,18 +434,16 @@ export class FaqService {
       .exec();
   }
 
-  // Bản sửa chỉ vào kho khi mọi mục đã rút của bài đã được gỡ (C5b).
-  private async hasPendingRemoval(
-    assignment: AssignmentDocument,
-  ): Promise<boolean> {
-    const found = await this.faqModel
-      .exists({
-        assignmentId: String(assignment._id),
-        status: 'retired',
-        removedAt: { $exists: false },
-      })
-      .exec();
-    return !!found;
+  // Bản sửa chỉ vào kho khi mọi bản trước của chính nó đã được gỡ (C5b).
+  private async hasPendingRemoval(entry: FaqEntryDocument): Promise<boolean> {
+    let { revisionOf } = entry;
+    while (revisionOf) {
+      const ancestor = await this.faqModel.findById(revisionOf).exec();
+      if (!ancestor) return false;
+      if (!ancestor.removedAt) return true;
+      revisionOf = ancestor.revisionOf;
+    }
+    return false;
   }
 
   // false khi mục không còn `published`: người khác đã rút hoặc sửa trước.
@@ -480,17 +489,21 @@ export class FaqService {
     );
   }
 
+  // Gỡ được thì ghi `removedAt`. Trả false khi ai-api không trả lời.
   private async removeFromStore(
     entry: FaqEntryDocument,
     requestId: string,
   ): Promise<boolean> {
     try {
       await this.ai.deleteDocument(String(entry._id), requestId);
-      return true;
     } catch (error) {
       this.logAiError('faq_removal_deferred', error, requestId, entry);
-      return false;
+      return !isSilent(error);
     }
+    await this.faqModel
+      .updateOne({ _id: entry._id }, { $set: { removedAt: new Date() } })
+      .exec();
+    return true;
   }
 
   private alreadyRetired() {

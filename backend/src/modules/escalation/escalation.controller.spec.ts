@@ -342,6 +342,36 @@ describe('Resolving escalations (HTTP)', () => {
     });
   });
 
+  it('a silent ai-api costs one timeout per read', async () => {
+    await loop.close();
+    loop = await bootLecturerLoop(
+      {
+        controllers: [EscalationController, FaqController],
+        providers: [EscalationService, FaqService, NotificationService],
+      },
+      undefined,
+      { requestTimeoutMs: 200 },
+    );
+    seed = await seedLecturerLoop(loop);
+    const { id } = await seedEscalation(loop, seed);
+    // Câu đã giành mà chưa gửi FAQ, cộng một mục đã rút chưa gỡ.
+    const retired = await createFaq();
+    const found = faqs().find((f: any) => f._id === retired);
+    found.status = 'retired';
+    Object.assign(escalation(id), {
+      status: 'answered',
+      answeredBy: seed.lecturer.userId,
+      resolution: { question: 'Q', answer: 'A', appliesFromVersion: 1 },
+    });
+    loop.clearAiCalls();
+    loop.ai.intercept = () => new Promise(() => undefined);
+    const started = performance.now();
+    expect((await list()).status).toBe(200);
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(loop.aiCalls()).toHaveLength(1);
+    expect(loop.aiCalls()[0]).toMatch(/^POST /);
+  });
+
   describe('link', () => {
     it('links a published FAQ entry and notifies with its text', async () => {
       const { id } = await seedEscalation(loop, seed);

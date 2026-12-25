@@ -212,6 +212,28 @@ describe('Revising and retiring FAQ entries (HTTP)', () => {
     expect(loop.ingestions().map((j) => j.documentId)).toEqual([a, c]);
   });
 
+  it('an unrelated failed removal does not block a revision', async () => {
+    const [stuck, other] = [await create(), await create()];
+    failDeletes([stuck]);
+    await retire(stuck);
+    loop.clearAiCalls();
+    const r = await revise(other);
+    expect(loop.aiCalls()).toEqual([`DELETE ${other}`, `POST ${r.json.id}`]);
+  });
+
+  it('a revision waits for its own ancestor', async () => {
+    const [stuck, other] = [await create(), await create()];
+    failDeletes([stuck, other]);
+    const mine = (await revise(stuck)).json.id;
+    await retire(other);
+    failDeletes([other]);
+    loop.clearAiCalls();
+    await list();
+    expect(loop.aiCalls()).toEqual(
+      expect.arrayContaining([`DELETE ${stuck}`, `POST ${mine}`]),
+    );
+  });
+
   it('keeps the list readable when settling one entry fails', async () => {
     const id = await create();
     failDeletes();

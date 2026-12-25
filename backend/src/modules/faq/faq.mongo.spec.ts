@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { Assignment } from 'src/model/schemas/assignment.schema';
 import { FaqEntry } from 'src/model/schemas/faqEntry.schema';
+import { readContractJson } from '../../../test/helpers/contract-fixtures';
 import { sendJson } from '../../../test/helpers/fake-ai-server';
 import {
   bootLecturerLoop,
@@ -210,5 +211,25 @@ describeMongo('FAQ revisions under races and crashes (MongoDB)', (uri) => {
     await list();
     await list();
     expect(loop.aiCalls()).toEqual([]);
+  });
+
+  it('applyJob does not overwrite a newer state', async () => {
+    const id = await create();
+    const job = (status: string) => ({
+      ...readContractJson<any>('ai-contract/job-succeeded-faq.json'),
+      jobId: loop.ai.jobIdOf(id),
+      documentId: id,
+      status,
+    });
+    loop.ai.intercept = async (req, res) => {
+      if (req.url !== '/v1/jobs/query') return false;
+      // Một lượt đọc khác ghi `ready` trong lúc câu trả lời cũ còn trên đường.
+      await loop
+        .model(FaqEntry)
+        .updateOne({ _id: id }, { $set: { ingestStatus: 'ready' } });
+      sendJson(res, 200, { jobs: [job('running')] });
+      return true;
+    };
+    expect((await list()).json[0].ingestStatus).toBe('ready');
   });
 });

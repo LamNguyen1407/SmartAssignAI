@@ -325,5 +325,54 @@ describe('FAQ entries (HTTP)', () => {
         ingestError: { code: 'provider_unavailable', message: 'lỗi' },
       });
     });
+
+    it('a retired entry stops showing queued', async () => {
+      const { json } = await create();
+      loop.ai.jobs.set(loop.ai.jobIdOf(json.id), jobFor(json.id, {}));
+      await loop.call(seed.lecturer, 'POST', `/faq/${json.id}/retire`);
+      expect((await list()).json[0]).toMatchObject({
+        status: 'retired',
+        ingestStatus: 'ready',
+      });
+    });
+
+    it('a silent ai-api costs one timeout per read', async () => {
+      await loop.close();
+      loop = await bootLecturerLoop(
+        {
+          controllers: [FaqController],
+          providers: [FaqService, NotificationService],
+        },
+        undefined,
+        { requestTimeoutMs: 200 },
+      );
+      seed = await seedLecturerLoop(loop);
+      // Mỗi pha của `sync` có việc: gỡ mục đã rút, gửi mục chờ, hỏi job.
+      for (let i = 0; i < 3; i++) await create();
+      const [retired, waiting] = entries();
+      Object.assign(retired, { status: 'retired' });
+      delete waiting.ingestJobId;
+      loop.clearAiCalls();
+      loop.ai.intercept = () => new Promise(() => undefined);
+      const started = performance.now();
+      expect((await list()).json).toHaveLength(3);
+      expect(performance.now() - started).toBeLessThan(500);
+      expect(loop.aiCalls()).toEqual([`DELETE ${retired._id}`]);
+    });
+
+    it('an ai-api error on one entry does not hold back the others', async () => {
+      const [a, b] = [(await create()).json.id, (await create()).json.id];
+      loop.ai.intercept = (req, res) => {
+        const down = req.method === 'DELETE';
+        if (down) sendJson(res, 500, {});
+        return down;
+      };
+      await loop.call(seed.lecturer, 'POST', `/faq/${a}/retire`);
+      loop.ai.jobs.set(loop.ai.jobIdOf(b), jobFor(b, {}));
+      expect((await list()).json[0]).toMatchObject({
+        id: b,
+        ingestStatus: 'ready',
+      });
+    });
   });
 });
