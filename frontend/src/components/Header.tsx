@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import { Button, Drawer, Dropdown, Avatar, Menu, Modal } from "antd";
-import { MenuOutlined, UserOutlined, LogoutOutlined, SettingOutlined, MessageOutlined, FileDoneOutlined, DeleteOutlined } from "@ant-design/icons";
+import { Dropdown, Avatar, Modal } from "antd";
+import { MenuOutlined, UserOutlined, LogoutOutlined, MessageOutlined, FileDoneOutlined, DeleteOutlined } from "@ant-design/icons";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { ERASURE_NOTICE } from "@/const/erasure-notice";
 import { getErrorMessage } from "@/lib/api-error";
@@ -35,7 +35,6 @@ const erasureContent = (
 
 const Header = () => {
     const { name, role, logout } = useAuthStore();
-    const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const [userMenu, setUserMenu] = useState<"closed" | "hover" | "keyboard">("closed");
     const userMenuTrigger = useRef<HTMLButtonElement>(null);
     const router = useRouter();
@@ -200,23 +199,6 @@ const Header = () => {
                     </Dropdown>
                 </div>
             </div>
-
-            <Drawer
-                title="SmartAssignAI"
-                placement="right"
-                onClose={() => setIsMobileMenuOpen(false)}
-                open={isMobileMenuOpen}
-                width={280}
-            >
-                <Menu
-                    mode="inline"
-                    items={[
-                        { key: '1', label: 'AI Assistant', icon: <SettingOutlined /> },
-                        { key: '2', label: 'My Courses', icon: <SettingOutlined /> },
-                        { key: '3', label: 'Chat History', icon: <SettingOutlined /> },
-                    ]}
-                />
-            </Drawer>
         </header>
     );
 };
