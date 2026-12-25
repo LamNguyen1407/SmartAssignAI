@@ -9,12 +9,12 @@ export enum AuthFormType {
 }
 const AuthForm = ({ children, type }: { children: React.ReactNode, type: AuthFormType }) => {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-fancy p-8">
+    <main className="min-h-screen flex items-center justify-center bg-fancy p-8">
       <div className="max-w-6xl w-full grid md:grid-cols-2 gap-12 items-center">
         <div className="space-y-6 text-center md:text-left">
           <div className="inline-flex items-center gap-2 bg-blue-100 text-blue-700 px-4 py-2 rounded-full font-medium">
             <Sparkles className="h-4 w-4" />
-            SmartAssign AI
+            SmartAssignAI
           </div>
           <h1 className="text-4xl md:text-5xl font-bold text-gray-900 leading-tight text-balance">
             Nền tảng hỗ trợ bài tập lớn
@@ -53,7 +53,7 @@ const AuthForm = ({ children, type }: { children: React.ReactNode, type: AuthFor
         </div>
         {children}
       </div>
-    </div>
+    </main>
   )
 }
 

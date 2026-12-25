@@ -7,7 +7,7 @@ import { useMutation } from "@tanstack/react-query"
 import { useRef, useState } from "react"
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
+import { AuthField, FieldError, errorProps } from "./AuthField"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select"
@@ -90,7 +90,7 @@ export default function RegisterForm() {
     <Card className="bg-white/80 backdrop-blur-sm shadow-2xl rounded-2xl p-8 border border-gray-100">
       <CardHeader>
         <CardTitle className="text-2xl font-semibold text-center text-gray-900">
-          Đăng ký
+          <h2>Đăng ký</h2>
         </CardTitle>
         <CardDescription className="text-center text-gray-600">
           Điền thông tin để tạo tài khoản
@@ -110,29 +110,43 @@ export default function RegisterForm() {
             )}
           </div>
 
-          <div className="space-y-1">
-            <Label htmlFor="name">Họ và tên</Label>
-            <Input id="name" {...register("name")} placeholder="Nhập họ và tên" />
-            {errors.name && <p className="text-sm text-red-500">{errors.name.message}</p>}
-          </div>
+          <AuthField
+            id="name"
+            label="Họ và tên"
+            error={errors.name?.message}
+            autoComplete="name"
+            placeholder="Nhập họ và tên"
+            {...register("name")}
+          />
 
-          <div className="space-y-1">
-            <Label htmlFor="username">Tên đăng nhập</Label>
-            <Input id="username" {...register("username")} placeholder="Nhập tên đăng nhập" />
-            {errors.username && <p className="text-sm text-red-500">{errors.username.message}</p>}
-          </div>
+          <AuthField
+            id="username"
+            label="Tên đăng nhập"
+            error={errors.username?.message}
+            autoComplete="username"
+            placeholder="Nhập tên đăng nhập"
+            {...register("username")}
+          />
 
-          <div className="space-y-1">
-            <Label htmlFor="email">Email</Label>
-            <Input id="email" {...register("email")} type="email" placeholder="Nhập email" />
-            {errors.email && <p className="text-sm text-red-500">{errors.email.message}</p>}
-          </div>
+          <AuthField
+            id="email"
+            label="Email"
+            error={errors.email?.message}
+            type="email"
+            autoComplete="email"
+            placeholder="Nhập email"
+            {...register("email")}
+          />
 
-          <div className="space-y-1">
-            <Label htmlFor="password">Mật khẩu</Label>
-            <Input id="password" {...register("password")} type="password" placeholder="Tạo mật khẩu" />
-            {errors.password && <p className="text-sm text-red-500">{errors.password.message}</p>}
-          </div>
+          <AuthField
+            id="password"
+            label="Mật khẩu"
+            error={errors.password?.message}
+            type="password"
+            autoComplete="new-password"
+            placeholder="Tạo mật khẩu"
+            {...register("password")}
+          />
 
           <div className="space-y-1">
             <Label htmlFor="gender">Giới tính</Label>
@@ -140,7 +154,7 @@ export default function RegisterForm() {
               onValueChange={(val) => setValue("gender", val as any)}
               defaultValue={gender}
             >
-              <SelectTrigger id="gender">
+              <SelectTrigger id="gender" {...errorProps("gender", errors.gender?.message)}>
                 <SelectValue placeholder="Chọn giới tính" />
               </SelectTrigger>
               <SelectContent>
@@ -149,26 +163,28 @@ export default function RegisterForm() {
                 <SelectItem value="other">Khác</SelectItem>
               </SelectContent>
             </Select>
-            {errors.gender && <p className="text-sm text-red-500">{errors.gender.message}</p>}
+            <FieldError id="gender" error={errors.gender?.message} />
           </div>
 
-          <div className="space-y-1">
-            <Label htmlFor="phoneNumber">Số điện thoại</Label>
-            <Input id="phoneNumber" {...register("phoneNumber")} placeholder="+84123456789" />
-            {errors.phoneNumber && <p className="text-sm text-red-500">{errors.phoneNumber.message}</p>}
-          </div>
+          <AuthField
+            id="phoneNumber"
+            label="Số điện thoại"
+            error={errors.phoneNumber?.message}
+            autoComplete="tel"
+            placeholder="+84123456789"
+            {...register("phoneNumber")}
+          />
 
-          <div className="space-y-1">
-            <Label htmlFor="dateOfBirth">Ngày sinh</Label>
-            <Input
-              id="dateOfBirth"
-              type="date"
-              {...register("dateOfBirth", {
-                setValueAs: (value) => value ? new Date(value) : undefined
-              })}
-            />
-            {errors.dateOfBirth && <p className="text-sm text-red-500">{errors.dateOfBirth.message}</p>}
-          </div>
+          <AuthField
+            id="dateOfBirth"
+            label="Ngày sinh"
+            error={errors.dateOfBirth?.message}
+            type="date"
+            autoComplete="bday"
+            {...register("dateOfBirth", {
+              setValueAs: (value) => value ? new Date(value) : undefined
+            })}
+          />
 
           <Button
             type="submit"
