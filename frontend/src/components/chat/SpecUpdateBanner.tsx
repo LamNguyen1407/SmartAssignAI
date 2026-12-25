@@ -28,7 +28,7 @@ export function SpecUpdateBanner({ assignmentId }: { assignmentId: string }) {
   if (!update) return null;
 
   return (
-    <Alert role="status" className="m-4 mb-0 w-auto shrink-0">
+    <Alert role="status" className="m-4 mb-0 w-auto shrink-0 grid-cols-[0_minmax(0,1fr)]">
       <AlertTitle>{notificationText(update)}</AlertTitle>
       <AlertDescription className="flex flex-col items-start gap-2">
         {update.payload.changeSummary && (

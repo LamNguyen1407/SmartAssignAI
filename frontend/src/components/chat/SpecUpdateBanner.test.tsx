@@ -52,6 +52,9 @@ describe("SpecUpdateBanner", () => {
     renderBanner("a1");
     const box = (await screen.findByText(word)).closest(".overflow-y-auto");
     expect(box).toHaveClass("min-w-0", "break-words");
+    // A code line does not wrap: without a limit it would widen the column, and nothing scrolls.
+    expect(screen.getByRole("status")).toHaveClass("grid-cols-[0_minmax(0,1fr)]");
+    expect(screen.getByRole("status")).not.toHaveClass("grid-cols-[0_1fr]");
   });
 
   it("is absent for another assignment", async () => {
