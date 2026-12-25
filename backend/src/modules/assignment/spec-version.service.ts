@@ -555,12 +555,18 @@ export class SpecVersionService {
         error,
         `reembed requestId=${requestId} documentId=${doc._id}`,
       );
-      throw error instanceof AiServiceRejectedError
-        ? apiError('upstream_rejected', 'ai-api từ chối yêu cầu')
-        : apiError(
-            'ai_unavailable',
-            'Dịch vụ AI tạm thời không dùng được, thử lại sau',
-          );
+      if (!(error instanceof AiServiceRejectedError)) {
+        throw apiError(
+          'ai_unavailable',
+          'Dịch vụ AI tạm thời không dùng được, thử lại sau',
+        );
+      }
+      throw apiError(
+        'upstream_rejected',
+        error.code === 'document_not_found'
+          ? 'ai-api không có dữ liệu của phiên bản này, hãy tải lại file đề'
+          : 'ai-api từ chối yêu cầu',
+      );
     }
   }
 

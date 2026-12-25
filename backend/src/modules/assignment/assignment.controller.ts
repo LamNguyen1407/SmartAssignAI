@@ -140,7 +140,7 @@ export class AssignmentController {
     );
   }
 
-  @UseGuards(AuthJwtGuard, RolesGuard, AssignmentManageGuard)
+  @UseGuards(AuthJwtGuard, RolesGuard, AssignmentManageGuard, LlmConsentGuard)
   @Roles(Role.LECTURE, Role.ADMIN)
   @HttpCode(200)
   @Post(':id/spec-versions/:documentId/retry')
@@ -151,7 +151,7 @@ export class AssignmentController {
     return this.specVersions.retry(req.assignment, documentId, req.requestId);
   }
 
-  @UseGuards(AuthJwtGuard, RolesGuard, AssignmentManageGuard)
+  @UseGuards(AuthJwtGuard, RolesGuard, AssignmentManageGuard, LlmConsentGuard)
   @Roles(Role.LECTURE, Role.ADMIN)
   @HttpCode(200)
   @Post(':id/spec-versions/:documentId/reembed')
