@@ -3,6 +3,10 @@
 Đăng nhập bằng `SMOKE_IDENTIFIER`, `SMOKE_PASSWORD` (không in ra). Mọi điều lạ đều là hỏng: không
 kết nối được, chuyển hướng sang trang khác, thân response không đúng dạng của NestJS. Bốn kiểm dùng
 hết lượt đăng nhập của IP này trong một phút: muốn chạy lại thì đợi một phút.
+
+Script chạy từ một địa chỉ nên KHÔNG thấy lỗi mọi khách chung một IP (`TRUST_PROXY_HOPS` sai, hay có
+thêm proxy trước Caddy): khi đó một người làm cả lớp bị khoá đăng nhập. Nó cũng không kiểm giới hạn
+đăng ký và quên mật khẩu. Hai việc phải làm tay ngay sau script: docs/deploy/vm.md, bước 8.
 """
 
 import argparse

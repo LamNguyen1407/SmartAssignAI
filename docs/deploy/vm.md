@@ -46,7 +46,9 @@ Cài Docker Engine và Compose plugin theo [tài liệu chính thức cho Ubuntu
 { "log-driver": "json-file", "log-opts": { "max-size": "10m", "max-file": "3" } }
 ```
 
-Kiểm: `docker compose version` in phiên bản, `docker run --rm hello-world` chạy được không cần `sudo`.
+Cho user deploy chạy `docker` không cần `sudo`: `sudo usermod -aG docker <user>`, rồi đăng nhập lại. Nhóm `docker` tương đương root, nên khoá SSH của user này cũng vậy.
+
+Kiểm: `docker compose version` từ 2.30 (cần `env_file` với `format: raw`), `docker run --rm hello-world` chạy được không cần `sudo`.
 
 ## 4. Image trên GHCR
 
@@ -58,6 +60,8 @@ Workflow CD không đẩy gì cho tới khi có biến của repo `PUBLISH_IMAGE
 Kiểm: `docker pull ghcr.io/<chủ repo, viết thường>/smartassign-api:<SHA đủ 40 ký tự>` → `Status: Downloaded newer image`.
 
 ## 5. Chép file và điền biến
+
+Làm `atlas-migration.md` trước (index và hai user MongoDB): bước này cần URI của chúng. Thêm IP của VM vào IP access list của Atlas.
 
 Từ laptop, ở gốc repo:
 
@@ -98,7 +102,8 @@ Khối Python sinh secret tại chỗ, không in, chỉ điền chỗ trống. C
 
 - **Đổi ba secret đã lộ** (spec mục 12.1) trước khi điền: không dùng lại giá trị cũ ở đây.
 - Mỗi service chỉ nhận file của nó. Không gộp ba file, không thêm key LLM hay `JWT_SECRET` vào `runner.env`.
-- Giá trị có ký tự `$` phải bọc trong nháy đơn.
+- Trong ba file `env/`, compose lấy nguyên văn mọi thứ sau dấu `=`: không bọc nháy, không ghi chú thích cùng dòng.
+- Bốn biến mail của `api.env` (`SMTP_HOST`, `SMTP_PORT`, `MAIL_USER`, `MAIL_PASS`) phải điền cả bốn. Trống `SMTP_HOST` thì backend gửi tài khoản mail tới `smtp.ethereal.email`, một dịch vụ thử nghiệm của bên khác. Backend dùng STARTTLS, thường là cổng 587; cổng 465 không chạy được.
 - Tên database trong `MONGODB_URI` của `api.env` phải trùng `MONGODB_DB` của `ai.env`.
 - `.env.prod`: lần đầu đặt `ACME_CA=https://acme-staging-v02.api.letsencrypt.org/directory` (bước 6).
 
@@ -116,7 +121,7 @@ Let's Encrypt thật có hạn mức; cấu hình sai vài lần là bị khoá 
 
 ## 7. Deploy lần đầu
 
-Chuẩn bị Atlas trước theo `atlas-migration.md`. Trên VM:
+Trên VM:
 
 ```bash
 cd ~/smartassign
@@ -125,10 +130,10 @@ IMAGE_TAG=<SHA đủ 40 ký tự của commit CI đã xanh> ./scripts/deploy.sh
 
 Mong đợi: mã 0 và dòng `Đang chạy <SHA>, mọi service khoẻ`. Mã 1 nêu tên service chưa khoẻ; mã 2 là thiếu cấu hình, chưa đổi gì.
 
-Các lệnh sau cần `IMAGE_TAG` để đọc được file compose, nên đặt một hàm tắt:
+Các lệnh sau cần `IMAGE_TAG` để đọc được file compose, nên đặt một hàm tắt. Chưa deploy được lần nào thì hàm dùng một tag giả, đủ để xem `logs` và `ps`; đừng dùng nó để `up`:
 
 ```bash
-dc() { IMAGE_TAG=$(cat ~/smartassign/.last-good-tag) docker compose --env-file .env.prod -f compose.prod.yml "$@"; }
+dc() { IMAGE_TAG=$(cat ~/smartassign/.last-good-tag 2>/dev/null || printf '%040d' 0) docker compose --env-file .env.prod -f compose.prod.yml "$@"; }
 dc logs --no-color --tail 100 ai-worker
 ```
 
@@ -136,10 +141,21 @@ Từ laptop (IP của nhóm):
 
 - `curl -s https://<IP>.sslip.io/api/health` → `{"status":"ok"}`.
 - Tạo tài khoản kiểm bằng form đăng ký của trang, dùng ở bước 8.
+- Mail: ở trang quên mật khẩu, nhập email của tài khoản kiểm → thư tới, link trong thư mở đúng `https://<IP>.sslip.io` và đổi được mật khẩu. Không tới thì xem `dc logs --no-color --tail 100 api`.
 
 ## 8. CỔNG CỨNG
 
-Từ laptop:
+Mở 443 cho mọi người chỉ khi **cả ba** phần dưới đều đạt. Không có ngoại lệ.
+
+**a. Không còn lỗ hổng nghiêm trọng ở `web`.** Next.js 15.5.3 cho người lạ chạy lệnh từ xa ([CVE-2025-66478](https://nextjs.org/blog/CVE-2025-66478)). Trên laptop, ở đúng commit đang chạy trên VM:
+
+```bash
+cd frontend
+npm audit --omit=dev --audit-level=critical; echo "mã $?"                                      # mã 0
+node -p "require('./package-lock.json').packages['node_modules/next'].version"                 # từ 15.5.31
+```
+
+**b. Script kiểm.** Từ laptop:
 
 ```bash
 cd ai
@@ -150,27 +166,39 @@ read -rs SMOKE_PASSWORD && export SMOKE_PASSWORD
 
 | Kết quả | Làm gì |
 | --- | --- |
-| `mã 0` | mở 443/tcp và 443/udp cho mọi người |
-| khác 0 | **dừng, không mở.** Sửa, deploy lại, chạy lại. Không có ngoại lệ |
+| `mã 0` | làm ngay phần c, trong vòng một phút |
+| khác 0 | **dừng, không mở.** Sửa, deploy lại, chạy lại |
 
-Script kiểm HTTPS, cookie `Secure`, giới hạn đăng nhập và việc giả `X-Forwarded-For`. Nó dùng hết lượt đăng nhập của IP này: chạy lại hay đăng nhập từ cùng mạng thì đợi một phút. Đổi `AUTH_ACCOUNT_LIMIT_PER_MINUTE` (10) hay `AUTH_IP_LIMIT_PER_MINUTE` (30) trong `compose.prod.yml` thì đổi cả hai hằng ở đầu script. Chạy lại sau **mỗi** lần đổi `compose.prod.yml` hoặc `Caddyfile`; trong lúc chờ kết quả thì đóng 443 lại như bước 2.
+Script kiểm HTTPS, cookie `Secure`, giới hạn đăng nhập và việc giả `X-Forwarded-For`. Nó dùng hết lượt đăng nhập của IP này: chạy lại hay đăng nhập từ cùng mạng thì đợi một phút. Đổi `AUTH_ACCOUNT_LIMIT_PER_MINUTE` (10) hay `AUTH_IP_LIMIT_PER_MINUTE` (30) trong `compose.prod.yml` thì đổi cả hai hằng ở đầu script.
+
+**c. Mỗi khách có một IP riêng.** Script chạy từ một địa chỉ nên không thấy lỗi này; mắc lỗi thì một người gõ sai mật khẩu làm cả lớp bị khoá đăng nhập.
+
+1. Trên VM: `dc exec -T api printenv TRUST_PROXY_HOPS` → `1`.
+2. Chuẩn bị trước khi chạy script: một điện thoại dùng 4G, thêm tạm IP của nó vào luật 443. Script vừa xong, IP của laptop đang bị khoá: đăng nhập tài khoản kiểm trên điện thoại → vào được. Báo "thử lại sau" là hỏng, không mở.
+
+Đạt cả ba thì mở 443/tcp và 443/udp cho mọi người.
+
+Làm lại cả bước này sau **mỗi** lần đổi `compose.base.yml`, `compose.prod.yml` hoặc `Caddyfile`; trong lúc chờ kết quả thì đóng 443 lại như bước 2.
 
 ### Bật CD tự deploy (không bắt buộc)
 
 Chỉ sau khi cổng đạt. Mặc định job `deploy` tắt và mỗi lần deploy làm tay như bước 7.
 
-1. Settings > Environments > `production`: bật duyệt tay (Required reviewers).
-2. Secret: `DEPLOY_SSH_KEY` (khoá riêng chỉ dùng cho việc này), `DEPLOY_KNOWN_HOSTS` (`ssh-keyscan <IP>`, so dấu vân tay với `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` trên VM trước khi lưu).
-3. Biến của repo: `DEPLOY_HOST`, `DEPLOY_USER`, rồi `DEPLOY_ENABLED=true` (`PUBLISH_IMAGES` vẫn phải là `true`).
+1. Settings > Environments > `production`: bật duyệt tay (Required reviewers), và chỉ cho nhánh `main` (Deployment branches).
+2. Bốn secret, tạo **trong environment `production`**, không tạo ở cấp repo (ở đó workflow của nhánh nào cũng đọc được mà không cần duyệt): `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` (khoá riêng chỉ dùng cho việc này), `DEPLOY_KNOWN_HOSTS` (`ssh-keyscan <IP>`, so dấu vân tay với `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` trên VM trước khi lưu).
+3. Biến của repo: `DEPLOY_ENABLED=true` (`PUBLISH_IMAGES` vẫn phải là `true`).
 4. **Cổng 22:** máy của GitHub có IP thay đổi, nên luật "chỉ IP của nhóm" ở bước 2 chặn luôn CD. Muốn CD tự deploy thì phải mở cổng 22 cho mọi IP (vẫn chỉ nhận khoá SSH). Không chấp nhận điều đó thì để `DEPLOY_ENABLED` trống và deploy tay.
 
-Commit làm CI đỏ không bao giờ có image, nên không deploy được.
+Commit làm CI đỏ không bao giờ có image, nên không deploy được. Job `deploy` cố ý dừng, chưa đụng tới VM, khi:
+
+- `compose.base.yml`, `compose.prod.yml` hoặc `Caddyfile` khác bản trên VM: đóng 443, chép file như bước 5, deploy tay như bước 7, rồi làm lại bước 8;
+- `main` đã có commit mới hơn commit đang deploy: chờ lượt CI của commit mới.
 
 ## 9. `runner`: mặc định không chạy ở đây
 
 **Ai chiếm được `runner` là chiếm cả VM, vì socket Docker tương đương quyền root; họ đọc được mọi file env.** `runner` là service duy nhất xử lý code của người lạ.
 
-Mặc định chạy nó trên laptop của nhóm, nối ra Atlas, theo `ai/README.md`, mục "Chạy `runner` trên máy với Colima". `ai/runner/.env` dùng `MONGODB_URI` của user ít quyền (`atlas-migration.md`), không phải user của ứng dụng. Laptop tắt thì bài nộp nằm ở "đang chờ" và được chấm khi laptop bật lại.
+Mặc định chạy nó trên laptop của nhóm, nối ra Atlas, theo `ai/README.md`, mục "Chạy `runner` trên máy với Colima". `ai/runner/.env` dùng `MONGODB_URI` của user ít quyền (`atlas-migration.md`), không phải user của ứng dụng. Trong file đó URI phải bọc trong nháy đơn, khác với `env/` trên VM: shell đọc nó, ký tự `&` không bọc làm biến thành trống. Mỗi lần deploy hay lùi bản, đưa checkout của laptop về đúng commit đang chạy trên VM rồi khởi động lại `runner`. Laptop tắt thì bài nộp nằm ở "đang chờ" và được chấm khi laptop bật lại.
 
 Chỉ khi chấp nhận rủi ro trên mới bật trong `.env.prod`:
 
@@ -185,18 +213,24 @@ Tắt đi: xoá giá trị `RUNNER_ON_VM`, rồi `dc --profile runner stop runne
 | Tình huống | Lệnh |
 | --- | --- |
 | `deploy.sh` vừa thoát mã 1 | chạy đúng dòng `IMAGE_TAG=… ./scripts/deploy.sh` mà nó in ra |
+| `deploy.sh` báo Caddy không nạp được `Caddyfile` | lùi image không giúp: chép lại file của commit chạy tốt gần nhất như bước 5, rồi deploy lại |
 | Bản đang chạy đã báo khoẻ nhưng có lỗi | `./scripts/deploy.sh rollback` |
 
 - Đừng dùng `rollback` cho trường hợp đầu: bản hỏng chưa bao giờ được ghi là tốt, nên `rollback` sẽ lùi **hai** bản.
 - `cat .last-good-tag .previous-good-tag` → bản tốt đang chạy và bản tốt trước đó. Sau `rollback` hai file đổi chỗ, nên chạy `rollback` lần nữa là quay về bản vừa bỏ.
 - An toàn vì M6 chỉ thêm field: image cũ đọc được dữ liệu mới. Không có bước hạ schema.
+- Ngoại lệ: hai bản khác `EMBEDDING_RECIPE` (`ai/`). Image cũ từ chối chunk nhúng theo công thức mới, đề dài không trả lời được. Lùi xong thì nhúng lại bằng image cũ: `atlas-migration.md`, bước 5.
 - Giới hạn: chỉ image lùi lại. `compose.*.yml`, `Caddyfile` trên VM vẫn là bản mới nhất. Lỗi nằm ở đó thì chép lại file của commit cũ.
 
 ## 11. Tài khoản quản trị
 
 **Không bao giờ chạy `seed_demo.py` ở đây.** Script tự từ chối, đừng sửa để nó chạy.
 
-Đăng ký bằng form, rồi nâng vai trò bằng `mongosh` nối tới cluster (nhập URI khi được hỏi, không gõ vào dòng lệnh):
+Đăng ký bằng form, rồi nâng vai trò bằng `mongosh` ([cài đặt](https://www.mongodb.com/docs/mongodb-shell/install/)) từ máy có trong IP access list. URI không kèm mật khẩu, lệnh sẽ hỏi:
+
+```bash
+mongosh "mongodb+srv://<user>@<host>/<database>"
+```
 
 ```javascript
 db.users.updateOne({ email: "<email>" }, { $set: { role: "admin" } })   // modifiedCount: 1
