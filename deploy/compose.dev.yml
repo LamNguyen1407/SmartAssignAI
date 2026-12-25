@@ -242,6 +242,7 @@ services:
       SMTP_PORT: ${SMTP_PORT:-}
       MAIL_USER: ${MAIL_USER:-}
       MAIL_PASS: ${MAIL_PASS:-}
+      MAIL_FROM: ${MAIL_FROM:-}
       AI_SERVICE_URL: http://ai-api:8100
       AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-}
       AI_REQUEST_TIMEOUT_MS: ${AI_REQUEST_TIMEOUT_MS:-}

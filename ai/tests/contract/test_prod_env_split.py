@@ -129,6 +129,8 @@ def test_the_mail_variables_are_marked_as_required_together() -> None:
     first = lines.index("SMTP_HOST=")
     assert lines[first : first + 4] == ["SMTP_HOST=", "SMTP_PORT=", "MAIL_USER=", "MAIL_PASS="]
     assert "Bắt buộc cả bốn" in lines[first - 1]
+    # Tài khoản SMTP không phải lúc nào cũng là một địa chỉ mail.
+    assert lines[first + 5] == "MAIL_FROM=" and "MAIL_USER" in lines[first + 4]
 
 
 def test_prod_ai_defaults_to_the_real_model() -> None:
