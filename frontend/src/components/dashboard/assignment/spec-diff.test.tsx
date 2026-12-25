@@ -296,8 +296,33 @@ describe("SpecPreviewDrawer with a previous version", () => {
     const text = "𝑛".repeat(4000);
     renderDrawer(diff);
     fireEvent.change(await summaryBox(), { target: { value: text } });
+    expect(screen.queryByText("Tóm tắt dài tối đa 4.000 ký tự.")).not.toBeInTheDocument();
     await userEvent.click(confirmButton());
     await waitFor(() => expect(confirm.mock.calls).toEqual([["a1", f7.documentId, IDENTIFIERS, text]]));
+  });
+
+  // C20: a section says for itself whether it lost words.
+  const cutSection: VersionDiffSection = { ...diff.sections[0], ops: [], truncated: true };
+  const whole = (sections: VersionDiffSection[]) => sections.map((s) => ({ ...s, truncated: false }));
+
+  it("one cut section does not stop the grouping", async () => {
+    renderDrawer({ ...diff, truncated: true, sections: [cutSection, ...whole(renumbered(2))] });
+    expect(await screen.findByText("2 mục chỉ đổi số thứ tự hoặc tên")).toBeInTheDocument();
+    expect(screen.getAllByText("Mục thay đổi")).toHaveLength(1);
+  });
+
+  it("a cut section is not grouped", async () => {
+    renderDrawer({ ...diff, sections: [cutSection] });
+    const section = (await screen.findByText(cutSection.newTitle!)).closest("section")!;
+    expect(within(section).getByText(/hoặc đoạn thay đổi quá dài/)).toBeInTheDocument();
+    expect(renumberedButton()).not.toBeInTheDocument();
+  });
+
+  it.each([undefined, null])("a diff without per-section flags behaves as before (%s)", async (flag) => {
+    const sections = renumbered(2).map((s) => ({ ...s, truncated: flag }));
+    renderDrawer({ ...diff, truncated: true, sections });
+    expect(await screen.findAllByText("Mục thay đổi")).toHaveLength(2);
+    expect(renumberedButton()).not.toBeInTheDocument();
   });
 
   // `truncated` is one flag for the whole diff, so an edit too long to keep looks like a new number.

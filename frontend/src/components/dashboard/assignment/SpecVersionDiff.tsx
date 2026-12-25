@@ -70,9 +70,13 @@ function SectionDiff({ section }: { section: VersionDiffSection }) {
 }
 
 // A new number or name with the same words. A changed section also loses its words when they are
-// too long to keep; only `truncated`, one flag for the whole diff, tells that this happened.
-function isRenumberedOnly({ status, ops }: VersionDiffSection, truncated: boolean): boolean {
-  return !truncated && status === "changed" && ops.length === 0;
+// too long to keep. Its own flag tells that this happened; a diff made before M6 has only
+// `diffTruncated`, one flag for all of its sections.
+function isRenumberedOnly(
+  { status, ops, truncated }: VersionDiffSection,
+  diffTruncated: boolean,
+): boolean {
+  return !(truncated ?? diffTruncated) && status === "changed" && ops.length === 0;
 }
 
 function RenumberedSections({ sections }: { sections: VersionDiffSection[] }) {
