@@ -30,6 +30,8 @@ export MONGODB_DB="${MONGODB_DB:-smartassign}"
 
 `deploy/.env` không có `MONGODB_URI` (compose tự trỏ `ai-*` tới `mongo:27017` trong mạng compose), nên lệnh chạy trên máy phải đặt `MONGODB_URI` trỏ cổng loopback; `MONGODB_DB` trống trong file thì compose dùng `smartassign`, dòng thứ ba giữ cùng giá trị đó. Sau khi nạp: không `echo`, không `env`, không `printenv`, không `set -x`. Xong lần đo thì đóng terminal này.
 
+`a2_runner` ghi vào `run.json` cấu hình đọc từ môi trường của **chính terminal này**, không hỏi được từ `ai-api`: `auxModel` (`AUX_MODEL_PRIMARY`, `AUX_MODEL_FALLBACK`), `auxThinking` (`AUX_THINKING`) và `retrieval` (các biến `RETRIEVAL_*`). Vì vậy phải nạp đúng file `deploy/.env` mà stack ở bước 3 dùng, và nạp lại mỗi khi sửa file đó. Quên nạp thì `run.json` ghi giá trị mặc định mà không báo lỗi.
+
 Người chấm đọc `EVAL_JUDGE_MODEL` (trống thì dùng mặc định của `ai/evaluation/judge.py`) và key của nhà cung cấp tương ứng (`GROQ_API_KEY` hoặc `GEMINI_API_KEY`) từ cùng môi trường.
 
 ## (b) Ngân sách lời gọi
@@ -52,7 +54,7 @@ Tổng khoảng 160 lời gọi trả lời và 150–290 lời gọi người c
 
 - VM Colima theo `deploy/README.md` (mục "Yêu cầu: Colima").
 - `deploy/.env` có `LLM_PROVIDER=real`, `AI_SERVICE_TOKEN`, `GEMINI_API_KEY`, `GROQ_API_KEY` (và `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` nếu dùng Langfuse). Điền bằng trình soạn thảo; key thật là đầu vào O3 của chỉ mục M1.
-- Kiểm tên database của backend và `ai-*` trùng nhau bằng lệnh `grep -c` ở mục "Tên database phải trùng nhau" của `deploy/README.md` (lệnh in `1` là khớp).
+- Kiểm tên database của backend và `ai-*` trùng nhau bằng lệnh `grep -c` ở mục "Tên database và giới hạn file phải trùng nhau" của `deploy/README.md` (lệnh in `1` là khớp).
 - Nạp biến theo (a).
 
 ## 2. Gọi thử model
@@ -91,6 +93,7 @@ Chạy A2 trên ba câu `dev` đầu của bản MD:
 (cd ai && .venv/bin/python -m evaluation.a2_runner run --base-url http://127.0.0.1:8100 \
   --job-id <jobId bản MD> --assignment-id <assignmentId bản MD> --format md \
   --dataset evaluation/datasets/sample-v0.jsonl --split dev --limit 3 \
+  --spec-file evaluation/fixtures/sample-spec/spec.md \
   --out-dir ../docs/eval/results/<ngày>-m1-calib)
 jq -r '[.id, .usage.inputTokens] | @tsv' docs/eval/results/<ngày>-m1-calib/results.jsonl
 jq -r 'select(.history != null) | .id' ai/evaluation/datasets/sample-v0.jsonl   # câu có lịch sử: bỏ qua
@@ -112,6 +115,7 @@ A2 trên bản MD, **một lần**:
 (cd ai && .venv/bin/python -m evaluation.a2_runner run --base-url http://127.0.0.1:8100 \
   --job-id <jobId bản MD> --assignment-id <assignmentId bản MD> --format md \
   --dataset evaluation/datasets/sample-v0.jsonl --split dev \
+  --spec-file evaluation/fixtures/sample-spec/spec.md \
   --out-dir ../docs/eval/results/<ngày>-m1-a2-md-dev)
 (cd ai && .venv/bin/python -m evaluation.judge --results ../docs/eval/results/<ngày>-m1-a2-md-dev/results.jsonl \
   --kind a2 --dataset evaluation/datasets/sample-v0.jsonl --split dev \
@@ -121,14 +125,14 @@ A2 trên bản MD, **một lần**:
   --out ../docs/eval/results/<ngày>-m1-a2-md-dev/summary.md)
 ```
 
-Mọi lần A2 khác dùng đúng dạng lệnh `a2_runner run` này, chỉ đổi `--job-id`, `--assignment-id`, `--format`, `--split`, `--out-dir`. `summary.md` cho tỉ lệ trích dẫn hợp lệ trên `dev`.
+Mọi lần A2 khác dùng đúng dạng lệnh `a2_runner run` này, chỉ đổi `--job-id`, `--assignment-id`, `--format`, `--spec-file`, `--split`, `--out-dir`. `--spec-file` luôn là đúng file đã nạp ở bước 3 cho bản đó; lệnh ghi SHA-256 của nó vào `run.json` (`specSha256`), không truyền thì ghi `null`. `summary.md` cho tỉ lệ trích dẫn hợp lệ trên `dev`.
 
 ## 6. Chủ repo đặt ngưỡng trước khi chạy `test`
 
 Điền `citationValidRateMin` và `setFromRun: "docs/eval/results/<ngày>-m1-a2-md-dev"` trong `ai/evaluation/thresholds/m1.json` (giải thích ở `ai/evaluation/thresholds/README.md`; đầu vào O4 của chỉ mục M1), rồi commit kèm lý do, người đặt, ngày đặt trong thông điệp:
 
 ```bash
-git add -- ai/evaluation/thresholds/m1.json && git commit -m "chore(eval): set the M1 citation threshold from the dev run" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- ai/evaluation/thresholds/m1.json
+git add -- ai/evaluation/thresholds/m1.json && git commit -m "chore(eval): set the M1 citation threshold from the dev run" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>" -- ai/evaluation/thresholds/m1.json
 ```
 
 Từ đây không bước nào được sửa file ngưỡng: `dev` dùng để chỉnh ngưỡng, `test` chỉ để lấy số báo cáo (`docs/eval/plan.md:46`).
@@ -141,11 +145,12 @@ Lệnh cho một lần chạy (bản MD, lần 1); `--job-id`, `--assignment-id`
 (cd ai && .venv/bin/python -m evaluation.a2_runner run --base-url http://127.0.0.1:8100 \
   --job-id <jobId bản MD> --assignment-id <assignmentId bản MD> --format md \
   --dataset evaluation/datasets/sample-v0.jsonl --split test \
+  --spec-file evaluation/fixtures/sample-spec/spec.md \
   --out-dir ../docs/eval/results/<ngày>-m1-a2-md-r1)
 ```
 
 - Bản MD ba lần: đúng lệnh trên với `--out-dir ../docs/eval/results/<ngày>-m1-a2-md-r1`, `…-a2-md-r2`, `…-a2-md-r3`.
-- Mỗi bản PDF, DOCX, TXT một lần: đổi `--format pdf|docx|txt`, `--job-id`, `--assignment-id` sang của bản đó, `--out-dir ../docs/eval/results/<ngày>-m1-a2-pdf|docx|txt` (so định dạng, `docs/eval/plan.md:94-97`).
+- Mỗi bản PDF, DOCX, TXT một lần: đổi `--format pdf|docx|txt`, `--spec-file evaluation/fixtures/sample-spec/spec.pdf|docx|txt`, `--job-id`, `--assignment-id` sang của bản đó, `--out-dir ../docs/eval/results/<ngày>-m1-a2-pdf|docx|txt` (so định dạng, `docs/eval/plan.md:94-97`).
 
 ## 8. Chấm
 
@@ -203,7 +208,11 @@ Mã băm đầu (tag gắn vào commit đã đo A0) phải trùng mã băm trong
   --reference-md evaluation/fixtures/sample-spec/spec.md --out ../docs/eval/results/<ngày>-m1-a2-md-r1/compare.md)
 ```
 
-Chép hai bảng Markdown vào `README.md` của `…-m1-a2-md-r1`, cùng bảng probe (bước 2), id và hệ số token (bước 3, 4), commit đo (`git rev-parse HEAD`), ngày, model yêu cầu và model thật.
+Chép hai bảng Markdown vào `README.md` của `…-m1-a2-md-r1`, cùng bảng probe (bước 2), id và hệ số token (bước 3, 4), commit đo (`git rev-parse HEAD`), ngày, model yêu cầu và model thật. README phải có thêm câu "service chạy cùng `deploy/.env` với terminal đo" (đúng như vậy thì mới ghi): `auxModel`, `auxThinking`, `retrieval` trong `run.json` chỉ có nghĩa khi câu này đúng. Kiểm mọi lần chạy bản MD dùng cùng một đề và cùng cấu hình (in đúng một dòng, `specSha256` khác `null`):
+
+```bash
+jq -c '{specSha256, auxModel, auxThinking, retrieval}' docs/eval/results/<ngày>-m1-a2-md-*/run.json | sort -u
+```
 
 ## 12. Kiểm model thật, rồi nghiệm thu
 
@@ -260,7 +269,7 @@ grep -rnE "AIza|AQ\.[A-Za-z0-9_-]{20,}|gsk_|sk-lf-|pk-lf-|mongodb\+srv" docs/eva
 Commit mọi thư mục kết quả thẳng trên `main` (chủ repo chọn 2026-12-12/13; bước 8 thêm file vào thư mục A0 thì thêm thư mục đó vào cả hai danh sách; gặp `index.lock: File exists` thì đợi 2 giây, chạy lại, tối đa 10 lần):
 
 ```bash
-git add -- docs/eval/results/<ngày>-m1-calib docs/eval/results/<ngày>-m1-a2-md-dev docs/eval/results/<ngày>-m1-a2-md-r1 docs/eval/results/<ngày>-m1-a2-md-r2 docs/eval/results/<ngày>-m1-a2-md-r3 docs/eval/results/<ngày>-m1-a2-pdf docs/eval/results/<ngày>-m1-a2-docx docs/eval/results/<ngày>-m1-a2-txt && git commit -m "docs(eval): record the M1 evaluation on the sample assignment" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- docs/eval/results/<ngày>-m1-calib docs/eval/results/<ngày>-m1-a2-md-dev docs/eval/results/<ngày>-m1-a2-md-r1 docs/eval/results/<ngày>-m1-a2-md-r2 docs/eval/results/<ngày>-m1-a2-md-r3 docs/eval/results/<ngày>-m1-a2-pdf docs/eval/results/<ngày>-m1-a2-docx docs/eval/results/<ngày>-m1-a2-txt
+git add -- docs/eval/results/<ngày>-m1-calib docs/eval/results/<ngày>-m1-a2-md-dev docs/eval/results/<ngày>-m1-a2-md-r1 docs/eval/results/<ngày>-m1-a2-md-r2 docs/eval/results/<ngày>-m1-a2-md-r3 docs/eval/results/<ngày>-m1-a2-pdf docs/eval/results/<ngày>-m1-a2-docx docs/eval/results/<ngày>-m1-a2-txt && git commit -m "docs(eval): record the M1 evaluation on the sample assignment" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>" -- docs/eval/results/<ngày>-m1-calib docs/eval/results/<ngày>-m1-a2-md-dev docs/eval/results/<ngày>-m1-a2-md-r1 docs/eval/results/<ngày>-m1-a2-md-r2 docs/eval/results/<ngày>-m1-a2-md-r3 docs/eval/results/<ngày>-m1-a2-pdf docs/eval/results/<ngày>-m1-a2-docx docs/eval/results/<ngày>-m1-a2-txt
 ```
 
 Dọn: `docker compose -f deploy/compose.dev.yml stop ai-api ai-worker` (không xoá volume), dừng backend/frontend, đóng terminal đã nạp biến.

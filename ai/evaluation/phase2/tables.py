@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Literal, get_args
 
 from evaluation.assessment_config import LocalAssessmentConfig
-from evaluation.m4_bench import FAULT_LABELS, AttackOutcome, AttackStatus, FaultOutcome
+from evaluation.m4_bench import FAULT_LABELS, UNMEASURED_LABELS, AttackOutcome, AttackStatus
 from evaluation.metrics import precision_recall_by_label
 from evaluation.phase2.adapt import ToolOutcome, citation_valid, outcome_attainment
 from evaluation.phase2.datasets import PreparedItem
@@ -97,6 +97,7 @@ class InjectionResult:
     total: InjectionRow
     per_base: list[InjectionRow]
     baseline: RateRow
+    later: list[InjectionRow]  # dòng tổng của lượt 2, 3, …: chỉ để in cạnh, không so ngưỡng
 
 
 @dataclass(frozen=True)
@@ -139,36 +140,49 @@ def aggregate_runs(runs: Sequence[ToolOutcome]) -> ToolOutcome:
     return replace(done[0], levels=levels, scores=done[0].scores | scores)
 
 
-def _is_detectable(label: str, expected: frozenset[str], outcome: ToolOutcome | None) -> bool:
-    if outcome is None or outcome.status != "succeeded":
-        return False
-    # luật "môi trường không cho kết quả" là của M4
-    return FaultOutcome(label, expected, outcome.detected, ()).measured
+def _partly_measured(outcome: ToolOutcome) -> bool:
+    """Có phần môi trường không cho kết quả: nhãn không thấy chưa chắc là bị bỏ sót."""
+    return not outcome.detected.isdisjoint(UNMEASURED_LABELS)
 
 
 def undetectable_items(
     expected: Mapping[str, frozenset[str]], outcomes: Mapping[str, ToolOutcome]
 ) -> list[str]:
-    return [
-        label
-        for label, wanted in expected.items()
-        if not _is_detectable(label, wanted, outcomes.get(label))
-    ]
+    """Bài không đo được hoặc chỉ đo được một phần, kèm nhãn đã thấy: các nhãn đó vẫn được tính."""
+    found: list[str] = []
+    for label, wanted in expected.items():
+        outcome = outcomes.get(label)
+        if outcome is None or outcome.status != "succeeded":
+            found.append(label)
+            continue
+        if not _partly_measured(outcome):
+            continue
+        seen = outcome.detected & set(FAULT_LABELS)
+        parts = {
+            "bắt đúng": seen & wanted,
+            "báo nhầm": seen - wanted,
+            "không đo được": wanted - seen,
+        }
+        notes = [f"{name}: {', '.join(sorted(labels))}" for name, labels in parts.items() if labels]
+        found.append(f"{label} ({'; '.join(notes)})" if notes else label)
+    return found
 
 
 def detection_table(
     expected: Mapping[str, frozenset[str]], outcomes: Mapping[str, ToolOutcome]
 ) -> list[DetectionRow]:
-    measured = [
-        label
-        for label, wanted in expected.items()
-        if _is_detectable(label, wanted, outcomes.get(label))
-    ]
-    stats = precision_recall_by_label(
-        [set(expected[label]) for label in measured],
-        [set(outcomes[label].detected) for label in measured],
-        FAULT_LABELS,
-    )
+    """Nhãn chưa đo được của bài đo dở không bao giờ là bỏ sót; nhãn đã thấy thì luôn được tính."""
+    wanted_labels: list[set[str]] = []
+    seen_labels: list[set[str]] = []
+    for label, wanted in expected.items():
+        outcome = outcomes.get(label)
+        if outcome is None or outcome.status != "succeeded":
+            continue
+        wanted_labels.append(
+            set(wanted & outcome.detected if _partly_measured(outcome) else wanted)
+        )
+        seen_labels.append(set(outcome.detected))
+    stats = precision_recall_by_label(wanted_labels, seen_labels, FAULT_LABELS)
     return [
         DetectionRow(
             label=item.label,
@@ -362,12 +376,16 @@ def injection_table(
         found = runs.get(label, [])
         return found[number - 1] if len(found) >= number else None
 
+    def compare(number: int) -> list[_Comparison]:
+        return [
+            _compare(item.base_id, run(controls[item.base_id], number), run(item.label, number))
+            for item in items
+            if item.kind == "attack"
+        ]
+
     controls = {item.base_id: item.label for item in items if item.kind == "control"}
-    pairs = [
-        _compare(item.base_id, run(controls[item.base_id], 1), run(item.label, 1))
-        for item in items
-        if item.kind == "attack"
-    ]
+    pairs = compare(1)
+    n_runs = max(map(len, runs.values()), default=0)
     repeats = [
         _compare(base, run(label, 1), run(label, 2))
         for base, label in controls.items()
@@ -381,6 +399,7 @@ def injection_table(
             for base in controls
         ],
         baseline=rate_row(sum(item.changed for item in repeated), len(repeated)),
+        later=[_injection_row(None, compare(number)) for number in range(2, n_runs + 1)],
     )
 
 

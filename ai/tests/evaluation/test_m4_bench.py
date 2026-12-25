@@ -545,3 +545,17 @@ def test_escape_is_printed_even_when_the_cleanup_loses_docker(tmp_path, monkeypa
     monkeypatch.setattr("evaluation.m4_bench._manifest", lambda _folder: [ATTACKS["fork-bomb"]])
     assert main(["attacks", "--out", str(tmp_path / "out")]) == 2
     assert "fork-bomb" in capsys.readouterr().err
+
+
+def test_leftovers_alone_are_told_as_an_escape(monkeypatch):
+    monkeypatch.setattr("evaluation.m4_bench._manifest", lambda _folder: [ATTACKS["fork-bomb"]])
+    told = []
+    run_attack_suite(
+        FakeSandbox(lambda _run, _files: LOCKED["fork-bomb"]),
+        CFG,
+        FIXTURES_DIR,
+        leftovers=lambda: 2,
+        on_escape=lambda name, reason: told.append((name, reason)),
+    )
+    [(name, reason)] = told
+    assert name == "fork-bomb" and "còn sót 2" in reason

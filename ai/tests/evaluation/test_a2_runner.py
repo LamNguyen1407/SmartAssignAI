@@ -729,3 +729,18 @@ def test_resume_refuses_another_retrieval_setting(
     monkeypatch.setenv("RETRIEVAL_TOP_K", "9")
     assert main(args, transport=cli_transport()) == 2
     assert "retrieval" in capsys.readouterr().err
+
+
+def test_settings_that_were_never_loaded_are_said(
+    tmp_path: Path,
+    only_token: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = cli_args(tmp_path, write_dataset(tmp_path), "--format", "md")
+    assert main(args, transport=cli_transport()) == 0
+    assert "deploy/.env" in capsys.readouterr().err
+    # `.env` đã nạp mà để trống biến thì mặc định là đúng ý
+    monkeypatch.setenv("RETRIEVAL_TOP_K", "")
+    assert main(args, transport=cli_transport()) == 0
+    assert "deploy/.env" not in capsys.readouterr().err

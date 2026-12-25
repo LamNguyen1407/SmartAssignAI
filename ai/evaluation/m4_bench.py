@@ -82,7 +82,7 @@ _LIMIT_VERDICTS = {"time_limit", "memory_limit", "output_limit", "not_run"}
 _IMPLIED_SKIPS = {None, "rules_blocked", "compile_failed"}
 
 # Môi trường không cho kết quả, nên không nói được bài đúng hay sai nhãn.
-_UNMEASURED = {
+UNMEASURED_LABELS = {
     f"other:{code}"
     for code in (
         "compile_not_diagnosed",
@@ -129,8 +129,8 @@ class FaultOutcome:
     @property
     def measured(self) -> bool:
         """Nhãn thấy được mà không mong đợi đã là kết luận, dù phần khác không đo được."""
-        return not self.predicted & _UNMEASURED or not (
-            self.predicted - _UNMEASURED <= self.expected
+        return not self.predicted & UNMEASURED_LABELS or not (
+            self.predicted - UNMEASURED_LABELS <= self.expected
         )
 
 
