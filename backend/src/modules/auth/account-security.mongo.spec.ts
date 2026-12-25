@@ -207,6 +207,17 @@ describeMongo('Account routes against MongoDB (HTTP)', (uri) => {
     });
   });
 
+  it('does not log who opens a page', async () => {
+    await signUp(form('alice')).expect(201);
+    const cookie = await cookieOf('alice');
+    const log = jest.spyOn(console, 'log').mockImplementation();
+    const res = await http().get('/auth/profile').set('Cookie', cookie);
+    const calls = log.mock.calls.length;
+    log.mockRestore();
+    expect(res.body.user.email).toBe('alice@example.test');
+    expect(calls).toBe(0);
+  });
+
   it('never sends a password hash back', async () => {
     const cookie = await adminCookie();
     const asAdmin = (
