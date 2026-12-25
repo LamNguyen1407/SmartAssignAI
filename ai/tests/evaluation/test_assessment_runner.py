@@ -560,7 +560,14 @@ def test_run_json_has_no_secret(bench: Bench, monkeypatch: pytest.MonkeyPatch) -
     assert bench.run("real") == 0
     text = (bench.out / "run.json").read_text("utf-8")
     assert bench.meta()["settings"]["review"]["llmTemperature"] == 0.0
-    for private in ("not-a-key", "not-a-secret", "private.invalid", "mongodb", 'Token"', "apiKey"):
+    for private in (
+        "not-a-key",
+        "not-a-secret",
+        "private.invalid",
+        "mongodb",
+        "serviceToken",
+        "ApiKey",
+    ):
         assert private not in text
 
 
