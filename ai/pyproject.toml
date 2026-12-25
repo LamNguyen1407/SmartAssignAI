@@ -25,6 +25,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8,<9", "ruff>=0.6", "reportlab~=5.1.3"]
+eval = ["scikit-learn~=1.10.0", "scipy~=1.18.1"]
 
 [tool.setuptools.packages.find]
 include = ["evaluation*", "pipelines*", "app*", "jobs*", "cpp*", "runner*"]
