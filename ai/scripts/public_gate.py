@@ -14,6 +14,7 @@ import os
 import secrets
 import sys
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
 import httpx
@@ -21,9 +22,11 @@ import httpx
 _REQUIRED_ENV = ("SMOKE_IDENTIFIER", "SMOKE_PASSWORD")
 _SESSION_COOKIES = {"accessToken", "refreshToken"}
 _REDIRECTS = {301, 302, 307, 308}
-# Khớp hằng của deploy/compose.prod.yml: mỗi tài khoản 10 lần, mỗi IP 30 lần một phút.
+# Khớp hằng của deploy/compose.prod.yml: mỗi tài khoản 10 lần, mỗi IP 120 lần một phút.
 _ACCOUNT_LIMIT = 10
-_IP_LIMIT = 30
+_IP_LIMIT = 120
+# Gửi lần lượt qua mạng chậm thì 120 lượt có thể dài hơn cửa sổ một phút và không bao giờ chạm giới hạn.
+_PARALLEL = 8
 
 
 class GateFailure(Exception):
@@ -96,10 +99,14 @@ class PublicGate:
     def _forwarded_header(self) -> None:
         if not self._is_limited(self._probe, forwarded_for="198.51.100.7"):
             raise GateFailure("đổi X-Forwarded-For là né được giới hạn theo tài khoản")
-        for number in range(1, _IP_LIMIT + 1):
-            if self._is_limited(_random_identifier(), forwarded_for=f"203.0.113.{number}"):
-                return
-        raise GateFailure(f"{_IP_LIMIT} tài khoản khác nhau không chạm giới hạn theo IP")
+
+        def probe(number: int) -> bool:
+            return self._is_limited(_random_identifier(), forwarded_for=f"203.0.113.{number}")
+
+        with ThreadPoolExecutor(_PARALLEL) as pool:
+            limited = list(pool.map(probe, range(1, _IP_LIMIT + 1)))
+        if not any(limited):
+            raise GateFailure(f"{_IP_LIMIT} tài khoản khác nhau không chạm giới hạn theo IP")
 
     def _is_limited(self, identifier: str, *, forwarded_for: str | None = None) -> bool:
         """Tài khoản không tồn tại chỉ được phép nhận 400 của NestJS hoặc 429 `auth_rate_limited`."""

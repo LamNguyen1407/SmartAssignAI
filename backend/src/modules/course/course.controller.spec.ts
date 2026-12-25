@@ -1,5 +1,5 @@
 import { Test } from '@nestjs/testing';
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { INestApplication, Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
 import * as request from 'supertest';
@@ -152,6 +152,16 @@ describe('CourseController (HTTP)', () => {
       assignmentModel.docs.push({ _id: newId(), courseId });
       await remove().set('Cookie', authCookie(admin)).expect(400);
       expect(courseModel.docs).toHaveLength(1);
+    });
+
+    it('trả 500 khi database hỏng, không phải 400 của môn còn dữ liệu', async () => {
+      jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      courseModel.findByIdAndDelete.mockReturnValue({
+        exec: () => Promise.reject(new Error('connection lost')),
+      });
+      const res = await remove().set('Cookie', authCookie(admin)).expect(500);
+      expect(res.text).not.toContain('connection lost');
+      jest.restoreAllMocks();
     });
   });
 

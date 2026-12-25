@@ -76,20 +76,16 @@ export class CourseService {
     if (await this.assignmentModel.exists({ courseId: id }).exec()) {
       throw new BadRequestException('Môn học này đang có bài tập lớn');
     }
-    try {
-      const sessions = await this.chatSessionModel
-        .find({ courseId: id })
-        .select('_id')
-        .exec();
-      const sessionIds = sessions.map((s) => s._id);
-      return await Promise.all([
-        this.courseModel.findByIdAndDelete(id).exec(),
-        this.chatSessionModel.deleteMany({ courseId: id }).exec(),
-        this.messageModel.deleteMany({ sessionId: { $in: sessionIds } }).exec(),
-      ]);
-    } catch (error: any) {
-      throw new BadRequestException('Lỗi khi xóa môn học: ' + error.message);
-    }
+    const sessions = await this.chatSessionModel
+      .find({ courseId: id })
+      .select('_id')
+      .exec();
+    const sessionIds = sessions.map((s) => s._id);
+    return await Promise.all([
+      this.courseModel.findByIdAndDelete(id).exec(),
+      this.chatSessionModel.deleteMany({ courseId: id }).exec(),
+      this.messageModel.deleteMany({ sessionId: { $in: sessionIds } }).exec(),
+    ]);
   }
 
   async getCourseWithFiles() {

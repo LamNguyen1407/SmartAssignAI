@@ -1,5 +1,7 @@
 """Cổng kiểm trước khi mở công khai: chỉ qua khi thấy đúng điều phải thấy (M6f Task 4, F16)."""
 
+import threading
+import time
 from collections import Counter
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler
@@ -37,7 +39,9 @@ class PublicSite:
     """Caddy và NestJS cấu hình đúng; mỗi test làm hỏng một chỗ."""
 
     account_limit = 10
-    ip_limit = 30
+    ip_limit = 120
+    window_s = 60.0
+    delay_s = 0.0
     trusts_forwarded = False
     account_key_has_ip = False
     cookies = COOKIES
@@ -48,7 +52,8 @@ class PublicSite:
 
     def __init__(self) -> None:
         self.accounts: Counter[str] = Counter()
-        self.ips: Counter[str] = Counter()
+        self.ips: dict[str, list[float]] = {}
+        self.lock = threading.Lock()
         self.passwords_over_http = 0
         self.logins = 0
 
@@ -66,13 +71,20 @@ class PublicSite:
             reply(request, 302, "<html>", headers=headers, content_type="text/html")
             return
         assert request.path == "/api/auth/login"
+        time.sleep(self.delay_s)
+        with self.lock:
+            self._login(request, body)
+
+    def _login(self, request: BaseHTTPRequestHandler, body: dict) -> None:
         self.logins += 1
         forwarded = request.headers.get("X-Forwarded-For", "")
         ip = forwarded if self.trusts_forwarded and forwarded else "that"
         account = body["identifier"] + (forwarded if self.account_key_has_ip else "")
-        self.ips[ip] += 1
+        now = time.monotonic()
+        hits = [at for at in self.ips.get(ip, []) if at > now - self.window_s]
+        self.ips[ip] = [*hits, now]
         self.accounts[account] += 1
-        if self.ips[ip] > self.ip_limit or self.accounts[account] > self.account_limit:
+        if len(self.ips[ip]) > self.ip_limit or self.accounts[account] > self.account_limit:
             reply(request, *self.limited)
         elif (body["identifier"], body["password"]) == ("demo", PASSWORD):
             reply(request, 201, {"message": "Login successful"}, headers=self.cookies)
@@ -106,6 +118,13 @@ def gate(site: PublicSite, capsys: pytest.CaptureFixture[str], base: str = BASE)
 
 def test_a_correct_site_passes(capsys: pytest.CaptureFixture[str]) -> None:
     assert gate(PublicSite(), capsys) == (0, [])
+
+
+def test_a_slow_network_still_reaches_the_ip_limit(capsys: pytest.CaptureFixture[str]) -> None:
+    # Gửi lần lượt thì 120 lượt mất 6 giây, dài hơn cửa sổ, và giới hạn đúng bị báo là hỏng.
+    site = PublicSite()
+    site.delay_s, site.window_s = 0.05, 3.0
+    assert gate(site, capsys) == (0, [])
 
 
 def test_missing_login_limit_blocks(capsys: pytest.CaptureFixture[str]) -> None:

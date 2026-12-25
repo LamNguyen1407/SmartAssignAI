@@ -19,6 +19,7 @@ import {
   insertClassFixture,
   keyPaths,
 } from '../../../test/helpers/m6-fixtures';
+import { LLM_CONSENT_VERSION } from '../me/consent.service';
 import { ImprovementDraftController } from './improvement-draft.controller';
 import { ImprovementDraftService } from './improvement-draft.service';
 import { ReportSourceService } from './report-source.service';
@@ -45,6 +46,7 @@ describe('/assignments/:id/reports/improvement-drafts', () => {
     change = () => undefined,
     answer = { status: 200, body: RESPONSE },
     draftTimeoutMs = 2000,
+    consentVersion = LLM_CONSENT_VERSION,
   }: {
     graded?: number;
     drafts?: number;
@@ -52,6 +54,7 @@ describe('/assignments/:id/reports/improvement-drafts', () => {
     change?: (fixture: ClassFixture) => void;
     answer?: { status: number; body: unknown } | null;
     draftTimeoutMs?: number;
+    consentVersion?: number;
   } = {}) => {
     loop = await bootLecturerLoop(
       {
@@ -82,6 +85,14 @@ describe('/assignments/:id/reports/improvement-drafts', () => {
     fixture.assessments = fixture.assessments.filter((a) => !dropped.has(a));
     change(fixture);
     await insertClassFixture(loop, fixture);
+    await loop.model(User).insertMany(
+      Object.values(fixture.users).map(({ userId, role }) => ({
+        _id: userId,
+        role,
+        llmConsentAt: new Date(),
+        llmConsentVersion: consentVersion,
+      })),
+    );
     if (chat) {
       await insertBridgeMessages(
         loop,
@@ -227,6 +238,19 @@ describe('/assignments/:id/reports/improvement-drafts', () => {
     });
     expectRefusal(await create(), 409, 'spec_not_confirmed');
     expect(sent).toHaveLength(0);
+  });
+
+  it('asks for the current LLM consent before anything is sent', async () => {
+    await boot({ consentVersion: LLM_CONSENT_VERSION - 1 });
+    const { lecturer, admin } = fixture.users;
+    for (const who of [lecturer, admin]) {
+      expectRefusal(await create(who), 409, 'llm_consent_required');
+    }
+    expect(sent).toHaveLength(0);
+    // Xem và sửa nháp đã có không gửi gì cho nhà cung cấp.
+    const id = await seedDraft();
+    expect((await loop.call(lecturer, 'GET', base())).status).toBe(200);
+    expect((await patch(id, 'Sửa')).status).toBe(200);
   });
 
   it('cuts a heading longer than the contract allows', async () => {

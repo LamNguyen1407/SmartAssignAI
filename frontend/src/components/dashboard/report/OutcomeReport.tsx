@@ -105,7 +105,7 @@ export function OutcomeReport({ view }: { view: OutcomeReportView }) {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap gap-8">
-        <Statistic title="Số bài được tính" value={basis.studentCount} />
+        <Statistic title="Số sinh viên được tính" value={basis.studentCount} />
         <Statistic
           title={basis.includesDrafts ? "Bài chưa chấm xong" : "Bài chờ duyệt"}
           value={basis.pendingCount}

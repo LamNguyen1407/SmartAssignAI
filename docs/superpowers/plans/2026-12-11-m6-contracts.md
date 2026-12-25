@@ -21,7 +21,7 @@ JSON camelCase. Tỉ lệ và mức đạt trong [0, 1], làm tròn 6 chữ số
 - `rows` sắp theo số mục, so từng phần số (`3.9` trước `3.10`); mục chỉ có câu hỏi hoặc chỉ có tiêu chí vẫn có hàng; tiêu chí nối qua `Criterion.specSections` cuộn lên độ sâu 2, mỗi tiêu chí một lần mỗi hàng; `title` từ dàn ý đề hiện hành, không có thì `null`.
 
 **C3. Nháp gợi ý cải tiến** (cắt số 1). Cùng quyền với C1.
-- `POST /assignments/:id/reports/improvement-drafts` (body `{}`) → 201 `ImprovementDraftView` (F-M6-5). Kiểm theo thứ tự: quyền → dưới 5 bài được tính (`basis` mặc định, không nhận `include=draft`) → 409 `class_too_small`; bảng nối không hàng và `unmapped` bằng 0 → 409 `bridge_empty`; cả hai không gọi `ai-api`. Trước khi gửi, số của nhóm 1–4 sinh viên thành `null`: `questionCount`, `escalationCount` theo số người, `wrongFeedbackRate` khi dưới 5 người đánh giá, tiêu chí khi `assessedCount < 5`, chuẩn đầu ra khi `submissionCount < 5`; số 0 giữ là 0 (P51). `AiServiceUnavailableError` → 503 `ai_unavailable`; `AiServiceRejectedError` → 502 `upstream_rejected`.
+- `POST /assignments/:id/reports/improvement-drafts` (body `{}`) → 201 `ImprovementDraftView` (F-M6-5). Người gọi chưa đồng ý phiên bản hiện hành (`LlmConsentGuard`, kiểm trước quyền trên bài) → 409 `llm_consent_required`; `GET`, `PATCH` không cần. Kiểm theo thứ tự: quyền → dưới 5 bài được tính (`basis` mặc định, không nhận `include=draft`) → 409 `class_too_small`; bảng nối không hàng và `unmapped` bằng 0 → 409 `bridge_empty`; cả hai không gọi `ai-api`. Trước khi gửi, số của nhóm 1–4 sinh viên thành `null`: `questionCount`, `escalationCount` theo số người, `wrongFeedbackRate` khi dưới 5 người đánh giá, tiêu chí khi `assessedCount < 5`, chuẩn đầu ra khi `submissionCount < 5`; số 0 giữ là 0 (P51). `AiServiceUnavailableError` → 503 `ai_unavailable`; `AiServiceRejectedError` → 502 `upstream_rejected`.
 - `GET /assignments/:id/reports/improvement-drafts` → `ImprovementDraftView[]`, mới nhất trước, tối đa 20.
 - `PATCH /assignments/:id/reports/improvement-drafts/:draftId` body `{ "editedText": "…" }` (1–20.000 ký tự sau `trim`, sai → 400 mặc định) → 200; nháp không thuộc bài hoặc id sai dạng → 404 mặc định. `aiText` không bao giờ bị ghi đè.
 - `ImprovementDraftView = { id, assignmentId, aiGenerated: true, status: "ai_draft" | "edited", aiText, editedText: string | null, model, promptVersion, traceId: string | null, createdAt, updatedAt }`.
@@ -59,7 +59,7 @@ Mọi field request dưới đây tuỳ chọn; vắng thì xử lý như trư�
 |---|---|---|---|---|---|
 | hỏi đáp theo IP, trước xác thực | chat | `CHAT_IP_LIMIT_PER_MINUTE` | 600 (cũ 60) | 600 | `ip_rate_limited` |
 | hỏi đáp theo tài khoản, sau xác thực | chat, mọi vai trò | `CHAT_USER_LIMIT_PER_MINUTE` | 20 | 20 | `user_rate_limited` |
-| đăng nhập, quên, đặt lại mật khẩu theo IP | `login`, `forgot-password`, `reset-password` | `AUTH_IP_LIMIT_PER_MINUTE` | 120 | 30 | `auth_rate_limited` |
+| đăng nhập, quên, đặt lại mật khẩu theo IP | `login`, `forgot-password`, `reset-password` | `AUTH_IP_LIMIT_PER_MINUTE` | 120 | 120 (cũ 30: chặn một lớp chung địa chỉ mạng) | `auth_rate_limited` |
 | đăng nhập theo định danh | `login` | `AUTH_ACCOUNT_LIMIT_PER_MINUTE` | 10 | 10 | `auth_rate_limited` |
 | quên mật khẩu theo email | `forgot-password` | hằng 5 mỗi giờ | 5 | 5 | `auth_rate_limited` |
 | đăng ký theo IP | `signup` | `SIGNUP_IP_LIMIT_PER_HOUR` | 200 | 200 (cũ 30: chặn một lớp chung địa chỉ mạng) | `auth_rate_limited` |

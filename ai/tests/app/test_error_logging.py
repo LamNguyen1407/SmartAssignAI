@@ -27,14 +27,15 @@ MARKER = "CAU-HOI-CUA-SINH-VIEN"
 @pytest.fixture(autouse=True)
 def restore_logging() -> Iterator[None]:
     saved = [
-        (logger, list(logger.handlers), logger.level, logger.propagate)
+        (logger, list(logger.handlers), logger.level, logger.propagate, logger.disabled)
         for logger in map(
             logging.getLogger, (None, "ai", "uvicorn", "uvicorn.error", "uvicorn.access")
         )
     ]
     yield
-    for logger, handlers, level, propagate in saved:
+    for logger, handlers, level, propagate, disabled in saved:
         logger.handlers[:], logger.propagate = handlers, propagate
+        logger.disabled = disabled
         logger.setLevel(level)
 
 
@@ -166,9 +167,8 @@ def test_a_stricter_level_applies_to_libraries_too(capsys: pytest.CaptureFixture
 
 @asynccontextmanager
 async def serving(deps: SimpleNamespace) -> AsyncIterator[str]:
-    config = uvicorn.Config(
-        lambda: app.api.create_app(deps=deps), factory=True, port=0, access_log=False
-    )
+    # không tắt access log ở đây: `ai/README.md` khởi động không có `--no-access-log`
+    config = uvicorn.Config(lambda: app.api.create_app(deps=deps), factory=True, port=0)
     server = uvicorn.Server(config)
     task = asyncio.create_task(server.serve())
     while not server.started:

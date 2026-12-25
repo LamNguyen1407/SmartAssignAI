@@ -170,7 +170,7 @@ read -rs SMOKE_PASSWORD && export SMOKE_PASSWORD
 | `mã 0` | làm ngay phần c, trong vòng 30 giây |
 | khác 0 | **dừng, không mở.** Sửa, deploy lại, chạy lại |
 
-Script kiểm HTTPS, cookie `Secure`, giới hạn đăng nhập và việc giả `X-Forwarded-For`. Nó dùng hết lượt đăng nhập của IP này: chạy lại hay đăng nhập từ cùng mạng thì đợi một phút. Đổi `AUTH_ACCOUNT_LIMIT_PER_MINUTE` (10) hay `AUTH_IP_LIMIT_PER_MINUTE` (30) trong `compose.prod.yml` thì đổi cả hai hằng ở đầu script.
+Script kiểm HTTPS, cookie `Secure`, giới hạn đăng nhập và việc giả `X-Forwarded-For`. Nó dùng hết lượt đăng nhập của IP này: chạy lại hay đăng nhập từ cùng mạng thì đợi một phút. Đổi `AUTH_ACCOUNT_LIMIT_PER_MINUTE` (10) hay `AUTH_IP_LIMIT_PER_MINUTE` (120) trong `compose.prod.yml` thì đổi cả hai hằng ở đầu script.
 
 **c. Mỗi khách có một IP riêng.** Script chạy từ một địa chỉ nên không thấy lỗi này; mắc lỗi thì một người gõ sai mật khẩu làm cả lớp bị khoá đăng nhập.
 
@@ -194,6 +194,8 @@ Commit làm CI đỏ không bao giờ có image, nên không deploy được. Jo
 
 - `compose.base.yml`, `compose.prod.yml` hoặc `Caddyfile` khác bản trên VM: đóng 443, chép file như bước 5, deploy tay như bước 7, rồi làm lại bước 8;
 - `main` đã có commit mới hơn commit đang deploy: chờ lượt CI của commit mới.
+
+**Biến bắt buộc mới** (có thêm tên trong `deploy/env/*.env.example` hay `deploy/.env.prod.example`): điền trên VM **trước** khi deploy, tay hay tự động. CD không kiểm việc này; thiếu biến thì service không khởi động được và bản hỏng không tự lùi (bước 10).
 
 ## 9. `runner`: mặc định không chạy ở đây
 

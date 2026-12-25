@@ -29,6 +29,7 @@ import {
 } from 'src/model/schemas/submission.schema';
 import { User, UserSchema } from 'src/model/schemas/user.schema';
 import { AssignmentModule } from '../assignment/assignment.module';
+import { MeModule } from '../me/me.module';
 import { ImprovementDraftController } from './improvement-draft.controller';
 import { ImprovementDraftService } from './improvement-draft.service';
 import { ReportSourceService } from './report-source.service';
@@ -51,6 +52,7 @@ import { ReportService } from './report.service';
     ]),
     // Export AssignmentAccess và AiModule.
     AssignmentModule,
+    MeModule,
   ],
   controllers: [ReportController, ImprovementDraftController],
   providers: [ReportService, ReportSourceService, ImprovementDraftService],

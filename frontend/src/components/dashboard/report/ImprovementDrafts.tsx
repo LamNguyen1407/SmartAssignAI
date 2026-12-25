@@ -4,11 +4,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Collapse, Empty, Input, Skeleton, Space, Tag } from "antd";
 import { useState } from "react";
 import { toast } from "react-toastify";
+import { LlmConsentCard } from "@/components/chat/LlmConsentCard";
 import { QueryErrorAlert } from "@/components/dashboard/QueryErrorAlert";
 import type { ImprovementDraftView } from "@/interface/report.interface";
-import { API_ERROR_MESSAGES, getErrorMessage } from "@/lib/api-error";
+import { API_ERROR_MESSAGES, getErrorCode, getErrorMessage } from "@/lib/api-error";
 import { formatDateTime } from "@/lib/date";
 import { draftStatusLabel } from "@/lib/report-format";
+import { consentKeys } from "@/services/consent.service";
 import { draftsQueryOptions, outcomeReportQueryOptions, reportKeys } from "@/services/report.keys";
 import { createDraft, updateDraft } from "@/services/report.service";
 
@@ -126,6 +128,8 @@ function DraftEditor({
   );
 }
 
+const consentRequired = (err: unknown) => getErrorCode(err) === "llm_consent_required";
+
 export function ImprovementDrafts({ assignmentId }: { assignmentId: string }) {
   const queryClient = useQueryClient();
   const outcomes = useQuery(outcomeReportQueryOptions(assignmentId, false));
@@ -138,7 +142,9 @@ export function ImprovementDrafts({ assignmentId }: { assignmentId: string }) {
       toast.success("Đã tạo nháp gợi ý");
       setOpenKeys([created.id]);
     },
-    onError: (err) => toast.error(getErrorMessage(err)),
+    onError: (err) => {
+      if (!consentRequired(err)) toast.error(getErrorMessage(err));
+    },
     // On an error too: the server may have stored a draft whose answer was lost, and the button
     // waits for the list so that the next click does not pay for a second one.
     onSettled: () => queryClient.invalidateQueries({ queryKey: reportKeys.drafts(assignmentId) }),
@@ -156,6 +162,16 @@ export function ImprovementDrafts({ assignmentId }: { assignmentId: string }) {
           showIcon
           title="Ít hơn 5 bài: số liệu có thể chỉ ra từng sinh viên"
           description={API_ERROR_MESSAGES.class_too_small}
+        />
+      );
+    }
+    if (consentRequired(create.error)) {
+      return (
+        <LlmConsentCard
+          onAccepted={() => {
+            create.reset();
+            void queryClient.invalidateQueries({ queryKey: consentKeys.llm() });
+          }}
         />
       );
     }
