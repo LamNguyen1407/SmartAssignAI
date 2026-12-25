@@ -17,36 +17,35 @@ const AuthForm = ({ children, type }: { children: React.ReactNode, type: AuthFor
             SmartAssign AI
           </div>
           <h1 className="text-4xl md:text-5xl font-bold text-gray-900 leading-tight">
-            Intelligent Assignment <br /> Support Platform
+            Nền tảng hỗ trợ <br /> bài tập lớn
           </h1>
           <p className="text-gray-600 text-lg">
-            Let AI assist you in researching, structuring, and writing academic assignments.
-            Save time and enhance your productivity with our smart assistant.
+            Hỏi đáp về đề bài có trích dẫn, tự kiểm tra bài làm và nhận đánh giá theo chuẩn đầu ra.
           </p>
           <ul className="text-gray-700 space-y-2 text-left mx-auto md:mx-0">
-            <li>✅ Personalized AI study assistant</li>
-            <li>✅ Organize your assignments efficiently</li>
-            <li>✅ Collaborate and track progress seamlessly</li>
+            <li>✅ Hỏi đáp dựa trên đề bài của môn học</li>
+            <li>✅ Tự kiểm tra bài làm trước khi nộp</li>
+            <li>✅ Xem báo cáo sau khi giảng viên duyệt</li>
           </ul>
           {
             type === AuthFormType.REGISTER ? (
               <p className="text-gray-500 text-sm">
-                Already have an account?{" "}
+                Đã có tài khoản?{" "}
                 <Link
                   href="/login"
                   className="text-blue-600 hover:text-blue-700 font-medium underline"
                 >
-                  Sign in here
+                  Đăng nhập
                 </Link>
               </p>
             ) : (
               <p className="text-gray-500 text-sm">
-                New to SmartAssign AI?{" "}
+                Chưa có tài khoản?{" "}
                 <Link
                   href="/register"
                   className="text-blue-600 hover:text-blue-700 font-medium underline"
                 >
-                  Sign up here
+                  Đăng ký
                 </Link>
               </p>
             )
