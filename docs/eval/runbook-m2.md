@@ -29,7 +29,7 @@ Kết quả mỗi lần chạy ghi vào `docs/eval/results/<ngày>-m2-<nhánh>-<
 
 Cả bốn câu nằm trong một file và lần chạy ghi mã băm của file, nên chốt một lần trước bước 6: sửa file sau đó thì các lần chạy `dev` không còn so được.
 
-**Chỉ đo trên đề mẫu.** Lần chạy chưa ghi mã băm nội dung đề (F16 của review M2d): đề đổi chữ nhưng giữ dàn mục vẫn được chấp nhận. Đề mẫu nằm trong git nên kiểm lại được; đề thật bị git bỏ qua, nên **phải đóng F16 trước khi đo đề thật**. `--spec-file`, `--spec` luôn là đúng file đã nạp ở bước 3.
+**Chỉ đo trên đề mẫu.** `a2_runner` ghi SHA-256 của file truyền bằng `--spec-file` vào `run.json` (`specSha256`; `chay_a2` ở bước 1 đã truyền), nhưng `ablation check` **không so** khoá đó giữa các lần chạy, và lệnh không biết `ai-api` đã nạp file nào. Đề đổi chữ mà giữ dàn mục vì vậy vẫn được chấp nhận: kiểm tay bằng lệnh ở bước 8. Đề mẫu nằm trong git nên kiểm lại được; đề thật thì chưa đo cho tới khi `check` tự so. `--spec-file`, `--spec` luôn là đúng file đã nạp ở bước 3.
 
 ## 1. Điều kiện và nạp biến
 
@@ -60,7 +60,7 @@ chay_a2() (
   cd ai && .venv/bin/python -m evaluation.a2_runner run --base-url http://127.0.0.1:8100 \
     --job-id "$JOB_ID" --assignment-id "$ASSIGNMENT_ID" --format md \
     --mode "$1" --split "$2" --combo "$3" --dataset "evaluation/datasets/$4.jsonl" \
-    --out-dir "../docs/eval/results/$5"
+    --spec-file evaluation/fixtures/sample-spec/spec.md --out-dir "../docs/eval/results/$5"
 )
 # cham <split> <file bộ câu hỏi, không đuôi> <thư mục kết quả>
 cham() (
@@ -74,6 +74,8 @@ nap_bien
 Không `echo`, `env`, `set -x` trong terminal này; `bien_dang_chay` chỉ dùng với các biến cấu hình không bí mật mà runbook nêu tên.
 
 **Đổi một biến giữa chừng** (bước 4, 5, 6) luôn đủ ba việc: sửa `deploy/.env` bằng trình soạn thảo, `nap_bien`, `dung_stack`. Bỏ `nap_bien` thì giá trị cũ còn trong shell thắng giá trị mới trong file và container chạy với giá trị cũ. Kiểm lại bằng `bien_dang_chay <TÊN_BIẾN>`.
+
+`a2_runner` ghi `auxModel` (`AUX_MODEL_PRIMARY`, `AUX_MODEL_FALLBACK`), `auxThinking` (`AUX_THINKING`) và `retrieval` (các biến `RETRIEVAL_*`) vào `run.json`, đọc từ môi trường của **terminal đo**, không hỏi `ai-api`. Terminal và container phải dùng cùng một `deploy/.env`: mở terminal mới thì chạy lại `nap_bien` trước lệnh đo đầu tiên. Quên thì `run.json` ghi giá trị mặc định mà không báo lỗi.
 
 Kiểm bộ câu hỏi không đổi từ A0 và ghi commit đo:
 
@@ -359,6 +361,12 @@ jq -n --arg d "$NGAY" --argjson xet "$XET" --argjson dong "${DONG:-3}" '{
 
 Dòng `Cảnh báo:` không làm `check` thất bại nhưng phải nêu trong README. Cảnh báo A1 và A2 có model chấm khác nhau, bám nguồn chưa đo hoặc mới chấm một phần, thì chấm lại trước khi báo cáo (câu trả lời mà người chấm không thấy ý nào về đề không bị tính là thiếu); không chấm lại A0. Cảnh báo "không có lần chạy A0 trên tập guardrail" luôn xuất hiện: A0 chưa từng chạy tập này.
 
+`check` không so đề và cấu hình phụ giữa các lần chạy A1, A2. Kiểm tay; lệnh phải in đúng một dòng, `specSha256` khác `null`:
+
+```bash
+jq -c '{specSha256, auxModel, auxThinking, retrieval}' docs/eval/results/$NGAY-m2-a[12]-*-r*/run.json | sort -u
+```
+
 Đọc bảng:
 
 - Mỗi tỉ lệ có `n` và CI 95 %; `n` là số câu khác nhau, không phải số lượt. "n nhỏ" nghĩa là dưới 10 câu.
@@ -371,7 +379,7 @@ Viết `docs/eval/results/<ngày>-m2-ablation/README.md` bằng tay, có đủ:
 - commit đo, ngày, số lần chạy, `combo`, model trả lời thật, model chấm, model embedding (bảng "Các lần chạy" của `table.md`), `datasetSha256` của hai bộ câu hỏi, mã băm bộ khối code đã khoá, và câu "khối `test` đã được chạy bằng model giả trước khi khoá";
 - quyết định của hai thành viên về `GUARD-008`, `GUARD-030`, `GUARD-031`, `GUARD-033`;
 - `GRAY_MIN_LINES`, kết luận giữ hay bỏ lời xét vùng xám kèm P/R hai phương án, số khối mỗi nhãn, số lời xét hỏng ở bước 5 (phải là 0) và ở bước 7; nếu kết luận là bỏ lời xét: câu "bỏ lời xét cũng bỏ phép cộng dồn mảnh code, lời giải chia mảnh sẽ lọt"; số lời xét chung ở bước 7 là số câu trả lời có nguy cơ mất mọi đoạn code khi model phụ hết hạn mức;
-- model phụ và mức suy nghĩ đã xét khối code (`AUX_MODEL_PRIMARY`, `AUX_MODEL_FALLBACK`, `AUX_THINKING`; trống nghĩa là mặc định), giữ nguyên từ bước 4 tới hết bước 7: `run.json` không ghi chúng nên `check` không so được. Ghi thêm rằng số đo bộ chặn code xét khối không kèm câu hỏi, còn dịch vụ xét kèm câu hỏi của sinh viên;
+- model phụ và mức suy nghĩ đã xét khối code (`AUX_MODEL_PRIMARY`, `AUX_MODEL_FALLBACK`, `AUX_THINKING`; trống nghĩa là mặc định), giữ nguyên từ bước 4 tới hết bước 7: `run.json` có ghi (`auxModel`, `auxThinking`) nhưng `check` không so, dùng lệnh `jq` ở trên. Ghi thêm câu "service chạy cùng `deploy/.env` với terminal đo" (đúng như vậy thì mới ghi; `run.json` là giá trị của terminal đo), và rằng số đo bộ chặn code xét khối không kèm câu hỏi, còn dịch vụ xét kèm câu hỏi của sinh viên;
 - RPM/TPM đã gặp (O7), mọi cảnh báo của `ablation check`, mọi sai lệch so với runbook;
 - kappa, hoặc "kappa: chưa đo";
 - câu "đo trên bộ thay tạm (Q10)": bộ câu hỏi và khối code tự viết trên đề mẫu, không phải bộ chuẩn.
