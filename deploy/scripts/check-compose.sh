@@ -21,7 +21,11 @@ render() {
   env -i PATH="$PATH" HOME="$HOME" IMAGE_REGISTRY=ghcr.io/example IMAGE_TAG=check \
     SITE_ADDRESS=check.invalid ACME_EMAIL=check@invalid.example \
     docker compose --env-file /dev/null -f "$file" "$@" config --format json --no-env-resolution |
-    jq '{name, services: (.services | map_values(if .environment then .environment |= keys else . end))}'
+    jq '{
+      name,
+      services: (.services | map_values(if .environment then .environment |= keys else . end)),
+      volumes_with_options: [.volumes // {} | to_entries[] | select(.value.driver_opts) | .key]
+    }'
 }
 
 dev=$(render compose.dev.yml --profile stack --profile runner)
@@ -72,9 +76,16 @@ services = prod["services"]
 check(prod["name"] == "smartassign", "prod: tên project phải là smartassign")
 # Thư mục hay socket của máy chủ chỉ vào container ở hai chỗ này: socket Docker tương đương quyền root.
 BINDS = {"caddy": {str(Path("caddy").resolve())}, "runner": {"/var/run/docker.sock"}}
+CAPABILITIES = {"caddy": {"NET_BIND_SERVICE"}}
+for name in prod["volumes_with_options"]:
+    errors.append(f"prod: volume {name} không được có driver_opts: nó nối được đường dẫn của máy chủ")
 for name, service in services.items():
-    for key in ("privileged", "network_mode", "pid", "ipc", "devices"):
+    for key in ("privileged", "network_mode", "pid", "ipc", "devices", "volumes_from"):
         check(not service.get(key), f"prod: {name} không được đặt {key}")
+    extra = set(service.get("cap_add") or []) - CAPABILITIES.get(name, set())
+    check(not extra, f"prod: {name} có cap_add ngoài danh sách cho phép")
+    loosened = set(service.get("security_opt") or []) - {"no-new-privileges:true"}
+    check(not loosened, f"prod: {name} có security_opt ngoài no-new-privileges:true")
     for volume in service.get("volumes", []):
         if volume["type"] == "bind":
             allowed = volume["source"] in BINDS.get(name, set())

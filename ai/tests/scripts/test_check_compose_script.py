@@ -92,7 +92,13 @@ def good_prod() -> dict[str, Any]:
         {"type": "volume", "source": "caddy_data", "target": "/data"},
     ]
     ports = [port(80, "80"), port(443, "443"), port(443, "443") | {"protocol": "udp"}]
-    found["caddy"] = {"image": "caddy:2.11.9", "ports": ports, "volumes": volumes}
+    found["caddy"] = {
+        "image": "caddy:2.11.9",
+        "ports": ports,
+        "volumes": volumes,
+        "cap_add": ["NET_BIND_SERVICE"],
+        "security_opt": ["no-new-privileges:true"],
+    }
     found["api"] = {
         "image": "ghcr.io/example/smartassign-api:check",
         "environment": {"NODE_ENV": MARKER},
@@ -203,12 +209,24 @@ def test_a_second_public_service_fails(bench: Bench) -> None:
         ("runner", {"privileged": True}),
         ("caddy", {"network_mode": "host"}),
         ("ai-api", {"pid": "host"}),
+        ("web", {"cap_add": ["SYS_ADMIN"]}),
+        ("caddy", {"cap_add": ["NET_BIND_SERVICE", "SYS_ADMIN"]}),
+        ("web", {"security_opt": ["seccomp:unconfined"]}),
+        ("web", {"volumes_from": ["runner"]}),
     ],
 )
 def test_an_unsafe_prod_service_fails(bench: Bench, service: str, change: dict[str, Any]) -> None:
     bench.prod["services"][service] |= change
     result = bench.run()
     assert result.returncode == 1 and f"prod: {service} " in result.stderr
+
+
+def test_a_named_volume_cannot_hide_a_host_path(bench: Bench) -> None:
+    options = {"type": "none", "o": "bind", "device": f"/var/run/{MARKER}"}
+    bench.prod["volumes"] = {"caddy_data": {"driver_opts": options}}
+    result = bench.run()
+    assert result.returncode == 1 and "caddy_data" in result.stderr
+    assert MARKER not in result.stdout + result.stderr
 
 
 def test_old_compose_exits_2(bench: Bench) -> None:

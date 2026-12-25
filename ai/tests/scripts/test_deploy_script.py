@@ -230,6 +230,34 @@ def test_a_second_deploy_is_refused_while_one_runs(vm: Vm) -> None:
     assert vm.deploy(B).returncode == 0
 
 
+def test_a_missing_python_is_not_called_a_running_deploy(vm: Vm) -> None:
+    tools = vm.root / "tools"
+    tools.mkdir()
+    for name in ("bash", "dirname", "sed", "tail", "tr"):
+        (tools / name).symlink_to(str(shutil.which(name)))
+    result = subprocess.run(
+        [str(shutil.which("bash")), str(vm.home / "scripts" / "deploy.sh")],
+        check=False,
+        env=vm.environment(A) | {"PATH": str(tools)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 2 and "python3" in result.stderr
+    assert "đang chạy" not in result.stderr
+    assert vm.argv() == []
+
+
+def test_a_broken_lock_is_not_called_a_running_deploy(vm: Vm) -> None:
+    program = vm.root / "bin" / "python3"
+    program.write_text("#!/bin/bash\nexit 1\n")
+    program.chmod(0o755)
+    result = vm.deploy(A)
+    assert result.returncode == 2 and ".deploy.lock" in result.stderr
+    assert "đang chạy" not in result.stderr
+    assert vm.argv() == []
+
+
 def test_a_tag_file_is_never_left_empty(vm: Vm) -> None:
     assert vm.deploy(A).returncode == 0
     inode = (vm.home / ".last-good-tag").stat().st_ino
