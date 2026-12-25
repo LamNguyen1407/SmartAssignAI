@@ -523,6 +523,33 @@ describe("AssessmentReviewPanel missing evidence", () => {
     ).toBeInTheDocument();
   });
 
+  const PARTIAL =
+    "AI chỉ đọc trọn 200/582 dòng code; phần còn lại bị che vì có thể chứa danh tính hoặc vượt giới hạn đầu vào.";
+  const partialWith = (
+    r1: Partial<AssessmentView["criteria"][number]>,
+    review: Partial<AssessmentView["review"]> = {},
+  ): AssessmentView => ({
+    ...view,
+    review: { ...view.review, linesSent: 200, linesTotal: 582, ...review },
+    criteria: view.criteria.map((c) => (c.code === "R1" ? { ...c, ...r1 } : c)),
+  });
+
+  it("says that no level was proposed when the levels were withheld", () => {
+    // The lecturer's own level changes nothing about what the AI proposed.
+    renderPanel(partialWith({ aiLevel: null, score: null, lecturerLevel: 2, effectiveScore: 2 / 3 }));
+    expect(
+      screen.getByText(`${PARTIAL} AI đọc chưa tới một nửa bài nên không đề xuất mức.`),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["every comment was dropped", { droppedComments: 1 }],
+    ["the answer was unusable", { status: "failed", reason: "invalid_output" }],
+  ] as const)("speaks of no level when %s", (_, review) => {
+    renderPanel(partialWith({ aiLevel: null, aiComment: null, score: null }, review));
+    expect(screen.getByText(PARTIAL)).toBeInTheDocument();
+  });
+
   it.each([
     [582, 582],
     [null, null],

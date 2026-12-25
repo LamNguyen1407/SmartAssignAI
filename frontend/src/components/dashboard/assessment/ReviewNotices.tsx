@@ -27,7 +27,7 @@ export function ReviewNotices({ view }: { view: AssessmentView }) {
         linesSent !== null &&
         linesTotal !== null &&
         linesSent < linesTotal && (
-          <Alert type="warning" showIcon title={partialReadText(linesSent, linesTotal)} />
+          <Alert type="warning" showIcon title={partialReadText(linesSent, linesTotal, criteria)} />
         )}
       {review.droppedComments > 0 && (
         <Alert
