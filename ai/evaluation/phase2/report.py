@@ -20,7 +20,16 @@ from pathlib import Path
 
 from evaluation.assessment_config import LocalAssessmentConfig, load_local_config
 from evaluation.phase2.adapt import ToolOutcome, load_results, load_runs, run_folders
-from evaluation.phase2.datasets import PreparedItem, load_items, read_submission
+from evaluation.phase2.datasets import (
+    SUBMISSION_HASHES,
+    DatasetError,
+    PreparedItem,
+    different_hashes,
+    load_items,
+    read_submission,
+    read_submission_hashes,
+    text_hashes,
+)
 from evaluation.phase2.sheets import (
     COMMENTS_SHEET,
     FAULTS_SHEET,
@@ -69,6 +78,15 @@ SECOND_COMMENTS_SHEET = "comments-b.csv"
 
 _SETS = ("seeded", "agreement", "injection")
 _REVIEWED_SETS = ("agreement", "injection")
+# Các lượt của một tập phải cùng điều kiện, không thì mức nền và mức gộp trộn hai cách đo.
+_SAME_IN_A_SET = (
+    "commit",
+    "review",
+    "promptVersion",
+    "sandboxImageId",
+    "staticImageId",
+    "settings",
+)
 _SHA = re.compile(r"[0-9a-f]{7,40}")
 _WILSON = "Khoảng tin cậy 95%: Wilson."
 _BOOTSTRAP = (
@@ -90,6 +108,7 @@ class SetResults:
     name: str
     items: list[PreparedItem]
     metas: dict[str, dict]
+    graded: dict[str, dict[str, dict[str, str]]]
     first: dict[str, ToolOutcome]
     runs: dict[str, list[ToolOutcome]]
 
@@ -161,6 +180,7 @@ def load_set(results_dir: Path, name: str) -> SetResults | None:
     folders = run_folders(folder)
     if not folders:
         return None
+    by_run = [load_results(run / "results.jsonl") for run in folders]
     return SetResults(
         name=name,
         items=load_items(folder / "items.json"),
@@ -168,7 +188,11 @@ def load_set(results_dir: Path, name: str) -> SetResults | None:
             f"{name}/{run.name}": json.loads((run / "run.json").read_text("utf-8"))
             for run in folders
         },
-        first={item.label: item for item in load_results(folders[0] / "results.jsonl")},
+        graded={
+            f"{name}/{run.name}": {item.label: item.file_sha256 for item in results}
+            for run, results in zip(folders, by_run, strict=True)
+        },
+        first={item.label: item for item in by_run[0]},
         runs=load_runs(folder),
     )
 
@@ -192,27 +216,44 @@ def _problems(found: SetResults, config_sha256: str | None) -> list[str]:
     for run, meta in found.metas.items():
         if meta.get("dirty") is not False:
             problems.append(f"{run}: code chưa commit (commit {meta.get('commit')})")
+        if meta.get("commitAtEnd") != meta.get("commit"):
+            problems.append(
+                f"{run}: chưa chấm xong hoặc commit đổi giữa chừng "
+                f"(commitAtEnd {meta.get('commitAtEnd')})"
+            )
         if found.name in _REVIEWED_SETS and meta.get("review") not in ("real", "off"):
             problems.append(f"{run}: review là {meta.get('review')}, không phải real")
         if config_sha256 is not None and meta.get("configSha256") != config_sha256:
             problems.append(f"{run}: configSha256 khác config đang dùng để tính bảng")
-    if found.name in _REVIEWED_SETS and len({m.get("review") for m in found.metas.values()}) > 1:
-        modes = ", ".join(f"{run} là {meta.get('review')}" for run, meta in found.metas.items())
-        problems.append(f"{found.name}: các lượt không cùng review ({modes})")
+    first, *others = found.metas
+    for run in others:
+        odd = [k for k in _SAME_IN_A_SET if found.metas[run].get(k) != found.metas[first].get(k)]
+        if odd:
+            problems.append(f"{run}: khác {first} ở {', '.join(odd)}")
     models = answering_models(found)
     if len(models) > 1:
         problems.append(f"{found.name}: hơn một model đã trả lời ({', '.join(sorted(models))})")
-    # lượt dừng giữa chừng thiếu bài, và các lượt sau sẽ bị đọc lệch thứ tự
-    short = [i.label for i in found.items if len(found.runs.get(i.label, [])) < len(found.metas)]
-    if short:
-        problems.append(f"{found.name}: có lượt chưa chấm hết bài, thiếu {', '.join(short)}")
+    for run, hashes in found.graded.items():
+        # thiếu bài thì các lượt sau còn bị đọc lệch thứ tự
+        if odd := different_hashes(hashes, found.items):
+            problems.append(f"{run}: thiếu, thừa hoặc khác bài so với items.json: {', '.join(odd)}")
     return problems
 
 
+def _hash_list_problems(results_dir: Path, agreement: SetResults) -> list[str]:
+    path = results_dir / SUBMISSION_HASHES
+    if not path.is_file():
+        return [f"agreement: thiếu {SUBMISSION_HASHES}"]
+    odd = different_hashes(read_submission_hashes(path), agreement.items)
+    return [f"agreement: khác {SUBMISSION_HASHES}: {', '.join(odd)}"] if odd else []
+
+
 def check_runs(results_dir: Path, *, config_sha256: str | None = None) -> None:
-    problems = [
-        problem for found in _load_sets(results_dir) for problem in _problems(found, config_sha256)
-    ]
+    problems: list[str] = []
+    for found in _load_sets(results_dir):
+        problems += _problems(found, config_sha256)
+        if found.name == "agreement":
+            problems += _hash_list_problems(results_dir, found)
     if problems:
         raise NotEvidence("; ".join(problems))
 
@@ -318,6 +359,9 @@ def _agreement(
     tool = {label: aggregate_runs(found.runs[label]) for label in item_ids if label in found.runs}
     submissions = work_dir / found.name / "submissions"
     files = {label: read_submission(submissions / label, config.submit_files) for label in item_ids}
+    for item in found.items:
+        if text_hashes(files[item.label]) != item.file_sha256:
+            raise DatasetError(f"{submissions / item.label}: nội dung khác {found.name}/items.json")
     return Agreement(
         rows=agreement_table(tool, grader_a, grader_b, criteria),
         bias=bias_table(tool, grader_a, grader_b, criteria),
@@ -485,6 +529,11 @@ def _header(summary: Phase2Summary) -> list[str]:
     lines += _table(
         ("Lượt", *keys), [(run, *(meta.get(key) or "—" for key in keys)) for run, meta in runs]
     )
+    for found in summary.sets:
+        review = next(iter(found.metas.values())).get("settings", {}).get("review")
+        shown = ", ".join(f"{k}={v}" for k, v in review.items()) if review else "không chạy"
+        lines.append(f"- Tham số bước AI của {found.name}: {shown}")
+    lines.append("")
     models = [
         (found.name, model, count)
         for found in summary.sets

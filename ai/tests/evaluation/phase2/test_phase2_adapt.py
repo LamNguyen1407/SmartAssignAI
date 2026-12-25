@@ -42,6 +42,7 @@ def test_phase2_parse_succeeded_line() -> None:
     [comment] = outcome.comments
     assert (comment.criterion, comment.refs) == ("R1", (("charging.cpp", 3),))
     assert outcome.dropped_comments == 0
+    assert outcome.file_sha256 == {"charging.cpp": "0" * 64}
     assert (outcome.review_status, outcome.model) == ("done", "fake-review")
     # Nhóm ẩn có một case sai output.
     assert outcome.detected == {"wrong_output"}
@@ -192,6 +193,13 @@ def test_phase2_load_runs_orders_runs(tmp_path: Path) -> None:
     runs = load_runs(tmp_path)
     assert [outcome.levels["R1"] for outcome in runs["x"]] == [2, 3, 0]
     assert len(runs["y"]) == 1
+
+
+def test_phase2_load_runs_rejects_a_duplicated_label(tmp_path: Path) -> None:
+    # Hai tiến trình ghi chung một thư mục: dòng thứ hai không phải là lượt thứ hai.
+    write_run(tmp_path / "run-1", line(RESULT), line(RESULT, "y"), line(RESULT))
+    with pytest.raises(ValueError, match="dòng 3.*x"):
+        load_runs(tmp_path)
 
 
 def test_phase2_load_runs_names_what_is_missing(tmp_path: Path) -> None:

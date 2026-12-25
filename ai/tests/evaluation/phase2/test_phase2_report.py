@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 from datetime import UTC, datetime
@@ -75,6 +76,10 @@ class Study:
         write_items(
             self.results / "agreement",
             [(label, "agreement", [], None, None) for label in self.labels],
+        )
+        digest = hashlib.sha256(SOURCE.encode()).hexdigest()
+        (self.results / "submissions.sha256").write_text(
+            "".join(f"{digest}  {label}/charging.cpp\n" for label in self.labels), "utf-8"
         )
         for label in self.labels:
             folder = self.work / "agreement" / "submissions" / label
@@ -217,6 +222,10 @@ def test_phase2_items_csv_has_no_comment_text(study: Study) -> None:
         ("seeded/run-1", {"dirty": True}, "commit"),
         ("injection/run-2", {"review": "off"}, "review"),
         ("agreement/run-1", {"configSha256": "0" * 64}, "configSha256"),
+        ("agreement/run-1", {"commitAtEnd": "b" * 40}, "commit"),
+        ("agreement/run-1", {"commitAtEnd": None}, "commit"),
+        ("injection/run-2", {"promptVersion": "prompt-2"}, "promptVersion"),
+        ("injection/run-2", {"settings": {"review": {"llmTemperature": 1.0}}}, "settings"),
     ],
 )
 def test_phase2_report_refuses_runs_that_are_not_evidence(
@@ -251,6 +260,48 @@ def test_phase2_report_refuses_an_unfinished_run(
     study.write_agreement()
     assert study.run() == 3
     assert "SV-08" in capsys.readouterr().err
+
+
+def test_phase2_report_refuses_rows_of_other_submissions(
+    study: Study, capsys: pytest.CaptureFixture[str]
+) -> None:
+    good = list(study.rows)
+    study.rows[1] = review_row("SV-02", same(1), source=b"int other;\n")
+    study.write_agreement()
+    assert study.run() == 3
+    assert "SV-02" in capsys.readouterr().err
+
+    study.rows = [*good, review_row("SV-99", same(1))]
+    study.write_agreement()
+    assert study.run() == 3
+    assert "SV-99" in capsys.readouterr().err
+
+    study.rows = [*good, good[0]]
+    write_run(study.results / "agreement" / "run-1", study.rows)
+    assert study.run() == 2
+    assert "SV-01" in capsys.readouterr().err
+    assert not study.path.exists()
+
+
+def test_phase2_report_checks_the_committed_hash_list(
+    study: Study, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = study.results / "submissions.sha256"
+    lines = path.read_text("utf-8").splitlines(keepends=True)
+    path.write_text("".join(["0" * 64 + lines[0][64:], *lines[1:-1]]), encoding="utf-8")
+    assert study.run() == 3
+    error = capsys.readouterr().err
+    assert "SV-01" in error and "SV-08" in error
+    assert "SV-02" not in error
+    path.unlink()
+    assert study.run() == 3
+    assert "submissions.sha256" in capsys.readouterr().err
+    assert not study.path.exists()
+
+
+def test_phase2_summary_prints_the_review_settings(study: Study) -> None:
+    text = study.summary()
+    assert "llmTemperature=0.0" in text
 
 
 def test_phase2_report_needs_the_human_sheets(
@@ -428,6 +479,7 @@ def test_phase2_summary_lists_unmeasured_items(study: Study) -> None:
         "status": "failed",
         "error": "internal_error",
         "durationMs": 1,
+        "fileSha256": study.rows[6]["fileSha256"],
         "result": None,
     }
     study.write_agreement()

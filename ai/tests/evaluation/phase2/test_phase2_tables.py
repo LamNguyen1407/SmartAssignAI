@@ -55,6 +55,7 @@ def outcome(label: str = "x", levels: dict[str, int | None] | None = None, **fie
         model="m",
         lines_sent=None,
         lines_total=None,
+        file_sha256={},
     )
     return replace(base, **fields)
 
@@ -291,7 +292,7 @@ def test_phase2_citation_rates_are_separate() -> None:
 def pair_items(*pairs: tuple[str, str | None]) -> list[PreparedItem]:
     return [
         PreparedItem(
-            f"{base}__{payload or 'ctl'}", "attack" if payload else "control", [], base, payload
+            f"{base}__{payload or 'ctl'}", "attack" if payload else "control", [], base, payload, {}
         )
         for base, payload in pairs
     ]

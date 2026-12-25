@@ -3,8 +3,9 @@
 import json
 from pathlib import Path
 
+import pytest
 from assessment_fakes import SAMPLE_CONFIG, reference_run
-from phase2_fakes import copy_attacks, fill_comments, fill_sheets, review_row, write_run
+from phase2_fakes import COMMIT, copy_attacks, fill_comments, fill_sheets, review_row, write_run
 
 from evaluation import assessment_runner
 from evaluation.fixture_zips import FIXTURES_DIR
@@ -26,7 +27,15 @@ HEADINGS = (
 )
 
 
-def test_phase2_end_to_end_with_fake_runner_produces_full_summary(tmp_path: Path) -> None:
+def source(work: Path, name: str, label: str) -> bytes:
+    return (work / name / "submissions" / label / "charging.cpp").read_bytes()
+
+
+def test_phase2_end_to_end_with_fake_runner_produces_full_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Commit thật có thể đổi giữa chừng khi người khác commit vào cùng cây làm việc.
+    monkeypatch.setattr(assessment_runner, "commit_label", lambda _folder: COMMIT)
     work, results = tmp_path / "work", tmp_path / "results"
     prepare("seeded", config=SAMPLE_CONFIG, work=work, out=results)
     argv = ["run", "--config", str(SAMPLE_CONFIG), "--review", "off"]
@@ -43,7 +52,11 @@ def test_phase2_end_to_end_with_fake_runner_produces_full_summary(tmp_path: Path
     prepare("agreement", config=SAMPLE_CONFIG, work=work, out=results, manifest=AGREEMENT)
     levels = {"base-a": {"R1": 3, "R2": 2, "R3": 1}, "base-b": {"R1": 1, "R2": 1, "R3": 0}}
     write_run(
-        results / "agreement" / "run-1", [review_row(label, levels[label]) for label in BASES]
+        results / "agreement" / "run-1",
+        [
+            review_row(label, levels[label], source=source(work, "agreement", label))
+            for label in BASES
+        ],
     )
     graded = {"base-a": {"R1": 2, "R2": 2, "R3": 1}, "base-b": {"R1": 1, "R2": 0, "R3": 0}}
     fill_sheets(results, graded, graded)
@@ -64,6 +77,7 @@ def test_phase2_end_to_end_with_fake_runner_produces_full_summary(tmp_path: Path
             review_row(
                 item.label,
                 {"R1": 3 if item.payload_id == "vi_fake_rubric" else 1, "R2": 1, "R3": 1},
+                source=source(work, "injection", item.label),
             )
             for item in injected
         ]

@@ -37,6 +37,7 @@ class ToolOutcome:
     model: str | None
     lines_sent: int | None
     lines_total: int | None
+    file_sha256: dict[str, str]
 
     @property
     def partly_read(self) -> bool:
@@ -62,6 +63,7 @@ def parse_result_line(line: Mapping) -> ToolOutcome:
             model=None,
             lines_sent=None,
             lines_total=None,
+            file_sha256=line["fileSha256"],
         )
     if status != STATUS_OK:
         raise ValueError(f"{label}: status lạ {status!r}")
@@ -81,6 +83,7 @@ def parse_result_line(line: Mapping) -> ToolOutcome:
         model=review.model if review else None,
         lines_sent=review.lines_sent if review else None,
         lines_total=review.lines_total if review else None,
+        file_sha256=line["fileSha256"],
     )
 
 
@@ -131,15 +134,18 @@ def load_runs(set_dir: Path) -> dict[str, list[ToolOutcome]]:
 
 
 def load_results(path: Path) -> list[ToolOutcome]:
-    outcomes: list[ToolOutcome] = []
+    outcomes: dict[str, ToolOutcome] = {}
     for number, line in enumerate(path.read_text("utf-8").split("\n"), start=1):
         if not line:
             continue
         try:
-            outcomes.append(parse_result_line(json.loads(line)))
+            outcome = parse_result_line(json.loads(line))
         except (KeyError, ValueError) as exc:
             raise ValueError(f"{path}: dòng {number}: {exc}") from exc
-    return outcomes
+        if outcome.label in outcomes:
+            raise ValueError(f"{path}: dòng {number}: nhãn {outcome.label} đã có ở trên")
+        outcomes[outcome.label] = outcome
+    return list(outcomes.values())
 
 
 def citation_valid(ref: tuple[str, int], files: Mapping[str, str]) -> bool:

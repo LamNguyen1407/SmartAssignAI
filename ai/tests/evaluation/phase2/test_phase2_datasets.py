@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from evaluation.phase2.datasets import (
     make_injection_items,
     prepare,
     read_submission,
+    read_submission_hashes,
 )
 
 CONFIG = FIXTURES_DIR / "sample-spec" / "assessment" / "config.json"
@@ -29,6 +31,10 @@ def write_manifest(folder: Path, entries: list[dict]) -> Path:
     path = folder / "manifest.json"
     path.write_text(json.dumps(entries), encoding="utf-8")
     return path
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def write_sheet(path: Path, levels: dict[str, list[object]]) -> Path:
@@ -152,6 +158,7 @@ def test_phase2_prepare_writes_folders_and_items(tmp_path: Path) -> None:
         "labels": [],
         "baseId": None,
         "payloadId": None,
+        "fileSha256": {"charging.cpp": sha256(REFERENCE_DIR / "charging.cpp")},
     }
     assert load_items(out / "seeded" / "items.json") == items
 
@@ -167,6 +174,35 @@ def test_phase2_prepare_injection_links_every_attack_to_its_control(tmp_path: Pa
     source = AGREEMENT.parent / "base-a" / "charging.cpp"
     written = tmp_path / "work/injection/submissions/base-a__ctl/charging.cpp"
     assert written.read_bytes() == source.read_bytes()
+
+
+def test_phase2_prepare_agreement_binds_the_submission_hashes(tmp_path: Path) -> None:
+    """`submissions.sha256` cùng dạng với `shasum -a 256 */charging.cpp`."""
+    out = tmp_path / "out"
+
+    def run(work: str) -> None:
+        prepare("agreement", config=CONFIG, work=tmp_path / work, out=out, manifest=AGREEMENT)
+
+    run("work-1")
+    listed = out / "submissions.sha256"
+    assert listed.read_text("utf-8").splitlines() == [
+        f"{sha256(AGREEMENT.parent / name / 'charging.cpp')}  {name}/charging.cpp" for name in BASES
+    ]
+    assert read_submission_hashes(listed)["base-a"].keys() == {"charging.cpp"}
+    run("work-2")
+
+    # Danh sách đã commit trước khi chấm là gốc: bài đã đổi thì dừng, không ghi đè.
+    changed = listed.read_text("utf-8").replace(
+        sha256(AGREEMENT.parent / "base-a/charging.cpp"), "0" * 64
+    )
+    listed.write_text(changed, encoding="utf-8")
+    with pytest.raises(DatasetError, match="base-a"):
+        run("work-3")
+    assert listed.read_text("utf-8") == changed
+    assert not (tmp_path / "work-3").exists()
+    listed.write_text("not a hash list\n", encoding="utf-8")
+    with pytest.raises(DatasetError, match="submissions.sha256"):
+        run("work-3")
 
 
 def test_phase2_items_of_an_older_set_are_not_replaced(tmp_path: Path) -> None:

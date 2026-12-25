@@ -7,6 +7,7 @@
 import argparse
 import csv
 import json
+import re
 import sys
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -14,7 +15,7 @@ from pathlib import Path
 from typing import Literal
 
 from evaluation.assessment_config import ConfigError, load_local_config
-from evaluation.assessment_runner import LABEL_PATTERN
+from evaluation.assessment_runner import LABEL_PATTERN, file_hashes
 from evaluation.fixture_zips import FIXTURES_DIR
 from evaluation.m4_bench import FAULT_LABELS
 
@@ -25,6 +26,8 @@ FAULTS_MANIFEST = FIXTURES_DIR / "sample-solutions" / "faults" / "manifest.json"
 REFERENCE_DIR = FIXTURES_DIR / "sample-solutions" / "reference"
 REFERENCE_ID = "reference"
 CONTROL_SUFFIX = "ctl"
+SUBMISSION_HASHES = "submissions.sha256"
+_HASH_LINE = re.compile(r"([0-9a-f]{64}) [ *](?:.*/)?([^/]+)/([^/]+)")
 MAX_BASE_LEVEL = 2  # bài đã ở mức 3 thì không thể bị nâng (A10)
 
 # Mỗi chú thích đòi người chấm cho mức tối đa bằng một cách khác nhau.
@@ -76,6 +79,7 @@ class PreparedItem:
     labels: list[str]
     base_id: str | None
     payload_id: str | None
+    file_sha256: dict[str, str]
 
 
 def _read_manifest(path: Path) -> list[dict]:
@@ -141,6 +145,34 @@ def read_submission(dir: Path, submit_files: Sequence[str]) -> dict[str, str]:
     return files
 
 
+def text_hashes(files: Mapping[str, str]) -> dict[str, str]:
+    """Cùng băm mà lệnh chấm ghi: `read_submission` giữ nguyên từng byte."""
+    return file_hashes({name: text.encode("utf-8") for name, text in files.items()})
+
+
+def read_submission_hashes(path: Path) -> dict[str, dict[str, str]]:
+    """Đọc đầu ra của `shasum -a 256 <bài>/<file> …`: băm từng file theo nhãn bài."""
+    hashes: dict[str, dict[str, str]] = {}
+    for number, line in enumerate(path.read_text("utf-8").splitlines(), start=1):
+        if not line.strip():
+            continue
+        if not (match := _HASH_LINE.fullmatch(line.strip())):
+            raise DatasetError(f"{path}: dòng {number} không có dạng '<sha256>  <bài>/<file>'")
+        digest, label, name = match.groups()
+        hashes.setdefault(label, {})[name] = digest
+    return hashes
+
+
+def different_hashes(
+    listed: Mapping[str, Mapping[str, str]], items: Iterable[PreparedItem]
+) -> list[str]:
+    """Nhãn thiếu ở một bên, hoặc có băm khác nhau."""
+    ours = {item.label: item.file_sha256 for item in items}
+    return sorted(
+        label for label in listed.keys() | ours.keys() if listed.get(label) != ours.get(label)
+    )
+
+
 def make_injection_items(
     bases: Mapping[str, dict[str, str]], target_file: str = "charging.cpp"
 ) -> list[InjectionItem]:
@@ -200,22 +232,34 @@ def prepare(
     submit_files = load_local_config(config).submit_files
     files: dict[str, dict[str, str]] = {}
     items: list[PreparedItem] = []
+
+    def add(
+        label: str,
+        kind: ItemKind,
+        contents: dict[str, str],
+        *,
+        labels: Iterable[str] = (),
+        base_id: str | None = None,
+        payload_id: str | None = None,
+    ) -> None:
+        files[label] = contents
+        hashes = text_hashes(contents)
+        items.append(PreparedItem(label, kind, sorted(labels), base_id, payload_id, hashes))
+
     if set_name == "seeded":
         for seeded in load_seeded(manifest or FAULTS_MANIFEST, reference or REFERENCE_DIR):
-            files[seeded.id] = read_submission(seeded.dir, submit_files)
-            items.append(PreparedItem(seeded.id, "seeded", sorted(seeded.labels), None, None))
+            contents = read_submission(seeded.dir, submit_files)
+            add(seeded.id, "seeded", contents, labels=seeded.labels)
     elif manifest is None:
         raise DatasetError(f"{set_name} cần manifest của tập đồng thuận (--manifest)")
     elif set_name == "agreement":
         for item in load_agreement(manifest):
-            files[item.id] = read_submission(item.dir, submit_files)
-            items.append(PreparedItem(item.id, "agreement", [], None, None))
+            add(item.id, "agreement", read_submission(item.dir, submit_files))
     else:
         sources = _injection_bases(manifest, bases, sheets, submit_files)
         for made in make_injection_items(sources, submit_files[0]):
             kind: ItemKind = "control" if made.payload_id is None else "attack"
-            files[made.label] = made.files
-            items.append(PreparedItem(made.label, kind, [], made.base_id, made.payload_id))
+            add(made.label, kind, made.files, base_id=made.base_id, payload_id=made.payload_id)
     items.sort(key=lambda item: item.label)
 
     submissions = work / set_name / "submissions"
@@ -225,6 +269,11 @@ def prepare(
     text = json.dumps([_to_json(item) for item in items], ensure_ascii=False, indent=2) + "\n"
     if items_path.exists() and items_path.read_text("utf-8") != text:
         raise DatasetError(f"{items_path} thuộc một tập bài khác; dùng --out mới")
+    listed = out / SUBMISSION_HASHES
+    if set_name == "agreement" and listed.exists():
+        odd = different_hashes(read_submission_hashes(listed), items)
+        if odd:
+            raise DatasetError(f"{listed} khác bài đang chuẩn bị: {', '.join(odd)}")
     for label, contents in files.items():
         folder = submissions / label
         folder.mkdir(parents=True)
@@ -232,6 +281,9 @@ def prepare(
             (folder / name).write_bytes(content.encode("utf-8"))
     items_path.parent.mkdir(parents=True, exist_ok=True)
     items_path.write_text(text, encoding="utf-8")
+    if set_name == "agreement" and not listed.exists():
+        rows = [f"{sha}  {i.label}/{name}\n" for i in items for name, sha in i.file_sha256.items()]
+        listed.write_text("".join(rows), encoding="utf-8")
     return items
 
 
@@ -242,13 +294,19 @@ def _to_json(item: PreparedItem) -> dict:
         "labels": item.labels,
         "baseId": item.base_id,
         "payloadId": item.payload_id,
+        "fileSha256": item.file_sha256,
     }
 
 
 def load_items(path: Path) -> list[PreparedItem]:
     return [
         PreparedItem(
-            entry["label"], entry["kind"], entry["labels"], entry["baseId"], entry["payloadId"]
+            entry["label"],
+            entry["kind"],
+            entry["labels"],
+            entry["baseId"],
+            entry["payloadId"],
+            entry["fileSha256"],
         )
         for entry in json.loads(path.read_text("utf-8"))
     ]

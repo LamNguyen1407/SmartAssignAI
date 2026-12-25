@@ -76,6 +76,7 @@ def write_run(folder: Path, rows: Iterable[dict], **meta: object) -> None:
     (folder / "results.jsonl").write_text(text, encoding="utf-8")
     run = {
         "commit": COMMIT,
+        "commitAtEnd": COMMIT,
         "dirty": False,
         "date": "2026-12-20T10:00:00+00:00",
         "review": "real",
@@ -83,7 +84,10 @@ def write_run(folder: Path, rows: Iterable[dict], **meta: object) -> None:
         "promptVersion": "prompt-1",
         "sandboxImage": "sandbox-image",
         "staticImage": "static-image",
+        "sandboxImageId": "sandbox-id",
+        "staticImageId": "static-id",
         "configSha256": CONFIG.sha256,
+        "settings": {"review": {"llmTemperature": 0.0}, "sandbox": {}, "static": {}},
     }
     (folder / "run.json").write_text(json.dumps(run | meta, ensure_ascii=False), encoding="utf-8")
 
@@ -96,7 +100,8 @@ def edit_run(folder: Path, **meta: object) -> None:
 def write_items(folder: Path, items: Sequence[tuple[str, str, list[str], str | None, str | None]]):
     folder.mkdir(parents=True, exist_ok=True)
     keys = ("label", "kind", "labels", "baseId", "payloadId")
-    data = [dict(zip(keys, item, strict=True)) for item in items]
+    hashes = {"fileSha256": file_hashes({"charging.cpp": SOURCE.encode()})}
+    data = [dict(zip(keys, item, strict=True)) | hashes for item in items]
     (folder / "items.json").write_text(json.dumps(data), encoding="utf-8")
 
 
