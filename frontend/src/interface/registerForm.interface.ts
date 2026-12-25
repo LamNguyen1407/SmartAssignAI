@@ -11,10 +11,7 @@ export const registerSchema = z.object({
     .string()
     .min(2, "Full name must be at least 2 characters")
     .max(50, "Full name cannot exceed 50 characters"),
-  email: z.string().refine((value) => {
-    // Custom validation logic for email
-    return /^\w+([\.-]?\w+)*@\w+([\.-]?\w+)*(\.\w{2,3})+$/.test(value);
-  }, "Invalid email format"),
+  email: z.email("Invalid email format"),
   password: z
         .string()
         .min(8, "Password must be at least 8 characters")
