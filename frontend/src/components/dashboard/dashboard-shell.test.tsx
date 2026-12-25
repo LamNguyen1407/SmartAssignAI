@@ -66,3 +66,8 @@ describe("the menus", () => {
     expect(found.filter((url) => !pages.includes(url))).toEqual([]);
   });
 });
+
+it("home greets the signed-in user", () => {
+  renderShell(<HomeLayout>nội dung</HomeLayout>);
+  expect(screen.getByText(/Welcome back/)).toHaveTextContent(`Welcome back, ${NAME}`);
+});

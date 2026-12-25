@@ -18,6 +18,7 @@ import Link from "next/link"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "react-toastify"
 import { LogoutUser } from "@/services/auth.service"
+import { useAuthStore } from "@/stores/useAuthStore"
 import { useRouter } from "next/navigation"
 
 const navigation = [
@@ -27,6 +28,7 @@ const navigation = [
 
 export function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
+  const name = useAuthStore((state) => state.name)
   const router = useRouter();
   const queryClient = useQueryClient();
 
@@ -94,7 +96,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
               </SidebarTrigger>
               <div className="flex items-center space-x-4">
                 <div className="text-sm text-gray-600">
-                  Welcome back, <span className="font-medium text-gray-900">John Doe</span>
+                  Welcome back, <span className="font-medium text-gray-900">{name}</span>
                 </div>
                 <Button disabled={isLogoutPending} className="cursor-pointer" variant="outline" size="sm" onClick={() => LogoutMutation()}>
                   <LogOut className="h-4 w-4 mr-1" />
