@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { BridgeTable } from "@/components/dashboard/report/BridgeTable";
+import { ImprovementDrafts } from "@/components/dashboard/report/ImprovementDrafts";
 import { OutcomeReport } from "@/components/dashboard/report/OutcomeReport";
 import { QuestionReportView } from "@/components/dashboard/report/QuestionReportView";
 import { getErrorMessage } from "@/lib/api-error";
@@ -97,6 +98,17 @@ export default function ReportsPage() {
           },
           { key: "outcomes", label: "Chuẩn đầu ra", children: <OutcomesTab {...basis} /> },
           { key: "bridge", label: "Nối hai giai đoạn", children: <BridgeTab {...basis} /> },
+          {
+            key: "drafts",
+            label: "Nháp gợi ý",
+            children: (
+              <Card
+                title={<Typography.Title level={4} className="!m-0">Nháp gợi ý cải tiến đề</Typography.Title>}
+              >
+                <ImprovementDrafts assignmentId={id} />
+              </Card>
+            ),
+          },
         ]}
       />
     </div>

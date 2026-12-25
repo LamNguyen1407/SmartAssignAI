@@ -1,10 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "react-toastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ReportsPage from "@/app/(dashboard)/dashboard/assignment/[id]/reports/page";
-import type { BridgeReportView, OutcomeReportView } from "@/interface/report.interface";
-import { ApiError, getErrorMessage } from "@/lib/api-error";
+import type {
+  BridgeReportView,
+  ImprovementDraftView,
+  OutcomeReportView,
+} from "@/interface/report.interface";
+import { API_ERROR_MESSAGES, ApiError, getErrorMessage } from "@/lib/api-error";
 import * as reports from "@/services/report.service";
 import { readJsonFixture } from "@/test/fixtures";
 import { BridgeTable } from "./BridgeTable";
@@ -15,14 +20,26 @@ vi.mock("next/navigation", () => ({ useParams: () => ({ id: "a1" }) }));
 const outcomes = readJsonFixture<OutcomeReportView>("report-outcomes.json");
 const bridge = readJsonFixture<BridgeReportView>("report-bridge.json");
 
+const draft = readJsonFixture<ImprovementDraftView>("improvement-draft.json");
+
 const fetchQuestions = vi.spyOn(reports, "fetchQuestionReport");
 const fetchOutcomes = vi.spyOn(reports, "fetchOutcomeReport");
 const fetchBridge = vi.spyOn(reports, "fetchBridgeReport");
+const fetchDrafts = vi.spyOn(reports, "fetchDrafts");
+const createDraft = vi.spyOn(reports, "createDraft");
+const updateDraft = vi.spyOn(reports, "updateDraft");
+const toastError = vi.spyOn(toast, "error");
+const toastSuccess = vi.spyOn(toast, "success");
 
 beforeEach(() => {
   fetchQuestions.mockReturnValue(new Promise(() => {}));
   fetchOutcomes.mockResolvedValue(outcomes);
   fetchBridge.mockResolvedValue(bridge);
+  fetchDrafts.mockResolvedValue([draft]);
+  createDraft.mockRejectedValue(new Error("not expected"));
+  updateDraft.mockRejectedValue(new Error("not expected"));
+  toastError.mockReturnValue("t");
+  toastSuccess.mockReturnValue("t");
 });
 afterEach(() => vi.clearAllMocks());
 
@@ -53,6 +70,7 @@ describe("ReportsPage tabs", () => {
     await waitFor(() => expect(fetchQuestions).toHaveBeenCalledWith("a1"));
     expect(fetchOutcomes).not.toHaveBeenCalled();
     expect(fetchBridge).not.toHaveBeenCalled();
+    expect(fetchDrafts).not.toHaveBeenCalled();
   });
 
   it("counts unreviewed work in both reports only when asked", async () => {
@@ -199,5 +217,123 @@ describe("BridgeTable", () => {
     );
     expect(cellsOf(rowWith("3.2"))).toEqual(["3.2", "—", "3", "1", "—", "C2: —"]);
     expect(statistic("Yêu cầu xin code")).toHaveTextContent("7");
+  });
+});
+
+describe("improvement drafts", () => {
+  const AI_LABEL = "Nháp do AI tạo — giảng viên kiểm tra trước khi dùng";
+  const EDITED_LABEL = "AI tạo, giảng viên đã sửa";
+  const TOO_FEW = "Ít hơn 5 bài: số liệu có thể chỉ ra từng sinh viên";
+  const createButton = () => screen.findByRole("button", { name: "Tạo nháp gợi ý" });
+  const saveButton = () => screen.getByRole("button", { name: "Lưu bản sửa" });
+  const editor = () => screen.findByRole("textbox", { name: "Bản sửa của giảng viên" });
+  const shownTexts = () => [...document.querySelectorAll("pre")].map((pre) => pre.textContent);
+
+  async function openDrafts(studentCount: number) {
+    fetchOutcomes.mockResolvedValue({ ...outcomes, basis: { ...outcomes.basis, studentCount } });
+    renderPage();
+    await openTab("Nháp gợi ý");
+  }
+
+  it("labels the AI text and says where it came from", async () => {
+    await openDrafts(5);
+    expect(await screen.findByText(AI_LABEL)).toBeInTheDocument();
+    expect(fetchDrafts).toHaveBeenCalledWith("a1");
+    expect(shownTexts()).toEqual([draft.aiText]);
+    expect(shownTexts()[0]).toContain("Mục 3.2");
+    expect(screen.getByText(/fake-answer/)).toHaveTextContent("m6-draft-v1");
+    expect(screen.queryByRole("button", { name: "Xem bản AI gốc" })).not.toBeInTheDocument();
+  });
+
+  it("renders draft text as plain text", async () => {
+    const aiText = "Trước <script>alert(1)</script> sau";
+    fetchDrafts.mockResolvedValue([{ ...draft, aiText }]);
+    await openDrafts(5);
+    expect(await screen.findByText(aiText, { selector: "pre" })).toBeInTheDocument();
+    expect(document.body.querySelector("script")).toBeNull();
+  });
+
+  it("a class of four cannot create a draft", async () => {
+    await openDrafts(4);
+    expect(await screen.findByText(TOO_FEW)).toBeInTheDocument();
+    expect(await screen.findByText(AI_LABEL)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Tạo nháp gợi ý" })).not.toBeInTheDocument();
+    expect(fetchOutcomes).toHaveBeenCalledWith("a1", false);
+  });
+
+  it("a class of five can", async () => {
+    await openDrafts(5);
+    expect(await createButton()).toBeEnabled();
+    expect(await screen.findByText(AI_LABEL)).toBeInTheDocument();
+    expect(screen.queryByText(TOO_FEW)).not.toBeInTheDocument();
+  });
+
+  it("opens the draft it created", async () => {
+    const created = { ...draft, id: "665f00000000000000000612", aiText: "Nháp thứ hai" };
+    createDraft.mockImplementation(async () => {
+      fetchDrafts.mockResolvedValue([created, draft]);
+      return created;
+    });
+    await openDrafts(5);
+    await userEvent.click(await createButton());
+    await screen.findByText("Nháp thứ hai", { selector: "pre" });
+    expect(createDraft).toHaveBeenCalledExactlyOnceWith("a1");
+    expect(screen.getAllByText(AI_LABEL)).toHaveLength(2);
+    expect(toastSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it("explains why the server made no draft", async () => {
+    createDraft.mockRejectedValue(new ApiError(409, "bridge_empty"));
+    await openDrafts(5);
+    await userEvent.click(await createButton());
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledExactlyOnceWith(API_ERROR_MESSAGES.bridge_empty),
+    );
+    expect(await createButton()).toBeEnabled();
+  });
+
+  it("saves the text of the lecturer next to the AI text", async () => {
+    updateDraft.mockImplementation(async (_, __, editedText) => {
+      const edited: ImprovementDraftView = { ...draft, status: "edited", editedText };
+      fetchDrafts.mockResolvedValue([edited]);
+      return edited;
+    });
+    await openDrafts(5);
+    const box = await editor();
+    expect(box).toHaveValue(draft.aiText);
+    expect(saveButton()).toBeDisabled(); // nothing changed yet
+    await userEvent.clear(box);
+    await userEvent.type(box, "   ");
+    expect(saveButton()).toBeDisabled();
+    await userEvent.type(box, "Bản của tôi");
+    await userEvent.click(saveButton());
+
+    expect(await screen.findByText(EDITED_LABEL)).toBeInTheDocument();
+    expect(updateDraft).toHaveBeenCalledExactlyOnceWith("a1", draft.id, "Bản của tôi");
+    expect(shownTexts()).toEqual(["Bản của tôi"]);
+    await userEvent.click(screen.getByRole("button", { name: "Xem bản AI gốc" }));
+    expect(shownTexts()).toEqual(["Bản của tôi", draft.aiText]);
+  });
+
+  it("keeps the typed text when saving fails", async () => {
+    updateDraft.mockRejectedValue(new ApiError(404));
+    await openDrafts(5);
+    await userEvent.type(await editor(), " thêm");
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Không tìm thấy"));
+    expect(await editor()).toHaveValue(`${draft.aiText} thêm`);
+  });
+
+  it("says when there is no draft", async () => {
+    fetchDrafts.mockResolvedValue([]);
+    await openDrafts(5);
+    expect(await screen.findByText("Chưa có nháp nào")).toBeInTheDocument();
+  });
+
+  it("shows the error of the list instead of an empty one", async () => {
+    fetchDrafts.mockRejectedValue(new ApiError(403));
+    await openDrafts(5);
+    expect(await screen.findByText(getErrorMessage(new ApiError(403)))).toBeInTheDocument();
+    expect(screen.queryByText("Chưa có nháp nào")).not.toBeInTheDocument();
   });
 });
