@@ -108,6 +108,9 @@ export function CheckConfigForm({
         : undefined,
   });
   const conflict = getErrorCode(save.error) === "edit_conflict";
+  // The newer configuration is what was sent: an earlier save whose answer was lost.
+  const alreadySaved =
+    conflict && save.variables !== undefined && same(typedBlock(save.variables), base);
 
   return (
     <Form<FormValues>
@@ -183,7 +186,15 @@ export function CheckConfigForm({
       {save.isError && !conflict && (
         <Alert className="!mb-4" type="error" showIcon title={getErrorMessage(save.error)} />
       )}
-      {conflict && !changedElsewhere && !same(typed, base) && (
+      {alreadySaved && same(typed, base) && (
+        <Alert
+          className="!mb-4"
+          type="success"
+          showIcon
+          title="Cấu hình này đã được lưu từ lần trước."
+        />
+      )}
+      {conflict && !alreadySaved && !changedElsewhere && !same(typed, base) && (
         <Alert
           className="!mb-4"
           type="warning"

@@ -196,6 +196,19 @@ describe("CheckConfigForm", () => {
     expect(screen.queryByRole("button", { name: "Nạp lại" })).not.toBeInTheDocument();
   });
 
+  it("says that the text is saved when the conflict was with its own lost save", async () => {
+    vi.spyOn(checkConfig, "updateCheckConfig").mockRejectedValueOnce(conflict);
+    const fetch = await renderPage(revised);
+    typeMine();
+    fetch.mockResolvedValue({ ...revised, revision: 5, compileCommand: MINE });
+    await save();
+    expect(await screen.findByText(/đã được lưu từ lần trước/)).toBeInTheDocument();
+    // What is typed next is simply not saved yet: no conflict.
+    fireEvent.change(command(), { target: { value: `${MINE} b.cpp` } });
+    expect(screen.queryByText(/đã được lưu từ lần trước/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/chưa được lưu/)).not.toBeInTheDocument();
+  });
+
   it("a view without revision saves without it", async () => {
     const { revision: _, ...old } = revised;
     const update = vi.spyOn(checkConfig, "updateCheckConfig").mockResolvedValue(old);
