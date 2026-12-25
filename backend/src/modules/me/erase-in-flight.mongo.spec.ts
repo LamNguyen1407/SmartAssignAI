@@ -99,9 +99,10 @@ async function bootApp(uri: string, cleanups: (() => Promise<unknown>)[]) {
   const { configureApp } = await import('../../app.setup');
   const { EmailService } = await import('../email/email.service');
   const { FileStorage } = await import('../storage/file-storage');
+  const sendMail = jest.fn();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(EmailService)
-    .useValue({ sendMail: jest.fn() })
+    .useValue({ sendMail })
     .compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>();
   cleanups.push(() => app.close());
@@ -236,6 +237,7 @@ async function bootApp(uri: string, cleanups: (() => Promise<unknown>)[]) {
     jobs,
     model,
     connection,
+    sendMail,
     answered,
     storage: moduleRef.get(FileStorage, { strict: false }),
     // Mọi dấu vết của A ở mọi collection, kể cả file GridFS. Dấu chờ xoá job được phép ở lại.
@@ -362,6 +364,18 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
     });
   };
 
+  // Yêu cầu đặt lại mật khẩu làm nốt phần việc của nó sau khi đã trả lời.
+  const eventually = async (check: () => boolean) => {
+    for (let i = 0; i < 500 && !check(); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(check()).toBe(true);
+  };
+  const forgotAndMailed = async () => {
+    await ctx.api.forgot().expect(201);
+    await eventually(() => ctx.sendMail.mock.calls.length === 1);
+  };
+
   const expectNothingLeft = async () => {
     expect(await ctx.traces()).toEqual([]);
     expect(await ctx.unmarkedJobs()).toEqual([]);
@@ -369,7 +383,7 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
 
   it('erases everything the real routes wrote, both tokens included', async () => {
     await ctx.api.login().expect(201);
-    await ctx.api.forgot().expect(201);
+    await forgotAndMailed();
     const { messageId } = await ctx.answered();
     await ctx.api.escalate(messageId).expect(201);
     await ctx.api.submit('self_check').expect(201);
@@ -397,7 +411,7 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
 
   it('admin deletion removes both tokens', async () => {
     await ctx.api.login().expect(201);
-    await ctx.api.forgot().expect(201);
+    await forgotAndMailed();
     await ctx.api.adminDelete(ctx.a.userId).expect(200);
     expect(await ctx.model('RefreshToken').countDocuments({})).toBe(0);
     expect(await ctx.model('ResetToken').countDocuments({})).toBe(0);
@@ -553,7 +567,12 @@ describeMongo('erasing an account in the real app (MongoDB)', (uri) => {
     it('a password reset request', async () => {
       const g = holdBefore(ctx.model('ResetToken'), 'updateOne');
       const res = await eraseDuring(g, () => ctx.api.forgot());
-      expectAccountGone(res);
+      expect(res.status).toBe(201);
+      const errors = jest.mocked(Logger.prototype.error).mock.calls;
+      await eventually(() =>
+        JSON.stringify(errors).includes('reset_mail_failed'),
+      );
+      expect(ctx.sendMail).not.toHaveBeenCalled();
       await expectNothingLeft();
     });
   });

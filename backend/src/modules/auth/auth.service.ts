@@ -164,34 +164,33 @@ export class AuthService {
     return await user.save();
   }
 
-  async forgotPassword(email: string) {
-    // Có hay không có tài khoản đều trả lời như nhau.
-    const answer = {
+  // Trả lời trước khi tra cứu: cả nội dung lẫn thời gian đều không cho biết email có tài khoản.
+  forgotPassword(email: string) {
+    void this.sendResetMail(email);
+    return {
       message:
         'If this email is registered, a password reset link has been sent to it',
     };
-    const user = await this.userModel.findOne({ email });
-    if (!user) return answer;
-    const resetToken = nanoid(64);
-    const expiresAt = new Date();
-    expiresAt.setHours(expiresAt.getHours() + 1); // Set expiration to 1 hour from now
-    await this.resetTokenModel.updateOne(
-      { userId: user._id },
-      { $set: { token: resetToken, expiresAt } },
-      { upsert: true },
-    );
-    await this.accounts.confirmWrite(String(user._id), () =>
-      this.resetTokenModel.deleteMany({ userId: user._id }).exec(),
-    );
-
-    const resetLink = `${process.env.FRONTEND_URL}/reset-password?token=${resetToken}`;
-    // Không chờ: thời gian gửi và lỗi SMTP cũng cho biết email có tài khoản.
-    void this.sendResetMail(email, resetLink);
-    return answer;
   }
 
-  private async sendResetMail(email: string, resetLink: string) {
+  // Chạy sau câu trả lời nên không bao giờ ném lỗi.
+  private async sendResetMail(email: string): Promise<void> {
     try {
+      const user = await this.userModel.findOne({ email });
+      if (!user) return;
+      const resetToken = nanoid(64);
+      const expiresAt = new Date();
+      expiresAt.setHours(expiresAt.getHours() + 1); // Set expiration to 1 hour from now
+      await this.resetTokenModel.updateOne(
+        { userId: user._id },
+        { $set: { token: resetToken, expiresAt } },
+        { upsert: true },
+      );
+      await this.accounts.confirmWrite(String(user._id), () =>
+        this.resetTokenModel.deleteMany({ userId: user._id }).exec(),
+      );
+
+      const resetLink = `${process.env.FRONTEND_URL}/reset-password?token=${resetToken}`;
       await this.emailService.sendMail(
         email,
         'Password Reset Request',
@@ -214,8 +213,10 @@ export class AuthService {
             `,
       );
     } catch (error) {
-      // Lỗi của nodemailer chứa địa chỉ người nhận nên chỉ log mã.
-      this.logger.error(`reset_mail_failed code=${error?.code ?? 'unknown'}`);
+      // Lỗi của nodemailer chứa địa chỉ người nhận nên chỉ log mã hoặc tên lỗi.
+      this.logger.error(
+        `reset_mail_failed code=${error?.code ?? error?.name ?? 'unknown'}`,
+      );
     }
   }
 

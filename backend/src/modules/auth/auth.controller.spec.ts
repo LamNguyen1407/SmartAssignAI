@@ -205,29 +205,67 @@ describe('AuthController (HTTP)', () => {
       expect(refreshTokenModel.docs).toHaveLength(0);
     });
 
+    // Việc tạo link và gửi thư chạy sau câu trả lời.
+    const eventually = async (check: () => boolean) => {
+      for (let i = 0; i < 200 && !check(); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      expect(check()).toBe(true);
+    };
+    const logged = () =>
+      JSON.stringify(jest.mocked(Logger.prototype.error).mock.calls);
+
     it('forgot-password answers the same with and without an account', async () => {
-      const known = await forgot(email).expect(201);
       const unknown = await forgot('khong-co@example.invalid').expect(201);
+      const known = await forgot(email).expect(201);
       expect(unknown.body).toEqual(known.body);
+      await eventually(() => sendMail.mock.calls.length > 0);
       expect(sendMail).toHaveBeenCalledTimes(1);
       expect(sendMail.mock.calls[0][0]).toBe(email);
       const [{ token }] = resetTokenModel.docs;
       expect(sendMail.mock.calls[0][2]).toContain(token);
+      expect(logged()).toBe('[]');
     });
 
-    it('forgot-password does not wait for the mail server, and hides its failure', async () => {
-      let fail: (error: Error) => void;
-      sendMail.mockReturnValue(new Promise((_, reject) => (fail = reject)));
-      const known = await forgot(email).expect(201);
-      const unknown = await forgot('khong-co@example.invalid').expect(201);
-      expect(known.body).toEqual(unknown.body);
-      fail(new Error(`cannot reach ${email}`));
-      await new Promise((resolve) => setImmediate(resolve));
-      const logged = JSON.stringify(
-        jest.mocked(Logger.prototype.error).mock.calls,
-      );
-      expect(logged).toContain('reset_mail_failed');
-      expect(logged).not.toContain(email);
+    it.each(['findOne', 'updateOne'])(
+      'forgot-password answers before the database does (%s)',
+      async (method) => {
+        let release: () => void;
+        const released = new Promise<void>((resolve) => (release = resolve));
+        const model = method === 'findOne' ? userModel : resetTokenModel;
+        const real = model[method].getMockImplementation();
+        model[method].mockImplementation((...args: any[]) => ({
+          then: (ok: any, bad: any) =>
+            released.then(() => real(...args)).then(ok, bad),
+        }));
+        const known = await forgot(email).timeout(2000).expect(201);
+        const unknown = await forgot('khong-co@example.invalid')
+          .timeout(2000)
+          .expect(201);
+        expect(known.body).toEqual(unknown.body);
+        expect(sendMail).not.toHaveBeenCalled();
+        release();
+        await eventually(() => sendMail.mock.calls.length === 1);
+      },
+    );
+
+    it.each<[string, () => void]>([
+      [
+        'the lookup',
+        () =>
+          userModel.findOne.mockImplementation(() =>
+            Promise.reject(new Error(`no answer for ${email}`)),
+          ),
+      ],
+      [
+        'the mail',
+        () => sendMail.mockRejectedValue(new Error(`cannot reach ${email}`)),
+      ],
+    ])('a failure of %s is logged without the address', async (_, breakIt) => {
+      breakIt();
+      await forgot(email).expect(201);
+      await eventually(() => logged().includes('reset_mail_failed'));
+      expect(logged()).not.toContain(email);
     });
   });
 
