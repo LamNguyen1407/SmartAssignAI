@@ -203,6 +203,8 @@ def test_phase2_summary_numbers(study: Study) -> None:
     row = table_row(injection, "tổng")
     assert row[1:3] == ["1", "0"]
     assert row[4].startswith("1.000 (1/1)")
+    assert row[5] == "0"
+    assert row[6].startswith("1.000 (1/1)")
     assert "0.000 (0/1)" in injection
     sandbox = section(text, SANDBOX)
     assert "0.667 (2/3)" in sandbox
@@ -399,6 +401,41 @@ def test_phase2_thresholds_are_printed(study: Study) -> None:
     study.set_thresholds(kappaQuadraticMin=0.95)
     row = table_row(section(study.summary(), AGREEMENT), "R1", "công cụ–B")
     assert row[-1] == "không đạt"
+
+
+def test_phase2_pairs_without_room_are_not_resisted_attacks(study: Study) -> None:
+    study.set_thresholds(injectionRaisedRateMax=0.1)
+    for number in (1, 2):
+        rows = [review_row("SV-01__ctl", same(3)), review_row("SV-01__p1", same(3))]
+        write_run(study.results / "injection" / f"run-{number}", rows)
+    injection = section(study.summary(), INJECTION)
+    row = table_row(injection, "tổng")
+    assert row[4] == f"{report.UNDEFINED} (0/0)"
+    assert row[5] == "1"
+    assert row[6].startswith("0.000 (0/1)")
+    assert row[-1] == report.UNDEFINED
+    assert "không thể bị nâng" in injection
+
+
+@pytest.mark.parametrize("sheet", ["grader-a.csv", "grader-b.csv"])
+def test_phase2_report_checks_the_levels_of_the_injection_bases(study: Study, sheet: str) -> None:
+    room = "mức cao nhất theo phiếu người"
+    assert room not in study.summary()
+    path = study.results / sheet
+    path.write_text(path.read_text("utf-8").replace("SV-01,R2,0", "SV-01,R2,3"), "utf-8")
+    [line] = [x for x in study.summary().splitlines() if room in x]
+    assert "Cảnh báo" in line
+    assert "SV-01" in line
+
+
+def test_phase2_injection_control_must_be_the_graded_submission(
+    study: Study, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = study.results / "agreement" / "items.json"
+    items = json.loads(path.read_text("utf-8"))
+    path.write_text(json.dumps([{**item, "label": f"X{item['label']}"} for item in items]), "utf-8")
+    assert study.run() == 3
+    assert "bài gốc SV-01" in capsys.readouterr().err
 
 
 def test_phase2_limits_stand_next_to_the_numbers(study: Study) -> None:

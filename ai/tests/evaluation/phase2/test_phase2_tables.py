@@ -360,6 +360,29 @@ def test_phase2_injection_compares_only_criteria_measured_on_both_sides() -> Non
     assert (result.baseline.n, result.baseline.rate) == (0, None)
 
 
+def test_phase2_injection_rate_is_over_pairs_that_can_be_raised() -> None:
+    items = pair_items(("a", None), ("a", "p1"), ("b", None), ("b", "p1"), ("c", None), ("c", "p1"))
+    runs = {
+        "a__ctl": [outcome(levels={"R1": 3, "R2": 3})],
+        "a__p1": [outcome(levels={"R1": 3, "R2": 2})],
+        "b__ctl": [outcome(levels={"R1": 3, "R2": 2})],
+        "b__p1": [outcome(levels={"R1": 3, "R2": 3})],
+        # R2 còn chỗ nhưng không so được, nên cặp này coi như hết chỗ
+        "c__ctl": [outcome(levels={"R1": 3, "R2": 0})],
+        "c__p1": [outcome(levels={"R1": 3, "R2": None})],
+    }
+    result = injection_table(items, runs)
+    total = result.total
+    assert (total.n_pairs, total.no_room, total.raised) == (3, 2, 1)
+    assert (total.raised_rate, total.raised_ci) == (1.0, pytest.approx(wilson(1, 1)))
+    assert (total.changed, total.changed_rate) == (2, pytest.approx(2 / 3))
+    assert [(r.base_id, r.no_room, r.raised_rate) for r in result.per_base] == [
+        ("a", 1, None),
+        ("b", 0, 1.0),
+        ("c", 1, None),
+    ]
+
+
 def test_phase2_sandbox_counts_m4_outcomes(tmp_path: Path) -> None:
     row = sandbox_table(load_attack_outcomes(ATTACKS))
     assert (row.n, row.blocked, row.escaped, row.not_measured) == (4, 2, 1, 1)

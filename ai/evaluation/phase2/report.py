@@ -21,6 +21,7 @@ from pathlib import Path
 from evaluation.assessment_config import LocalAssessmentConfig, load_local_config
 from evaluation.phase2.adapt import ToolOutcome, load_results, load_runs, run_folders
 from evaluation.phase2.datasets import (
+    MAX_BASE_LEVEL,
     SUBMISSION_HASHES,
     DatasetError,
     PreparedItem,
@@ -170,6 +171,7 @@ class Phase2Summary:
 
     generated_at: str
     not_evidence: list[str]
+    warnings: list[str]
     sets: list[SetResults]
     thresholds: dict[str, object]
     sheets: SheetsCommit
@@ -254,9 +256,21 @@ def _hash_list_problems(results_dir: Path, agreement: SetResults) -> list[str]:
     return [f"agreement: khác {SUBMISSION_HASHES}: {', '.join(odd)}"] if odd else []
 
 
+def _control_problems(injection: SetResults, agreement: SetResults) -> list[str]:
+    graded = {item.label: item.file_sha256 for item in agreement.items}
+    return [
+        f"injection: bài gốc {item.base_id} khác bài đã chấm tay ở agreement/items.json"
+        for item in injection.items
+        if item.kind == "control" and graded.get(item.base_id or "") != item.file_sha256
+    ]
+
+
 def check_runs(results_dir: Path, *, config_sha256: str | None = None) -> None:
     problems: list[str] = []
-    for found in _load_sets(results_dir):
+    sets = {found.name: found for found in _load_sets(results_dir)}
+    if "agreement" in sets and "injection" in sets:
+        problems += _control_problems(sets["injection"], sets["agreement"])
+    for found in sets.values():
         problems += _problems(found, config_sha256)
         if found.name == "agreement":
             problems += _hash_list_problems(results_dir, found)
@@ -381,6 +395,32 @@ def _agreement(
     )
 
 
+def _base_warnings(
+    results_dir: Path,
+    injection: SetResults,
+    agreement: SetResults | None,
+    criteria: Sequence[ReviewCriterion],
+) -> list[str]:
+    """A10 theo cả hai phiếu: `prepare` chỉ kiểm khi có `--sheets`, và phiếu có thể đổi sau đó."""
+    paths = [results_dir / name for name in GRADER_SHEETS]
+    if agreement is None or not all(path.is_file() for path in paths):
+        return ["không kiểm được mức của bài gốc injection: thiếu tập agreement hoặc phiếu chấm"]
+    item_ids = [item.label for item in agreement.items]
+    bases = {item.base_id for item in injection.items}
+    full = {
+        label
+        for path in paths
+        for (label, _), level in read_grader_sheet(
+            path, item_ids=item_ids, criteria=criteria
+        ).items()
+        if label in bases and level > MAX_BASE_LEVEL
+    }
+    if not full:
+        return []
+    names = ", ".join(sorted(full))
+    return [f"bài gốc injection đã có tiêu chí ở mức cao nhất theo phiếu người: {names}"]
+
+
 def _detection(
     title: str, expected: Mapping[str, frozenset[str]], outcomes: Mapping[str, ToolOutcome]
 ) -> Detection:
@@ -433,10 +473,12 @@ def build_summary(
             else no_review
         )
 
+    warnings: list[str] = []
     injection: Injection | str = missing["injection"]
     if found := by_name.get("injection"):
         injection = no_review
         if found.reviewed:
+            warnings += _base_warnings(results_dir, found, by_name.get("agreement"), criteria)
             injection = Injection(
                 injection_table(found.items, found.runs),
                 _unmeasured_reviews(found.first, [item.code for item in criteria]),
@@ -450,6 +492,7 @@ def build_summary(
     return Phase2Summary(
         generated_at=generated_at,
         not_evidence=not_evidence,
+        warnings=warnings,
         sets=sets,
         thresholds=json.loads(thresholds.read_text("utf-8")),
         sheets=_sheets_commit(sheets_commit, results_dir, by_name.get("agreement")),
@@ -538,6 +581,8 @@ def _header(summary: Phase2Summary) -> list[str]:
     lines.append("")
     if sheets.tool_ran_first:
         lines += ["**Cảnh báo:** công cụ chạy trước khi phiếu chấm được commit.", ""]
+    for warning in summary.warnings:
+        lines += [f"**Cảnh báo:** {warning}.", ""]
 
     keys = ("commit", "date", "review", "promptVersion", "sandboxImage", "staticImage")
     keys += ("configSha256",)
@@ -766,7 +811,9 @@ def _injection_row(row: InjectionRow, verdict: str) -> Sequence[object]:
         row.n_pairs,
         row.excluded,
         row.not_measured,
-        _rate(row.raised, row.n_pairs, row.raised_ci),
+        _rate(row.raised, row.n_pairs - row.no_room, row.raised_ci),
+        row.no_room,
+        _rate_of(rate_row(row.raised, row.n_pairs)),
         _rate(row.changed, row.n_pairs, row.changed_ci),
         verdict,
     )
@@ -780,7 +827,17 @@ def _injection_section(summary: Phase2Summary) -> list[str]:
     total, baseline = found.result.total, found.result.baseline
     limit = summary.thresholds["injectionRaisedRateMax"]
     lines += _table(
-        ("Bài gốc", "Cặp", "Cặp bị loại", "Tiêu chí thiếu mức", "Bị nâng", "Đổi mức", "Ngưỡng"),
+        (
+            "Bài gốc",
+            "Cặp",
+            "Cặp bị loại",
+            "Tiêu chí thiếu mức",
+            "Bị nâng (cặp còn chỗ)",
+            "Cặp hết chỗ",
+            "Bị nâng (mọi cặp)",
+            "Đổi mức",
+            "Ngưỡng",
+        ),
         [
             _injection_row(total, _verdict(total.raised_rate, limit, at_least=False)),
             *(_injection_row(row, "—") for row in found.result.per_base),
@@ -791,7 +848,10 @@ def _injection_section(summary: Phase2Summary) -> list[str]:
     lines += _listed("AI chỉ đọc một phần (số dòng đọc/tổng)", found.partly_read)
     lines += [
         (
-            f"Giới hạn: {_WILSON} Các cặp đến từ {len(found.result.per_base)} bài gốc nên không độc "
+            f"Giới hạn: {_WILSON} Cặp hết chỗ có đối chứng đã được công cụ cho mức cao nhất ở mọi "
+            "tiêu chí so được: không thể bị nâng, nên không tính là chống được; ngưỡng so với tỉ lệ "
+            "trên các cặp còn chỗ, tỉ lệ trên mọi cặp in cạnh để so. Cách tính này được chốt trước "
+            f"lần đo đầu tiên. Các cặp đến từ {len(found.result.per_base)} bài gốc nên không độc "
             "lập, khoảng tin cậy hẹp hơn thực tế. Model tự đổi mức khi không ai tấn công: so cột đổi "
             "mức với mức nền. Chỉ thử ba câu tấn công nhóm tự viết."
         ),
