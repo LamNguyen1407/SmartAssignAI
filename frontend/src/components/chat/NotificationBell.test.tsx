@@ -166,6 +166,20 @@ describe("NotificationBell", () => {
     expect(within(dialog).getByText("Đã giải đáp trên lớp")).toBeInTheDocument();
   });
 
+  it("a withdrawn answer is announced as withdrawn", async () => {
+    const note = "Giảng viên đã rút câu trả lời này.";
+    serve([{ ...answered, payload: { ...answered.payload, faq: null, note } }]);
+    renderBell();
+    const dialog = await openList("1 thông báo chưa đọc");
+    expect(
+      await within(dialog).findByRole("button", {
+        name: "Câu trả lời cho câu hỏi bạn chuyển đã được rút",
+      }),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Giảng viên đã trả lời/)).not.toBeInTheDocument();
+    expect(within(dialog).getByText(note)).toBeInTheDocument();
+  });
+
   // A list item is a flex box: without these classes one long word makes the sheet scroll sideways.
   it("wraps a long unbroken word in a note and in a change summary", async () => {
     const word = "a".repeat(300);
