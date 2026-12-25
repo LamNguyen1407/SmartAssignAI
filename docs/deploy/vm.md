@@ -48,7 +48,7 @@ Cài Docker Engine và Compose plugin theo [tài liệu chính thức cho Ubuntu
 
 Cho user deploy chạy `docker` không cần `sudo`: `sudo usermod -aG docker <user>`, rồi đăng nhập lại. Nhóm `docker` tương đương root, nên khoá SSH của user này cũng vậy.
 
-Kiểm: `docker compose version` từ 2.30 (cần `env_file` với `format: raw`), `docker run --rm hello-world` chạy được không cần `sudo`.
+Kiểm: `docker compose version` in phiên bản đủ mới để hiểu `env_file` với `format: raw` (đã thử với 5.2.0; tối thiểu 2.30: chưa kiểm chứng), `docker run --rm hello-world` chạy được không cần `sudo`.
 
 ## 4. Image trên GHCR
 
