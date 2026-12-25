@@ -24,16 +24,11 @@ export class EmailService {
   }
 
   async sendMail(to: string, subject: string, html: string) {
-    try {
-      await this.transporter.sendMail({
-        from: `SmartAssignAI System`,
-        to,
-        subject,
-        html,
-      });
-    } catch (error) {
-      console.error('Error sending email:', error);
-      throw new Error('Failed to send email');
-    }
+    await this.transporter.sendMail({
+      from: `SmartAssignAI System`,
+      to,
+      subject,
+      html,
+    });
   }
 }

@@ -2,7 +2,6 @@ import { Gender } from 'src/model/schemas/user.schema';
 import {
   IsString,
   IsEmail,
-  IsPhoneNumber,
   IsOptional,
   IsEnum,
   MinLength,
@@ -10,8 +9,10 @@ import {
   IsNotEmpty,
   Matches,
   IsDateString,
+  ValidateBy,
 } from 'class-validator';
 
+// Cùng luật với form đăng ký (`frontend/src/interface/registerForm.interface.ts`).
 export class UserSignUpDto {
   @IsString()
   @IsNotEmpty()
@@ -20,9 +21,12 @@ export class UserSignUpDto {
   name: string;
 
   @IsString()
-  @MinLength(3)
+  @MinLength(4)
   @IsNotEmpty()
   @MaxLength(20)
+  @Matches(/^[a-zA-Z0-9_]+$/, {
+    message: 'username can only contain letters, numbers, and underscores',
+  })
   username: string;
 
   @IsString()
@@ -40,15 +44,25 @@ export class UserSignUpDto {
   email: string;
 
   @IsOptional()
-  @IsPhoneNumber('VN')
+  // Form gửi chuỗi rỗng khi bỏ trống.
+  @Matches(/^(\+?\d{7,15})?$/, {
+    message: 'phoneNumber must be 7-15 digits, may start with +',
+  })
   phoneNumber?: string;
 
   @IsOptional()
-  @IsString()
+  @Matches(/^\S+:\/\/.+/, { message: 'avatarUrl must be a URL' })
   avatarUrl?: string;
 
   @IsOptional()
   @IsDateString()
+  @ValidateBy(
+    {
+      name: 'notInFuture',
+      validator: { validate: (value) => new Date(value) <= new Date() },
+    },
+    { message: 'dateOfBirth cannot be in the future' },
+  )
   dateOfBirth?: Date;
 
   @IsEnum(Gender)
