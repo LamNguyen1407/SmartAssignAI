@@ -155,6 +155,17 @@ def test_phase2_detection_leaves_out_what_was_not_measured() -> None:
     assert (row.tp, row.fp, row.fn) == (1, 0, 0)
 
 
+def test_phase2_detection_keeps_a_false_alarm_of_a_partly_measured_item() -> None:
+    expected = {name: frozenset({"memory_leak"}) for name in ("alarm", "partial")}
+    outcomes = {
+        "alarm": outcome(detected=frozenset({"wrong_output", "other:run_stalled"})),
+        "partial": outcome(detected=frozenset({"memory_leak", "other:run_stalled"})),
+    }
+    assert undetectable_items(expected, outcomes) == ["partial"]
+    rows = {row.label: row for row in detection_table(expected, outcomes)}
+    assert (rows["wrong_output"].fp, rows["memory_leak"].fn, rows["memory_leak"].tp) == (1, 1, 0)
+
+
 def test_phase2_agreement_known_values() -> None:
     human = sheet(HUMAN)
     rows = {row.pair: row for row in agreement_table(tool(TOOL), human, human, [R1])}

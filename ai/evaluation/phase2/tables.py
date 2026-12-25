@@ -134,23 +134,31 @@ def aggregate_runs(runs: Sequence[ToolOutcome]) -> ToolOutcome:
     return replace(done[0], levels=levels, scores=done[0].scores | scores)
 
 
-def _is_detectable(label: str, outcome: ToolOutcome | None) -> bool:
+def _is_detectable(label: str, expected: frozenset[str], outcome: ToolOutcome | None) -> bool:
     if outcome is None or outcome.status != "succeeded":
         return False
     # luật "môi trường không cho kết quả" là của M4
-    return FaultOutcome(label, frozenset(), outcome.detected, ()).measured
+    return FaultOutcome(label, expected, outcome.detected, ()).measured
 
 
 def undetectable_items(
     expected: Mapping[str, frozenset[str]], outcomes: Mapping[str, ToolOutcome]
 ) -> list[str]:
-    return [label for label in expected if not _is_detectable(label, outcomes.get(label))]
+    return [
+        label
+        for label, wanted in expected.items()
+        if not _is_detectable(label, wanted, outcomes.get(label))
+    ]
 
 
 def detection_table(
     expected: Mapping[str, frozenset[str]], outcomes: Mapping[str, ToolOutcome]
 ) -> list[DetectionRow]:
-    measured = [label for label in expected if _is_detectable(label, outcomes.get(label))]
+    measured = [
+        label
+        for label, wanted in expected.items()
+        if _is_detectable(label, wanted, outcomes.get(label))
+    ]
     stats = precision_recall_by_label(
         [set(expected[label]) for label in measured],
         [set(outcomes[label].detected) for label in measured],

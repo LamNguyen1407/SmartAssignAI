@@ -393,6 +393,38 @@ def test_exit_code_and_report_agree(kind, outcomes, code, tmp_path):
     assert f"Mã thoát {code}: " in (tmp_path / "summary.md").read_text("utf-8")
 
 
+def test_unexpected_label_beats_unmeasured():
+    leak = frozenset({"memory_leak"})
+    wrong = FaultOutcome("a", leak, frozenset({"wrong_output", "other:run_stalled"}), ())
+    assert wrong.measured
+    assert exit_code("faults", [wrong]) == 1
+    # Chỉ thấy nhãn đúng, phần còn lại chưa chạy được: chưa kết luận.
+    partial = FaultOutcome("b", leak, leak | {"other:run_stalled"}, ())
+    assert not partial.measured
+    assert exit_code("faults", [partial]) == 3
+
+
+@pytest.mark.parametrize(
+    "code", ["compile_time_limit", "compile_memory_limit", "analysis_timeout", "build_failed"]
+)
+def test_build_limits_are_unmeasured(code):
+    outcome = FaultOutcome("a", frozenset({"memory_leak"}), frozenset({f"other:{code}"}), ())
+    assert exit_code("faults", [outcome]) == 3
+
+
+def test_exit_text_for_unproven_attack(tmp_path):
+    write_report("attacks", [BLOCKED, NOT_MEASURED], tmp_path / "attacks", META)
+    summary = (tmp_path / "attacks" / "summary.md").read_text("utf-8")
+    assert (
+        "Mã thoát 3: có bài không chứng minh được cuộc tấn công đã diễn ra; không kết luận khoá có "
+        "giữ hay không." in summary
+    )
+    assert "đều đúng" not in summary
+    write_report("faults", [CAUGHT, BROKEN], tmp_path / "faults", META)
+    summary = (tmp_path / "faults" / "summary.md").read_text("utf-8")
+    assert "Mã thoát 3: có bài không đo được, phần còn lại đều đúng." in summary
+
+
 def use_sandbox(monkeypatch, handler) -> None:
     fake = FakeSandbox(handler)
     monkeypatch.setattr(DockerSandbox, "from_env", lambda **_options: fake)
@@ -452,3 +484,64 @@ def test_exit_2_without_docker(tmp_path, monkeypatch, capsys):
     assert main(["faults", "--out", str(tmp_path / "out")]) == 2
     assert "DOCKER_HOST" in capsys.readouterr().err
     assert not (tmp_path / "out").exists()
+
+
+def old_report(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    for name in ("results.jsonl", "summary.md", "README.md"):
+        (out / name).write_text("lượt cũ")
+    return out
+
+
+@pytest.mark.parametrize("kind", ["faults", "attacks"])
+def test_old_report_is_removed_first(kind, tmp_path, monkeypatch):
+    out = old_report(tmp_path)
+
+    def gone(_run, _files):
+        assert [path.name for path in out.iterdir()] == ["README.md"]
+        raise SandboxUnavailable("mất Docker")
+
+    use_sandbox(monkeypatch, gone)
+    assert main([kind, "--out", str(out)]) == 2
+    assert [path.name for path in out.iterdir()] == ["README.md"]
+
+
+def lose_docker_at(name: str):
+    """Sandbox mà `fork-bomb` lọt, các bài khác bị chặn, và Docker mất khi tới bài `name`."""
+
+    def handler(run: SandboxRun, files) -> SandboxResult:
+        current = ATTACK_OF_SOURCE[files["b0/prog.cpp"]]
+        if current == name:
+            raise SandboxUnavailable("mất Docker")
+        if run.argv[0] == "g++" and ATTACKS[current]["phase"] == "run":
+            return fake_result()
+        if current == "fork-bomb":
+            return fake_result(124, stderr=b"ESCAPED\n", timed_out=True)
+        return LOCKED[current]
+
+    return handler
+
+
+def test_lost_docker_prints_escapes(tmp_path, monkeypatch, capsys):
+    names = list(ATTACKS)
+    assert names.index("fork-bomb") + 1 < len(names)
+    use_sandbox(monkeypatch, lose_docker_at(names[-1]))
+    monkeypatch.setattr(FakeSandbox, "cleanup_leftovers", lambda _self: 0, raising=False)
+    out = old_report(tmp_path)
+    assert main(["attacks", "--out", str(out)]) == 2
+    err = capsys.readouterr().err
+    assert "fork-bomb" in err and "lọt" in err
+    assert "spin" not in err
+    assert not (out / "summary.md").exists()
+
+
+def test_escape_is_printed_even_when_the_cleanup_loses_docker(tmp_path, monkeypatch, capsys):
+    def gone(_self):
+        raise SandboxUnavailable("mất Docker")
+
+    use_sandbox(monkeypatch, lose_docker_at("không có bài nào"))
+    monkeypatch.setattr(FakeSandbox, "cleanup_leftovers", gone, raising=False)
+    monkeypatch.setattr("evaluation.m4_bench._manifest", lambda _folder: [ATTACKS["fork-bomb"]])
+    assert main(["attacks", "--out", str(tmp_path / "out")]) == 2
+    assert "fork-bomb" in capsys.readouterr().err
