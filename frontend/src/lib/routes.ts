@@ -1,4 +1,9 @@
+// The middleware drops the access token here. A token that the server refuses but that has not
+// expired would lead from /login back to / and round again.
+export const ENDED_SESSION_LOGIN = "/login?ended";
+
 export const PROTECTED_PREFIXES = [
+  "/dashboard",
   "/files",
   "/chat",
   "/profile",

@@ -244,7 +244,7 @@ describe("deleting my data", () => {
     }
     deleteMyData.mockRejectedValueOnce(new ApiError(401));
     await confirm(await openDialog());
-    await waitFor(() => expect(push).toHaveBeenCalledExactlyOnceWith("/login"));
+    await waitFor(() => expect(push).toHaveBeenCalledExactlyOnceWith("/login?ended"));
     render(<LoginForm />, { wrapper: Wrapper });
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent(/Chưa xác nhận được việc xoá tài khoản\. Hãy đăng nhập lại/);

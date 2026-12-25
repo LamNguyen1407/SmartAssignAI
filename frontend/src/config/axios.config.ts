@@ -1,4 +1,7 @@
 import { refreshAccessToken } from "@/lib/refresh";
+import { getErrorCode } from "@/lib/api-error";
+import { isProtectedPath } from "@/lib/routes";
+import { leaveDeletedAccount, leaveForLogin } from "@/lib/session";
 import axios from "axios";
 
 export const API_BASE_URL =
@@ -21,10 +24,13 @@ axiosClient.interceptors.response.use(
   async (error) => {
     const originalRequest = error.config;
 
-    const isAuthRequest =
-      originalRequest.url.includes("/auth/refresh") ||
-      originalRequest.url.includes("/auth/profile") ||
-      originalRequest.url.includes("/me/data"); // deleteMyData renews the session itself
+    const isDeletion = originalRequest.url.includes("/me/data"); // deals with every 401 itself
+    const isAuthRequest = originalRequest.url.includes("/auth/refresh") || isDeletion;
+
+    if (getErrorCode(error) === "account_gone" && !isDeletion) {
+      leaveDeletedAccount();
+      return Promise.reject(error);
+    }
 
     if (
       error.response?.status === 401 &&
@@ -37,11 +43,8 @@ axiosClient.interceptors.response.use(
         await refreshAccessToken();
         return axiosClient(originalRequest);
       } catch (refreshError) {
-        if (typeof window !== "undefined") {
-          if (window.location.pathname !== "/login") {
-            window.location.href = "/login";
-          }
-        }
+        // Every page asks for the profile, also those that a visitor may read.
+        if (isProtectedPath(window.location.pathname)) leaveForLogin();
         return Promise.reject(refreshError);
       }
     }
