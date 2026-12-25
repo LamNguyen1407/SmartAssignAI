@@ -66,6 +66,13 @@ describe("two and three tabs that renew at once", () => {
   });
 
   // http on an address of the local network has no Web Locks.
+  it("a clock that ran ahead at the last renewal and was set right does not stop renewals", async () => {
+    vi.stubGlobal("navigator", { locks: fakeLocks() });
+    localStorage.setItem("session-renewed-at", String(Date.now() + 2 * 3600_000));
+    await (await openTab())();
+    expect(renew).toHaveBeenCalledTimes(1);
+  });
+
   it("renews without locks as before", async () => {
     vi.stubGlobal("navigator", {});
     const refresh = await openTab();

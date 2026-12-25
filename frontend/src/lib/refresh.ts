@@ -23,7 +23,9 @@ async function renewOnceForAllTabs(): Promise<void> {
   const askedAt = Date.now();
   await navigator.locks.request(LOCK, async () => {
     // The tabs share the cookies: a renewal that ended while this one waited is enough.
-    if (Number(localStorage.getItem(RENEWED_AT)) >= askedAt) return;
+    // A time in the future comes from a clock that has been set right since: it proves nothing.
+    const renewedAt = Number(localStorage.getItem(RENEWED_AT));
+    if (renewedAt >= askedAt && renewedAt <= Date.now()) return;
     await RefreshToken();
     localStorage.setItem(RENEWED_AT, String(Date.now()));
   });
