@@ -53,10 +53,18 @@ async def test_ready_false_without_indexes(db) -> None:
     assert await AtlasChunkSearch(db["kbchunks"], num_candidates=100).ready() is False
 
 
-async def test_embedding_model_of_active_run(search_db: SearchFixture) -> None:
+async def test_embedding_models_of_active_run(search_db: SearchFixture) -> None:
     search = _search(search_db)
-    assert await search.embedding_model(chunk_filter(search_db.doc)) == "fake-embedding"
-    assert await search.embedding_model({"documentId": "x", "ingestRunId": "y"}) is None
+    assert await search.embedding_models(chunk_filter(search_db.doc)) == {"fake-embedding"}
+    assert await search.embedding_models({"documentId": "x", "ingestRunId": "y"}) == set()
+
+
+async def test_every_embedding_model_of_the_run_is_reported(db) -> None:
+    run = {"documentId": "d", "ingestRunId": "r"}
+    await db["kbchunks"].insert_many([{**run, "embeddingModel": m} for m in ("a", "a", "b")])
+    await db["kbchunks"].insert_one({**run, "ingestRunId": "other", "embeddingModel": "c"})
+    search = AtlasChunkSearch(db["kbchunks"], num_candidates=100)
+    assert await search.embedding_models(run) == {"a", "b"}
 
 
 async def test_smallest_recipe_wins(db) -> None:

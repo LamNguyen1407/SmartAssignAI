@@ -11,6 +11,8 @@ from pipelines.kb.reembed import reembed_document
 from pipelines.llm.errors import ProviderError
 
 logger = logging.getLogger("ai.documents")
+# NestJS chờ 75 giây (`AI_DRAFT_TIMEOUT_MS`): trả phần đã làm trước khi bên gọi bỏ cuộc
+REEMBED_BUDGET_S = 60.0
 router = APIRouter(prefix="/v1", dependencies=[Depends(require_service_token)])
 
 
@@ -37,6 +39,7 @@ async def reembed(document_id: str, body: ReembedRequest, request: Request) -> R
             limit=body.limit,
             batch_size=deps.settings.embed_batch_size,
             batch_interval_s=deps.settings.embed_batch_interval_s,
+            budget_s=REEMBED_BUDGET_S,
         )
     except ProviderError as err:
         log_event(

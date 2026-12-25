@@ -42,7 +42,7 @@ class ChunkSearch(Protocol):
 
     async def text(self, query: str, flt: Mapping[str, str], k: int) -> list[ChunkHit]: ...
 
-    async def embedding_model(self, flt: Mapping[str, str]) -> str | None: ...
+    async def embedding_models(self, flt: Mapping[str, str]) -> set[str]: ...
 
     async def embedding_recipe(self, flt: Mapping[str, str]) -> int | None: ...
 
@@ -94,12 +94,12 @@ class AtlasChunkSearch:
         }
         return await self._hits([stage, {"$limit": k}], "searchScore")
 
-    async def embedding_model(self, flt: Mapping[str, str]) -> str | None:
+    async def embedding_models(self, flt: Mapping[str, str]) -> set[str]:
+        """Mọi model của các chunk khớp: nhúng lại dở dang có thể để một lượt mang hai model."""
         try:
-            raw = await self._coll.find_one(dict(flt), {"embeddingModel": 1})
+            return set(await self._coll.distinct("embeddingModel", dict(flt)))
         except PyMongoError as err:
             raise SearchUnavailable("search_failed") from err
-        return raw["embeddingModel"] if raw else None
 
     async def embedding_recipe(self, flt: Mapping[str, str]) -> int | None:
         """Số nhỏ nhất trong các chunk khớp: một chunk cũ là đủ để kết quả tìm lệch."""

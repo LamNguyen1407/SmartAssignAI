@@ -11,8 +11,6 @@ from pymongo.errors import DuplicateKeyError
 
 from pipelines.retrieval.embedding_text import EMBEDDING_RECIPE
 
-# khớp cả chunk không có field: chúng được nhúng trước khi có số công thức
-_STALE = {"embeddingRecipe": {"$not": {"$gte": EMBEDDING_RECIPE}}}
 FAQ_ANSWER_MARK = "\n\nĐáp: "
 
 
@@ -62,6 +60,7 @@ class StaleChunk:
     chunk_id: ObjectId
     context_note: str
     text: str
+    embedding_model: str | None
 
 
 @dataclass(frozen=True)
@@ -81,6 +80,16 @@ class KbDocument:
 class FaqUnit:
     document: KbDocument
     page: KbPage
+
+
+def _stale(model: str) -> dict[str, Any]:
+    """Chunk nhúng theo công thức cũ (kể cả chưa có số công thức) hoặc bằng model khác `model`."""
+    return {
+        "$or": [
+            {"embeddingRecipe": {"$not": {"$gte": EMBEDDING_RECIPE}}},
+            {"embeddingModel": {"$ne": model}},
+        ]
+    }
 
 
 def _doc_fields(doc: KbDocument) -> dict[str, Any]:
@@ -180,31 +189,36 @@ class KbStore:
             ]
         )
 
-    async def count_chunks(self, document_id: str, run_id: str) -> tuple[int, int]:
-        """Số chunk của lượt và số chunk nhúng theo công thức cũ."""
+    async def count_chunks(self, document_id: str, run_id: str, model: str) -> tuple[int, int]:
+        """Số chunk của lượt và số chunk phải nhúng lại để cả lượt cùng dùng `model`."""
         flt = {"documentId": document_id, "ingestRunId": run_id}
         return (
             await self._chunks.count_documents(flt),
-            await self._chunks.count_documents({**flt, **_STALE}),
+            await self._chunks.count_documents({**flt, **_stale(model)}),
         )
 
-    async def stale_chunks(self, document_id: str, run_id: str, limit: int) -> list[StaleChunk]:
+    async def stale_chunks(
+        self, document_id: str, run_id: str, model: str, limit: int
+    ) -> list[StaleChunk]:
         cursor = (
             self._chunks.find(
-                {"documentId": document_id, "ingestRunId": run_id, **_STALE},
-                {"contextNote": 1, "text": 1},
+                {"documentId": document_id, "ingestRunId": run_id, **_stale(model)},
+                {"contextNote": 1, "text": 1, "embeddingModel": 1},
             )
             .sort("_id", 1)
             .limit(limit)
         )
-        return [StaleChunk(raw["_id"], raw["contextNote"], raw["text"]) async for raw in cursor]
+        return [
+            StaleChunk(raw["_id"], raw["contextNote"], raw["text"], raw.get("embeddingModel"))
+            async for raw in cursor
+        ]
 
     async def set_embedding(
         self, chunk_id: ObjectId, vector: list[float], model: str, recipe: int
     ) -> bool:
         """`False` khi chunk không còn cũ (tiến trình khác đã nhúng) hoặc lượt của nó đã bị xoá."""
         res = await self._chunks.update_one(
-            {"_id": chunk_id, **_STALE},
+            {"_id": chunk_id, **_stale(model)},
             {"$set": {"embedding": vector, "embeddingModel": model, "embeddingRecipe": recipe}},
         )
         return res.matched_count == 1
@@ -246,7 +260,10 @@ class KbStore:
         for coll in (self._pages, self._chunks):
             group = {"_id": {"documentId": "$documentId", "runId": "$ingestRunId"}}
             cursor = await coll.aggregate([{"$group": group}])
-            runs |= {(raw["_id"]["documentId"], raw["_id"]["runId"]) async for raw in cursor}
+            async for raw in cursor:
+                document_id, run_id = raw["_id"].get("documentId"), raw["_id"].get("runId")
+                if document_id and run_id:  # bản ghi hỏng thiếu field: để nguyên
+                    runs.add((document_id, run_id))
         cutoff = datetime.now(UTC) - older_than
 
         def is_old(run_id: str) -> bool:
