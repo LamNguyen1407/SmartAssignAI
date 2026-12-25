@@ -34,7 +34,12 @@ export class UserService {
 
   async createUser(userSignUpDto: any) {
     const { username, email, password } = userSignUpDto;
-    if (typeof username !== 'string' || typeof email !== 'string') {
+    // Có `@` trong tên đăng nhập thì tên có thể trùng email của người khác.
+    if (
+      typeof username !== 'string' ||
+      username.includes('@') ||
+      typeof email !== 'string'
+    ) {
       throw new BadRequestException('Tài khoản hoặc email không hợp lệ');
     }
     const existingUser = await this.userModel.findOne({

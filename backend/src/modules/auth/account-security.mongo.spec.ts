@@ -177,4 +177,33 @@ describeMongo('Account routes against MongoDB (HTTP)', (uri) => {
       },
     );
   });
+
+  describe('login by e-mail or user name', () => {
+    it('finds the owner of the e-mail when another user name equals it', async () => {
+      // Tài khoản có từ trước khi tên đăng nhập bị cấm `@`.
+      await signUp(form('squatter')).expect(201);
+      await users().updateOne(
+        { username: 'squatter' },
+        { $set: { username: 'alice@example.test' } },
+      );
+      await signUp(form('alice')).expect(201);
+
+      const byEmail = await login('alice@example.test').expect(201);
+      expect(byEmail.body.data.username).toBe('alice');
+      const byName = await login('alice').expect(201);
+      expect(byName.body.data.username).toBe('alice');
+      const oldAccount = await login('squatter@example.test').expect(201);
+      expect(oldAccount.body.data.username).toBe('alice@example.test');
+    });
+
+    it('does not let the admin create a user name with @', async () => {
+      const cookie = await adminCookie();
+      await http()
+        .post('/user')
+        .set('Cookie', cookie)
+        .send(form('xuan', { username: 'victim@example.test' }))
+        .expect(400);
+      expect(await users().countDocuments()).toBe(1);
+    });
+  });
 });

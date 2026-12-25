@@ -66,10 +66,12 @@ export class AuthService {
   async login(userLoginDto: UserLoginDto) {
     const { identifier, password } = userLoginDto;
 
-    //find user by username or email
-    const user = await this.userModel.findOne({
-      $or: [{ username: identifier }, { email: identifier }],
-    });
+    // Tên đăng nhập cũ có thể trùng email của người khác, nên có `@` thì chỉ tìm theo email.
+    const user = await this.userModel.findOne(
+      identifier.includes('@')
+        ? { email: identifier }
+        : { username: identifier },
+    );
     if (!user) {
       throw new BadRequestException('Invalid username or email');
     }
