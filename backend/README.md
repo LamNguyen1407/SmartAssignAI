@@ -47,6 +47,8 @@ $ npm run start:prod
 
 ## Run tests
 
+Tests that read MongoDB need the dev container and two variables; see "Verify" in [`CLAUDE.md`](../CLAUDE.md).
+
 ```bash
 # unit tests
 $ npm run test

@@ -146,7 +146,8 @@ Lượt nào không đạt thì vẫn ghi vào bảng kết quả. Sau đó sử
 3. Nạp `ai/evaluation/fixtures/sample-spec/spec.md` (bản 1.1), mở "Xem trước". Kiểm phần "Thay đổi so với phiên bản 1": với đề mẫu có bốn mục thay đổi (tên tài liệu, 3.2, 3.3, 8).
 4. Đọc nháp tóm tắt do model viết. Ghi lại: có sai sự thật không, có bỏ sót mục nào không, có quá dài không. Đề chèn thêm một chương thì mọi mục sau đổi số; xem model có liệt kê chúng lấn chỗ thay đổi thật không (M3b-R1-N3).
 5. Sửa nháp nếu cần, xác nhận khi bài đang mở. Sinh viên thấy thông báo và banner có đúng tóm tắt đã xác nhận.
-6. Xác nhận một bản khác khi bài **không** mở: trang bài phải nhắc rằng sinh viên chưa được báo. Mở bài rồi xác nhận lại thì thông báo mới được gửi.
+6. Đóng bài rồi xác nhận một bản khác: chưa ai nhận thông báo, và trang bài nói sinh viên sẽ được báo khi mở lại. Mở lại bài thì thông báo được gửi, không phải xác nhận lần nữa. Đổi về đúng bản của lần mở trước rồi mới mở lại thì không gửi gì.
+7. Bấm "Rút tóm tắt" ở bản đang áp dụng: banner và thông báo đã gửi của sinh viên không còn tóm tắt đó.
 
 ## 5. Buổi dùng thử với giảng viên hoặc trợ giảng
 
@@ -187,17 +188,17 @@ Theo mục 7 của [kế hoạch đánh giá](plan.md). Chủ repo tổ chức.
 - Cách thấy: log `faq_units_omitted` của `ai-api` (có `assignmentId` và số mục), hoặc `checks.faqUnitsOmitted` của câu trả lời.
 - Cách xử lý: gộp hoặc rút bớt mục cũ.
 
-**Code trong câu trả lời FAQ có thể bị ẩn.** Bộ chặn code xét mọi đoạn code trong câu trả lời của bot, kể cả đoạn chép từ FAQ do giảng viên viết: đoạn quá ngưỡng bị thay bằng câu "Đoạn code ở đây đã được ẩn…" (`ai/pipelines/answer/code_guard.py:22`, `:547-549`), và lời xét khối vùng xám chỉ biết từ ngữ của đề, không biết code đến từ giảng viên (`ai/pipelines/answer/graph.py:243-250`). Trích dẫn của chính câu đó thì giữ nguyên đoạn code (`ai/pipelines/answer/citations.py:110`). Muốn sinh viên đọc được ngay trong câu trả lời thì mô tả bằng lời thay cho code.
+**Code trong câu trả lời FAQ có thể bị ẩn.** Bộ chặn code xét mọi đoạn code trong câu trả lời của bot, kể cả đoạn chép từ FAQ do giảng viên viết: đoạn quá ngưỡng bị thay bằng câu "Đoạn code ở đây đã được ẩn…" (`ai/pipelines/answer/code_guard.py:24`, `:649-651`), và lời xét khối vùng xám chỉ biết từ ngữ của đề, không biết code đến từ giảng viên (`ai/pipelines/answer/graph.py:243-250`). Trích dẫn của chính câu đó thì giữ nguyên đoạn code (`ai/pipelines/answer/citations.py:110`). Muốn sinh viên đọc được ngay trong câu trả lời thì mô tả bằng lời thay cho code.
 
-**Nạp FAQ cần nhà cung cấp embedding, và mục nạp lỗi không có nút "Thử lại".** Job nạp FAQ vẫn chạy bước embedding (`ai/jobs/ingestion.py:218-227`) dù bot đọc FAQ thẳng từ kho, không qua embedding (`ai/pipelines/answer/graph.py:138-139`; tìm vector chỉ lọc trong đề, `ai/pipelines/retrieval/search.py:33`). Nhà cung cấp lỗi thì mục ở lại "Lỗi": backend chỉ gửi mục đang chờ và chưa có job (`backend/src/modules/faq/faq.service.ts:280-287`).
+**Nạp FAQ cần nhà cung cấp embedding, và mục nạp lỗi không có nút "Thử lại".** Job nạp FAQ vẫn chạy bước embedding (`ai/jobs/ingestion.py:218-227`) dù bot đọc FAQ thẳng từ kho, không qua embedding (`ai/pipelines/answer/graph.py:138-139`; tìm vector chỉ lọc trong đề, `ai/pipelines/retrieval/search.py:33`). Nhà cung cấp lỗi thì mục ở lại "Lỗi": backend chỉ gửi mục đang chờ và chưa có job (`backend/src/modules/faq/faq.service.ts:304-311`).
 
-- Cách xử lý: khi nhà cung cấp chạy lại, bấm "Sửa" ở mục đó rồi lưu nguyên nội dung cũ. Bản lưu lại là một mục mới, mang mã `f<n>` mới (`backend/src/modules/faq/faq.controller.ts:51`, `backend/src/modules/faq/faq.service.ts:155-167`).
+- Cách xử lý: khi nhà cung cấp chạy lại, bấm "Sửa" ở mục đó rồi lưu nguyên nội dung cũ. Bản lưu lại là một mục mới, mang mã `f<n>` mới (`backend/src/modules/faq/faq.controller.ts:51`, `backend/src/modules/faq/faq.service.ts:168-173`).
 
 **Bộ dò dữ liệu cá nhân** (`backend/src/common/personal-data.ts`) chỉ nhắc giảng viên, không sửa chữ.
 
-- Bỏ sót: tên người, tài khoản mạng xã hội, địa chỉ, mã sinh viên có chữ cái xen giữa (`B21DCCN123`), mã ngắn dưới 7 hoặc 9–10 chữ số không có nhãn, mã cách nhãn bằng chữ khác (`MSSV của em là 12345`) hoặc mang nhãn ngoài danh sách (`studentId`, `mã số sv`), số viết bằng chữ hoặc nằm trong ảnh, số điện thoại nước khác, số bàn 11 chữ số (`028 3812 3456`), tổng đài `1900`/`1800`, số điện thoại ngăn bằng dấu phẩy, gạch chéo, gạch dưới hoặc từ ba dấu ngăn liền nhau (`0912 - 345 - 678`).
+- Bỏ sót: tên người, tài khoản mạng xã hội, địa chỉ, mã sinh viên có chữ cái xen giữa (`B21DCCN123`), mã ngắn dưới 7 hoặc 9–10 chữ số không có nhãn, mã cách nhãn bằng chữ khác ngoài "của em", "của mình", "của tôi" (`MSSV của nhóm trưởng là 12345`) hoặc mang nhãn ngoài danh sách (`mã số sv`), số viết bằng chữ hoặc nằm trong ảnh, số điện thoại nước khác, số bàn 11 chữ số (`028 3812 3456`), tổng đài `1900`/`1800`, số điện thoại ngăn bằng dấu phẩy, gạch chéo, gạch dưới hoặc từ ba dấu ngăn liền nhau (`0912 - 345 - 678`).
 - Báo nhầm: số tự nhiên 7–8 chữ số, ví dụ một giới hạn đầu vào `1000000`; dãy số rời bắt đầu bằng 0 đủ mười chữ số, ví dụ một dòng dữ liệu mẫu `0 12 345 6789`. Giảng viên đánh dấu xác nhận là lưu được.
 
 **So phiên bản đề** không thấy ba loại thay đổi (M3b-R1-N2): cùng định dạng, một giá trị chuyển sang ô trống bên cạnh trong bảng; khác định dạng, dấu đầu dòng đứng trước con số; một bên là DOCX, số thứ tự ở đầu dòng đổi sang số đã có trong danh sách.
 
-**Tóm tắt đã xác nhận không thu hồi được**, chỉ thay được bằng nội dung khác.
+**Rút tóm tắt đã xác nhận** thì nó biến mất cả khỏi thông báo đã gửi, nhưng tóm tắt xác nhận sau đó không được đưa vào các thông báo ấy, và sinh viên có thể đã đọc bản cũ.
