@@ -302,6 +302,7 @@ RESUME_KEYS = (
     "maxCodeLines",
 )
 # Thư mục đo từ trước khi có các khoá này thì không có gì để so.
+_SERVICE_ENV = ("AUX_", "RETRIEVAL_")
 SETTING_KEYS = ("auxModel", "auxThinking", "retrieval", "specSha256")
 
 
@@ -495,6 +496,12 @@ def _cmd_run(args: argparse.Namespace, transport: httpx.AsyncBaseTransport | Non
     except (SettingsError, OSError) as err:
         print(str(err), file=sys.stderr)
         return 2
+    if not any(name.startswith(_SERVICE_ENV) for name in os.environ):
+        print(
+            "Không có biến AUX_*, RETRIEVAL_* nào: run.json sẽ ghi giá trị mặc định. Service chạy "
+            "bằng deploy/.env thì nạp file đó vào shell này trước",
+            file=sys.stderr,
+        )
     try:
         return asyncio.run(_cmd_run_async(args, token, settings, transport))
     except AuthError as err:
