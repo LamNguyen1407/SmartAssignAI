@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import axiosClient from "@/config/axios.config";
@@ -11,6 +11,7 @@ import type {
 } from "@/interface/assignment.interface";
 import type { CheckConfigView } from "@/interface/checkConfig.interface";
 import { ApiError, API_ERROR_MESSAGES } from "@/lib/api-error";
+import { assignmentKeys } from "@/services/assignment.keys";
 import * as assignments from "@/services/assignment.service";
 import { checkConfigKeys } from "@/services/checkConfig.keys";
 import * as checkConfig from "@/services/checkConfig.service";
@@ -111,6 +112,44 @@ describe("AssignmentDetailPage links (M3)", () => {
   });
 });
 
+describe("AssignmentDetailPage when a refresh fails", () => {
+  it("keeps the typed settings and the typed summary", async () => {
+    vi.spyOn(assignments, "fetchSpecVersions").mockResolvedValue([
+      readJsonFixture<SpecVersionDetail>("spec-version-detail.json"),
+    ]);
+    const detail = vi
+      .spyOn(assignments, "fetchSpecVersion")
+      .mockResolvedValue(readJsonFixture<SpecVersionDetail>("spec-version-detail.json"));
+    vi.spyOn(assignments, "fetchSpecVersionDiff").mockResolvedValue({
+      documentId: "d2",
+      version: 2,
+      previous: { documentId: "d1", version: 1 },
+      state: "ready",
+      sections: [],
+      unchangedCount: 0,
+      truncated: false,
+      changeSummary: null,
+    });
+    const client = renderAs(LECTURER_OF_F8, "lecture");
+    const command = await screen.findByLabelText("Lệnh biên dịch");
+    fireEvent.change(command, { target: { value: "g++ -o mine charging.cpp" } });
+    await userEvent.click(await screen.findByRole("button", { name: "Xem trước" }));
+    const summary = await screen.findByRole("textbox", { name: "Tóm tắt thay đổi" });
+    fireEvent.change(summary, { target: { value: "Tóm tắt đang viết" } });
+
+    vi.mocked(assignments.fetchAssignment).mockRejectedValue(new Error("down"));
+    detail.mockRejectedValue(new Error("down"));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: assignmentKeys.all });
+      await new Promise((done) => setTimeout(done));
+    });
+    expect(screen.getByLabelText("Lệnh biên dịch")).toHaveValue("g++ -o mine charging.cpp");
+    expect(screen.getByRole("textbox", { name: "Tóm tắt thay đổi" })).toHaveValue(
+      "Tóm tắt đang viết",
+    );
+  });
+});
+
 describe("AssignmentDetailPage versions table", () => {
   it("shows the table as loading, not empty, until the first list arrives", async () => {
     vi.spyOn(assignments, "fetchSpecVersions").mockReturnValue(
@@ -124,9 +163,8 @@ describe("AssignmentDetailPage versions table", () => {
 
 describe("AssignmentDetailPage after a confirmation", () => {
   const HINT =
-    "Bài tập đang không mở. Sinh viên sẽ được báo về bản đề này khi bạn mở lại bài.";
-  const SUMMARY_HINT =
-    "Bài tập đang không mở. Thông báo đã gửi trước đây không đổi theo tóm tắt mới.";
+    "Bài tập đang không mở. Khi bài mở, sinh viên từng hỏi đáp về bài sẽ được báo về bản đề này, nếu nó khác bản dùng ở lần mở trước.";
+  const SUMMARY_HINT = "Thông báo đã gửi trước đây không nhận tóm tắt mới.";
   const v2: SpecVersionDetail = {
     ...readJsonFixture<SpecVersionDetail>("spec-version-detail.json"),
     version: 2,
@@ -205,6 +243,11 @@ describe("AssignmentDetailPage after a confirmation", () => {
     await confirmV2("archived", v2.documentId, { summary: "Tóm tắt mới" });
     expect(await screen.findByText(SUMMARY_HINT)).toBeInTheDocument();
     expect(screen.queryByText(HINT)).not.toBeInTheDocument();
+  });
+
+  it("says that sent notices keep no new summary on an open assignment too", async () => {
+    await confirmV2("open", v2.documentId, { summary: "Tóm tắt mới" });
+    expect(await screen.findByText(SUMMARY_HINT)).toBeInTheDocument();
   });
 
   it("says nothing when the current version is confirmed again without a summary", async () => {

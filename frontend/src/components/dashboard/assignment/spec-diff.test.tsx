@@ -226,7 +226,7 @@ describe("SpecPreviewDrawer with a previous version", () => {
     renderDrawer(confirmed);
     await userEvent.click(await withdrawButton());
     expect(await dialog()).toHaveTextContent(
-      "Sinh viên sẽ không còn thấy tóm tắt này, kể cả trong thông báo đã nhận.",
+      "Sinh viên sẽ không còn thấy tóm tắt này, kể cả trong thông báo đã nhận. Tóm tắt bạn xác nhận sau đó không được đưa vào các thông báo này.",
     );
     await userEvent.click(within(await dialog()).getByRole("button", { name: "Huỷ" }));
     expect(withdraw).not.toHaveBeenCalled();
