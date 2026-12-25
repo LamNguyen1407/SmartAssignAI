@@ -41,7 +41,8 @@ CPP_SIGNALS: tuple[re.Pattern[str], ...] = tuple(
         r"\b(cout|cin|cerr)\s*(<<|>>)",
         r"^\s*(for|while|if|switch)\s*\(",
         r"^\s*(else|do)\b(?!\s*:)",
-        r"^\s*(class|struct)\s+\w+[^:]*[{;]\s*$",
+        # `\w++`: nhường chữ lại cho `[^:]*` thì một tên dài tốn O(n²)
+        r"^\s*(class|struct)\s+\w++[^:]*[{;]\s*$",
         r"^\s*template\s*<",
         r"^\s*using\s+namespace\b",
         r"^\s*namespace\s+\w+\s*\{",

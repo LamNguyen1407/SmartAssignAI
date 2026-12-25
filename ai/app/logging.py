@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 import traceback
 from contextvars import ContextVar
 from datetime import UTC, datetime
@@ -9,6 +10,8 @@ from datetime import UTC, datetime
 request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
 # Đệ quy quá sâu có cả nghìn khung; các khung cuối là chỗ ném lỗi.
 MAX_FRAMES = 30
+# Mọi logger của repo nằm dưới tên này.
+OWN_LOGGER = "ai"
 
 
 def error_fields(err: BaseException) -> dict[str, object]:
@@ -50,7 +53,8 @@ class JsonFormatter(logging.Formatter):
         fields = getattr(record, "fields", {})
         event = record.getMessage()
         if record.name == "asyncio":
-            event = event.split("\n", 1)[0]  # các dòng sau là repr của task, có thông báo của lỗi
+            # sau `(` hoặc ở dòng sau là repr của task và tham số, có thông báo của lỗi
+            event = re.split(r"[(\n]", event, maxsplit=1)[0]
         payload = {
             "ts": datetime.fromtimestamp(record.created, UTC).isoformat(timespec="milliseconds"),
             "level": record.levelname,
@@ -68,15 +72,24 @@ class _JsonStreamHandler(logging.StreamHandler):
     """Handler của chính module này, để cấu hình lại không xoá handler của bên khác."""
 
 
+def _keep(record: logging.LogRecord) -> bool:
+    """Dòng debug của thư viện (groq, pymongo…) chứa nguyên prompt, bài nộp và lệnh MongoDB."""
+    return record.levelno >= logging.INFO or record.name.startswith(f"{OWN_LOGGER}.")
+
+
 def configure_logging(level: str) -> None:
+    """`level` dưới INFO chỉ áp dụng cho logger của repo."""
     handler = _JsonStreamHandler()
+    handler.addFilter(_keep)  # cả khi thư viện tự đặt mức DEBUG cho logger của nó
     handler.setFormatter(JsonFormatter())
     root = logging.getLogger()
     for existing in list(root.handlers):
         if isinstance(existing, _JsonStreamHandler):
             root.removeHandler(existing)
     root.addHandler(handler)
-    root.setLevel(level)
+    own = logging.getLogger(OWN_LOGGER)
+    own.setLevel(level)
+    root.setLevel(max(own.level, logging.INFO))
     # uvicorn có handler riêng, in nguyên traceback kèm thông báo của lỗi: cho nó đi qua handler trên
     uvicorn_logger = logging.getLogger("uvicorn")
     uvicorn_logger.handlers.clear()

@@ -85,7 +85,8 @@ class RequestIdMiddleware:
                     status=status,
                     durationMs=round((time.monotonic() - started) * 1000),
                 )
-            request_id_var.reset(token)
+        # route lỗi thì không tới đây: uvicorn ghi dòng lỗi trong cùng task, dòng đó cần `requestId`
+        request_id_var.reset(token)
 
 
 def _logged_path(path: str) -> str:

@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import httpx
@@ -27,7 +28,9 @@ MARKER = "CAU-HOI-CUA-SINH-VIEN"
 def restore_logging() -> Iterator[None]:
     saved = [
         (logger, list(logger.handlers), logger.level, logger.propagate)
-        for logger in map(logging.getLogger, (None, "uvicorn", "uvicorn.error", "uvicorn.access"))
+        for logger in map(
+            logging.getLogger, (None, "ai", "uvicorn", "uvicorn.error", "uvicorn.access")
+        )
     ]
     yield
     for logger, handlers, level, propagate in saved:
@@ -112,6 +115,88 @@ async def test_unretrieved_task_error_keeps_the_message_out(
     assert line["error"] == "RuntimeError"
 
 
+@pytest.mark.parametrize(
+    "message",
+    [
+        f"Exception in callback main.<locals>.<lambda>('{MARKER}')\nhandle: <Handle>",
+        f"Exception in callback TaskGroup._on_task_done(<Task finishe...{MARKER}')>)",
+    ],
+)
+def test_asyncio_callback_line_drops_the_arguments(message: str) -> None:
+    """Python 3.12 ghép tham số của callback vào ngay dòng đầu."""
+    record = logging.LogRecord("asyncio", logging.ERROR, __file__, 1, message, None, None)
+    text = JsonFormatter().format(record)
+    assert MARKER not in text
+    assert json.loads(text)["event"].startswith("Exception in callback ")
+
+
+@pytest.mark.parametrize(
+    "library",
+    [
+        "groq._base_client",
+        "pymongo.command",
+        "httpx",
+        "httpcore.http11",
+        "google_genai",
+        "langfuse",
+    ],
+)
+def test_debug_level_is_for_our_own_loggers_only(
+    library: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    configure_logging("DEBUG")
+    logging.getLogger("ai.answer").debug("own_debug")
+    logger = logging.getLogger(library)
+    logger.debug("request %s", MARKER)
+    monkeypatch.setattr(logger, "level", logging.DEBUG)  # thư viện tự bật debug cho mình
+    logger._cache.clear()
+    logger.debug("request %s", MARKER)
+    logger.warning("library_warning")
+    output = capsys.readouterr().err
+    assert MARKER not in output
+    assert [line["event"] for line in lines(output)] == ["own_debug", "library_warning"]
+
+
+def test_a_stricter_level_applies_to_libraries_too(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging("WARNING")
+    logging.getLogger("ai.answer").info("own_info")
+    logging.getLogger("httpx").info("library_info")
+    assert capsys.readouterr().err == ""
+
+
+@asynccontextmanager
+async def serving(deps: SimpleNamespace) -> AsyncIterator[str]:
+    config = uvicorn.Config(
+        lambda: app.api.create_app(deps=deps), factory=True, port=0, access_log=False
+    )
+    server = uvicorn.Server(config)
+    task = asyncio.create_task(server.serve())
+    while not server.started:
+        await asyncio.sleep(0.01)
+    try:
+        yield f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
+    finally:
+        server.should_exit = True
+        await task
+
+
+async def test_failed_route_logs_its_request_id_once(capfd: pytest.CaptureFixture[str]) -> None:
+    async def broken(submission_id: str) -> int:
+        raise RuntimeError(MARKER)
+
+    deps = SimpleNamespace(
+        settings=make_settings(), queue=SimpleNamespace(delete_for_submission=broken)
+    )
+    async with serving(deps) as url, httpx.AsyncClient(headers=HEADERS) as client:
+        assert (await client.delete(f"{url}/v1/assessments/sub-1")).status_code == 500
+        assert (await client.get(f"{url}/health/none")).status_code == 404
+    output = "".join(capfd.readouterr())
+    assert MARKER not in output and "sub-1" not in output
+    [line] = [line for line in lines(output) if line["level"] == "ERROR"]
+    assert line["requestId"] == F4["requestId"]
+    assert line["error"] == "RuntimeError" and line["frames"][-1].endswith(" broken")
+
+
 async def test_uncaught_route_error_reaches_uvicorn_without_its_message(
     monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
@@ -123,21 +208,9 @@ async def test_uncaught_route_error_reaches_uvicorn_without_its_message(
     names = ("kb", "llm", "tracer", "embedder", "chunk_search", "answer_graph")
     deps = SimpleNamespace(settings=make_settings(), **dict.fromkeys(names))
 
-    config = uvicorn.Config(
-        lambda: app.api.create_app(deps=deps), factory=True, port=0, access_log=False
-    )
-    server = uvicorn.Server(config)
-    serving = asyncio.create_task(server.serve())
-    while not server.started:
-        await asyncio.sleep(0.01)
-    port = server.servers[0].sockets[0].getsockname()[1]
-    async with httpx.AsyncClient() as client:
+    async with serving(deps) as url, httpx.AsyncClient() as client:
         with pytest.raises(httpx.RemoteProtocolError):
-            await client.post(
-                f"http://127.0.0.1:{port}/v1/answers/stream", json=F4, headers=HEADERS
-            )
-    server.should_exit = True
-    await serving
+            await client.post(f"{url}/v1/answers/stream", json=F4, headers=HEADERS)
     output = "".join(capfd.readouterr())
     assert MARKER not in output
     [line] = [line for line in lines(output) if line["level"] == "ERROR"]

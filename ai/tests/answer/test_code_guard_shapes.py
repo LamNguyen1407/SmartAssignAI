@@ -100,6 +100,8 @@ HOSTILE = {
     "vietnamese word then spaces": "được" + " " * 8000,
     "backtick runs that never match": "".join("`" * size + "a" for size in range(1, 126)),
     "backtick runs that match late": "".join("`" * (i % 40 + 1) + "a" for i in range(400)),
+    "class with a long name": "class " + "a" * 8000,
+    "struct with a long name": "struct " + "a" * 8000,
     "span with a long gap": "`f()" + " " * 8000 + "x`",
 }
 
