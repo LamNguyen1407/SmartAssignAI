@@ -156,7 +156,7 @@ describe("CheckConfigForm", () => {
     typeMine();
     fetch.mockResolvedValue({ ...revised, revision: 5 });
     await save();
-    expect(await screen.findByText(/cùng nội dung như lúc bạn mở/)).toBeInTheDocument();
+    expect(await screen.findByText(/bản của bạn chưa được lưu/)).toBeInTheDocument();
     expect(command()).toHaveValue(MINE);
     expect(screen.queryByRole("button", { name: "Nạp lại" })).not.toBeInTheDocument();
   });

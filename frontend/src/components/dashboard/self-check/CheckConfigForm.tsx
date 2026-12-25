@@ -188,7 +188,7 @@ export function CheckConfigForm({
           className="!mb-4"
           type="warning"
           showIcon
-          title="Người khác vừa lưu cấu hình với cùng nội dung như lúc bạn mở. Bấm Lưu lần nữa để lưu bản của bạn."
+          title="Cấu hình vừa được lưu ở nơi khác nên bản của bạn chưa được lưu. Bấm Lưu để thử lại."
         />
       )}
       {changedElsewhere && (
