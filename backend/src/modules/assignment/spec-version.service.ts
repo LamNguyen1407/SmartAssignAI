@@ -305,6 +305,15 @@ export class SpecVersionService {
     requestId: string,
   ) {
     const doc = await this.findSpecVersion(String(assignment._id), documentId);
+    if (dto.withdrawChangeSummary) {
+      if (dto.changeSummary) {
+        throw new BadRequestException(
+          'Không thể vừa rút vừa xác nhận tóm tắt trong một lần gửi',
+        );
+      }
+      await this.withdrawSummary(doc);
+      return this.assignments.toViewWithCourse(assignment);
+    }
     if (doc.ingestStatus !== 'ready') {
       throw apiError(
         'spec_not_ready',
@@ -398,6 +407,24 @@ export class SpecVersionService {
       .updateOne({ _id: doc._id }, { $set: { changeSummary: summary } })
       .exec();
     return summary;
+  }
+
+  // Đưa tóm tắt về nháp, giữ chữ, và bỏ nó khỏi thông báo đã gửi (J4). Không đụng tới đề hiện
+  // hành. Luôn dọn thông báo: lần rút trước có thể hỏng giữa hai bước.
+  private async withdrawSummary(doc: DocumentFile): Promise<void> {
+    await this.fileModel
+      .updateOne(
+        { _id: doc._id, 'changeSummary.status': 'confirmed' },
+        {
+          $set: { 'changeSummary.status': 'draft' },
+          $unset: {
+            'changeSummary.confirmedBy': 1,
+            'changeSummary.confirmedAt': 1,
+          },
+        },
+      )
+      .exec();
+    await this.notifications.clearSummary(String(doc._id));
   }
 
   // Báo cho mọi người có phiên chat của bài từ trước khi đề đổi (D4), rồi xoá dấu. Lỗi thì

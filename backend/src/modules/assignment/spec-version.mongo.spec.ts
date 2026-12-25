@@ -202,4 +202,30 @@ describeMongo('Confirming a new spec version (MongoDB)', (uri) => {
     expect(assignment.lastOpenSpecId).toBeNull();
     expect(spec.noticeDueSince).toBeNull();
   });
+
+  it('withdraws a confirmed summary from the version and every notice', async () => {
+    await confirm('Đổi ví dụ 2.');
+    const r = await loop.call(
+      seed.lecturer,
+      'POST',
+      `${specs()}/${next}/confirm`,
+      { withdrawChangeSummary: true },
+    );
+    expect(r.status).toBe(200);
+    const spec = await loop.model(DocumentFile).findById(next).lean();
+    expect(spec.changeSummary).toEqual({
+      text: 'Đổi ví dụ 2.',
+      source: 'lecturer',
+      status: 'draft',
+    });
+    const notices = await loop.model(Notification).find().lean();
+    expect(notices).toHaveLength(classmates.length);
+    for (const { payload } of notices) {
+      expect(payload).toEqual({
+        documentId: next,
+        version: 3,
+        changeSummary: null,
+      });
+    }
+  });
 });

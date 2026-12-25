@@ -119,6 +119,17 @@ export class NotificationService {
       .exec();
   }
 
+  // Tóm tắt của một phiên bản đề đã bị rút: bỏ nó khỏi mọi thông báo đã gửi.
+  async clearSummary(documentId: string): Promise<number> {
+    const { modifiedCount } = await this.notificationModel
+      .updateMany(
+        { kind: 'spec_updated', subjectId: documentId },
+        { $set: { 'payload.changeSummary': null } },
+      )
+      .exec();
+    return modifiedCount;
+  }
+
   // Người hỏi của một câu chuyển; null khi phiên đã bị xoá (C7).
   async resolveAskerUserId(sessionId: string): Promise<string | null> {
     const session = await this.sessionModel.findById(sessionId).exec();

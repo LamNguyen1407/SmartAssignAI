@@ -1207,6 +1207,128 @@ describe('Spec versions (HTTP)', () => {
     });
   });
 
+  describe('withdrawing a confirmed summary', () => {
+    const TEXT = 'Đổi ví dụ 2.';
+    let v1: any;
+    let v2: any;
+
+    const post = (doc: any, body: object) =>
+      http()
+        .post(`${base()}/${doc._id}/confirm`)
+        .set('Cookie', as(lecturerA))
+        .send(body);
+    const withdraw = (doc: any) => post(doc, { withdrawChangeSummary: true });
+
+    // Bản 2 đã xác nhận kèm tóm tắt, sinh viên đã được báo.
+    beforeEach(async () => {
+      v1 = readyDoc({ version: 1 });
+      v2 = readyDoc({ version: 2 });
+      await boot(
+        [v1, v2],
+        [assignmentSeed(assignA, lecturerA.userId, { currentSpecId: v1._id })],
+      );
+      sessionModel.docs.push({
+        _id: newId(),
+        userId: student.userId,
+        assignmentId: assignA,
+        createdAt: SESSION_START,
+      });
+      await post(v2, {
+        protectedIdentifiers: ['calculateFee'],
+        changeSummary: TEXT,
+      }).expect(200);
+      expect(notificationModel.docs[0].payload.changeSummary).toBe(TEXT);
+    });
+
+    it('withdraw returns the summary to draft and clears sent notices', async () => {
+      const other = {
+        _id: newId(),
+        userId: student.userId,
+        kind: 'spec_updated',
+        subjectId: v1._id,
+        payload: { changeSummary: 'Của bản 1' },
+      };
+      notificationModel.docs.push(other);
+      const res = await withdraw(v2).expect(200);
+      expect(res.body).toMatchObject({ id: assignA, currentSpecId: v2._id });
+      expect(v2.changeSummary).toEqual({
+        text: TEXT,
+        source: 'lecturer',
+        status: 'draft',
+      });
+      expect(notificationModel.docs[0].payload).toEqual({
+        documentId: v2._id,
+        version: 2,
+        changeSummary: null,
+      });
+      expect(other.payload.changeSummary).toBe('Của bản 1');
+    });
+
+    it('a student no longer sees the withdrawn summary', async () => {
+      const seen = () =>
+        http()
+          .get(`/assignments/${assignA}`)
+          .set('Cookie', as(student))
+          .expect(200);
+      expect((await seen()).body.currentSpec.changeSummary).toBe(TEXT);
+      await withdraw(v2).expect(200);
+      expect((await seen()).body.currentSpec).not.toHaveProperty(
+        'changeSummary',
+      );
+    });
+
+    it('withdrawing on a version that is not current keeps currentSpecId', async () => {
+      await post(v1, { protectedIdentifiers: ['calculateFee'] }).expect(200);
+      const before = { ...assignmentModel.docs[0] };
+      const due = v2.noticeDueSince;
+      const notices = notificationModel.docs.length;
+      await withdraw(v2).expect(200);
+      expect(v2.changeSummary.status).toBe('draft');
+      expect(assignmentModel.docs[0]).toEqual(before);
+      expect(before.currentSpecId).toBe(v1._id);
+      expect(before.protectedIdentifiers).toEqual(['calculateFee']);
+      expect(v2.noticeDueSince).toBe(due);
+      expect(notificationModel.docs).toHaveLength(notices);
+    });
+
+    it('withdraw does not need protectedIdentifiers, a confirm still does', async () => {
+      await withdraw(v2).expect(200);
+      await post(v2, {}).expect(400);
+      await post(v2, { withdrawChangeSummary: false }).expect(400);
+      await post(v2, { withdrawChangeSummary: 'true' }).expect(400);
+    });
+
+    it('withdraw together with a new summary is rejected', async () => {
+      await post(v2, {
+        withdrawChangeSummary: true,
+        changeSummary: 'Chữ mới',
+      }).expect(400);
+      expect(v2.changeSummary).toMatchObject({
+        text: TEXT,
+        status: 'confirmed',
+      });
+    });
+
+    it('withdraw twice is harmless', async () => {
+      await withdraw(v2).expect(200);
+      await withdraw(v2).expect(200);
+      await withdraw(v1).expect(200);
+      expect(v2.changeSummary.text).toBe(TEXT);
+      expect(v1.changeSummary).toBeUndefined();
+      expect(notificationModel.docs).toHaveLength(1);
+    });
+
+    it('a second withdraw clears the notices the first one missed', async () => {
+      notificationModel.updateMany.mockImplementationOnce(() => {
+        throw new Error('crash');
+      });
+      await withdraw(v2).expect(500);
+      expect(notificationModel.docs[0].payload.changeSummary).toBe(TEXT);
+      await withdraw(v2).expect(200);
+      expect(notificationModel.docs[0].payload.changeSummary).toBeNull();
+    });
+  });
+
   describe('IDOR through documentId', () => {
     it('returns 404 for GET, confirm, retry and DELETE with a version of another assignment', async () => {
       const other = failedDoc('provider_unavailable', {
