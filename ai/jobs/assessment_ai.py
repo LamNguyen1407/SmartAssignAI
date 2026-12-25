@@ -67,7 +67,7 @@ async def run_assessment_ai(claimed: ClaimedJob, deps: AssessmentAiDeps) -> None
 
 async def _run(claimed: ClaimedJob, deps: AssessmentAiDeps) -> None:
     job = claimed.job
-    ids = {"jobId": job.job_id, "submissionId": job.submission_id}
+    ids = {"jobId": job.job_id}  # không id bài: log còn lại sau khi sinh viên xoá dữ liệu
     started = time.monotonic()
     try:
         req, result = _parse(job)

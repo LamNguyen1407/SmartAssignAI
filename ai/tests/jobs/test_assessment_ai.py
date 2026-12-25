@@ -365,14 +365,19 @@ async def test_lease_lost_during_review_writes_nothing(
 
 @pytest.mark.parametrize("error", [None, LlmUnavailable("x"), RuntimeError("x")])
 async def test_erased_during_review_writes_nothing_back(
-    world: World, error: Exception | None
+    world: World, error: Exception | None, caplog: pytest.LogCaptureFixture
 ) -> None:
+    caplog.set_level(logging.INFO)
     await world.handed_off()
     world.review.during = lambda: world.queue.delete_for_submission(REQUEST["submissionId"])
     world.review.error = error
     assert await world.run_once() is True
     assert await world.db.jobs.count_documents({}) == 0
     assert await world.run_once() is False
+    assert events(caplog, "assessment_ai_started")
+    assert len(events(caplog, "lease_lost")) == (error is None)
+    logged = "".join(JsonFormatter().format(r) for r in caplog.records)
+    assert REQUEST["submissionId"] not in logged
 
 
 async def test_lease_lost_before_review_asks_nothing(world: World) -> None:
@@ -505,7 +510,6 @@ async def test_logs_carry_request_id(world: World) -> None:
     assert {request_id for _, request_id, _ in seen} == {REQUEST_ID}
     assert seen[0][2] == {
         "jobId": job_id,
-        "submissionId": REQUEST["submissionId"],
         "studentRef": REQUEST["studentRef"],
     }
     assert (seen[1][2]["reviewStatus"], seen[1][2]["criteria"]) == ("done", 3)

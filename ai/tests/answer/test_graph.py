@@ -535,7 +535,7 @@ class RejectingEmbedder(RecordingEmbedder):
 
 
 class FailingSearch(AtlasChunkSearch):
-    async def embedding_model(self, flt) -> str | None:
+    async def embedding_models(self, flt) -> set[str]:
         raise SearchUnavailable("search_failed") from OperationFailure("chi-tiet-rieng", 8000)
 
 

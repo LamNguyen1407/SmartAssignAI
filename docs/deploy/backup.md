@@ -53,5 +53,5 @@ Chủ repo làm, vào một database trống. Ghi URI vào file cấu hình tạ
 
 1. `mongorestore --config <file> --archive=<bản xuất> --gzip` → `0 document(s) failed to restore`. Xoá file cấu hình.
 2. Tạo lại search index (`mongodump` có giữ search index hay không: chưa kiểm chứng): `python -m app.search_indexes --wait 120` → mã 0.
-3. `python -m app.reembed --dry-run` → `stale: 0` ở mọi đề. Khác 0 thì chạy lại không có `--dry-run`.
+3. `python -m app.reembed --dry-run` → mã 0, dòng cuối có `documents=` đúng số đề đã nạp và `stale=0`. `stale` khác 0 thì chạy lại không có `--dry-run` tới khi dòng cuối có `remaining=0 failed=0`. `Không có đề nào đã nạp…` và mã 1: trỏ nhầm database, hoặc bản xuất không có đề nào.
 4. **Làm lại các lần xoá dữ liệu.** Người đã xoá tài khoản hay dữ liệu sau ngày xuất thì **sống lại** trong bản khôi phục. Chủ repo giữ danh sách mã giả danh của những lần xoá đó và xoá lại từng người trước khi mở trang.

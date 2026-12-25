@@ -170,7 +170,7 @@ async def test_processes_self_check(world: World, caplog: pytest.LogCaptureFixtu
     assert staged["b0/charging.cpp"] == SOURCE and staged["b0/main.cpp"] == b"int main() {}"
     assert not any(path.endswith("expected") for files in world.sandbox.staged for path in files)
     [started] = events(caplog, "runner_job_started")
-    assert started == {"jobId": job_id, "submissionId": REQUEST["submissionId"]}
+    assert started == {"jobId": job_id}
     [finished] = events(caplog, "runner_job_finished")
     assert finished.pop("durationMs") >= 0
     assert finished == {"jobId": job_id, "compileOk": True, "testsPassed": 2, "testsTotal": 2}

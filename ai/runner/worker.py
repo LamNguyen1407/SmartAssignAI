@@ -141,7 +141,7 @@ async def process_job(claimed: ClaimedJob, deps: RunnerDeps) -> None:
 
 async def _process(claimed: ClaimedJob, deps: RunnerDeps) -> None:
     job = claimed.job
-    ids = {"jobId": job.job_id, "submissionId": job.submission_id}
+    ids = {"jobId": job.job_id}  # không id bài: log còn lại sau khi sinh viên xoá dữ liệu
     started = time.monotonic()
     deps.activity.touch(job.job_id)
     log_event(logger, "runner_job_started", **ids)

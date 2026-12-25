@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Sequence
 
 import pytest
@@ -19,8 +20,9 @@ TEXTS = ("Phí chiếm chỗ là 5.000 đồng.", "Biển số được chuẩn 
 
 
 class RecordingEmbedder(FakeEmbedder):
-    def __init__(self, *, fail_at: int | None = None) -> None:
+    def __init__(self, *, model: str = "fake-embedding", fail_at: int | None = None) -> None:
         super().__init__()
+        self.model = model
         self.calls: list[list[str]] = []
         self._fail_at = fail_at
 
@@ -136,6 +138,78 @@ async def test_reembed_twice_is_a_no_op(db) -> None:
     again = await reembed_document(KbStore(db), embedder, DOC, dry_run=False)
     assert again == ReembedResult(chunks=3, stale=0, updated=0, remaining=0)
     assert embedder.calls == [] and await snapshot(db) == before
+
+
+async def test_reembed_never_ends_with_two_models(db) -> None:
+    doc = await old_document(db)
+    kb = KbStore(db)
+    search = AtlasChunkSearch(db["kbchunks"], num_candidates=100)
+    with pytest.raises(ProviderError):
+        await reembed_document(
+            kb, RecordingEmbedder(model="a", fail_at=2), DOC, dry_run=False, batch_size=2
+        )
+    result = await reembed_document(kb, RecordingEmbedder(model="b"), DOC, dry_run=False)
+    assert result == ReembedResult(chunks=3, stale=3, updated=3, remaining=0)
+    assert await search.embedding_models(chunk_filter(doc)) == {"b"}
+
+
+async def test_another_model_makes_a_current_recipe_stale(db) -> None:
+    await old_document(db)
+    kb = KbStore(db)
+    await reembed_document(kb, RecordingEmbedder(model="a"), DOC, dry_run=False)
+    counted = await reembed_document(kb, RecordingEmbedder(model="b"), DOC, dry_run=True)
+    assert counted == ReembedResult(chunks=3, stale=3, updated=0, remaining=3)
+    assert (await reembed_document(kb, RecordingEmbedder(model="a"), DOC, dry_run=True)).stale == 0
+
+
+async def test_fake_embedder_does_not_overwrite_real_vectors(db) -> None:
+    await old_document(db)
+    kb = KbStore(db)
+    await reembed_document(kb, RecordingEmbedder(model="gemini-embedding-2"), DOC, dry_run=False)
+    before = await snapshot(db)
+    with pytest.raises(ProviderError) as refused:
+        await reembed_document(kb, FakeEmbedder(), DOC, dry_run=False)
+    assert refused.value.code == "fake_embedder_refused" and refused.value.retryable is False
+    assert await snapshot(db) == before
+
+
+class SlowEmbedder(RecordingEmbedder):
+    """Lô đầu xong ngay, các lô sau không trả lời."""
+
+    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        if self.calls:
+            await asyncio.sleep(30)
+        return await super().embed(texts)
+
+
+async def test_reembed_returns_what_was_done_when_time_is_up(db) -> None:
+    await old_document(db)
+    async with asyncio.timeout(5):
+        result = await reembed_document(
+            KbStore(db), SlowEmbedder(), DOC, dry_run=False, batch_size=2, budget_s=0.5
+        )
+    assert result == ReembedResult(chunks=3, stale=3, updated=2, remaining=1)
+
+
+async def test_pause_between_batches_counts_toward_the_budget(db) -> None:
+    await old_document(db)
+    embedder = RecordingEmbedder()
+    async with asyncio.timeout(5):
+        result = await reembed_document(
+            KbStore(db), embedder, DOC,
+            dry_run=False, batch_size=2, batch_interval_s=30, budget_s=0.5,
+        )  # fmt: skip
+    assert result is not None and (result.updated, result.remaining) == (2, 1)
+    assert len(embedder.calls) == 1
+
+
+async def test_nothing_done_in_time_is_a_provider_error(db) -> None:
+    await old_document(db)
+    slow = SlowEmbedder()
+    slow.calls.append([])
+    with pytest.raises(ProviderError) as late:
+        await reembed_document(KbStore(db), slow, DOC, dry_run=False, budget_s=0.2)
+    assert late.value.code == "timeout" and late.value.retryable is True
 
 
 async def test_reembed_stops_at_the_limit(db) -> None:

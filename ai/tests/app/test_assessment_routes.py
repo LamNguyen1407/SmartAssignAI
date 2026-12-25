@@ -50,7 +50,6 @@ async def test_accepts_and_is_idempotent(deps: Deps, caplog: pytest.LogCaptureFi
     events = [r.fields for r in caplog.records if r.getMessage() == "assessment_enqueued"]
     assert events[0] == {
         "jobId": first.json()["jobId"],
-        "submissionId": REQUEST["submissionId"],
         "created": True,
     }
     assert [e["created"] for e in events] == [True] + [False] * 5

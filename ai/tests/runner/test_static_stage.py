@@ -103,7 +103,7 @@ async def test_lizard_timeout_is_tool_error(
     assert result.lizard_status == "tool_error" and result.functions == []
     assert result.cppcheck.status == "ok"
     [failed] = events(caplog, "lizard_failed")
-    assert failed["code"] == "ChildTimeout"
+    assert failed["code"] == "ChildTimeout" and "submissionId" not in failed
 
 
 @pytest.mark.mongo
@@ -240,7 +240,7 @@ async def test_missing_static_image_only_degrades_assessments(
         "findings": [],
     }
     assert static["lizardStatus"] == "ok" and static["image"] == "static:test"
-    assert len(events(caplog, "static_image_missing")) == 1
+    assert events(caplog, "static_image_missing") == [{"image": "static:test"}]
 
 
 @pytest.mark.mongo

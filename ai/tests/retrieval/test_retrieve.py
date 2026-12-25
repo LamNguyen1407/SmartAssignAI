@@ -38,14 +38,14 @@ class StubSearch:
         self,
         *,
         ready: bool = True,
-        model: str | None = "fake-embedding",
+        models: tuple[str, ...] = ("fake-embedding",),
         recipe: int | None = EMBEDDING_RECIPE,
         vector: list[ChunkHit] | None = None,
         text: list[ChunkHit] | None = None,
         text_error: SearchUnavailable | None = None,
     ) -> None:
         self._ready = ready
-        self._model = model
+        self._models = models
         self._recipe = recipe
         self._vector = vector or []
         self._text = text or []
@@ -64,8 +64,8 @@ class StubSearch:
             raise self._text_error
         return self._text
 
-    async def embedding_model(self, flt: Mapping[str, str]) -> str | None:
-        return self._model
+    async def embedding_models(self, flt: Mapping[str, str]) -> set[str]:
+        return set(self._models)
 
     async def embedding_recipe(self, flt: Mapping[str, str]) -> int | None:
         return self._recipe
@@ -151,7 +151,7 @@ async def test_index_not_ready() -> None:
 
 
 @pytest.mark.parametrize(
-    "search", [StubSearch(model=None), StubSearch(recipe=None), StubSearch(vector=[], text=[])]
+    "search", [StubSearch(models=()), StubSearch(recipe=None), StubSearch(vector=[], text=[])]
 )
 async def test_active_run_not_searchable_yet(search: StubSearch) -> None:
     error = await _fail(search)
@@ -164,9 +164,12 @@ async def test_search_failure_is_retryable() -> None:
     assert (error.reason, error.retryable) == ("search_failed", True)
 
 
-async def test_embedding_model_mismatch() -> None:
+@pytest.mark.parametrize(
+    "models", [("gemini-embedding-2",), ("fake-embedding", "gemini-embedding-2")]
+)
+async def test_embedding_model_mismatch(models: tuple[str, ...]) -> None:
     embedder = RecordingEmbedder()
-    error = await _fail(StubSearch(model="gemini-embedding-2"), embedder)
+    error = await _fail(StubSearch(models=models), embedder)
     assert (error.reason, error.retryable) == ("embedding_model_mismatch", False)
     assert embedder.inputs == []
 
