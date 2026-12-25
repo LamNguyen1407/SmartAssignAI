@@ -92,6 +92,11 @@ export class AuthService {
 
   async refreshTokens(refreshTokenDto: RefreshTokenDto) {
     const { token } = refreshTokenDto;
+    // Token lấy từ cookie, không qua DTO; cookie-parser đổi `j:{"$ne":null}` thành object, và
+    // object đó khớp token của người khác.
+    if (typeof token !== 'string') {
+      throw new BadRequestException('Invalid refresh token');
+    }
     const storedToken = await this.refreshTokenModel.findOne({
       token,
       expiresAt: { $gt: new Date() },

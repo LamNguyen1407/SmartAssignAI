@@ -156,5 +156,22 @@ describe('AuthController (HTTP)', () => {
 
       expect(res.body.message).toBe('Invalid refresh token');
     });
+
+    it.each(['j:{"$ne":null}', 'j:{"$gt":""}', 'j:["refresh-token-1"]'])(
+      'từ chối cookie %s mà cookie-parser đổi thành object',
+      async (cookie) => {
+        userModel.docs.push({ _id: userId, role: 'admin', name: 'A' });
+        seedRefreshToken();
+        const findOne = jest.spyOn(refreshTokenModel, 'findOne');
+
+        const res = await http()
+          .post('/auth/refresh')
+          .set('Cookie', `refreshToken=${encodeURIComponent(cookie)}`)
+          .expect(400);
+
+        expect(res.headers['set-cookie']).toBeUndefined();
+        expect(findOne).not.toHaveBeenCalled();
+      },
+    );
   });
 });
