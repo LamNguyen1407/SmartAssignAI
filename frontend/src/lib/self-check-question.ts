@@ -30,12 +30,16 @@ export function questionForViolation(v: RuleViolation): string {
 }
 
 // GNU ld names the symbol on lines without "error:"; the only "error:" line of a
-// link failure is collect2's exit status, which says nothing.
+// link failure is collect2's exit status, which says nothing. The source that GCC quotes
+// ("    5 | ...") may hold any of these words.
 function compileCause(log: string): string | undefined {
-  const errors = log.split("\n").filter((line) => line.includes("error:"));
+  const lines = log.split("\n").filter((line) => !/^\s*\d*\s*\|/.test(line));
+  const errors = lines.filter((line) => line.includes("error:"));
   const compilerError = errors.find((line) => !line.startsWith("collect2:"));
   if (compilerError) return compilerError.trim();
-  const linkErrors = log.match(/(?:undefined reference to|multiple definition of) [^;\n]+/g);
+  const linkErrors = lines
+    .join("\n")
+    .match(/(?:undefined reference to|multiple definition of) [^;\n]+/g);
   if (linkErrors) return [...new Set(linkErrors)].join("; ");
   return errors[0]?.trim();
 }

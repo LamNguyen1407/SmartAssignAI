@@ -143,6 +143,19 @@ describe("questionForCompile, link errors", () => {
     expect(q.endsWith(ENDING)).toBe(true);
   });
 
+  it("quoted source is not the cause", () => {
+    const log = [
+      "main.cpp:5:18: warning: unused variable 'n' [-Wunused-variable]",
+      '    5 |     std::cerr << "error: bad input\\n"; // undefined reference to `quoted()\'',
+      "      |     ^~~~ error: not here either",
+      "/usr/bin/ld: main.cpp:(.text+0x1f): undefined reference to `charge()'",
+      "collect2: error: ld returned 1 exit status",
+    ].join("\n");
+    const q = questionForCompile(build({ log }));
+    expect(q).toContain("charge()");
+    expect(q).not.toMatch(/bad input|quoted|not here/);
+  });
+
   it("keeps the collect2 line when it is all there is", () => {
     const log = "collect2: error: ld returned 1 exit status";
     expect(questionForCompile(build({ log }))).toContain(log);
