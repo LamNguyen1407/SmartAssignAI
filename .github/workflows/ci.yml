@@ -192,8 +192,11 @@ jobs:
           s="Dm1!$(openssl rand -hex 6)"
           echo "::add-mask::$s"
           echo "DEMO_PASSWORD=$s" >> "$GITHUB_ENV"
+      # Demo đòi thấy câu trả lời chạy dần: nhịp mặc định 30 ms thì trình duyệt trên máy chậm gộp các mẩu làm một.
       - name: Start the stack behind Caddy
         if: github.event_name != 'pull_request'
+        env:
+          FAKE_LLM_CHUNK_DELAY_MS: "200"
         run: |
           docker compose -f deploy/compose.dev.yml --profile stack --profile runner up -d --build --wait
           for path in /health /api/health; do
