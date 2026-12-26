@@ -89,6 +89,24 @@ def test_memory_error_is_reported_even_when_the_failed_call_still_holds_all_memo
         child.call(timeout_s=60)
 
 
+def test_result_that_cannot_be_sent_is_reported_not_a_crash() -> None:
+    with (
+        IsolatedCalls(isolated_targets.unsendable, max_memory_mb=None) as child,
+        pytest.raises(ChildRaised),
+    ):
+        child.call(timeout_s=30)
+
+
+@LINUX_ONLY
+def test_running_out_of_memory_while_sending_the_result_is_reported() -> None:
+    # Kết quả vừa trần, nhưng bản pickle của nó thì không.
+    with (
+        IsolatedCalls(isolated_targets.large_result, max_memory_mb=256) as child,
+        pytest.raises(ChildMemoryError),
+    ):
+        child.call(150 * 1024**2, timeout_s=30)
+
+
 @LINUX_ONLY
 def test_first_request_is_received_before_the_limit_applies() -> None:
     # Nhận yêu cầu mà hết RAM thì con sập không kèm lý do; dữ liệu này do cha gửi, đã có trần cỡ.

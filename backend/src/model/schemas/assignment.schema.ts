@@ -54,6 +54,14 @@ export class Assignment {
   })
   currentSpecId: string | null;
 
+  // Các phiên bản đề đã bấm xoá: không bao giờ thành bản hiện hành nữa. Nằm cùng document với
+  // `currentSpecId` để kiểm và ghi là một thao tác nguyên tử; không gỡ dấu, xoá hỏng thì xoá lại.
+  @Prop({
+    type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'DocumentFile' }],
+    default: [],
+  })
+  deletingSpecIds: string[];
+
   // Đề hiện hành lúc bài rời `open`; vắng hoặc null thì không biết. Mở lại trên đúng đề này là
   // sinh viên không thấy gì đổi.
   @Prop({ type: mongoose.Schema.Types.ObjectId, ref: 'DocumentFile' })

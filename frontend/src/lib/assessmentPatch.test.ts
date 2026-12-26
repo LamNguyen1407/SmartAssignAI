@@ -210,6 +210,43 @@ describe("missingEvidence", () => {
     ]);
   });
 
+  it("names test groups with cases that did not run, until the lecturer scored them", () => {
+    const [group, ...others] = view.evidence.tests.groups;
+    const criterion = view.criteria.find((c) =>
+      c.evidenceRefs.some((ref) => ref.kind === "test_group" && ref.groupId === group.groupId),
+    )!;
+    const cut = (change: Partial<typeof group>, lecturerScore: number | null = null) =>
+      missingEvidence(
+        withCriteria(
+          { [criterion.code]: { lecturerScore } },
+          {
+            evidence: {
+              ...view.evidence,
+              tests: { ...view.evidence.tests, groups: [{ ...group, ...change }, ...others] },
+            },
+          },
+        ),
+      );
+    const skipped: Partial<typeof group> = {
+      status: "skipped",
+      skippedReason: "job_time_limit",
+      cases: [],
+    };
+    const partly: Partial<typeof group> = { total: 3, cases: [{ ...group.cases[0], verdict: "not_run" }] };
+
+    const named = (details: string[]) => [
+      { code: criterion.code, title: criterion.title, details },
+    ];
+    expect(cut({ ...skipped, total: 3 })).toEqual(
+      named([`${group.name}: 3/3 test chưa chạy vì cả lượt đã hết giờ`]),
+    );
+    expect(cut(partly)).toEqual(
+      named([`${group.name}: 1/3 test chưa chạy vì cả lượt đã hết giờ`]),
+    );
+    expect(cut(partly, 1)).toEqual([]);
+    expect(cut({ ...skipped, skippedReason: "compile_failed" })).toEqual([]);
+  });
+
   it("leaves out a static criterion that the lecturer scored", () => {
     expect(
       missingEvidence(withCriteria({ S1: { evidenceRefs: [unreadable], lecturerScore: 0 } })),

@@ -632,7 +632,7 @@ describe("AssessmentReviewPanel missing evidence", () => {
     expect(s1.getByText("Chưa đủ bằng chứng")).toBeInTheDocument();
     expect(s1.getAllByText(/cppcheck không đọc được bài/).length).toBeGreaterThan(0);
     expect(
-      s1.getByText("Luật chưa đánh giá được đang tính là không đạt"),
+      s1.getByText("Phần chưa đánh giá được đang tính là không đạt"),
     ).toBeInTheDocument();
   });
 

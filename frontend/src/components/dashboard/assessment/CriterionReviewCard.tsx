@@ -82,7 +82,7 @@ export function CriterionReviewCard({
             <Alert
               type="warning"
               showIcon
-              title="Luật chưa đánh giá được đang tính là không đạt"
+              title="Phần chưa đánh giá được đang tính là không đạt"
               description={
                 <ul className="m-0 pl-4">
                   {missing.details.map((detail) => (

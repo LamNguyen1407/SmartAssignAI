@@ -1,7 +1,7 @@
+import pytest
 from answer_fixtures import DOCUMENT_ID, sample_doc, sample_pages
 
 from pipelines.answer.citations import (
-    match_score,
     normalize_for_match,
     resolve_status,
     verify_citations,
@@ -69,7 +69,6 @@ def test_case_whitespace_and_table_pipes_are_tolerated() -> None:
 def test_unknown_ref_wrong_page_and_too_short_quotes_are_dropped() -> None:
     assert check(SourceLine("s999", INVALID_QUOTE)).dropped == 1
     other = by_ref("s5").text.splitlines()[-1][:80]
-    assert match_score(other, by_ref("s4").text) < 0.9
     assert check(SourceLine("s4", other)).dropped == 1
     assert check(SourceLine("s5", other)).dropped == 0
     assert check(SourceLine("s7", "có")).dropped == 1
@@ -93,11 +92,62 @@ def test_duplicates_collapse_and_citations_are_capped() -> None:
 
 def test_fuzzy_match_tolerates_small_edits_only() -> None:
     base = "Chuỗi rỗng, hoặc chuỗi chỉ gồm dấu cách, dấu chấm và dấu gạch ngang"
-    assert match_score(base, by_ref("s7").text) == 1.0
-    assert match_score(base.replace("rỗng", "rổng"), by_ref("s7").text) >= 0.9
-    assert (
-        match_score("một câu hoàn toàn khác với nội dung của đề bài này", by_ref("s7").text) < 0.9
-    )
+    assert check(SourceLine("s7", base.replace("rỗng", "rổng"))).dropped == 0
+    other = "một câu hoàn toàn khác với nội dung của đề bài này"
+    assert check(SourceLine("s7", other)).dropped == 1
+
+
+def _page(text: str) -> list[KbPage]:
+    return [KbPage(DOCUMENT_ID, "r", 0, "p3", 3, (), None, text)]
+
+
+DEADLINE = "Sinh viên nộp bài trên hệ thống trước 23:59 ngày 25/12 và không nộp lại sau ngày 15/12."
+
+
+GRADES = "Phần A làm đúng chức năng nhập xuất dữ liệu được 3 điểm, phần B 2 điểm, phần C 1,5 điểm."
+
+
+@pytest.mark.parametrize(
+    ("quote", "text"),
+    [
+        # số sai có trong đề, nhưng ở chỗ khác
+        ("nộp bài trên hệ thống trước 23:59 ngày 15/12", DEADLINE),
+        ("nộp bài trên hệ thống trước 22:59 ngày 25/12", DEADLINE),
+        ("nộp bài trên hệ thống trước 23:59 ngày 25/1", DEADLINE),
+        ("Phần A làm đúng chức năng nhập xuất dữ liệu được 2 điểm", GRADES),
+        ("Phần A làm đúng chức năng nhập xuất dữ liệu được 2", GRADES),
+        # bỏ mất con số
+        ("làm đúng chức năng nhập xuất dữ liệu được điểm, phần B 2 điểm", GRADES),
+        # cắt đôi số thập phân
+        ("phần B 2 điểm, phần C 1", GRADES),
+        ("5 điểm.", GRADES),
+        ("nhập xuất dữ liệu được 3 điểm, phần B 2 điểm, phần C 15 điểm", GRADES),
+    ],
+)
+def test_quote_with_a_changed_number_is_dropped(quote: str, text: str) -> None:
+    result = check(SourceLine("p3", quote), pages=_page(text), min_quote_chars=5)
+    assert result.kept == () and result.dropped == 1
+
+
+@pytest.mark.parametrize(
+    ("quote", "text"),
+    [
+        ("nộp bài trên hê thống trước 23:59 ngày 25/12", DEADLINE),
+        ("Phấn A làm đúng chức năng nhập xuất dữ liệu được 3 điểm", GRADES),
+        ("chức năng nhập xuất dữ liệu được 3 điêm", GRADES),
+        ("điểm, phần B 2 điểm, phần C 1,5 điêm", GRADES),
+    ],
+)
+def test_quote_with_a_small_edit_and_the_right_numbers_is_kept(quote: str, text: str) -> None:
+    assert len(check(SourceLine("p3", quote), pages=_page(text)).kept) == 1
+
+
+def test_long_quote_is_kept_only_when_verbatim() -> None:
+    text = "Chương trình đọc dữ liệu từ tệp rồi in kết quả ra màn hình. " * 20
+    verbatim = text[:600]
+    assert len(check(SourceLine("p3", verbatim), pages=_page(text)).kept) == 1
+    edited = verbatim.replace("tệp", "têp", 1)
+    assert check(SourceLine("p3", edited), pages=_page(text)).dropped == 1
 
 
 def test_normalize_for_match() -> None:

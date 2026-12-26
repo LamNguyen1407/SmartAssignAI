@@ -18,12 +18,14 @@ from runner.models import (
     CodeRef,
     CriterionResult,
     CriterionSnapshot,
+    GroupResult,
     MaxCyclomaticRule,
     OutcomeResultView,
     ReviewSummary,
     StaticConfig,
     StaticRule,
     StaticRuleRef,
+    TestsConfig,
 )
 
 _MAX_VIOLATIONS = 20
@@ -33,7 +35,7 @@ _MAX_COMPLEX_FUNCTIONS = 20
 
 
 def review_targets(
-    req: AssessmentRequest, scores: Mapping[str, CriterionScore]
+    req: AssessmentRequest, scores: Mapping[str, CriterionScore], result: AssessmentResultView
 ) -> tuple[ReviewTarget, ...]:
     """Tiêu chí `review`, và tiêu chí tất định không đạt để S5 giải thích."""
     return tuple(
@@ -46,17 +48,37 @@ def review_targets(
             score=scores[item.code].score,
         )
         for item in req.criteria
-        if item.evidence == "review" or _needs_explaining(item, scores[item.code])
+        if item.evidence == "review" or _needs_explaining(item, scores[item.code], result)
     )
 
 
-def _needs_explaining(criterion: CriterionSnapshot, scored: CriterionScore) -> bool:
+def _needs_explaining(
+    criterion: CriterionSnapshot, scored: CriterionScore, result: AssessmentResultView
+) -> bool:
     if passed_of(scored.score, criterion.threshold) is not False:
         return False
-    # điểm thấp chỉ vì công cụ không đo được thì không phải lỗi của bài nộp
-    return criterion.evidence != "static" or any(
-        isinstance(ref, StaticRuleRef) and ref.ok is False for ref in scored.evidence_refs
-    )
+    # điểm thấp chỉ vì công cụ không đo được hay case chưa chạy thì không phải lỗi của bài nộp
+    if isinstance(criterion.config, TestsConfig):
+        return any(
+            group.passed + _not_run_count(group) < group.total
+            for group in result.tests.groups
+            if group.group_id in criterion.config.groups
+        )
+    return any(isinstance(ref, StaticRuleRef) and ref.ok is False for ref in scored.evidence_refs)
+
+
+def _not_run_count(group: GroupResult) -> int:
+    """Số case chưa chạy vì cả lượt chấm hết giờ; chúng vẫn nằm trong mẫu số của điểm."""
+    if group.skipped_reason == "job_time_limit":
+        return group.total
+    return sum(case.verdict == "not_run" for case in group.cases)
+
+
+def _group_line(group: GroupResult) -> str:
+    name = "Nhóm test ẩn" if group.visibility == "hidden" else f"Nhóm {group.name}"
+    line = f"{name}: {group.passed}/{group.total} đạt"
+    not_run = _not_run_count(group)
+    return f"{line}, {not_run} chưa chạy vì hết giờ" if not_run else line
 
 
 def skip_reason(
@@ -75,11 +97,7 @@ def build_evidence_lines(req: AssessmentRequest, result: AssessmentResultView) -
     Cũng không có chữ do sinh viên viết (tên hàm, tên biến, dòng code), vì các dòng này nằm ngoài
     vùng phân cách của bài nộp trong prompt.
     """
-    lines = [
-        f"{'Nhóm test ẩn' if group.visibility == 'hidden' else f'Nhóm {group.name}'}: "
-        f"{group.passed}/{group.total} đạt"
-        for group in result.tests.groups
-    ]
+    lines = [_group_line(group) for group in result.tests.groups]
     lines += [
         f"{item.code} tại {item.file}" + ("" if item.line is None else f":{item.line}")
         for item in result.rules.violations[:_MAX_VIOLATIONS]

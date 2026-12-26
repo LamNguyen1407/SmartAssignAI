@@ -20,6 +20,9 @@ const ASSIGNMENT_POPULATE = {
   select: 'title status',
 };
 
+// Bản tóm tắt do model viết cho lượt hỏi sau, chưa qua bộ chặn code nên không trả cho trình duyệt.
+const HIDE_SUMMARY = '-summaryContext -summarizedUntil';
+
 @Injectable()
 export class ChatService {
   constructor(
@@ -116,6 +119,7 @@ export class ChatService {
   async getChatSession(userId: string) {
     const chatSession = await this.chatSessionModel
       .find({ userId })
+      .select(HIDE_SUMMARY)
       .sort({ createdAt: -1 })
       .populate({
         path: 'courseId',
@@ -131,6 +135,7 @@ export class ChatService {
   async getChatSessionByID(id: string) {
     return await this.chatSessionModel
       .findById(id)
+      .select(HIDE_SUMMARY)
       .populate({ path: 'courseId', model: 'Course', select: 'name' })
       .populate(ASSIGNMENT_POPULATE)
       .exec();

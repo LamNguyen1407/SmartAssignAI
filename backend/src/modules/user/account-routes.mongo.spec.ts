@@ -1,10 +1,11 @@
 import { Logger } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { getConnectionToken } from '@nestjs/mongoose';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import * as bcrypt from 'bcrypt';
 import * as fs from 'fs';
-import { Connection } from 'mongoose';
+import { Connection, Types } from 'mongoose';
 import * as os from 'os';
 import * as path from 'path';
 import * as request from 'supertest';
@@ -321,5 +322,136 @@ describeMongo('account routes in the real app (MongoDB)', (uri) => {
       .post('/auth/login')
       .send({ identifier: victim.username, password: 'Moi-mat-khau1!' })
       .expect(201);
+  });
+
+  describe('sessions and reset links', () => {
+    const NEW_PASSWORD = 'Moi-mat-khau1!';
+    const refreshTokens = () => connection.model('RefreshToken');
+    const resetTokens = () => connection.model('ResetToken');
+    const HOUR = 3_600_000;
+
+    beforeEach(async () => {
+      await refreshTokens().deleteMany({});
+      await resetTokens().deleteMany({});
+    });
+
+    const signIn = async () => {
+      const res = await login(victim.username).expect(201);
+      const cookies = res.headers['set-cookie'] as unknown as string[];
+      return cookies
+        .find((cookie) => cookie.startsWith('refreshToken='))!
+        .split(';')[0];
+    };
+    const refresh = (cookie: string) =>
+      http().post('/auth/refresh').set('Cookie', cookie);
+    const resetLink = (token: string, expiresAt: Date) =>
+      resetTokens().create({ userId: victim._id, token, expiresAt });
+    const reset = (token: string) =>
+      http()
+        .post('/auth/reset-password')
+        .send({ token, password: NEW_PASSWORD });
+
+    it('changing the password ends every session', async () => {
+      const cookie = await signIn();
+      await asVictim(http().post('/auth/change-password'))
+        .send({ oldPassword: PASSWORD, newPassword: NEW_PASSWORD })
+        .expect(201);
+      await refresh(cookie).expect(400);
+    });
+
+    it('resetting the password ends every session', async () => {
+      const cookie = await signIn();
+      await resetLink('link-1', new Date(Date.now() + HOUR));
+      await reset('link-1').expect(201);
+      await refresh(cookie).expect(400);
+    });
+
+    // Đổi mật khẩu xong hẳn ngay trước khi token mới của `send` được ký và lưu.
+    const changeDuring = async (send: () => request.Test) => {
+      const jwt = app.get(JwtService, { strict: false });
+      const sign = jwt.signAsync.bind(jwt);
+      jest.spyOn(jwt, 'signAsync').mockImplementationOnce(async (payload) => {
+        await asVictim(http().post('/auth/change-password'))
+          .send({ oldPassword: PASSWORD, newPassword: NEW_PASSWORD })
+          .expect(201);
+        return sign(payload);
+      });
+      await send().expect(400);
+      expect(await refreshTokens().countDocuments({})).toBe(0);
+    };
+
+    it('a refresh that is running does not outlive a password change', async () => {
+      const cookie = await signIn();
+      await changeDuring(() => refresh(cookie));
+    });
+
+    it('a sign-in with the old password does not outlive a password change', () =>
+      changeDuring(() => login(victim.username)));
+
+    it('logging out ends every session, even when two sign-ins raced', async () => {
+      const cookie = await signIn();
+      await refreshTokens().create({
+        userId: victim._id,
+        token: 'raced',
+        expiresAt: new Date(Date.now() + HOUR),
+      });
+      await asVictim(http().post('/auth/logout')).expect(201);
+      await refresh(cookie).expect(400);
+      await refresh('refreshToken=raced').expect(400);
+    });
+
+    it('a wrong old password changes nothing and keeps the session', async () => {
+      const cookie = await signIn();
+      await asVictim(http().post('/auth/change-password'))
+        .send({ oldPassword: 'Sai-mat-khau1!', newPassword: NEW_PASSWORD })
+        .expect(400);
+      await refresh(cookie).expect(201);
+      await login(victim.username).expect(201);
+    });
+
+    it('a refresh token works once', async () => {
+      const cookie = await signIn();
+      await refresh(cookie).expect(201);
+      await refresh(cookie).expect(400);
+    });
+
+    it('unknown and expired reset links change nothing', async () => {
+      await resetLink('old-link', new Date(Date.now() - 1000));
+      await reset('old-link').expect(400);
+      await reset('no-such-link').expect(400);
+      await login(victim.username).expect(201);
+    });
+
+    it('two uses of one reset link at the same time succeed once', async () => {
+      await resetLink('link-2', new Date(Date.now() + HOUR));
+      const codes = await Promise.all(
+        [reset('link-2'), reset('link-2')].map(async (r) => (await r).status),
+      );
+      expect(codes.sort()).toEqual([201, 400]);
+    });
+  });
+
+  it('a chat session is returned without the summary written by the model', async () => {
+    const { insertedId } = await connection
+      .collection('chatsessions')
+      .insertOne({
+        userId: new Types.ObjectId(victim._id),
+        title: 'Phiên cũ',
+        summaryContext: 'int main() { return 0; }',
+        summarizedUntil: new Types.ObjectId(),
+        createdAt: new Date(),
+      });
+    const list = await asVictim(http().get('/chat/get-chat-sessions')).expect(
+      200,
+    );
+    const one = await asVictim(
+      http().get(`/chat/get-session-by-id/${insertedId}`),
+    ).expect(200);
+    for (const res of [list, one]) {
+      expect(res.text).toContain('Phiên cũ');
+      expect(res.text).not.toContain('summaryContext');
+      expect(res.text).not.toContain('summarizedUntil');
+      expect(res.text).not.toContain('int main');
+    }
   });
 });

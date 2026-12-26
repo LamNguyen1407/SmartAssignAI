@@ -85,7 +85,7 @@ def test_no_hidden_details() -> None:
     req = AssessmentRequest.model_validate(request)
     result = OutcomeResultView.model_validate(raw)
     scores = {item.code: score_deterministic(item, result) for item in req.criteria}
-    targets = review_targets(req, scores)
+    targets = review_targets(req, scores, result)
     text = user_message(make_input(*targets, evidence_lines=build_evidence_lines(req, result)))
     assert "- Nhóm test ẩn: 0/1 đạt" in text
     for secret in ("case-an-bi-mat", "nhom-an-bi-mat"):

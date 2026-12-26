@@ -29,6 +29,7 @@ from runner.models import (
     CaseDiff,
     CodeRef,
     CppcheckFinding,
+    GroupResult,
     OutcomeResultView,
     RuleViolation,
 )
@@ -211,7 +212,52 @@ def test_static_target_needs_a_failed_rule(memory_clean: bool, targets: list[str
     [criterion] = request.criteria
     scores = {"S1": score_deterministic(criterion, result)}
     assert scores["S1"].score is not None and scores["S1"].score < 0.8
-    assert [target.code for target in review_targets(request, scores)] == targets
+    assert [target.code for target in review_targets(request, scores, result)] == targets
+
+
+NOT_RUN = make_case("c3", verdict="not_run")
+
+
+@pytest.mark.parametrize(
+    ("group", "targets", "line"),
+    [
+        (
+            make_group(PUBLIC, 1, 3, cases=[make_case("c1"), NOT_RUN, NOT_RUN]),
+            [],
+            "Nhóm nhom-cong-khai: 1/3 đạt, 2 chưa chạy vì hết giờ",
+        ),
+        (
+            make_group(PUBLIC, 0, 3, status="skipped", skipped_reason="job_time_limit"),
+            [],
+            "Nhóm nhom-cong-khai: 0/3 đạt, 3 chưa chạy vì hết giờ",
+        ),
+        (
+            make_group(
+                PUBLIC,
+                1,
+                3,
+                cases=[make_case("c1"), make_case("c2", verdict="wrong_output"), NOT_RUN],
+            ),
+            ["T1"],
+            "Nhóm nhom-cong-khai: 1/3 đạt, 1 chưa chạy vì hết giờ",
+        ),
+        (
+            make_group(PUBLIC, 0, 3, status="skipped", skipped_reason="compile_failed"),
+            ["T1"],
+            "Nhóm nhom-cong-khai: 0/3 đạt",
+        ),
+    ],
+    ids=["rest not run", "group not run", "one failed, one not run", "not compiled"],
+)
+def test_cases_that_did_not_run_are_not_failures_to_explain(
+    group: GroupResult, targets: list[str], line: str
+) -> None:
+    request = make_request([TESTS])
+    result = make_result(groups=[group])
+    [criterion] = request.criteria
+    scores = {"T1": score_deterministic(criterion, result)}
+    assert [target.code for target in review_targets(request, scores, result)] == targets
+    assert build_evidence_lines(request, result) == (line,)
 
 
 def test_a_passed_static_criterion_is_not_a_target() -> None:
@@ -221,7 +267,7 @@ def test_a_passed_static_criterion_is_not_a_target() -> None:
     result = make_result(memory_clean=False, static=make_static())
     scores = {"S1": score_deterministic(criterion, result)}
     assert scores["S1"].score == 0.5
-    assert review_targets(request, scores) == ()
+    assert review_targets(request, scores, result) == ()
 
 
 def test_a_function_at_the_limit_is_not_counted() -> None:
@@ -240,7 +286,8 @@ def test_targets_include_failed_deterministic() -> None:
         "S1": CriterionScore(1.0, ()),
         "R1": CriterionScore(None, ()),
     }
-    targets = review_targets(request, scores)
+    result = make_result(groups=[make_group(PUBLIC, 1, 4)])
+    targets = review_targets(request, scores, result)
     assert [(t.code, t.evidence, t.score) for t in targets] == [
         ("T1", "tests", 0.25),
         ("R1", "review", None),
@@ -249,13 +296,13 @@ def test_targets_include_failed_deterministic() -> None:
     assert (targets[1].title, targets[1].description) == ("Tiêu chí R1", "Mỗi hàm một việc")
 
     unmeasured = {**scores, "T1": CriterionScore(None, ())}
-    assert [t.code for t in review_targets(request, unmeasured)] == ["R1"]
+    assert [t.code for t in review_targets(request, unmeasured, result)] == ["R1"]
 
 
 def test_skip_reason_order() -> None:
     allowed = make_request([REVIEW])
     denied = make_request([REVIEW], llmReviewAllowed=False)
-    targets = review_targets(allowed, {"R1": CriterionScore(None, ())})
+    targets = review_targets(allowed, {"R1": CriterionScore(None, ())}, make_result())
 
     def reason(req: AssessmentRequest, enabled: bool, step: bool, wanted: object) -> str | None:
         return skip_reason(req, llm_enabled=enabled, has_step=step, targets=wanted)

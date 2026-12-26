@@ -21,6 +21,8 @@ import {
   buildBridgeReport,
   buildOutcomeReport,
   countedOf,
+  gradedSizes,
+  GradedSizes,
   groupSizes,
   rollUpCitations,
   SECTION_DEPTH,
@@ -136,7 +138,8 @@ export class ReportService {
     return view;
   }
 
-  // `groups` là số người của mỗi nhóm, để che nhóm nhỏ trước khi gửi đi nơi khác; không trả ra trình duyệt.
+  // `groups` và `people` là số người của mỗi nhóm, để che nhóm nhỏ trước khi gửi đi nơi khác; không
+  // trả ra trình duyệt. `outcomes` dựng từ cùng một lần đọc, nên số được che đúng là số gửi đi.
   async bridgeWithGroups(
     user: AuthUser,
     assignmentId: string,
@@ -144,6 +147,8 @@ export class ReportService {
   ): Promise<{
     view: BridgeReportView;
     groups: ReturnType<typeof groupSizes>;
+    people: GradedSizes;
+    outcomes: OutcomeReportView;
   }> {
     const assignment = await this.access.findManageable(user, assignmentId);
     const id = String(assignment._id);
@@ -179,6 +184,11 @@ export class ReportService {
       criteria: graded.criteria,
       counted: countedOf(selectLatest(graded.submissions), graded.statuses),
     });
-    return { view, groups };
+    return {
+      view,
+      groups,
+      people: gradedSizes(graded),
+      outcomes: buildOutcomeReport(graded),
+    };
   }
 }

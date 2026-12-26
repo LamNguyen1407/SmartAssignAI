@@ -18,6 +18,7 @@ import { ForgotPasswordDto } from 'src/model/dtos/user/forgotPassword.dto';
 import { ResetPasswordDto } from 'src/model/dtos/user/resetPassword.dto';
 import {
   AuthIpThrottlerGuard,
+  ChangePasswordThrottlerGuard,
   ForgotPasswordAccountThrottlerGuard,
   LoginAccountThrottlerGuard,
   SignupIpThrottlerGuard,
@@ -103,7 +104,7 @@ export class AuthController {
     return { message: 'Logout successful' };
   }
 
-  @UseGuards(AuthJwtGuard)
+  @UseGuards(AuthJwtGuard, ChangePasswordThrottlerGuard)
   @Post('change-password')
   async changePassword(
     @Req() req,

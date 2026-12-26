@@ -48,3 +48,11 @@ def fill_memory() -> None:
         except MemoryError:
             pass
     raise MemoryError
+
+
+def unsendable() -> object:
+    return lambda: None
+
+
+def large_result(size: int) -> bytes:
+    return bytes(size)

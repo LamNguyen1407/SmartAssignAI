@@ -222,7 +222,7 @@ async def _review(
     """S5, nối như `jobs/assessment_ai.py` nhưng không thử lại: lỗi thành `status="failed"`."""
     req = inp.request
     scores = {item.code: score_deterministic(item, result) for item in req.criteria}
-    targets = review_targets(req, scores)
+    targets = review_targets(req, scores, result)
     reason = skip_reason(req, llm_enabled=True, has_step=grader.step is not None, targets=targets)
     if reason is not None or grader.step is None:
         return skipped_review(reason or "disabled")

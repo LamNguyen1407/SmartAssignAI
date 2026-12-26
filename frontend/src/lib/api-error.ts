@@ -34,6 +34,8 @@ export const API_ERROR_MESSAGES: Record<string, string> = {
   spec_not_confirmed: "Bài tập lớn cần một phiên bản đề đã được xác nhận.",
   spec_not_ready: "Phiên bản đề chưa nạp xong; hãy đợi trạng thái “Sẵn sàng”.",
   spec_is_current: "Đây là phiên bản đề đang được dùng nên không thể xoá.",
+  spec_deleting:
+    "Phiên bản đề này đang bị xoá nên không xác nhận được; hãy xoá lại cho xong hoặc tải phiên bản mới.",
   spec_not_retryable: "Lỗi này do chính tệp đề; hãy sửa tệp rồi tải phiên bản mới.",
   unsupported_format: "Định dạng tệp không được hỗ trợ (chỉ nhận PDF, DOCX, MD, TXT).",
   ai_unavailable: "Dịch vụ AI tạm thời không dùng được; vui lòng thử lại sau.",
@@ -125,7 +127,7 @@ export const API_ERROR_MESSAGES: Record<string, string> = {
   // M6
   account_gone: "Tài khoản này đã được xoá.",
   bridge_empty: "Chưa có số liệu để tạo nháp",
-  class_too_small: "Cần ít nhất 5 bài đã duyệt để tạo gợi ý",
+  class_too_small: "Cần bài đã duyệt của ít nhất 5 sinh viên khác nhau để tạo gợi ý",
   role_not_supported: "Chỉ tài khoản sinh viên tự xoá được dữ liệu",
   auth_rate_limited: "Bạn thử quá nhiều lần, hãy đợi rồi thử lại.",
   user_rate_limited: "Bạn gửi câu hỏi quá nhanh. Hãy đợi khoảng một phút rồi thử lại.",

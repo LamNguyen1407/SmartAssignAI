@@ -111,6 +111,10 @@ export function OutcomeReport({ view }: { view: OutcomeReportView }) {
           value={basis.pendingCount}
         />
       </div>
+      <p className="m-0 text-gray-500">
+        Sinh viên vừa tự nộp vừa có bài trong tệp nộp cả lớp được tính hai lần, vì hệ thống không nối
+        được hai bài đó với nhau.
+      </p>
       {basis.studentCount === 0 ? (
         <Empty
           description={`Chưa có bài nào được ${basis.includesDrafts ? "chấm xong" : "duyệt"}`}

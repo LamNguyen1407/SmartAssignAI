@@ -19,6 +19,7 @@ const ALL_CODES = [
   "spec_not_confirmed",
   "spec_not_ready",
   "spec_is_current",
+  "spec_deleting",
   "spec_not_retryable",
   "unsupported_format",
   "ai_unavailable",

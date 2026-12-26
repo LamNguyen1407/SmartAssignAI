@@ -6,6 +6,7 @@ export const ERROR_CODES = {
   spec_not_confirmed: 409,
   spec_not_ready: 409,
   spec_is_current: 409,
+  spec_deleting: 409,
   spec_not_retryable: 409,
   unsupported_format: 415,
   ai_unavailable: 503,

@@ -42,3 +42,15 @@ export class ForgotPasswordAccountThrottlerGuard extends LoginAccountThrottlerGu
   protected readonly throttlerName = 'forgot-account';
   protected readonly field = 'email';
 }
+
+// Phải đứng sau `AuthJwtGuard`: đếm theo tài khoản đang đăng nhập, cùng trần với đăng nhập.
+@Injectable()
+export class ChangePasswordThrottlerGuard extends AuthThrottlerGuard {
+  protected readonly throttlerName = 'auth-account';
+
+  protected async getTracker(req: {
+    user: { userId: string };
+  }): Promise<string> {
+    return String(req.user.userId);
+  }
+}

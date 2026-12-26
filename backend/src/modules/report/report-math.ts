@@ -17,6 +17,12 @@ import {
   ReportSubmission,
 } from './report.types';
 
+export type GradedSizes = {
+  all: number;
+  criteria: Map<string, number>;
+  outcomes: Map<string, number>;
+};
+
 const BIN_COUNT = 5;
 // Bảng nối gộp mục 3.2.1 vào 3.2.
 export const SECTION_DEPTH = 2;
@@ -62,6 +68,16 @@ export function countedOf(
   );
 }
 
+// Điểm của một tiêu chí trong một bài; rỗng khi tiêu chí chưa có điểm.
+function scoredOf(
+  { assessment }: ReportSubmission,
+  code: string,
+): { stored: ReportCriterionScore; score: number }[] {
+  const stored = assessment.criteria.find((c) => c.code === code);
+  const score = stored ? effectiveScore(stored) : null;
+  return score === null ? [] : [{ stored, score }];
+}
+
 // Đạt theo ngưỡng lưu lúc chấm, như trang duyệt bài.
 export function criterionStats(
   criterion: ReportCriterion,
@@ -73,13 +89,7 @@ export function criterionStats(
   meanScore: number | null;
   failing: ReportCriterionScore[];
 } {
-  const assessed = counted.flatMap(({ assessment }) => {
-    const stored = assessment.criteria.find(
-      ({ code }) => code === criterion.code,
-    );
-    const score = stored ? effectiveScore(stored) : null;
-    return score === null ? [] : [{ stored, score }];
-  });
+  const assessed = counted.flatMap((sub) => scoredOf(sub, criterion.code));
   const failing = assessed
     .filter(({ stored, score }) => passedOf(score, stored.threshold) === false)
     .map(({ stored }) => stored);
@@ -125,17 +135,23 @@ export function topIssues(
     .slice(0, limit);
 }
 
+function attainedOf(
+  { assessment }: ReportSubmission,
+  level: ReportAssessment['outcomes'][number]['level'],
+  code: string,
+): ReportAssessment['outcomes'] {
+  return assessment.outcomes.filter(
+    (o) => o.level === level && o.code === code && o.attainment !== null,
+  );
+}
+
 // Mức đạt và cờ `met` lấy nguyên như M5 đã lưu, không so lại với ngưỡng hiện tại.
 function outcomeStats(
   counted: ReportSubmission[],
   level: ReportAssessment['outcomes'][number]['level'],
   code: string,
 ) {
-  const rows = counted
-    .map(({ assessment }) =>
-      assessment.outcomes.find((o) => o.level === level && o.code === code),
-    )
-    .filter((row) => row && row.attainment !== null);
+  const rows = counted.flatMap((sub) => attainedOf(sub, level, code));
   const attainments = rows.map(({ attainment }) => attainment);
   return {
     attainments,
@@ -206,6 +222,48 @@ export function buildOutcomeReport(
         topIssues: topIssues(failing),
       };
     }),
+  };
+}
+
+// Người vừa tự nộp vừa có bài trong tệp nộp cả lớp mang hai mã không nối được với nhau, nên chỉ
+// chắc có bằng số người của đường nộp đông hơn.
+function fewestPeople(subs: ReportSubmission[]): number {
+  const perSource = new Map<string, number>();
+  for (const { source } of subs) {
+    perSource.set(source, (perSource.get(source) ?? 0) + 1);
+  }
+  return Math.max(0, ...perSource.values());
+}
+
+// Số sinh viên chắc chắn có trong mỗi con số điểm, để che nhóm nhỏ; chỉ dùng trong server.
+export function gradedSizes({
+  submissions,
+  statuses,
+  criteria,
+  outcomes,
+}: Pick<
+  OutcomeReportInput,
+  'submissions' | 'statuses' | 'criteria' | 'outcomes'
+>): GradedSizes {
+  const counted = countedOf(selectLatest(submissions), statuses);
+  return {
+    all: fewestPeople(counted),
+    criteria: new Map(
+      criteria.map(({ code }) => [
+        code,
+        fewestPeople(counted.filter((sub) => scoredOf(sub, code).length > 0)),
+      ]),
+    ),
+    outcomes: new Map(
+      outcomes.map(({ code }) => [
+        code,
+        fewestPeople(
+          counted.filter(
+            (sub) => attainedOf(sub, 'assignment', code).length > 0,
+          ),
+        ),
+      ]),
+    ),
   };
 }
 
@@ -349,15 +407,13 @@ export function buildBridgeReport(input: {
 export function suppressSmallGroups(
   view: BridgeReportView,
   groups: ReturnType<typeof groupSizes>,
+  graded: GradedSizes,
   outcomes: OutcomeReportView,
 ): Pick<ImprovementDraftRequest, 'rows' | 'unmapped' | 'outcomes'> {
   const countOf = (count: number, people = 0) =>
     people > 0 && people < MIN_GROUP_SIZE ? null : count;
-  const largeCriteria = new Set(
-    outcomes.criteria
-      .filter(({ assessedCount }) => assessedCount >= MIN_GROUP_SIZE)
-      .map(({ code }) => code),
-  );
+  const isLarge = (sizes: Map<string, number>, code: string) =>
+    (sizes.get(code) ?? 0) >= MIN_GROUP_SIZE;
   return {
     rows: view.rows.map((row) => {
       const sizes = groups.sections.get(row.section);
@@ -371,8 +427,8 @@ export function suppressSmallGroups(
         criteria: row.criteria.map(({ code, title, failRate, meanScore }) => ({
           code,
           title,
-          failRate: largeCriteria.has(code) ? failRate : null,
-          meanScore: largeCriteria.has(code) ? meanScore : null,
+          failRate: isLarge(graded.criteria, code) ? failRate : null,
+          meanScore: isLarge(graded.criteria, code) ? meanScore : null,
         })),
       };
     }),
@@ -387,7 +443,7 @@ export function suppressSmallGroups(
       ),
     },
     outcomes: outcomes.outcomes.map((outcome) => {
-      const large = outcome.submissionCount >= MIN_GROUP_SIZE;
+      const large = isLarge(graded.outcomes, outcome.code);
       return {
         code: outcome.code,
         description: outcome.description,

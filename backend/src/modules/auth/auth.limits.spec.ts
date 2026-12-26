@@ -10,7 +10,13 @@ import {
   authThrottlers,
   resolveAuthLimitsConfig,
 } from 'src/config/auth-limits';
-import { listenLocal, TEST_JWT_SECRET } from '../../../test/helpers/auth';
+import { Role } from 'src/model/schemas/user.schema';
+import {
+  authCookie,
+  listenLocal,
+  TEST_JWT_SECRET,
+} from '../../../test/helpers/auth';
+import { newId } from '../../../test/helpers/fake-model';
 import { JwtStrategy } from '../strategies/jwt.strategy';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
@@ -34,6 +40,7 @@ describe('limits of /auth', () => {
       refreshTokens: jest.fn(async () => tokens),
       forgotPassword: jest.fn(async () => ({})),
       resetPassword: jest.fn(async () => ({})),
+      changePassword: jest.fn(async () => ({})),
     };
     const moduleRef = await Test.createTestingModule({
       imports: [
@@ -168,6 +175,22 @@ describe('limits of /auth', () => {
     await boot({ ipPerMinute: 1, accountPerMinute: 1 });
     await post('reset-password', {});
     expectLimited(await post('reset-password', {}));
+  });
+
+  it('guessing the current password is limited per signed-in account', async () => {
+    await boot({ accountPerMinute: 2 });
+    const [first, second] = [newId(), newId()];
+    const change = (userId: string) =>
+      post('change-password', {
+        oldPassword: 'Sai-mat-khau1!',
+        newPassword: 'Moi-mat-khau1!',
+      }).set('Cookie', authCookie({ userId, role: Role.USER }));
+    expect((await change(first)).status).toBe(201);
+    expect((await change(first)).status).toBe(201);
+    expectLimited(await change(first));
+    expect(auth.changePassword).toHaveBeenCalledTimes(2);
+    expect((await change(second)).status).toBe(201);
+    expect((await post('change-password', {})).status).toBe(401);
   });
 
   it('sign-up has its own hourly limit', async () => {

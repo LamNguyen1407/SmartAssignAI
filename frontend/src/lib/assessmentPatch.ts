@@ -1,10 +1,12 @@
 import { STATIC_RULE_LABELS } from "@/const/assessment-labels";
 import type {
   AssessmentCriterionView,
+  AssessmentGroup,
   AssessmentPatch,
   AssessmentSuggestion,
   AssessmentView,
   CriterionPatch,
+  EvidenceRef,
   ReviewLevel,
   SuggestionPatch,
 } from "@/interface/assessment.interface";
@@ -163,17 +165,31 @@ export interface MissingEvidence {
   details: string[];
 }
 
-// Criteria without a score, and static criteria with a rule that could not be checked
-// (it counts as not met) that the lecturer has not scored.
+// What was not measured but counts as not met: a rule that could not be checked, a test
+// that did not run because the whole job ran out of time.
+function unmeasured(ref: EvidenceRef, groups: AssessmentGroup[]): string[] {
+  if (ref.kind === "static_rule" && ref.ok === null) {
+    return [[STATIC_RULE_LABELS[ref.rule], ref.detail].filter(Boolean).join(": ")];
+  }
+  if (ref.kind !== "test_group") return [];
+  const group = groups.find((g) => g.groupId === ref.groupId);
+  if (!group) return [];
+  const notRun =
+    group.skippedReason === "job_time_limit"
+      ? group.total
+      : group.cases.filter((c) => c.verdict === "not_run").length;
+  return notRun > 0
+    ? [`${group.name}: ${notRun}/${group.total} test chưa chạy vì cả lượt đã hết giờ`]
+    : [];
+}
+
+// Criteria without a score, and criteria that the lecturer has not scored although a part
+// of their evidence was not measured.
 export function missingEvidence(view: AssessmentView): MissingEvidence[] {
   return view.criteria.flatMap((c) => {
     const details =
-      c.evidence === "static" && c.lecturerScore === null
-        ? c.evidenceRefs.flatMap((ref) =>
-            ref.kind === "static_rule" && ref.ok === null
-              ? [[STATIC_RULE_LABELS[ref.rule], ref.detail].filter(Boolean).join(": ")]
-              : [],
-          )
+      c.lecturerScore === null
+        ? c.evidenceRefs.flatMap((ref) => unmeasured(ref, view.evidence.tests.groups))
         : [];
     return c.effectiveScore === null || details.length > 0
       ? [{ code: c.code, title: c.title, details }]

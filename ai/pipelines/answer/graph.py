@@ -334,7 +334,9 @@ def build_answer_graph(deps: AnswerDeps) -> Any:
         req, handle, faq = state["req"], state["handle"], state["faq"]
         with handle.span("verify_citations"):
             block = parse_final_block(state["raw_block"])
-            check = verify_citations(
+            # So mờ là việc của CPU: chạy ở luồng khác để không chặn các câu trả lời đang stream.
+            check = await asyncio.to_thread(
+                verify_citations,
                 block.sources,
                 state["allowed_pages"],
                 state["doc"],

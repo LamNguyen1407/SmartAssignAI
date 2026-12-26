@@ -1,7 +1,7 @@
 import { readContractJson } from '../../test/helpers/contract-fixtures';
 import { apiError, ERROR_CODES } from './api-error';
 
-// Mười ba mã của K8 (chỉ mục M1) và hai mã của K13 (chỉ mục M2), kèm số HTTP.
+// Mười ba mã của K8 (chỉ mục M1), `spec_deleting` thêm sau, và hai mã của K13 (chỉ mục M2), kèm số HTTP.
 const CODES: Record<string, number> = {
   ai_unavailable: 503,
   assignment_exists: 409,
@@ -11,6 +11,7 @@ const CODES: Record<string, number> = {
   llm_consent_required: 409,
   session_busy: 409,
   session_read_only: 409,
+  spec_deleting: 409,
   spec_is_current: 409,
   spec_not_confirmed: 409,
   spec_not_ready: 409,
@@ -96,7 +97,7 @@ describe('api-error', () => {
   it('lists exactly the K8, K13, K23, C10, H6 and M6 codes with their HTTP status', () => {
     const all = { ...CODES, ...K23, ...C10, ...H6, ...M6 };
     expect(Object.keys(ERROR_CODES).sort()).toEqual(Object.keys(all).sort());
-    expect(Object.keys(CODES)).toHaveLength(15);
+    expect(Object.keys(CODES)).toHaveLength(16);
     for (const [code, status] of Object.entries(all)) {
       expect(ERROR_CODES[code as keyof typeof ERROR_CODES]).toBe(status);
     }

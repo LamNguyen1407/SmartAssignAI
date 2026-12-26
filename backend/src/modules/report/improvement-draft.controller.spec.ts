@@ -217,6 +217,18 @@ describe('/assignments/:id/reports/improvement-drafts', () => {
     },
   );
 
+  it('counts a student who may have handed in both ways once', async () => {
+    // Ba người tự nộp, và ba bài trong tệp nộp cả lớp có thể là của chính họ.
+    await boot({
+      change: ({ submissions }) =>
+        submissions
+          .filter(({ studentRef }) => studentRef >= 'SV-06')
+          .forEach((s) => (s.source = 'student')),
+    });
+    expectRefusal(await create(), 409, 'class_too_small');
+    expect(sent).toHaveLength(0);
+  });
+
   it('a class of five gets a draft', async () => {
     await boot({ graded: 5, drafts: 0 });
     expect((await create()).status).toBe(201);

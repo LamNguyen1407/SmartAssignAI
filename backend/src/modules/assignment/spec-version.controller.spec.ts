@@ -754,6 +754,97 @@ describe('Spec versions (HTTP)', () => {
       expect(documentModel.docs).toHaveLength(1);
     });
 
+    describe('a deletion and a confirmation of the same version', () => {
+      let current: any;
+      let next: any;
+      const confirm = (doc = next) =>
+        http()
+          .post(`${base()}/${doc._id}/confirm`)
+          .set('Cookie', as(lecturerA))
+          .send({ protectedIdentifiers: ['moi'] });
+      const erase = (doc = next) =>
+        http().delete(`${base()}/${doc._id}`).set('Cookie', as(lecturerA));
+      const expectUntouched = () =>
+        expect(assignmentModel.docs[0]).toMatchObject({
+          currentSpecId: current._id,
+          protectedIdentifiers: ['cu'],
+        });
+      // Chạy `during` trong lúc lệnh xoá đầu tiên đang chờ ai-api.
+      const whileErasing = async (during: () => Promise<void>) => {
+        aiHandler = (req, res) => {
+          aiHandler = defaultAi;
+          void during().finally(() => res.writeHead(204).end());
+        };
+        await erase().expect(204);
+      };
+
+      beforeEach(async () => {
+        [current, next] = [readyDoc(), readyDoc({ version: 2 })];
+        await boot(
+          [current, next],
+          [
+            assignmentSeed(assignA, lecturerA.userId, {
+              currentSpecId: current._id,
+              protectedIdentifiers: ['cu'],
+            }),
+          ],
+        );
+      });
+
+      it('refuses the confirmation while the deletion runs', async () => {
+        let confirmed: request.Response;
+        await whileErasing(async () => {
+          confirmed = await confirm();
+        });
+        expect(confirmed.body).toEqual(err(409, 'spec_deleting'));
+        expectUntouched();
+        expect(notificationModel.docs).toHaveLength(0);
+        expect(documentModel.docs).toEqual([current]);
+      });
+
+      it.each([204, 503])(
+        'a second deletion that answers %i does not open the version again',
+        async (status) => {
+          const answers: number[] = [];
+          await whileErasing(async () => {
+            aiHandler = (req, res) => sendJson(res, status, {});
+            answers.push((await erase()).status, (await confirm()).status);
+          });
+          expect(answers[0]).toBe(status);
+          expect(answers[1]).toBeGreaterThanOrEqual(400);
+          expectUntouched();
+        },
+      );
+
+      it('refuses a confirmation that read the version before the deletion', async () => {
+        // Xoá xong hẳn giữa lúc xác nhận đọc phiên bản và lúc ghi bản hiện hành.
+        const read = documentModel.findOne.getMockImplementation();
+        documentModel.findOne.mockImplementationOnce((filter: any) => {
+          const found = read(filter);
+          return { ...found, exec: () => erase().then(() => found.exec()) };
+        });
+        expect((await confirm()).body).toEqual(err(409, 'spec_deleting'));
+        expectUntouched();
+        expect(documentModel.docs).toEqual([current]);
+      });
+
+      it('refuses the deletion once the version is confirmed', async () => {
+        await confirm().expect(200);
+        expect((await erase()).body).toEqual(err(409, 'spec_is_current'));
+        await confirm().expect(200);
+      });
+
+      // ai-api có thể đã xoá xong dù không kịp trả lời, nên không cho dùng lại bản này.
+      it('a failed deletion can only be repeated', async () => {
+        aiHandler = (req, res) => sendJson(res, 503, {});
+        await erase().expect(503);
+        expect((await confirm()).body).toEqual(err(409, 'spec_deleting'));
+        aiHandler = defaultAi;
+        await erase().expect(204);
+        expect(documentModel.docs).toEqual([current]);
+      });
+    });
+
     it('deletes another version: ai-api, GridFS file and record', async () => {
       const doc = readyDoc();
       await boot([doc]);
@@ -1267,7 +1358,7 @@ describe('Spec versions (HTTP)', () => {
     it('stores the summary before switching the spec, and a second confirm finishes the rest', async () => {
       await bootPair();
       await finishJob();
-      assignmentModel.findByIdAndUpdate.mockImplementationOnce(() => {
+      assignmentModel.findOneAndUpdate.mockImplementationOnce(() => {
         throw new Error('crash');
       });
       await confirm({ changeSummary: EDITED }).expect(500);

@@ -12,6 +12,11 @@ from pipelines.kb.store import FaqUnit, KbDocument, KbPage, faq_answer_text
 
 _MARKUP = re.compile(r"[`*_#|>\"“”]")
 _SPACES = re.compile(r"\s+")
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+# So mờ tốn thời gian theo tích độ dài hai phía; câu trích dài hơn thì phải đúng nguyên văn.
+_MAX_FUZZY_QUOTE_CHARS = 300
+# Khối trùng ngắn hơn là ngẫu nhiên, không cho biết câu trích nằm ở đâu.
+_MIN_ALIGNED_CHARS = 3
 
 
 def normalize_for_match(s: str) -> str:
@@ -19,14 +24,20 @@ def normalize_for_match(s: str) -> str:
     return _SPACES.sub(" ", _MARKUP.sub(" ", s)).strip()
 
 
-def _score_normalized(quote: str, text: str) -> float:
-    if quote in text:
-        return 1.0
+def _is_verbatim(quote: str, text: str) -> bool:
+    """Câu trích không được cắt đôi một con số: "ngày 25/1" không có trong "ngày 25/12"."""
+    before = r"(?<!\d)(?<!\d[.,])" if quote[:1].isdecimal() else ""
+    after = r"(?![.,]?\d)" if quote[-1:].isdecimal() else ""
+    return re.search(before + re.escape(quote) + after, text) is not None
+
+
+def _best_window(quote: str, text: str) -> tuple[float, int]:
+    """Tỉ lệ giống cao nhất và chỗ bắt đầu của đoạn đạt tỉ lệ đó."""
     width = len(quote)
     if not quote or not text:
-        return 0.0
+        return 0.0, 0
     stride = max(1, width // 20)
-    best = 0.0
+    best, best_start = 0.0, 0
     matcher = SequenceMatcher(None, autojunk=False)
     matcher.set_seq2(quote)
     last = max(len(text) - width, 0)
@@ -34,12 +45,40 @@ def _score_normalized(quote: str, text: str) -> float:
         matcher.set_seq1(text[start : start + width])
         if matcher.real_quick_ratio() <= best or matcher.quick_ratio() <= best:
             continue
-        best = max(best, matcher.ratio())
-    return best
+        ratio = matcher.ratio()
+        if ratio > best:
+            best, best_start = ratio, start
+    return best, best_start
 
 
-def match_score(quote: str, text: str) -> float:
-    return _score_normalized(normalize_for_match(quote), normalize_for_match(text))
+def _same_numbers(quote: str, text: str, near: int) -> bool:
+    """Chỗ được trích (gần vị trí `near` của đề) có đúng các con số của câu trích, không thừa không thiếu."""
+    slack = len(quote) // 8  # đoạn khớp nhất có thể lệch vài ký tự so với chỗ được trích
+    offset = max(near - slack, 0)
+    passage = text[offset : near + len(quote) + slack]
+    blocks = [
+        block
+        for block in SequenceMatcher(None, passage, quote, autojunk=False).get_matching_blocks()
+        if block.size >= _MIN_ALIGNED_CHARS
+    ]
+    if not blocks:
+        return False
+    first, last = blocks[0], blocks[-1]
+    start = offset + first.a - first.b
+    end = offset + last.a - last.b + len(quote)
+    # Số nằm vắt qua mép được lấy trọn, nên câu trích cắt đôi một con số cũng bị loại.
+    quoted = [m[0] for m in _NUMBER.finditer(text) if m.start() < end and m.end() > start]
+    return quoted == _NUMBER.findall(quote)
+
+
+def _is_quoted_from(quote: str, text: str, min_ratio: float) -> bool:
+    """Lệch chữ một ít thì được; lệch con số thì không: sai một chữ số là sai hạn nộp hay thang điểm."""
+    if _is_verbatim(quote, text):
+        return True
+    if len(quote) > _MAX_FUZZY_QUOTE_CHARS:
+        return False
+    ratio, start = _best_window(quote, text)
+    return ratio >= min_ratio and _same_numbers(quote, text, start)
 
 
 def _is_whole_answer(quote: str, answer: str) -> bool:
@@ -91,7 +130,7 @@ def verify_citations(
         page, source_doc, text = found
         whole_faq_answer = source.ref.startswith("f") and _is_whole_answer(quote, text)
         if not whole_faq_answer and (
-            len(quote) < min_quote_chars or _score_normalized(quote, text) < min_ratio
+            len(quote) < min_quote_chars or not _is_quoted_from(quote, text, min_ratio)
         ):
             dropped += 1
             continue

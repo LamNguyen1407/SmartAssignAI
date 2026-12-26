@@ -20,7 +20,6 @@ export interface ChatSession {
     name: string;
   };
   userId: string;
-  summaryContext?: string;
   documentId?: string;
   assignmentId?: { _id: string; title: string; status: string };
   title: string;

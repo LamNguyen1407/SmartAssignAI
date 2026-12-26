@@ -132,7 +132,7 @@ async def _review(
 ) -> ReviewOutcome:
     """S5. Lỗi thoát ra ngoài khi job còn lần thử; ở lần cuối thì S6 vẫn chạy."""
     scores = {item.code: score_deterministic(item, result) for item in req.criteria}
-    targets = review_targets(req, scores)
+    targets = review_targets(req, scores, result)
     reason = skip_reason(
         req,
         llm_enabled=deps.settings.assessment_llm_enabled,

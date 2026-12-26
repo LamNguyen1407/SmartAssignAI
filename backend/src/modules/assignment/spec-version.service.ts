@@ -345,16 +345,23 @@ export class SpecVersionService {
         .exec();
     }
     const updated = await this.assignmentModel
-      .findByIdAndUpdate(
-        assignment._id,
+      .findOneAndUpdate(
+        { _id: assignment._id, deletingSpecIds: { $ne: doc._id } },
         {
-          currentSpecId: doc._id,
-          protectedIdentifiers: dto.protectedIdentifiers,
+          $set: {
+            currentSpecId: doc._id,
+            protectedIdentifiers: dto.protectedIdentifiers,
+          },
         },
         { new: true },
       )
       .exec();
-    if (!updated) throw new NotFoundException('Assignment not found');
+    if (!updated) {
+      throw apiError(
+        'spec_deleting',
+        'Phiên bản đề này đang bị xoá nên không xác nhận được nữa',
+      );
+    }
     // Bài đang ẩn: giữ dấu, lúc mở lại sẽ báo (`announceOnOpen`).
     if (doc.noticeDueSince && updated.status === 'open') {
       await this.notifyStudents(doc, requestId);
@@ -585,12 +592,13 @@ export class SpecVersionService {
     requestId: string,
   ): Promise<void> {
     const doc = await this.findSpecVersion(String(assignment._id), documentId);
-    // Đọc lại từ DB ngay trước khi xoá: `assignment` là bản đọc lúc đầu request, một confirm
-    // đồng thời có thể đã đặt bản này làm bản hiện hành.
-    const isCurrent = await this.assignmentModel
-      .exists({ _id: assignment._id, currentSpecId: doc._id })
+    const marked = await this.assignmentModel
+      .updateOne(
+        { _id: assignment._id, currentSpecId: { $ne: doc._id } },
+        { $addToSet: { deletingSpecIds: doc._id } },
+      )
       .exec();
-    if (isCurrent) {
+    if (marked.matchedCount === 0) {
       throw apiError(
         'spec_is_current',
         'Đây là phiên bản đang áp dụng, hãy xác nhận một phiên bản khác trước',
@@ -607,7 +615,7 @@ export class SpecVersionService {
       );
       throw apiError(
         'ai_unavailable',
-        'Dịch vụ AI tạm thời không dùng được, chưa xoá gì cả',
+        'Dịch vụ AI tạm thời không dùng được, chưa xoá xong, hãy xoá lại sau',
       );
     }
     if (doc.storageId) await this.storage.delete(doc.storageId);

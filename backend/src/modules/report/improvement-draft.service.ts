@@ -101,19 +101,14 @@ export class ImprovementDraftService {
   ): Promise<ImprovementDraftView> {
     const assignment = await this.access.findManageable(user, assignmentId);
     const id = String(assignment._id);
-    const outcomes = await this.reports.outcomes(user, id, false);
-    const { studentCount } = outcomes.basis;
-    if (studentCount < MIN_GROUP_SIZE) {
+    const { view, groups, people, outcomes } =
+      await this.reports.bridgeWithGroups(user, id, false);
+    if (people.all < MIN_GROUP_SIZE) {
       throw apiError(
         'class_too_small',
-        `Cần ít nhất ${MIN_GROUP_SIZE} bài đã duyệt để tạo gợi ý, hiện có ${studentCount}.`,
+        `Cần bài đã duyệt của ít nhất ${MIN_GROUP_SIZE} sinh viên khác nhau để tạo gợi ý, hiện chỉ chắc có ${people.all}.`,
       );
     }
-    const { view, groups } = await this.reports.bridgeWithGroups(
-      user,
-      id,
-      false,
-    );
     const { questionCount, escalationCount } = view.unmapped;
     if (view.rows.length === 0 && questionCount + escalationCount === 0) {
       throw apiError(
@@ -135,7 +130,7 @@ export class ImprovementDraftService {
       );
     }
 
-    const table = suppressSmallGroups(view, groups, outcomes);
+    const table = suppressSmallGroups(view, groups, people, outcomes);
     const rows = mostRelevant(table.rows);
     const startedAt = Date.now();
     const response = await this.requestDraft(

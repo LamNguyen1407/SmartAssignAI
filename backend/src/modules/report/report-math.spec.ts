@@ -14,6 +14,7 @@ import {
   rollUpCitations,
   sectionKey,
   selectLatest,
+  gradedSizes,
   suppressSmallGroups,
   topIssues,
 } from './report-math';
@@ -620,6 +621,34 @@ describe('buildBridgeReport', () => {
   });
 });
 
+it('gradedSizes counts only the students who are certain to be different', () => {
+  const both = {
+    criteria: [scoreOf(1)],
+    outcomes: [outcome('CĐR1', 0.9)],
+  };
+  const sizes = gradedSizes({
+    statuses: ['reviewed'],
+    criteria: [c2],
+    outcomes: [{ code: 'CĐR1', description: '', courseOutcomeCodes: [] }],
+    submissions: [
+      graded(both),
+      graded({ ...both, criteria: [scoreOf(null)] }),
+      graded({ ...both, status: 'draft' }),
+      graded(both, { source: 'bulk' }),
+      graded(
+        { ...both, outcomes: [outcome('CĐR1', null)] },
+        { source: 'bulk' },
+      ),
+      graded(both, { source: 'bulk' }),
+    ],
+  });
+  expect(sizes).toEqual({
+    all: 3,
+    criteria: new Map([['C2', 3]]),
+    outcomes: new Map([['CĐR1', 2]]),
+  });
+});
+
 describe('suppressSmallGroups', () => {
   const row = (section: string) => ({
     section,
@@ -637,10 +666,10 @@ describe('suppressSmallGroups', () => {
     escalators,
     raters,
   });
-  // Lớp 6 bài: C1, CĐR1 chỉ có điểm ở 4 bài.
+  // Đủ bài ở mọi số, nhưng C1 và CĐR1 chỉ chắc có 4 người.
   const outcomes = {
     ...report([]),
-    outcomes: [4, 5].map((submissionCount, i) => ({
+    outcomes: [8, 8].map((submissionCount, i) => ({
       code: `CĐR${i + 1}`,
       description: 'Mô tả',
       courseOutcomeCodes: [],
@@ -649,11 +678,11 @@ describe('suppressSmallGroups', () => {
       passRate: 0.6,
       distribution: [0, 0, 0, 0, 0],
     })),
-    criteria: [4, 5].map((assessedCount, i) => ({
+    criteria: [8, 8].map((assessedCount, i) => ({
       ...report([]).criteria[0],
       code: `C${i + 1}`,
       assessedCount,
-      missingCount: 6 - assessedCount,
+      missingCount: 0,
     })),
   };
   const suppressed = suppressSmallGroups(
@@ -673,6 +702,17 @@ describe('suppressSmallGroups', () => {
       ]),
       unmapped: sizes(5, 2, 0),
       codeAskers: 0,
+    },
+    {
+      all: 5,
+      criteria: new Map([
+        ['C1', 4],
+        ['C2', 5],
+      ]),
+      outcomes: new Map([
+        ['CĐR1', 4],
+        ['CĐR2', 5],
+      ]),
     },
     outcomes,
   );
@@ -700,7 +740,7 @@ describe('suppressSmallGroups', () => {
     });
   });
 
-  it('hides scores held by fewer than five submissions', () => {
+  it('hides scores held by fewer than five students', () => {
     const { criteria } = suppressed.rows[1];
     expect(criteria[0]).toMatchObject({ failRate: null, meanScore: null });
     expect(criteria[1]).toMatchObject({ failRate: 0.2, meanScore: 0.7 });

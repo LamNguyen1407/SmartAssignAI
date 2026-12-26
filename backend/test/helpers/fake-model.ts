@@ -91,7 +91,7 @@ const matchValue = (actual: any, expected: any) => {
     if (op === '$lt') return actual < arg;
     if (op === '$lte') return actual <= arg;
     if (op === '$exists') return (actual !== undefined) === arg;
-    if (op === '$ne') return !sameId(actual, arg);
+    if (op === '$ne') return !matchValue(actual, arg);
     if (op === '$in') return arg.some((item: any) => sameId(actual, item));
     throw new Error(`fakeModel: unsupported operator ${op}`);
   });
@@ -108,7 +108,7 @@ const valueAt = (doc: Doc, path: string) => {
   return parent?.[key];
 };
 
-// Chỉ hỗ trợ $set, $unset, $push và $inc ($setOnInsert chỉ có tác dụng khi upsert chèn); không có toán tử thì coi như $set.
+// Chỉ hỗ trợ $set, $unset, $push, $addToSet và $inc ($setOnInsert chỉ có tác dụng khi upsert chèn); không có toán tử thì coi như $set.
 const applyUpdate = (doc: Doc, update: Doc) => {
   const hasOperator = Object.keys(update).some((k) => k.startsWith('$'));
   if (!hasOperator) {
@@ -124,6 +124,10 @@ const applyUpdate = (doc: Doc, update: Doc) => {
     } else if (op === '$push') {
       for (const [k, v] of Object.entries(fields)) {
         doc[k] = [...(doc[k] ?? []), v];
+      }
+    } else if (op === '$addToSet') {
+      for (const [k, v] of Object.entries(fields)) {
+        if (!matchValue(doc[k] ?? [], v)) doc[k] = [...(doc[k] ?? []), v];
       }
     } else if (op === '$unset') {
       for (const path of Object.keys(fields)) {

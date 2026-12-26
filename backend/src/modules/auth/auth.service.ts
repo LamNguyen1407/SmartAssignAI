@@ -20,6 +20,12 @@ import { ResetPasswordDto } from 'src/model/dtos/user/resetPassword.dto';
 // Tài khoản không tồn tại vẫn phải so mật khẩu, để thời gian trả lời không cho biết điều đó.
 const DUMMY_HASH = bcrypt.hashSync(nanoid(), 10);
 
+function sessionExpiry(): Date {
+  const expiresAt = new Date();
+  expiresAt.setDate(expiresAt.getDate() + 7); // Set expiration to 7 days from now
+  return expiresAt;
+}
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -102,7 +108,17 @@ export class AuthService {
       name: user.name,
       email: user.email,
     };
-    const result = await this.generateJwtToken(payload);
+    const accessToken = await this.jwtService.signAsync(payload);
+    const refreshToken = uuidv4(); // Generate a unique refresh token
+    await this.storeRefreshToken(String(user._id), refreshToken);
+    // Mật khẩu đổi giữa lúc kiểm và lúc lưu phiên: phiên này không được sống tiếp.
+    if (
+      !(await this.userModel.exists({ _id: user._id, password: user.password }))
+    ) {
+      await this.endSessions(String(user._id));
+      throw new BadRequestException('Invalid username, email or password');
+    }
+    const result = { accessToken, refreshToken };
     const { password: _, ...userWithoutPassword } = user.toObject();
     return { ...result, userWithoutPassword };
   }
@@ -125,28 +141,30 @@ export class AuthService {
     if (!user) {
       throw new BadRequestException('Invalid refresh token');
     }
-    return this.generateJwtToken({
+    const accessToken = await this.jwtService.signAsync({
       sub: user._id,
       role: user.role,
       name: user.name,
       email: user.email,
     });
-  }
-
-  async generateJwtToken(payload: any) {
-    // Implementation for JWT token generation goes here
-    const accessToken = await this.jwtService.signAsync(payload);
-    const refreshToken = uuidv4(); // Generate a unique refresh token
-    await this.storeRefreshToken(payload.sub, refreshToken);
+    const refreshToken = uuidv4();
+    // Không upsert: phiên bị xoá trong lúc này (đổi mật khẩu, đăng xuất) thì không được tạo lại.
+    const { matchedCount } = await this.refreshTokenModel.updateOne(
+      { _id: storedToken._id },
+      { $set: { token: refreshToken, expiresAt: sessionExpiry() } },
+    );
+    const userId = String(user._id);
+    await this.accounts.confirmWrite(userId, () => this.endSessions(userId));
+    if (matchedCount === 0) {
+      throw new BadRequestException('Invalid refresh token');
+    }
     return { accessToken, refreshToken };
   }
 
   async storeRefreshToken(userId: string, token: string) {
-    const expiresAt = new Date();
-    expiresAt.setDate(expiresAt.getDate() + 7); // Set expiration to 7 days from now
     await this.refreshTokenModel.updateOne(
       { userId },
-      { $set: { token, expiresAt } },
+      { $set: { token, expiresAt: sessionExpiry() } },
       { upsert: true },
     ); // Use upsert option to create a new document if it doesn't exist({token, userId, expiresAt})
     await this.accounts.confirmWrite(userId, () =>
@@ -155,7 +173,12 @@ export class AuthService {
   }
 
   async logout(userId: string) {
-    await this.refreshTokenModel.deleteOne({ userId });
+    await this.endSessions(userId);
+  }
+
+  // Xoá hết chứ không xoá một: hai lần đăng nhập đầu tiên chạy song song có thể tạo hai bản ghi.
+  private async endSessions(userId: string) {
+    await this.refreshTokenModel.deleteMany({ userId }).exec();
   }
 
   async changePassword(userid: string, changePasswordDto: ChangePasswordDto) {
@@ -177,6 +200,8 @@ export class AuthService {
       )
       .exec();
     if (!changed) throw accountGone();
+    // Đổi mật khẩu thì ai đang giữ refresh token cũ cũng phải đăng nhập lại.
+    await this.endSessions(userid);
     return changed;
   }
 
@@ -254,6 +279,7 @@ export class AuthService {
     }
     // Hai yêu cầu gần nhau có thể đã gửi hai link; dùng một link thì link kia hết hiệu lực.
     await this.resetTokenModel.deleteMany({ userId: resetToken.userId }).exec();
+    await this.endSessions(resetToken.userId);
     return { message: 'Password has been reset successfully' };
   }
 }

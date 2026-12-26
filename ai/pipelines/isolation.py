@@ -58,9 +58,21 @@ def _serve(conn: Connection, target: Callable[..., Any], max_memory_mb: int | No
             except Exception as err:  # noqa: BLE001
                 reply = ("raised", type(err).__name__)
             # Gửi sau khối except: trong khối, traceback còn giữ bộ nhớ của lần gọi hỏng nên gửi cũng hết RAM.
-            conn.send(reply)
+            _send(conn, reply)
     finally:
         conn.close()
+
+
+def _send(conn: Connection, reply: tuple[str, Any]) -> None:
+    """`send` pickle cả câu trả lời trước khi ghi byte nào, nên pickle hỏng thì vẫn gửi lại được."""
+    try:
+        conn.send(reply)
+        return
+    except MemoryError:
+        failure = ("memory", None)
+    except Exception as err:  # noqa: BLE001
+        failure = ("raised", type(err).__name__)
+    conn.send(failure)
 
 
 class IsolatedCalls:
